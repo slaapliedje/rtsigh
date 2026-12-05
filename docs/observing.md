@@ -105,10 +105,20 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
 - Measured at the default game speed: a rock road costs 50 per square (the worker kept laying it
   in a line, 10 squares = 500, until stopped). The Sanctuary cost 2750 (29500 -> 26750), as the
   hint says. Its build, one Initiate: the worker reached the site 18-22 s after the click; the
-  building showed its middle stage at 35-40 s and was finished at 118-122 s, so about 100 s of
-  work. Most of the open ground near the start refused the Sanctuary (one spot of 42 tried was
+  building showed its middle stage at 35-40 s and its last picture change at 118-122 s, but the
+  work went on: rerun with the worker's command bar polled every 15 s (it shows only Stop while the
+  worker builds), the bar came back between 200 and 214 s. Most of the open ground near the start refused the Sanctuary (one spot of 42 tried was
   allowed): the placement rule is not known yet.
 - `tools/wwshot.sh test OUT.png` (with WW_DIR=out/wwcopy) starts the test scenario by itself.
 - Walking speed: order a move along the open strip between the two trenches of the start area
   (y = 225 on screen), capture every 0.15-0.2 s and follow the selection box (its red/orange
   vertical edges, at least 20 pixels tall). Results in docs/rules.md.
+- Don't park the mouse in a screen corner (630,470 included): the view scrolls by itself. Park
+  it over the sidebar, e.g. (575,200).
+- The placement outline blinks: green (0,152,0) where allowed, red (248,0,0) where not, yellow
+  (232,248,0) as the in-between phase of either. Scan with two captures per spot and count green.
+  Allowed spots so far were all on explored plain squares away from the trench lines and units;
+  the exact rule is open.
+- Inn: the figures standing in it are selectable; their bar's thumbs-up icon shows "Hire NAME
+  (nR)" while hovered. Selected units' boxes: small units a full red/orange box, large ones
+  (Cavalier) orange corner brackets (240,156,0).

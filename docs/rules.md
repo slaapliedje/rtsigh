@@ -67,14 +67,24 @@ Resources (R). Each race pays its own prices:
 | Raise influence by 1000 [help] | 1000 | 1000 | 1000 | 1000 |
 
 Checked in the game: Shama'Li rock road 50 per square and Sanctuary 2750, as printed [seen]. One
-Shama'Li Initiate builds a Sanctuary in about 100 s at the default game speed [seen].
+Shama'Li Initiate builds a Sanctuary in 180-195 s at the default game speed [seen]: ordered at 0 s,
+work started at about 20 s, the worker's own command bar (Stop only while building) came back
+between 200 and 214 s. The picture looks finished well before that (its last change at about
+120 s), so the picture is no completion signal.
 
 Walking speed [seen], on open ground in the test scenario, timed from screenshots about every
 0.2 s (docs/observing.md): Initiate (speed level 4) 49 pixels a second, Shadow Dancer (level 6)
 74, both straight lines within 3 pixels. That is about 12.3 pixels a second per level, half a
-square (24 px) a second per level. The Cavalier (bar level 7) came out at about 71, tracked less
-precisely (its selection box is not red, so by sprite difference): below what level 7 would give,
-open. Starting to move took 0.3-0.8 s after the order.
+square (24 px) a second per level. The Cavalier (bar level 7): see below. Starting to move took 0.3-0.8 s after the order.
+
+More measured in the test scenario [seen]:
+- Shama'Li Hostel cost 1500, as printed. Townspeople then gather in it, one about every 20-30 s
+  (1 at 44 s after the order, 6 by 200 s, 9 by 305 s), and wait to be hired.
+- Hiring one: select the figure in the inn, right click for its bar, the thumbs-up icon reads
+  "Hire Initiate (900R)". With only the starting four units and no Shelter it is refused with
+  "You need to build a Shelter": housing counts from the first unit hired.
+- The Cavalier walks at 73-75 px/s, the same as the Shadow Dancer (level 6), though its help bar
+  says 7: so either bar 7 is capped at the level-6 speed or the bar is not the speed level.
 
 The hire price of a unit at an inn is shown when it is hired ("Hire NAME (nR)"); training and
 research prices are not printed in the hints: open, to be read off the resource counter in-game.
