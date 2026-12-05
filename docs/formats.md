@@ -177,7 +177,30 @@ running game on mission 1 of all four campaigns (every visible pixel of the spri
 | 2 other | 57 -> 69 |
 | 5 roads | 3 -> 264, 4 -> 265 (pixel-identical to the editor's 211, 212) |
 
-Unit subtypes come in blocks of ten per race (Tha'Roon 12-21, Obblinox 22-31, Eaggra 32-41,
+Unit subtypes, named by placing every unit of the map editor's lists on an empty map and saving
+it (the records come out in placement order; MAPEDIT.EXE, run under Wine):
+
+| position in block | role | Tha'Roon | Obblinox | Eaggra | Shama'Li |
+|---|---|---|---|---|---|
+| 0 | clan leader | 12 Minister | 22 War General | 32 Prime Maker | 42 Shadow Dancer |
+| 1 | worker | 13 Servant | 23 Worker | 33 Scrub | 43 Initiate |
+| 2 | advanced worker | 14 Architect | 24 Engineer | 34 Artisan | 44 Designer |
+| 3 | mercenary | 15 Rover | 25 Biker | 35 Weed | 45 Cavalier |
+| 4 | scout | 16 Rogue | 26 Agent | 36 Scout | 46 Disciple |
+| 5 | advanced scout | 17 Assassin | 27 Spy | 37 Ranger | 47 Grand Master |
+| 6 | warrior | 18 Executioner | 28 Veteran | 38 Squire | 48 Defender |
+| 7 | advanced warrior | 19 Destroyer | 29 Captain | 39 Knight | 49 Templar |
+| 8 | mage | 20 Psychic | 30 Sorcerer | 40 Druid | 50 Shaman |
+| 9 | advanced mage | 21 Psionic | 31 Warlock | 41 Arch Druid | 51 Guru |
+| - | war machine | 67 Jump Troop | 68 Colossus | 69 Grenadier | 70 Elemental |
+
+Creatures are subtypes 0-11 in the editor's order: 0 Bonca, 1 Fledgling, 2 Counten., 3 Dinge
+Vermin, 4 Foul Fess (one placement failed; 4 is inferred from the order), 5 Ionic Brakus, 6 Mon.
+Harth, 7 Rubble F., 8 Ruin Smoke, 9 Retch Cloud, 10 Slinck Weed, 11 Snipethorn. 52-66 are probably
+the heroes (the editor's Heroes lists, not yet placed). The editor's sprite for a unit is RES.005
+entry 90 + subtype.
+
+So unit subtypes come in blocks of ten per race (Tha'Roon 12-21, Obblinox 22-31, Eaggra 32-41,
 Shama'Li 42-51) and each race has six sprite sets (40-45, 46-51, 52-57, 58-63). Within a race the
 same positions map the same way in every race measured so far: 0 -> 0, 1 -> 1, 3 -> 2, 4 and 5 ->
 3, 6 -> 4; positions 2, 7-9 not seen yet. The frame shown (facing, animation) is not stored in the
