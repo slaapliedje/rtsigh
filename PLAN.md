@@ -70,6 +70,9 @@ same engine.
 - [ ] Record AI behaviour per difficulty (what it builds, when it attacks), at the level a
       player can see.
 - Output: `docs/rules.md`: the game rules in our own words, with numbers and how each was found.
+      WW1 started: tech tree of all four races (dependency chart + help), combat, movement,
+      economy, research, influence, stealth and spells from the in-game help, relative unit stats
+      from the help's stat bars. Bar scale, costs, build times and WW2 still to do.
 
 ### 3. Engine core on the PC
 - [ ] Engine formats: tilesets, sprite sheets with frames per direction/action, unit and

@@ -1,0 +1,313 @@
+# War Wind rules
+
+The rules of War Wind (1996) as our engine needs them, in our own words. Each fact says where it
+came from:
+
+- **[help]**: the game's own help screens (WW1 RES.000 strings 1405-1641 and their pictures,
+  RES.004 entries 31-88, page N = entry 31 + N).
+- **[chart]**: GOG's "Dependency Charts.pdf" (the printed tech tree).
+- **[bars]**: measured from the stat bars on the help pages (see Units).
+- **[seen]**: observed in the running game (docs/observing.md).
+- **open**: still to be measured.
+
+War Wind II gets its own section once its help text (WW2 RES.000 from 1405, which gives numbers)
+has been worked through.
+
+## Races and their buildings
+Every race has the same six building roles under its own names, a worker, and a clan leader whose
+death ends the game for that player [help][chart].
+
+| role | Tha'Roon | Obblinox | Eaggra | Shama'Li |
+|---|---|---|---|---|
+| Courthouse (stores resources; build first) | Citadel | Stronghold | Plantation | Sanctuary |
+| Inn (units appear for hire) | Grande Parlour | Mead Hall | Watering Hole | Hostel |
+| Home (housing) | Manor | Dormitory | Greenhouse | Shelter |
+| Technical facility (advanced worker, bio-upgrades, vehicles, healing) | Laboratory | Garage | Plant | Guild House |
+| War college (warriors, scouts) | Academy | Military Base | Garrison | Outpost |
+| Arcanery (mages, spells) | University | Cathedral | Conservatory | Temple |
+| Worker | Servant | Worker | Scrub | Initiate |
+| Clan leader | Minister | War General | Prime Maker | Shadow Dancer |
+| Housing: one home per | 4 units | 3 units | 4 units | 5 units |
+
+Also available to all: solid walls, offensive walls (damage whoever passes through; cannot be
+destroyed), rock roads, paved roads, bridges, land mines, truck, barge (water's edge only),
+cruiser, scout drone, attack drone [chart][help].
+
+## Tech tree [chart][help]
+"Train at X" means a unit enters building X and is trained there; "research at X" means some unit
+trained in that kind of building has done research there (see Research). A count such as
+"5 Servants" means that many must be in play.
+
+### Tha'Roon
+| to get | needs |
+|---|---|
+| Servant | Grande Parlour (appears for hire) |
+| Architect | 5 Servants, Laboratory; train a Servant there. At most 1 Architect per 5 Servants |
+| Rover (mercenary) | Grande Parlour |
+| Executioner | Servant trained at an Academy |
+| Destroyer | 3 Executioners, research at the Academy; train one |
+| Rogue | Servant trained at an Academy |
+| Assassin | 4 Rogues, research at the Academy, train one at the Academy (help page 31 says Laboratory) |
+| Psychic | Servant trained at a University |
+| Psionic | 4 Psychics, research at the University; train one |
+| Jump Troop | Assassin with all five bio-upgrades and the cruiser's requirements |
+| Manor, Citadel, Grande Parlour, solid wall, rock road | Servant |
+| Laboratory | Grande Parlour |
+| Academy, University | Architect, Citadel |
+| Offensive walls, paved roads | Architect |
+| Bridge, truck | Servant, Laboratory |
+| Land mine | Architect, Academy, research at the Laboratory |
+| Barge | Architect, research at the Laboratory |
+| Cruiser, scout drone, attack drone | Architect, truck and barge, University, research at the Laboratory |
+| Spells: Clairvoyance, Fear, Mind Blast, Mind Shield | Psychic, research at the University |
+| Spell: Command Voice | Psionic, research at the University |
+| Bio-upgrades (all five) | research at the Laboratory |
+
+### Obblinox
+| to get | needs |
+|---|---|
+| Worker, Biker (mercenary) | Mead Hall |
+| Engineer | 4 Workers, Garage; train one there |
+| Veteran | Worker trained at a Military Base |
+| Captain | 3 Veterans, Garage; train one at the Military Base |
+| Agent | a Captain; train a Worker at the Military Base |
+| Spy | 4 Agents, Garage, research at the Military Base; train one |
+| Sorcerer | Military Base; train a Worker at a Cathedral |
+| Warlock | 5 Sorcerers, research at the Cathedral; train one there |
+| Colossus | Captain with all five bio-upgrades and the cruiser's requirements |
+| Dormitory, Stronghold, Mead Hall, solid wall, paved and rock roads | Worker |
+| Garage | Worker, Mead Hall |
+| Military Base | Worker, Mead Hall, Stronghold |
+| Cathedral | Engineer, Stronghold, research at the Garage |
+| Offensive walls | Engineer |
+| Bridge, truck | Worker, Garage |
+| Land mines | Engineer, Military Base |
+| Barge | Engineer, research at the Garage |
+| Cruiser, scout drone, attack drone | Engineer, truck, research at the Garage |
+| Spells: Fiery Bolt, Crumble | Sorcerer, research at the Cathedral |
+| Spells: Blood Boil, Phantasm | Warlock, research at the Cathedral |
+| Bio-upgrades | Stealth: an Engineer. Resilience: a Garage. Strength, Vision, Speed: research at the Garage |
+
+### Eaggra
+| to get | needs |
+|---|---|
+| Scrub | Watering Hole |
+| Artisan | 3 Scrubs, Plant; train one there |
+| Weed (mercenary) | Watering Hole, Garrison |
+| Squire | Plantation; train a Scrub at a Garrison |
+| Knight | 5 Squires, research at the Garrison; train one there |
+| Scout | Scrub trained at a Garrison |
+| Ranger | 4 Scouts; train one at the Garrison |
+| Druid | Scrub trained at a Conservatory |
+| Arch Druid | 4 Druids, research at the Conservatory; train one there |
+| Grenadier | Artisan with all five bio-upgrades and the cruiser's requirements |
+| Greenhouse, Plantation, Watering Hole, Plant, walls, roads | Scrub |
+| Garrison | Artisan |
+| Conservatory | Artisan, Plantation |
+| Bridge | Plantation (help: 2 Scrubs and a Plant) |
+| Land mines | Artisan |
+| Truck | 2 Scrubs |
+| Barge | Artisan, Plantation (help: Artisan and Plant) |
+| Cruiser, scout drone, attack drone | Artisan, research at the Plant |
+| Spells: Land Vision, Ground Friend, Regenerative Touch, Tree Growth | Druid, research at the Conservatory |
+| Spells: Meteor Storm, Nature's Voice | Arch Druid, research at the Conservatory |
+| Bio-upgrades | Strength, Speed: a Plant. Stealth, Vision, Resilience: research at the Plant |
+
+### Shama'Li
+| to get | needs |
+|---|---|
+| Initiate | Hostel |
+| Designer | 4 Initiates, Guild House; train one there |
+| Cavalier (mercenary) | Hostel, Temple |
+| Defender | research at a Temple; train an Initiate at an Outpost |
+| Templar | 4 Defenders, research at the Outpost; train one there |
+| Disciple | Initiate trained at an Outpost |
+| Grand Master | 4 Disciples, research at the Outpost; train one there |
+| Shaman | Initiate trained at a Temple |
+| Guru | 4 Shamans; train one at the Temple. Always 4 Shamans per Guru |
+| Elemental | Guru with all five bio-upgrades and the cruiser's requirements |
+| Shelter, Sanctuary, Hostel, Temple, walls, rock roads | Initiate |
+| Guild House | Sanctuary, Hostel, Temple |
+| Outpost | Shaman, Initiate |
+| Paved roads, truck | Designer |
+| Bridge | Initiate, research at the Guild House |
+| Land mine | Designer, research at the Outpost |
+| Barge | Designer, Outpost, research at the Guild House |
+| Cruiser, scout drone, attack drone | a barge, and an Insight spell cast |
+| Spells: Seer | Temple. Healing: Shaman. Insight: Guru (the caster dies; builds a Temple, Guild House or Outpost at once) |
+| Spells: Vision Quest (Shaman), Summoning (Guru) | research at the Temple |
+| Bio-upgrades | Outpost, research at the Guild House |
+
+## Units [bars][help]
+Help pages 25-35 show four units each (in race order Tha'Roon, Obblinox, Eaggra, Shama'Li) with
+five bars: hit points, melee damage, ranged damage, attack range, speed. The table gives the bar
+lengths in pixels as drawn; the scale is not printed, so these are relative values until checked
+in-game (open). Speed bars come in steps of 6 pixels (2, 8, ..., 38): speed levels 1-7, which
+fits the help's road rule (+1 on rock roads to at most 9, +2 on paved roads to at most 10). An
+attack range bar of 2 with no ranged damage means melee only.
+
+| class | unit | HP | melee | ranged | range | speed level |
+|---|---|---|---|---|---|---|
+| Leader | Minister | 31 | 8 | 6 | 21 | 5 |
+| Leader | War General | 32 | 14 | 10 | 15 | 5 |
+| Leader | Prime Maker | 38 | 4 | 12 | 23 | 5 |
+| Leader | Shadow Dancer | 38 | 17 | 0 | 2 | 6 |
+| Worker | Servant | 6 | 1 | 0 | 2 | 4 |
+| Worker | Worker | 12 | 2 | 0 | 2 | 5 |
+| Worker | Scrub | 8 | 2 | 0 | 2 | 5 |
+| Worker | Initiate | 8 | 5 | 0 | 2 | 4 |
+| Adv. worker | Architect | 6 | 5 | 0 | 2 | 5 |
+| Adv. worker | Engineer | 12 | 7 | 0 | 2 | 5 |
+| Adv. worker | Artisan | 10 | 7 | 0 | 2 | 6 |
+| Adv. worker | Designer | 8 | 7 | 0 | 2 | 5 |
+| Warrior | Executioner | 20 | 10 | 10 | 19 | 5 |
+| Warrior | Veteran | 22 | 14 | 9 | 17 | 3 |
+| Warrior | Squire | 16 | 4 | 4 | 19 | 3 |
+| Warrior | Defender | 16 | 19 | 2 | 15 | 4 |
+| Adv. warrior | Destroyer | 22 | 12 | 14 | 19 | 4 |
+| Adv. warrior | Captain | 26 | 18 | 11 | 17 | 5 |
+| Adv. warrior | Knight | 22 | 8 | 4 | 21 | 4 |
+| Adv. warrior | Templar | 20 | 24 | 4 | 17 | 4 |
+| Scout | Rogue | 8 | 4 | 14 | 23 | 5 |
+| Scout | Agent | 16 | 8 | 11 | 19 | 4 |
+| Scout | Scout | 12 | 5 | 14 | 25 | 5 |
+| Scout | Disciple | 14 | 10 | 10 | 17 | 6 |
+| Adv. scout | Assassin | 12 | 11 | 18 | 25 | 6 |
+| Adv. scout | Spy | 18 | 10 | 12 | 21 | 6 |
+| Adv. scout | Ranger | 14 | 7 | 24 | 25 | 6 |
+| Adv. scout | Grand Master | 18 | 10 | 12 | 21 | 6 |
+| Mage | Psychic | 10 | 1 | 0 | 2 | 2 |
+| Mage | Sorcerer | 14 | 9 | 0 | 2 | 3 |
+| Mage | Druid | 8 | 4 | 0 | 2 | 1 |
+| Mage | Shaman | 6 | 1 | 1 | 21 | 2 |
+| Adv. mage | Psionic | 12 | 2 | 0 | 2 | 2 |
+| Adv. mage | Warlock | 16 | 9 | 0 | 2 | 4 |
+| Adv. mage | Arch Druid | 10 | 8 | 0 | 2 | 2 |
+| Adv. mage | Guru | 8 | 5 | 5 | 25 | 2 |
+| Mercenary | Rover | 16 | 9 | 0 | 2 | 7 |
+| Mercenary | Biker | 18 | 8 | 0 | 2 | 7 |
+| Mercenary | Weed | 14 | 7 | 0 | 2 | 5 |
+| Mercenary | Cavalier | 14 | 15 | 0 | 2 | 7 |
+| War machine | Jump Troop | 22 | 13 | 22 | 27 | 7 |
+| War machine | Colossus | 32 | 23 | 17 | 15 | 4 |
+| War machine | Grenadier | 18 | 0 | 38 | 38 | 1 |
+| War machine | Elemental | 36 | 27 | 0 | 2 | 5 |
+
+Stealth levels, from the help and chart: Masked: Minister, Captain, Psionic, Weed. Disguised:
+Rogue, Agent, Scout, Disciple. Hidden: Shadow Dancer, Assassin, Spy, Grand Master. Invisible:
+Ranger.
+
+Other unit facts [help]:
+- Visual range has three levels: short (workers, mercenaries), normal (warriors, most units),
+  long (scouts, buildings, vehicles).
+- Attack range has three kinds: hand-to-hand, short, long.
+- Rate of fire: slow (scouts, spells), average, fast (some short-range weapons, most melee). The
+  slowest is a little over half the speed of the fastest. Melee units never pause; ranged units
+  pause after each shot and again briefly when ordered to move.
+- Carrying: at most 2 items. Workers carry 2; others carry 1, or 2 with the Strength upgrade.
+  The Eaggra leader and the Eaggra hero Tywald carry 2.
+- Way points: 2 to 4 by rank (workers 2, clan leaders 4); a last way point on the unit itself
+  makes a patrol.
+- Formations: an advanced scout or advanced warrior can hold 3 other units in formation, a clan
+  leader 2.
+- Advanced units can be downgraded back to workers at a technical facility, for free.
+- Spell casters regenerate spell points at about 1 point per 5 seconds and enter play with half
+  their maximum.
+
+## Combat [help]
+- Base chance to hit: 70 % for every unit.
+- Modifiers: target moving -10 %, target stealthed -10 %, target is a building +10 %, attacker
+  in a forest -10 %, range 4 or more -10 %, close combat +10 %.
+- Damage per hit is reduced by the target's armour, but never below 1.
+- Units cannot fire through walls or buildings; they path around to attack.
+- Workers damage buildings and walls quickly.
+- Offensive walls damage units that pass through them.
+- Units with ranged attacks move into range by themselves when ordered to attack.
+- Battle Cry (clan leader; costs all 5000 influence, so influence must be full): for 30 seconds
+  all trainable units heal 10 life, get +2 damage, +1 rate-of-fire level, +1 speed, -10 % to
+  hit, and cannot cast spells.
+
+## Movement and terrain [help]
+- Forest: -1 speed (except Eaggra), units inside cannot be seen from outside and see less; their
+  stealth drops while inside; -10 % to hit.
+- Rock road +1 speed (max 9), paved road +2 (max 10).
+- Rock, water, chasms, buildings and other units block movement. Mined-out forest or rock is
+  rough and slows units. Ruins slow by forcing detours.
+- Vehicles move only with at least one unit aboard; each holds up to 4 units, all of one race;
+  any race may use any race's vehicle. Ferries are pre-placed and cost 100 resources per trip;
+  units leave a ferry by themselves when it docks.
+- Bridges and other contested structures are held by the strongest force nearby.
+
+## Economy [help]
+- Resources are mined by workers from forests (steady yield) and rock crystals (random yield,
+  sometimes higher) and carried to a courthouse, two loads at a time. Mined ground becomes
+  rough.
+- Bio-slag (dropped when a bio-upgraded unit dies) and treasure add resources; treasure is worth
+  the most.
+- A stealthed unit entering an enemy courthouse steals resources.
+- Inns attract units now and then; an arriving unit is a worker 60 %, a mercenary 30 %, a hero
+  10 % (when the scenario allows heroes). The leader can bias inns towards one kind (F9-F12);
+  heroes stay rare. More inns, more arrivals. Heroes mostly also need a minimum influence.
+- Rescued units join for free; hired units cost resources (or influence for heroes).
+- Buildings are repaired by workers; several workers repair faster. Units are healed inside a
+  technical facility (not mercenaries).
+
+## Research [help]
+- Done in war colleges, arcaneries and technical facilities, by a unit trained in that kind of
+  building. The result is random: research is general, and one of the open advances in that
+  building becomes available to the clan. Once found, an advance stays for the scenario.
+- Costs 2000 influence plus 1000-2000 resources, depending on the race (exact amounts open).
+- Bio-upgrades (bought per unit at the technical facility once researched; not for heroes and
+  mercenaries; the same for all races): Strength +3 damage and 2 carried items; Stealth +1
+  stealth level (or Masked); Vision +1 visual range and sees stealthed units as normal; Speed +1;
+  Resilience +1 armour, regenerates at half the technical facility's healing rate, -1 speed.
+
+## Influence [help]
+- A gauge from 0 to 5000 on the leader's flag.
+- Rises for every kill of something not of the clan; some heroes add a one-off amount; the leader
+  can turn 1000 resources into 1000 influence.
+- Falls by 2000 per research, 5000 per Battle Cry, and by a lost unit's maximum life whenever one
+  of the clan's units dies.
+- Below certain levels research and Battle Cry are not available (thresholds open).
+
+## Stealth [help]
+Five levels: Normal; Masked (not on the enemy minimap); Disguised (looks like the enemy's own
+unit, but on the minimap); Hidden (translucent, not on the minimap); Invisible (not seen at all).
+A stealthed unit looks normal to enemies of the same or higher stealth level; leaders and units
+with the Vision upgrade see everything. After attacking, a unit is Normal until some time after
+its last attack.
+
+## Spells [help]
+Spells belong to one race. Research makes a spell available; each caster must then learn it
+before casting. Casting out of range makes the caster walk into range first.
+
+| race | spell | effect |
+|---|---|---|
+| Tha'Roon | Clairvoyance | reveals a large area out of the fog for a short time |
+| | Fear | up to 4 units in range (friend or foe) flee from the caster for a short time |
+| | Mind Blast | damages one living target in sight; armour does not help |
+| | Mind Shield | makes one object invisible to enemies, medium range and duration; ends if it attacks |
+| | Command Voice (adv.) | an enemy unit within 3 squares joins the clan; the caster is stunned briefly |
+| Obblinox | Fiery Bolt | damages all living things near the caster |
+| | Crumble | damages vehicles, walls, buildings and bridges within medium range; not living things |
+| | Blood Boil (adv.) | one touched unit gets more armour, speed and damage and double rate of fire; it dies when the spell runs out |
+| | Phantasm (adv.) | creates a controllable illusion of a local creature; does no damage |
+| Eaggra | Land Vision | long sight through the fog for a short time |
+| | Ground Friend | target unit or vehicle crosses any terrain |
+| | Regenerative Touch | touched unit regenerates at the clan's Plant rate |
+| | Tree Growth | grows permanent forest on clear ground near the caster |
+| | Meteor Storm (adv.) | damages everything living in a large random area near the caster |
+| | Nature's Voice (adv.) | a touched creature joins the clan until killed or driven off |
+| Shama'Li | Seer | reveals a large area and removes illusions there |
+| | Healing | heals one injured unit in sight until healed or the caster runs out |
+| | Vision Quest | target regenerates fully, gains attack, range, sight, speed, sees stealth; dispels illusions in sight |
+| | Insight (adv.) | lets the clan instantly build a Temple, Guild House or Outpost; the caster dies |
+| | Summoning (adv.) | summons a random local creature to serve the clan |
+
+## Open
+- Bar scale: hit points, damage and range in game units (measure a few units in-game).
+- Costs and build times of units, buildings, upgrades; research cost per race.
+- Influence thresholds for research and Battle Cry.
+- Inn arrival rate; crystal yields; healing and regeneration rates; spell costs, ranges and
+  durations.
+- AI behaviour.
