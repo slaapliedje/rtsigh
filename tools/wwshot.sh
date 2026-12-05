@@ -1,0 +1,81 @@
+#!/bin/sh
+# wwshot.sh: run the original War Wind headless under Wine and capture reference screenshots.
+# We observe the game running on the player's own data; nothing is disassembled.
+#
+#   tools/wwshot.sh setup              create the Wine prefix (once)
+#   tools/wwshot.sh shot OUT.png [S]   start the game, skip the intro, capture the main menu
+#                                      after S more seconds (default 4), then stop the game
+#   tools/wwshot.sh start | stop       leave the game running for xdotool scripts, or stop it
+#
+# Needs: wine, winetricks, Xorg with the dummy driver (xf86-video-dummy), xdotool, ImageMagick.
+# The game runs on its own X server at display :98 (u6e uses :99), so it never touches the
+# desktop. Xvfb is not enough: the game switches between 320x240 (intro) and 640x480, and
+# Xvfb has one fixed mode. Sound is switched off in the prefix.
+#
+# Environment: WW_DIR (game folder, default data-gog/War Wind), WW_PREFIX (default
+# ~/.local/share/wineprefixes/warwind).
+set -e
+cd "$(dirname "$0")/.."
+WW_DIR="${WW_DIR:-data-gog/War Wind}"
+export WINEPREFIX="${WW_PREFIX:-$HOME/.local/share/wineprefixes/warwind}"
+export WINEDEBUG=-all
+DISP=:98
+export DISPLAY=$DISP
+unset WAYLAND_DISPLAY
+
+xserver_up() { xdpyinfo -display $DISP >/dev/null 2>&1; }
+
+start_x() {
+	xserver_up && return 0
+	# The real server binary: Xorg.wrap only lets console users start one. The dummy
+	# driver needs no hardware and runs as an ordinary user. -config must be relative.
+	/usr/lib/Xorg $DISP -config tools/xorg-dummy.conf -noreset -nolisten tcp \
+		-logfile "${TMPDIR:-/tmp}/rtsigh-Xorg.98.log" >/dev/null 2>&1 &
+	i=0; until xserver_up; do sleep 0.5; i=$((i+1)); [ $i -lt 30 ] || { echo "X server did not start"; exit 1; }; done
+}
+
+game_running() { ps -eo args | grep -q 'WW\.EXE$'; }
+
+start_game() {
+	start_x
+	game_running && return 0
+	(cd "$WW_DIR" && wine WW.EXE >/dev/null 2>&1 &)
+	i=0; until game_running; do sleep 1; i=$((i+1)); [ $i -lt 30 ] || { echo "game did not start"; exit 1; }; done
+}
+
+stop_game() { wineserver -k 2>/dev/null || true; }
+
+case "$1" in
+setup)
+	start_x
+	wineboot -i >/dev/null 2>&1; wineserver -w
+	winecfg /v win98                       # the game refuses to run on Windows NT
+	winetricks -q cinepak >/dev/null       # Wine's own Cinepak decoder fails on the intro videos
+	wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d "" /f >/dev/null 2>&1   # no sound
+	wineserver -w
+	echo "prefix ready: $WINEPREFIX"
+	;;
+shot)
+	[ -n "$2" ] || { echo "usage: $0 shot OUT.png [SECONDS]"; exit 1; }
+	start_game
+	# The intro videos run at 320x240; the menu switches to 640x480. The server starts at
+	# 640x480, so first wait for the intro mode, then press Escape until the menu mode.
+	i=0
+	until xdpyinfo | grep -q 'dimensions: *320x240'; do
+		sleep 1; i=$((i+1))
+		[ $i -lt 60 ] || { echo "the intro never started"; stop_game; exit 1; }
+	done
+	i=0
+	until xdpyinfo | grep -q 'dimensions: *640x480'; do
+		sleep 2; xdotool key Escape; i=$((i+1))
+		[ $i -lt 45 ] || { echo "no 640x480 menu after 90 s"; stop_game; exit 1; }
+	done
+	sleep "${3:-4}"
+	import -window root "$2"
+	stop_game
+	echo "wrote $2"
+	;;
+start) start_game; echo "War Wind running on $DISP" ;;
+stop) stop_game ;;
+*) sed -n '2,9p' "$0"; exit 1 ;;
+esac

@@ -40,8 +40,8 @@ same engine.
 - [x] All D3GR variants of WW1 and WW2: none is compressed; flags give the kind (palette,
       cursor, font, tile/unit set). `d3grdump` writes PNG sheets. Agrees with retroGDX
       (which reads every frame as raw). Still to do: compare with in-game screenshots.
-- [ ] Palettes: which palette each sprite uses (terrain sets, races, interface). World palette
-      and the first RES.004 picture/palette pairs found; the rest open.
+- [ ] Palettes: which palette each sprite uses (terrain sets, races, interface). World palette,
+      menu palette and the first RES.004 picture/palette pairs found; the rest open.
 - [ ] RES.000: strings and tables (unit names, costs, stats?). Map entry indices to meaning.
       Found: all text plus resource-reference lists; no stats.
 - [ ] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
@@ -54,7 +54,8 @@ same engine.
 
 ### 2. Observation of the originals (behaviour reference)
 - [ ] Run both games under Wine with screenshots and a mouse/keyboard script, so the same
-      situation can be set up repeatedly.
+      situation can be set up repeatedly. WW1 runs headless (`tools/wwshot.sh`, docs/observing.md);
+      scripted play and WW2 still to do.
 - [ ] Record: unit speeds, attack ranges, rates, damage, hit points, build and research
       times, costs, resource gathering rates, sight radius, veterancy thresholds, spell costs.
       Use the manual, the dependency chart PDF and the scenario editor's unit lists first;

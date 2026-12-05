@@ -2,6 +2,7 @@
  * Writes each D3GR entry of RES as a PNG sheet (frames in a grid) to OUTDIR/NNNN.png and prints a
  * summary line per entry. Entries that carry their own palette use it; the rest use the palette
  * at PALENTRY of PALRES. Colour 0 is written transparent except in full pictures (it is the transparent colour).
+ * Colours are the 6-bit palette values times 4, as the game shows them (63 -> 252).
  * OUTDIR "-" prints the summary only. With no ENTRY list, every D3GR entry is dumped. */
 #include "../src/res.h"
 #include "../src/d3gr.h"
@@ -46,9 +47,9 @@ static int dumpEntry(const Res *r, uint32_t i, const uint8_t *defpal, const char
 			for (x = 0; x < f->w; x++) {
 				uint8_t c = f->pixels[y * f->w + x], *p = img + ((size_t)(oy + y) * W + ox + x) * 4;
 				if (!c && !opaque) continue;
-				p[0] = (uint8_t)(pal[c * 3] << 2 | pal[c * 3] >> 4);
-				p[1] = (uint8_t)(pal[c * 3 + 1] << 2 | pal[c * 3 + 1] >> 4);
-				p[2] = (uint8_t)(pal[c * 3 + 2] << 2 | pal[c * 3 + 2] >> 4);
+				p[0] = (uint8_t)(pal[c * 3] << 2);
+				p[1] = (uint8_t)(pal[c * 3 + 1] << 2);
+				p[2] = (uint8_t)(pal[c * 3 + 2] << 2);
 				p[3] = 255;
 			}
 	}

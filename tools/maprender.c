@@ -180,7 +180,7 @@ int main(int argc, char **argv)
 				}
 			for (k = 0; k < 3; k++) {
 				unsigned v6 = (sum[k] + n / 2) / n;
-				rgba[((size_t)y * W + x) * 4 + k] = (uint8_t)(v6 << 2 | v6 >> 4);
+				rgba[((size_t)y * W + x) * 4 + k] = (uint8_t)(v6 << 2);
 			}
 			rgba[((size_t)y * W + x) * 4 + 3] = 255;
 		}

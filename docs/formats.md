@@ -57,15 +57,16 @@ The most common opaque index is black (112 in WW1, 144 in WW2), probably outline
 
 ### Palettes
 256 colours x 3 bytes, 6 bits each (0..63). Colours 0-9 and 246-255 are the 20 Windows system
-colours in the main game palette.
+colours in the main game palette. On screen the game uses value x 4 (63 shows as 252, not 255):
+measured on 234 colour components of a screenshot, all exact.
 
 | where | entries | use (found by rendering) |
 |---|---|---|
-| WW1 RES.001 | 0, 1 | 0 = the game world: terrain, units, buildings. 1 = muted olive ramps with the same system colours; purpose open (another climate, or an effect) |
+| WW1 RES.001 | 0, 1 | 0 = the game world: terrain, units, buildings. 1 = the main menu (RES.004 picture 5), checked pixel for pixel against the running game |
 | WW1 RES.004 | 15-18 | pictures 19-22, in order |
 | WW1 RES.004 | 23-26 | pictures 27-30, in order; also the four colour schemes of the in-game screens (e.g. picture 60), so probably one per race |
 | WW1 RES.004 | 90 | pictures 91-92 (ordering information) |
-| WW1 RES.004 | 93 | open |
+| WW1 RES.004 | 93 | open (not the main menu's, although picture 5 looks closest under it) |
 | WW2 RES.001 | 0, 1, 2 | 0 = the game world (also right for version-2 sprites); 1 like WW1's 1; 2 (the only 0x2002) looks like a scrambled order, maybe a remap table |
 | WW2 RES.001 | 888-891 | pictures with their own palette (kind 0x20, one frame) |
 | WW2 RES.004 | 16-31 | likewise, version 2 |
