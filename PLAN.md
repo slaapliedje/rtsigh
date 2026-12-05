@@ -37,10 +37,11 @@ same engine.
 ### 1. Formats (PC tools only)
 - [x] RES archive reader, `reslist`.
 - [x] D3GR raw frames (flags 0x8001) checked.
-- [ ] All D3GR variants of WW1 (0x0001, 0x1001, 0x0011) and WW2 (x002 family): transparency /
-      run-length, origin offsets, palette selection. `d3grdump` writes PNG sheets; compare with
-      retroGDX output and with in-game screenshots.
-- [ ] Palettes: which palette each sprite uses (terrain sets, races, interface).
+- [x] All D3GR variants of WW1 and WW2: none is compressed; flags give the kind (palette,
+      cursor, font, tile/unit set). `d3grdump` writes PNG sheets. Agrees with retroGDX
+      (which reads every frame as raw). Still to do: compare with in-game screenshots.
+- [ ] Palettes: which palette each sprite uses (terrain sets, races, interface). World palette
+      and the first RES.004 picture/palette pairs found; the rest open.
 - [ ] RES.000: strings and tables (unit names, costs, stats?). Map entry indices to meaning.
 - [ ] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
       buildings, triggers. Render a whole map to PNG.
