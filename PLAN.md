@@ -47,7 +47,7 @@ same engine.
 - [ ] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
       buildings, triggers. Render a whole map to PNG. Terrain and objects drawn (`maprender`,
       all WW1 maps); block 3 (squares, plants) decoded and checked in-game; the game's class/subtype -> sprite table
-      half built (15 unit types, buildings, roads measured on all four first missions); blocks 5-8, unit facing and plant-set choice open.
+      half built (15 unit types, buildings, roads measured on all four first missions); blocks 5-8 and plant-set choice open; unit facing is not in the map (the game picks it).
 - [ ] `.WSC` scenario scripts (INI text): sections, keys, victory conditions.
 - [ ] WW2: `WW.DAT`, `SCENARIO/`, `NETWORK/` maps, differences from WW1.
 - [ ] Campaign structure of both games: mission order per race, briefings, cutscene links.

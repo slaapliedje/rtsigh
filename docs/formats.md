@@ -181,8 +181,10 @@ running game on mission 1 of all four campaigns (every visible pixel of the spri
 Unit subtypes come in blocks of ten per race (Tha'Roon 12-21, Obblinox 22-31, Eaggra 32-41,
 Shama'Li 42-51) and each race has six sprite sets (40-45, 46-51, 52-57, 58-63). Within a race the
 same positions map the same way in every race measured so far: 0 -> 0, 1 -> 1, 3 -> 2, 4 and 5 ->
-3, 6 -> 4; positions 2, 7-9 not seen yet. The frame shown (facing, animation) is not the record's
-frame field, which is 0 for these units.
+3, 6 -> 4; positions 2, 7-9 not seen yet. The frame shown (facing, animation) is not stored in the
+map: for 23 measured units the object record's frame field is 0 and the block-5 record holds only
+the object slot and 90 at +16, whatever frame the game showed (1, 2, 4, 5, 6, 9, 13, 16, 17, 18). The
+game picks it at start.
 
 RES.001 layout around the units: entries 28-39 creatures, 40-63 the four races' units (six each),
 64-81 special units and heroes, 82-105 the same shapes as 40-63 in other colours; 112-135 are
