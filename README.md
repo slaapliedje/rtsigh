@@ -4,8 +4,8 @@ A real-time strategy engine for the Apollo Vampire V4 (68080, SAGA) that reads t
 DreamForge/SSI's War Wind (1996) and War Wind II: Human Onslaught (1997), and will also run a game
 of our own with original art, units and campaign.
 
-**To play the original games you need your own copy** (both are on GOG and Steam). This repository
-contains no game data and none may be added.
+**To play the original games you need your own copy** (both are on GOG and Steam; War Wind itself
+is currently free on both). This repository contains no game data and none may be added.
 
 ## Ground rules
 - Clean-room: formats worked out from the data files themselves and from public community notes
