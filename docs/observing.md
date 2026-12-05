@@ -78,3 +78,14 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
 - The map editor (Editor/MAPEDIT.EXE, started from its own folder) runs on the same server; it
   ignores a map named on its command line. It saves anywhere through its dialog (e.g. a Z:\ path
   into a scratch folder), which is how the subtype names in formats.md were found.
+
+## Single-player scenarios (WW1, with the wrapper)
+- Main menu centre figure (320,250) opens the multiplayer wizard: Next (288,302), Single Player
+  (175,217), Next, Finish (287,302); the scenario list is the drop-down at (166,47) (typing a
+  letter cycles through titles starting with it). Each slot's Player drop-down offers Closed,
+  Open, the player's name, and for computer slots Computer; Play at (424,136).
+- A scenario with no computer player (Confluence with slots 2-3 closed) goes straight back to the
+  main menu. Trench Warfare (TAG95, Seven vs. Computer) with slot 1 taken, the others closed and
+  the Computer slot set to Computer starts (Shama'Li, 3000 R) and doesn't crash with the wrapper.
+  `!golden boy` stacks (two uses: 13000). Its start area is attacked within a minute and the game
+  returned to the menu (the leader was probably killed), so it is no place to time builds.
