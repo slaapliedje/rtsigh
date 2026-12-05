@@ -43,8 +43,10 @@ same engine.
 - [ ] Palettes: which palette each sprite uses (terrain sets, races, interface). World palette
       and the first RES.004 picture/palette pairs found; the rest open.
 - [ ] RES.000: strings and tables (unit names, costs, stats?). Map entry indices to meaning.
+      Found: all text plus resource-reference lists; no stats.
 - [ ] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
-      buildings, triggers. Render a whole map to PNG.
+      buildings, triggers. Render a whole map to PNG. Terrain done (`maprender`, all WW1 maps);
+      blocks 3-8 (objects, the 192x192 grid) open.
 - [ ] `.WSC` scenario scripts (INI text): sections, keys, victory conditions.
 - [ ] WW2: `WW.DAT`, `SCENARIO/`, `NETWORK/` maps, differences from WW1.
 - [ ] Campaign structure of both games: mission order per race, briefings, cutscene links.

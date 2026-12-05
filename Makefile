@@ -3,7 +3,7 @@ CC     ?= cc
 CFLAGS ?= -O2 -g -Wall -Wextra -std=c99
 B = build
 
-TOOLS = $(B)/reslist $(B)/d3grdump
+TOOLS = $(B)/reslist $(B)/d3grdump $(B)/maprender
 
 all: $(TOOLS)
 
@@ -15,6 +15,9 @@ $(B)/reslist: tools/reslist.c src/res.c src/res.h | $(B)
 
 $(B)/d3grdump: tools/d3grdump.c tools/png.c src/d3gr.c src/res.c src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/d3grdump.c tools/png.c src/d3gr.c src/res.c -lz
+
+$(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c src/warmap.h src/d3gr.h src/res.h tools/png.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c -lz
 
 clean:
 	rm -rf $(B)

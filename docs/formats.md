@@ -75,5 +75,48 @@ and 31-89, and the WW2 interface.
 
 `d3grdump RES PALRES PALENTRY OUTDIR [ENTRY...]` writes PNG sheets (OUTDIR `-` = summary only).
 
-## Levels (.LVL)
-Start with `WARMAP`; tile grid, to be decoded.
+## RES.000 (text)
+Almost every entry is a NUL-terminated string: command names with the hotkey in angle brackets
+(`<W>ork land`), messages with printf fields (`%s is building a Garage`), unit and building names,
+briefings, mission objectives, place names, credits, tips. Help pages use byte 0x01 as line break,
+`[Topic^N]` for links and `[^pN]` for a picture. No unit statistics (costs, hit points) are in it.
+
+The last entries are reference lists, ended by the string `(EOS)`. Each item is a u32:
+0x80000000 | archive << 16 | entry. In WW1, entry 1643 lists RES.000 strings from 1406 on (the
+help pages) and 1644 lists RES.004 pictures from 31 on (probably what `[^pN]` indexes).
+WW1 has 1646 entries, WW2 2938, laid out the same way.
+
+## Levels (.LVL, and SCENARIO/LEVELS.DAT)
+`LEVELS.DAT` uses the RES layout (count, offsets) and holds the campaign maps: 75 slots in WW1,
+maps in 0-27 and some in the 50s and 70s; unused slots hold the 7-byte text `EMPTY` CR LF.
+NETWORK/*.LVL are the multiplayer maps; each `TAGnn.WSC` (INI text: [General] Title, Author,
+Description, Victory, MapPath; [Players] Name1-8, Type1-8, ...) points at one of them.
+
+A level: `WARMAP`, u32 version (1), then nine blocks, each u32 record size, u32 record count,
+then size x count bytes. In WW1 every map is 170998 bytes:
+
+| block | size x count | contents |
+|---|---|---|
+| 0 | 1 x 8 | base terrain sets used by this map (numbers into the 4-tile sets) |
+| 1 | 1 x 8 | transition sets used (numbers into the 64-tile sets) |
+| 2 | 2 x 9216 | 96 x 96 cells, rows top to bottom |
+| 3 | 2 x 36864 | 192 x 192 (two per cell each way); values like 0xf800, 0xe000, 0x0800: movement/height? open |
+| 4 | 32 x 2048 | open (objects placed on the map?) |
+| 5 | 40 x 255 | open |
+| 6 | 6 x 50 | open |
+| 7 | 27 x 100 | open |
+| 8 | 4 x 1 | open |
+
+Cell (u16): bits 15-12 = transition index into block 1 (15 = no transition), bits 11-6 = frame in
+that transition set, bits 5-0 = base tile b: set block0[b >> 2], frame b & 3 (the four frames are
+variants; maps alternate them in a checkerboard).
+
+Terrain sets in WW1 RES.001: entries 3-12 are the ten 4-tile base sets (five terrains, each in a
+dark and a light version: dirt, purple ground, ice, cratered dirt, swirled ground, water); entries
+13-24 the twelve 64-tile transition sets (shores, ridges, pit edges). Transition frames are cropped:
+x,y in the frame header place them inside the 48 x 48 cell, and colour 0 lets the base show
+through. The editor's own RES.005 has these sets plus extra ones (18 base, 21 transition) that no
+shipped WW1 map uses.
+
+`maprender MAP RES001 OUT.png [SHRINK]` draws the terrain of a map (MAP = file.LVL or
+LEVELS.DAT:N); all 146 WW1 maps render. Objects (block 4?) are not drawn yet.
