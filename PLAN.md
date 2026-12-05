@@ -1,0 +1,130 @@
+# RTSigh plan
+
+Goal: War Wind (1996) and War Wind II: Human Onslaught (1997) fully playable on the Vampire V4
+from the player's own data files, on an engine of our own; then a new game of our own on the
+same engine.
+
+## Ground rules
+- Clean-room. Formats come from the data files, community notes (retroGDX, MIT) and the games'
+  own documentation (manual, the dependency chart PDF, the scenario editor's files). Behaviour
+  comes from playing the originals under Wine and measuring. **WW.EXE, WARWIND2.EXE and
+  SCNEDIT.EXE are never disassembled or decompiled.**
+- No game data, text or art in the repository. Test output (PNG dumps, screenshots) stays out
+  of git.
+- The engine keeps its own formats. War Wind files go through an importer. Our own game later
+  uses the engine formats directly, so it doesn't have to fit War Wind's limits.
+- One code base: a PC build (SDL2, for development, tests and side-by-side comparison) and the
+  V4 build (68080, SAGA, Arne). Portable C, no endianness assumptions.
+- Ask before every push; nothing private (LAN IP, home paths, email) in commits.
+
+## Target: what the V4 gives us
+- **Screen**: War Wind is 640x480 in 256 colours. SAGA has an 8-bit chunky 640x480 mode with a
+  hardware palette, so sprites go to the screen as they are, with no colour conversion. Own
+  frame buffers, display pointer `$DFF1EC`, triple buffering (the OpenLara V4 recipe).
+- **Drawing**: a 2D game; the CPU blits tiles and sprites (the blitter is 100x slower than the
+  CPU on SAGA, and Maggie isn't needed). Hot loops in 68080 asm by the core engineer's rules
+  (dbra.l loops, short code, AMMX for 8-byte moves).
+- **Sound**: WAV effects and speech through Arne (16 hardware voices) or AHI; MIDI music through
+  a software synth or pre-rendered at install time (decide in milestone 7).
+- **Input**: mouse and keyboard through Intuition (IDCMP_RAWKEY, never AddKBInt).
+- **Memory**: the whole RES.001 sprite set is 11 MB (WW1) / 50 MB (WW2) unpacked; load on
+  demand per race and tileset, keep an LRU cache.
+- **CPU budget**: a 1996 Pentium 90 game. The 68080 has room to spare for logic; the risk is
+  fill rate at 640x480 (about 300 KB per frame): measure in milestone 3.
+
+## Milestones
+
+### 1. Formats (PC tools only)
+- [x] RES archive reader, `reslist`.
+- [x] D3GR raw frames (flags 0x8001) checked.
+- [ ] All D3GR variants of WW1 (0x0001, 0x1001, 0x0011) and WW2 (x002 family): transparency /
+      run-length, origin offsets, palette selection. `d3grdump` writes PNG sheets; compare with
+      retroGDX output and with in-game screenshots.
+- [ ] Palettes: which palette each sprite uses (terrain sets, races, interface).
+- [ ] RES.000: strings and tables (unit names, costs, stats?). Map entry indices to meaning.
+- [ ] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
+      buildings, triggers. Render a whole map to PNG.
+- [ ] `.WSC` scenario scripts (INI text): sections, keys, victory conditions.
+- [ ] WW2: `WW.DAT`, `SCENARIO/`, `NETWORK/` maps, differences from WW1.
+- [ ] Campaign structure of both games: mission order per race, briefings, cutscene links.
+- Output: `docs/formats.md` complete, a `wwdump` tool that exports everything to look at.
+
+### 2. Observation of the originals (behaviour reference)
+- [ ] Run both games under Wine with screenshots and a mouse/keyboard script, so the same
+      situation can be set up repeatedly.
+- [ ] Record: unit speeds, attack ranges, rates, damage, hit points, build and research
+      times, costs, resource gathering rates, sight radius, veterancy thresholds, spell costs.
+      Use the manual, the dependency chart PDF and the scenario editor's unit lists first;
+      measure only what they don't say.
+- [ ] Record AI behaviour per difficulty (what it builds, when it attacks), at the level a
+      player can see.
+- Output: `docs/rules.md`: the game rules in our own words, with numbers and how each was found.
+
+### 3. Engine core on the PC
+- [ ] Engine formats: tilesets, sprite sheets with frames per direction/action, unit and
+      building definitions (text files), maps, scenarios.
+- [ ] Importer: War Wind data to engine formats (run once, at install time, on the V4 too).
+- [ ] Map view: tile renderer, scrolling, fog of war, minimap.
+- [ ] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
+- [ ] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
+      network play), integer maths only.
+- [ ] Measure the renderer on the V4 at 640x480 early: scrolling a full map with 100 units.
+
+### 4. Units and the world
+- [ ] Unit state machine: idle, move, attack, gather, build, repair, die.
+- [ ] Pathfinding: tile A* with path smoothing and group movement; terrain costs; buildings
+      blocking.
+- [ ] Combat: ranges, damage, armour, projectiles, splash.
+- [ ] Resources and economy as War Wind does it (gathering, storage, upkeep).
+- [ ] Buildings: construction, production queues, research, the dependency tree.
+- [ ] Veterancy and unit skills, spells/special abilities per race.
+
+### 5. Interface
+- [ ] War Wind's interface layout from its own art (RES.004): panels, buttons, portraits,
+      cursors, menus, briefing screens.
+- [ ] Selection (click, drag box, groups), orders (right-click context, hotkeys).
+- [ ] Load/save (engine format), options.
+
+### 6. Scenarios, AI and campaigns
+- [ ] Scenario loader: start conditions, triggers, victory/defeat, messages.
+- [ ] Computer player: build orders, scouting, attack waves, defence, per difficulty level.
+- [ ] WW1 campaigns (all four races) playable start to finish.
+- [ ] WW2 differences (new races, units, rules), WW2 campaigns playable.
+- [ ] Skirmish on the `NETWORK/` maps against the computer.
+
+### 7. Sound, music, video
+- [ ] Sound effects and speech (WAV): positional volume/pan, voice priorities, on Arne.
+- [ ] Music: decide between a small MIDI synth on the 68080 and rendering the MIDI files to
+      samples at install time.
+- [ ] Cutscenes: WW1 Cinepak AVI (320x240, 15 fps; the V4 has decoders), WW2 Smacker. Optional
+      until the campaigns work.
+
+### 8. The V4 build
+- [ ] SAGA 8-bit 640x480 screen, own buffers + `$DFF1EC` flip, palette writes on mode change.
+- [ ] 68080 blitters for tiles and sprites (raw, transparent, team-coloured), AMMX where it pays.
+- [ ] Arne/AHI sound back end; Intuition input; ENV:/tooltype options.
+- [ ] Test rig: off-screen runs over rsh with scripted input, frame dumps compared against the
+      PC build (the OpenLara `cmp.sh` method). One program on the V4 at a time (RAM:v4-busy).
+- [ ] Performance: 30 fps minimum with a full army on screen; memory under the V4's 512 MB with
+      room to spare.
+- [ ] Installer: copies War Wind data from the player's CD/GOG folder and runs the importer.
+
+### 9. Release
+- [ ] Public repository, with the user's OK; README says the games must be owned.
+- [ ] Aminet / Apollo forum release with the user's OK.
+
+### 10. Our own game (after the engine plays both War Winds)
+- World, races, story and campaign: the user's design. Original names, art, units, sound.
+- Art pipeline: engine sprite format from PNG sheets; tools to build tilesets and units.
+- Uses the engine formats directly; can go past War Wind's limits (more colours, bigger maps,
+  more factions) where the V4 has room.
+
+## Order of work and checkpoints
+1 → 3 (map view on the PC) → 8 early (map view on the V4, measure) → 4 → 5 → 6 (WW1 first) → 7 →
+WW2 → 9. Checkpoints to show the user: a rendered WW1 map (end of 1), units walking on the V4
+(early 8), a full WW1 mission won (6), first campaign complete, WW2 campaign complete.
+
+## Open questions
+- Network play (IPX originally): worth it on the V4 (TCP over V4Net)? After milestone 6.
+- How much of WW2's engine differs from WW1's (resolution, colour depth, rules)?
+- Where WW1 keeps its campaign missions (RES.000 or elsewhere).
