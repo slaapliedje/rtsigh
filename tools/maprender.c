@@ -1,9 +1,13 @@
-/* maprender MAP RES001 OUT.png [SHRINK]
- * Renders the terrain of a War Wind level to PNG (96 x 96 cells of 48 x 48 pixels).
+/* maprender MAP RES001 OUT.png [SHRINK [EDITORRES005]]
+ * Renders a War Wind level to PNG (96 x 96 cells of 48 x 48 pixels): terrain, and with the map
+ * editor's RES.005 also the placed objects.
  * MAP is a .LVL file, or DATFILE:N for map N of a level archive such as SCENARIO/LEVELS.DAT.
  * RES001 is the game's sprite archive: palette 0 and the terrain sets come from it. The base
  * sets are the first run of 4-frame 48x48 sets, the transition sets the 64-frame run after it.
- * SHRINK (1, 2, 4...) averages SHRINK x SHRINK pixels into one. */
+ * SHRINK (1, 2, 4...) averages SHRINK x SHRINK pixels into one.
+ * Objects: buildings and units use the sprite their record names (archive 1 = RES001, archive 5 =
+ * the editor's RES.005); vehicles, bridges and features use the editor's sprite for their class,
+ * because their game-archive references point at unrelated entries (see docs/formats.md). */
 #include "../src/res.h"
 #include "../src/d3gr.h"
 #include "../src/warmap.h"
@@ -49,6 +53,69 @@ static void blit(uint8_t *img, unsigned stride, const D3grFrame *f, int opaque)
 		}
 }
 
+#define ANCHOR_X 148                       /* frame x,y of a sprite standing at its map position */
+#define ANCHOR_Y 88
+
+/* Draw frame f with its offsets at map pixel (px, py), clipped, colour 0 transparent. */
+static void blitAt(uint8_t *img, int W, int H, const D3grFrame *f, int px, int py)
+{
+	int x, y, X0 = px + f->x - ANCHOR_X, Y0 = py + f->y - ANCHOR_Y;
+	if (!f->pixels) return;
+	for (y = 0; y < f->h; y++) {
+		if (Y0 + y < 0 || Y0 + y >= H) continue;
+		for (x = 0; x < f->w; x++) {
+			uint8_t c = f->pixels[y * f->w + x];
+			if (c && X0 + x >= 0 && X0 + x < W) img[(Y0 + y) * W + X0 + x] = c;
+		}
+	}
+}
+
+static int drawEntry(uint8_t *img, int W, int H, const Res *r, unsigned entry, unsigned frame, int px, int py)
+{
+	uint32_t sz; const uint8_t *e = resEntry(r, entry, &sz); D3gr g;
+	if (!e || sz < 4 || memcmp(e, "D3GR", 4) || d3grParse(&g, e, sz) || !g.count) return 0;
+	blitAt(img, W, H, &g.frame[frame < g.count ? frame : 0], px, py);
+	d3grFree(&g);
+	return 1;
+}
+
+typedef struct { WarmapObject o; unsigned slot; } Obj;
+static int byDepth(const void *a, const void *b)
+{
+	const WarmapObject *p = &((const Obj *)a)->o, *q = &((const Obj *)b)->o;
+	if (p->y != q->y) return p->y - q->y;
+	return p->x - q->x;
+}
+
+/* Returns the number of objects that could not be drawn. */
+static int drawObjects(uint8_t *img, int W, int H, const Warmap *m, const Res *game, const Res *editor)
+{
+	Obj *list = malloc(m->block[WARMAP_OBJECTS].count * sizeof *list);
+	unsigned n = 0, i; int skipped = 0;
+	for (i = 0; i < m->block[WARMAP_OBJECTS].count; i++)
+		if (warmapObject(m, i, &list[n].o)) list[n++].slot = i;
+	qsort(list, n, sizeof *list, byDepth);
+	for (i = 0; i < n; i++) {
+		const WarmapObject *o = &list[i].o;
+		int px = o->x * 24, py = o->y * 24, ok = 0;
+		switch (o->cls) {
+		case 0:                                                 /* resources? (sub 3 = game entry 170) */
+			if (o->archive == 1 && o->entry) ok = drawEntry(img, W, H, game, o->entry, o->frame, px, py);
+			break;
+		case 1: case 2:
+			if (o->cls == 2 && o->type == 254) { ok = 1; break; }   /* start position marker */
+			ok = drawEntry(img, W, H, o->archive == 5 ? editor : game, o->entry, o->frame, px, py); break;
+		case 3: ok = drawEntry(img, W, H, editor, 167 + o->type, o->frame, px, py); break;
+		case 4: ok = drawEntry(img, W, H, editor, 214, o->frame, px, py); break;
+		case 5: ok = drawEntry(img, W, H, editor, 208 + o->type, o->frame, px, py); break;
+		case 6: ok = drawEntry(img, W, H, editor, 207, o->frame, px, py); break;
+		}
+		skipped += !ok;
+	}
+	free(list);
+	return skipped;
+}
+
 static uint8_t *loadMap(const char *spec, uint32_t *size, Res *dat)
 {
 	const char *colon = strrchr(spec, ':');
@@ -70,11 +137,12 @@ static uint8_t *loadMap(const char *spec, uint32_t *size, Res *dat)
 
 int main(int argc, char **argv)
 {
-	Res r, dat; D3gr pg; Warmap m; uint32_t psize, msize; const uint8_t *pe, *md, *pal;
+	Res r, dat, ed; D3gr pg; Warmap m; uint32_t psize, msize; const uint8_t *pe, *md, *pal;
 	unsigned W = WARMAP_W * CELL, H = WARMAP_H * CELL, shrink = argc > 4 ? (unsigned)atoi(argv[4]) : 1;
 	uint8_t *idx, *rgba; int x, y, err, missing = 0;
-	if (argc < 4 || !shrink || W % shrink) { fprintf(stderr, "usage: maprender MAP RES001 OUT.png [SHRINK]\n"); return 1; }
+	if (argc < 4 || !shrink || W % shrink) { fprintf(stderr, "usage: maprender MAP RES001 OUT.png [SHRINK [EDITORRES005]]\n"); return 1; }
 	memset(&dat, 0, sizeof dat);
+	if (argc > 5 && resOpen(&ed, argv[5])) { fprintf(stderr, "cannot open %s\n", argv[5]); return 1; }
 	if (resOpen(&r, argv[2])) { fprintf(stderr, "cannot open %s\n", argv[2]); return 1; }
 	pe = resEntry(&r, 0, &psize);
 	if (!pe || d3grParse(&pg, pe, psize) || !pg.palette) { fprintf(stderr, "entry 0 is not a palette\n"); return 1; }
@@ -95,6 +163,10 @@ int main(int argc, char **argv)
 				if (es < (unsigned)nEdge) blit(cell, W, &edgeSet[es].frame[WARMAP_EDGEFRAME(v)], 0); else missing++;
 			}
 		}
+	if (argc > 5) {
+		int skipped = drawObjects(idx, (int)W, (int)H, &m, &r, &ed);
+		if (skipped) fprintf(stderr, "%d objects not drawn\n", skipped);
+	}
 	if (missing) fprintf(stderr, "%d cells use a tile set this archive lacks\n", missing);
 	W /= shrink; H /= shrink;
 	rgba = malloc((size_t)W * H * 4);

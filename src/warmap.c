@@ -23,3 +23,19 @@ int warmapParse(Warmap *m, const uint8_t *d, uint32_t size)
 	m->tiles   = m->block[2].data;
 	return 0;
 }
+
+int warmapObject(const Warmap *m, unsigned i, WarmapObject *o)
+{
+	const WarmapBlock *b = &m->block[WARMAP_OBJECTS];
+	const uint8_t *r;
+	unsigned k;
+	if (b->size < 25 || i >= b->count) return 0;
+	r = b->data + i * b->size;
+	for (k = 0; k < b->size && !r[k]; k++) ;
+	if (k == b->size) return 0;
+	o->type = r[0]; o->cls = r[1]; o->serial = le16(r + 2);
+	o->x = le16(r + 4); o->y = le16(r + 6); o->frame = le16(r + 8);
+	o->entry = le16(r + 10); o->archive = le16(r + 12) & 0x7fff;
+	o->player = r[24];
+	return 1;
+}

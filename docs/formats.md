@@ -101,11 +101,11 @@ then size x count bytes. In WW1 every map is 170998 bytes:
 | 1 | 1 x 8 | transition sets used (numbers into the 64-tile sets) |
 | 2 | 2 x 9216 | 96 x 96 cells, rows top to bottom |
 | 3 | 2 x 36864 | 192 x 192 (two per cell each way); values like 0xf800, 0xe000, 0x0800: movement/height? open |
-| 4 | 32 x 2048 | open (objects placed on the map?) |
-| 5 | 40 x 255 | open |
-| 6 | 6 x 50 | open |
+| 4 | 32 x 2048 | placed objects (below) |
+| 5 | 40 x 255 | per-unit extra data: +0 object slot of the unit, +16 a value (90 in LEVEL50: hit points?) |
+| 6 | 6 x 50 | per-building extra data: u16 object slot, u16 value (150, 50: hit points or stock?) |
 | 7 | 27 x 100 | open |
-| 8 | 4 x 1 | open |
+| 8 | 4 x 1 | open (200, 200 in LEVEL50) |
 
 Cell (u16): bits 15-12 = transition index into block 1 (15 = no transition), bits 11-6 = frame in
 that transition set, bits 5-0 = base tile b: set block0[b >> 2], frame b & 3 (the four frames are
@@ -118,5 +118,44 @@ x,y in the frame header place them inside the 48 x 48 cell, and colour 0 lets th
 through. The editor's own RES.005 has these sets plus extra ones (18 base, 21 transition) that no
 shipped WW1 map uses.
 
-`maprender MAP RES001 OUT.png [SHRINK]` draws the terrain of a map (MAP = file.LVL or
-LEVELS.DAT:N); all 146 WW1 maps render. Objects (block 4?) are not drawn yet.
+The record counts match the editor's limits ("out of unit / structure / vehicle space"): 255 units,
+50 structures, 100 records in block 7 (vehicles?).
+
+### Objects (block 4)
+32-byte records, all zero = free slot:
+
+| off | size | field |
+|---|---|---|
+| 0 | 1 | subtype within the class (unit type, building type, feature kind) |
+| 1 | 1 | class (table below) |
+| 2 | 2 | serial number within the class |
+| 4 | 2 | x, in half cells (24 pixels) |
+| 6 | 2 | y |
+| 8 | 2 | frame (piece shape for walls, roads and bridges; variant for features) |
+| 10 | 4 | sprite reference: 0x80000000 \| archive << 16 \| entry, as in RES.000 |
+| 24 | 1 | player (0 = none); 90-97 on start markers |
+| others | | 0 so far |
+
+A sprite is drawn with its top-left at (x*24 + frame.x - 148, y*24 + frame.y - 88): the frame
+offsets are relative to an anchor at (148, 88). Checked with bridges spanning rivers bank to bank.
+
+The sprite reference names the editor's picture, not necessarily the game's. Most WW1 maps refer
+to archive 5, the map editor's own RES.005; the others to archive 1, with entry numbers that fit
+the game's RES.001 for buildings and units but point at cursors and markers for other classes (an
+older RES.001 numbering, it seems). The game must pick sprites by class and subtype; that table is
+still to be built. The editor's sprite for each class:
+
+| class | meaning (by its pictures) | editor RES.005 sprite | game RES.001 match (same frames) |
+|---|---|---|---|
+| 0 | sub 3: small ground plants (sub 0, 1: no sprite, markers?) | (game ref 170) | 170 |
+| 1 | buildings, subtype = building type | 172 + type | 153 + type (refs) |
+| 2 | units and creatures, subtype = unit type; 254 = start position | thumbnails 90-160; 216 | 73... (refs) |
+| 3 | vehicles | 167 + type | frames of 172 |
+| 4 | bridge pieces: frames 0-2 vertical start/middle/end, 3-5 horizontal | 214 | 175 |
+| 5 | walls and roads, frame = piece shape (subtypes 0-5) | 208 + type | 59, 183, 182, 264, 265, 170 |
+| 6 | small features, frame = kind | 207 | 226 |
+| 8 | ? (two campaign maps) | 165, 166 | 106, 107 |
+
+`maprender MAP RES001 OUT.png [SHRINK [EDITORRES005]]` draws a map (MAP = file.LVL or
+LEVELS.DAT:N): terrain, and with the editor's RES.005 the objects too, using the editor's sprites
+for classes 3-6. All 146 WW1 maps render.

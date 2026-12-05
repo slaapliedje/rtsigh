@@ -25,6 +25,20 @@ typedef struct {
 #define WARMAP_BASE(v)  ((v) & 63)           /* baseSet[b >> 2], frame b & 3 */
 #define WARMAP_NOEDGE 15
 
+/* Block 4: placed objects, 32-byte records (2048 slots, all-zero = free). */
+typedef struct {
+	uint8_t  type;                 /* +0 subtype within the class */
+	uint8_t  cls;                  /* +1 class: 1 building, 2 unit, 3 vehicle, 4 bridge, 5/6 features */
+	uint16_t serial;               /* +2 */
+	uint16_t x, y;                 /* +4, +6 in half cells (24 pixels) */
+	uint16_t frame;                /* +8 */
+	uint16_t entry, archive;       /* +10 sprite entry, +12 0x8000 | archive number (1 game, 5 editor) */
+	uint8_t  player;               /* +24 */
+} WarmapObject;
+
+#define WARMAP_OBJECTS 4
+int  warmapObject(const Warmap *m, unsigned i, WarmapObject *o);   /* 1 if slot i is used */
+
 int warmapParse(Warmap *m, const uint8_t *data, uint32_t size);   /* 0 on success */
 static inline uint16_t warmapCell(const Warmap *m, int x, int y)
 {
