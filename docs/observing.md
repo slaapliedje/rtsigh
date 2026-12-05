@@ -89,3 +89,22 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   the Computer slot set to Computer starts (Shama'Li, 3000 R) and doesn't crash with the wrapper.
   `!golden boy` stacks (two uses: 13000). Its start area is attacked within a minute and the game
   returned to the menu (the leader was probably killed), so it is no place to time builds.
+
+## Test scenario in a copy of the game (WW1)
+- `cp -a "data-gog/War Wind/." out/wwcopy/` (git-ignored), then `tools/ww1testmap.py out/wwcopy`
+  writes "AAA Rules Test" (LEVEL99/TAG99) into the copy: player 1's four Shama'Li units, one
+  distant computer unit, 30000 resources. Start it with `WW_DIR=out/wwcopy tools/wwshot.sh start`,
+  then the wizard: the title is the fourth press of A in the scenario list; slot 1 = the player,
+  slots 2-7 Closed, Computer = Computer. The game warns "Player 8 was not given a leader"; No plays
+  on. Pressing Escape in the wizard cancels it.
+- Commands: right click a selected unit opens its bar to its right (Move, Attack, Build, Harvest,
+  Repair for an Initiate); its icons need a slow click (button held about 0.3 s). Build opens a
+  second row (Sanctuary, Hostel, Shelter, Temple, Offensive Wall, Rock Road, ...). The placement
+  outline is green (0,152,0) where allowed and red (248,0,0) where not; a quick click places.
+  S stops the selected unit.
+- Measured at the default game speed: a rock road costs 50 per square (the worker kept laying it
+  in a line, 10 squares = 500, until stopped). The Sanctuary cost 2750 (29500 -> 26750), as the
+  hint says. Its build, one Initiate: the worker reached the site 18-22 s after the click; the
+  building showed its middle stage at 35-40 s and was finished at 118-122 s, so about 100 s of
+  work. Most of the open ground near the start refused the Sanctuary (one spot of 42 tried was
+  allowed): the placement rule is not known yet.

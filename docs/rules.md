@@ -66,6 +66,9 @@ Resources (R). Each race pays its own prices:
 | Treatment (healing), per point | 2 | 4 | 3 | 5 |
 | Raise influence by 1000 [help] | 1000 | 1000 | 1000 | 1000 |
 
+Checked in the game: Shama'Li rock road 50 per square and Sanctuary 2750, as printed [seen]. One
+Shama'Li Initiate builds a Sanctuary in about 100 s at the default game speed [seen].
+
 The hire price of a unit at an inn is shown when it is hired ("Hire NAME (nR)"); training and
 research prices are not printed in the hints: open, to be read off the resource counter in-game.
 
