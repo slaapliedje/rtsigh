@@ -131,3 +131,12 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   borders (about 400 pixels in a 30-pixel band).
 - Clicking the minimap with the left button sends the selected units there; the right button
   moves the view. Arrow keys scroll ever faster the longer they are held.
+- Repair on a building with a unit in it: click the building away from the unit, or the click
+  goes to the unit and is ignored.
+- Buildings have no command bar. Training and research are on the bar of a worker standing inside
+  the building (send it there with a left click on the building). Near the right of the view the
+  bar opens to the left, so the extra icons are its leftmost ones.
+- Messages such as "You need to build a Shelter" are printed at the top left of the view for a
+  few seconds, not in the hint line.
+- Repair, build and research costs can be followed by cropping the counter (100x30+530+105) every
+  few seconds and laying the crops out in a montage.

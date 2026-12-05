@@ -88,8 +88,30 @@ More measured in the test scenario [seen]:
 - A second worker does not join a building by being sent to it: it has to use Repair on the
   unfinished building. Repairing it is charged at the repair price (Shama'Li 2 per point) and
   speeds the build up: a Shelter started at 4 s, helped by a second Initiate from about 58 s (66
-  resources = 33 points of repair), was finished by 71 s instead of about 97 s. The rate of
-  repair against building is not measured cleanly yet.
+  resources = 33 points of repair), was finished by 71 s instead of about 97 s.
+- One Initiate repairs at 3.1-3.2 points a second (6.2-6.4 resources a second at 2 per point),
+  logged from the counter every 2-5 s on two buildings. Helping from the start:
+  - Shelter: work began at 2 s, the helper from about 14 s; repair stopped at about 44 s after
+    94 points (188 resources), and both workers were free. So about 42 s instead of 92-95 s.
+  - Sanctuary: work began at 7 s, the helper (late, by mistake) from about 104 s; repair
+    stopped at about 146 s after 129 points (258), building finished. About 139 s instead of
+    180-195 s.
+  - If a builder adds a fixed number of points a second, these give about 1.8 points a second
+    on the Shelter but about 2.8 on the Sanctuary, so either build rates differ by building or
+    the model is wrong. Hit points per building are needed to settle it.
+- Hostel 1500 and Temple 2250, both as printed. One Initiate builds the Hostel in 179-184 s and
+  the Temple in 141-145 s (from the charge to the full command bar).
+- Hiring: "Hire Initiate (900R)"; the 900 is taken at the click and the unit walks out at once.
+  One Shelter houses five units: with four starting units and one hire, the next hire is refused
+  with "You need to build a Shelter" (printed at the top left of the view) and nothing is taken.
+- Training: a worker inside the Temple gets "advance (U)nit training"; its one choice, "train
+  (M)age", takes 100 at the click, and the unit is a Shaman within 3 s. It walks out by itself
+  (seen outside 15 s later). The Shaman's bar: spells, Attack, Move; spells Healing and Seer.
+- Research: a worker inside the Temple also gets "(H)conduct research". The click starts it at
+  once (no list) and takes 1000 resources; the worker shows only Stop for 49-54 s. Afterwards
+  the research icon is gone for good at that Temple. What it gave is not yet known (the Shamans
+  had Healing and Seer after it; not checked before it). The bar under the leader portrait did
+  not change, so it is not the influence bar, or research costs no influence here.
 - Shama'Li buildings are drawn without their roof while a unit is inside, and with it (the
   domed picture) once empty: the picture says nothing about completion.
 - The Cavalier walks at 73-75 px/s, the same as the Shadow Dancer (level 6), though its help bar
