@@ -107,15 +107,30 @@ More measured in the test scenario [seen]:
 - Training: a worker inside the Temple gets "advance (U)nit training"; its one choice, "train
   (M)age", takes 100 at the click, and the unit is a Shaman within 3 s. It walks out by itself
   (seen outside 15 s later). The Shaman's bar: spells, Attack, Move; spells Healing and Seer.
+- A second Sanctuary with the helper from about 48 s: 211 points of repair (422 resources) at
+  3.1 points a second, finished about 113 s after work began. With the earlier Sanctuary (139 s,
+  129 points) and a fixed rate per builder, that gives about 3.6 points a second per builder and
+  about 600 points for a Sanctuary (alone: about 170 s, against 180-195 s measured). The Shelter
+  does not fit the same rate (see above).
+- A second Temple took 140-145 s for one Initiate, the same as the first.
+- Harvesting ("(W)ork Land" on the worker's bar): an Initiate sent to blue rock crystals about
+  420 px (17-18 squares) from the Sanctuary delivered every 30-34 s (seven trips: 300, 300, 200,
+  200, 300, 500, 300; average 300). After the first crystal it moved on to another by itself.
+  An Initiate sent to Work Land on a patch of swirly dark ground stayed there and delivered
+  nothing in 3 minutes.
+- A freshly trained Shaman already has Healing and Seer, before any research; so the Temple's
+  research gives something else (its hint: "Rsrch spells, Defender").
 - Research: a worker inside the Temple also gets "(H)conduct research". The click starts it at
   once (no list) and takes 1000 resources; the worker shows only Stop for 49-54 s. Afterwards
-  the research icon is gone for good at that Temple. What it gave is not yet known (the Shamans
-  had Healing and Seer after it; not checked before it). The bar under the leader portrait did
+  the research icon is gone for good at that Temple. What it gave is not yet known. The bar under the leader portrait did
   not change, so it is not the influence bar, or research costs no influence here.
 - Shama'Li buildings are drawn without their roof while a unit is inside, and with it (the
   domed picture) once empty: the picture says nothing about completion.
 - The Cavalier walks at 73-75 px/s, the same as the Shadow Dancer (level 6), though its help bar
   says 7: so either bar 7 is capped at the level-6 speed or the bar is not the speed level.
+
+All times here were taken at the default game speed: the Game Speed slider in the options sits
+a little past the middle (about 58 % along its track).
 
 The hire price of a unit at an inn is shown when it is hired ("Hire NAME (nR)"); training and
 research prices are not printed in the hints: open, to be read off the resource counter in-game.

@@ -140,3 +140,12 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   few seconds, not in the hint line.
 - Repair, build and research costs can be followed by cropping the counter (100x30+530+105) every
   few seconds and laying the crops out in a montage.
+- Escape in a mission opens the game menu (save, load, game options, restart, main menu, quit).
+  "Save current game" opens a Windows file dialog in the game folder's Saves directory (files
+  .NSV for these scenarios). out/wwcopy/Saves/town1.nsv is the test scenario with a Sanctuary,
+  a Temple, a Shaman and two Initiates, 30478 resources: load it instead of building again.
+- Game options: Game Speed (default a little past the middle), opponent difficulty, scroll
+  speed, and "Show Health Bars", which adds a bar a few pixels wide over each unit: too small
+  to read hit points from.
+- Repair and harvest targets: the cursor shows four blue corner marks over a valid target.
+  Check for them before clicking; a click without them is ignored.
