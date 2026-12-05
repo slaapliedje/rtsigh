@@ -41,7 +41,7 @@ int warmap2NextObject(const Warmap2 *m, uint32_t *pos, Warmap2Object *o)
 		*pos += 8 + sz;
 		if (sz != WARMAP2_OBJSIZE) continue;
 		o->slot = le32(e);
-		o->type = le16(r + 4); o->cls = le16(r + 8); o->frame = le16(r + 12);
+		o->type = le16(r + 4); o->cls = le16(r + 8); o->frame = le16(r + 12); o->owner = r[78];
 		o->x = le16(r + 82); o->y = le16(r + 84);
 		o->entry = le16(r + 86); o->archive = le16(r + 88) & 0x7fff;
 		o->hp = le16(r + 206); o->rec = r;

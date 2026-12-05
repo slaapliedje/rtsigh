@@ -30,8 +30,9 @@ typedef struct {
 typedef struct {
 	unsigned slot;                 /* the entry's u32 slot number */
 	unsigned type;                 /* +4 subtype */
-	unsigned cls;                  /* +8 1 unit, 2 vehicle, 3 building, 4, 6 tree, 7 marker */
+	unsigned cls;                  /* +8 1 unit, 2 vehicle, 3 building, 4, 6 ground feature, 7 marker */
 	unsigned frame;                /* +12 */
+	unsigned owner;                /* +78 byte: player 1-8, 11 neutral (villages, creatures), 0 none */
 	unsigned x, y;                 /* +82, +84 in squares (24 pixels) */
 	unsigned entry, archive;       /* +86 sprite entry, +88 0x8000 | archive number */
 	unsigned hp;                   /* +206 */

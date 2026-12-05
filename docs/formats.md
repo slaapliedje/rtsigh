@@ -292,11 +292,12 @@ Object record (644 bytes; u16 unless noted; most of the rest is game state, most
 | +4 | subtype |
 | +8 | class: 1 unit, 2 vehicle, 3 building, 4 (one sprite, RES.001 885), 6 ground feature (walls, pipes, dirt), 7 marker (RES.001 846, frame = subtype; the game draws nothing) |
 | +12 | frame |
+| +78 | byte, owner: player 1-8, 11 neutral (villages, creatures), 0 none (plants, walls; also 46 units on Badlands, not identified). On Badlands each of the three players has its buildings and exactly one unit (probably its leader) |
 | +82, +84 | x, y in squares (24 pixels) |
 | +86 | sprite entry |
 | +88 | 0x8000 + archive number: 1 = RES.001, 8 = RES.008 |
 | +206 | hit points (units 25-200, buildings 250-1000, walls 30-75) |
-| +238, +258, +314 | set on units and vehicles only; perhaps player, stance, facing (not checked) |
+| +238, +250, +254, +258, +314 | set on units and vehicles only; not player (checked), perhaps stance, facing, AI group |
 
 Unlike WW1, every object names the sprite the game draws: checked in-game on Badlands, where the
 buildings, the vehicle, the pipes, the dirt and the plants all match pixel for pixel outside the
@@ -332,8 +333,9 @@ no map in LEVELS.DAT: open. 1250-1260 are the tutorials' texts (slots 48-57). Th
 pages (RES.000 from 1405) carry each unit's life, speed, attack and damage figures.
 
 The campaign maps carry no title, description or player settings (all zero), like WW1's.
-The player that owns each object is not yet found: no small field of the unit record groups
-units by place, and buildings have none set. It may be in the data after the object list.
+The owner of each object is byte +78 of its record (found from the three player bases on Badlands).
+After the object list comes a (1024, 276480) header and a block that looks like a dump of game
+state, with pointer-like values in it; not decoded.
 
 `map2render MAP RES001 RES008 OUT.png [SHRINK]` draws any of the 89 maps: terrain, square
 features and objects (env WW2_CLASS=n draws one class, WW2_ANCHOR="x,y" moves the anchor, for
