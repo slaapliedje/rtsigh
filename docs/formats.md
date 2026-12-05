@@ -253,3 +253,30 @@ Players numbered 90-97 on some maps own units of player 1's race; meaning open.
 
 Where a campaign mission's setup lives (opponents' AI, starting resources, victory rule) is still
 open: no WSC file exists for them.
+
+## War Wind II levels
+Also `WARMAP`, u32 version 1, but laid out differently (the version does not tell the games
+apart; `warmap2Is` checks for the cell block at 0x203). NETWORK/*.LVL (31 maps) and
+SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutorials, entries
+48-57 titled "Tutorial 1"-"Tutorial 10") all have it.
+
+| offset | contents |
+|---|---|
+| 0x00a | title, 64 bytes NUL-padded (empty on campaign maps) |
+| 0x04a | description, 256 bytes |
+| 0x14a | u32 game type: 0 Build Your Forces, 1 Battle Royal, 2 Team Up, 3 Computer Opponent, 4 Rabbit (the game's "Show Me" list; matches the descriptions) |
+| 0x14e | u32 victory condition (values 0-2 seen) |
+| 0x152 | three blocks of 8 bytes, one per player slot (header 1, 8): probably alliances, races, slot types (Melee Mountain: 0s; 0 1 2 3; 3 3 3 3) |
+| 0x182 | four arrays of 8 x u32 without headers: unknown (30 / 1000), starting resources?, starting influence?, unknown (20) |
+| 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
+| 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
+| then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3; not decoded) |
+| then | the object tables: up to 644 objects, apparently stored one field per array, each array with a (size, 644) header; several empty (0, 0) blocks between. Not decoded |
+
+Cell (8 bytes): u16 frame, u16 set 0-2 (RES.008 entry 3 x climate + set), u16 0, u16 15. Over all
+31 network maps the largest frame per set is 38, 35, 30, inside sets of 39, 36 and 32 frames.
+The 96 x 96 tiles carry their own transitions (no overlay like WW1's).
+WW2's palette 0 is RES.001 entry 0. The GOG copy of War Wind II runs in the same Wine prefix as
+War Wind (GOG's ddraw wrapper, its intro is Smacker at 640x480).
+
+`map2render MAP RES001 RES008 OUT.png [SHRINK]` draws the terrain of any of the 89 maps.

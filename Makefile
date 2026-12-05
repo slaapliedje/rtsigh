@@ -3,7 +3,7 @@ CC     ?= cc
 CFLAGS ?= -O2 -g -Wall -Wextra -std=c99
 B = build
 
-TOOLS = $(B)/reslist $(B)/d3grdump $(B)/maprender
+TOOLS = $(B)/reslist $(B)/d3grdump $(B)/maprender $(B)/map2render
 
 all: $(TOOLS)
 
@@ -23,3 +23,6 @@ clean:
 	rm -rf $(B)
 
 .PHONY: all clean
+
+$(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz
