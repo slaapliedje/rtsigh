@@ -1,0 +1,266 @@
+# War Wind II rules
+
+What the game's own help says, gathered for the engine (milestone 2). Source for everything here
+unless marked otherwise: the in-game help, WW2 `RES.000` strings 1405-1705 (unit and structure
+pages from 1429). Numbers are copied as facts; the wording is ours. **[seen]** marks what was
+checked in the running game; nothing here is yet.
+
+## Combat
+- **Hit chance:** base 65%. Modifiers add up: +10% against vehicles, +10% against flyers, +15% at
+  close range, +30% against buildings; -10% against humanoids, -10% against a moving target, -10%
+  against stealth 2 or more, -15% for attackers marked inaccurate, -30% against a unit retreating
+  under the Travel Song, -30% when hungry or out of fuel; War Song +10%; Bionic Senses +30%.
+- **Always hit:** laser, freeze and flame attacks, but they can't target flyers. Blast attacks
+  damage everything in their area without a hit roll.
+- **Armour** subtracts from each hit's damage (6 damage on armour 2 = 4). It doesn't change the
+  hit chance.
+- **Attack types:**
+  - hand-to-hand: range 1, can't hit flyers;
+  - ballistic: one target, can't fire over walls;
+  - shotgun/strafe: like ballistic, plus half damage to the squares left and right of the target;
+  - missile blast: direct fire, can't cross walls or buildings; a miss lands on a random nearby
+    square; full damage on the hit square, half on the adjacent ones;
+  - lob blast: fires over walls at a square, usually at one fixed range; full/half like missiles;
+  - freeze ray: damages and holds the target for the length of its reaction time;
+  - flame: full damage to everything in its cone, worse up close;
+  - bombs: planted by units with Bomb Planting (others set them off at once); lob units throw them.
+- Damage written `NxA-B` is N shots of A-B each; `close/ranged` gives two damage ranges.
+- **Reaction time** delays the start of an order (and only the first move of an attack); **rate of
+  fire** sets the time between attacks: four levels, very slow to rapid.
+- **Stances:** aggressive (chases, helps friends), defensive (fires but doesn't chase or help),
+  evasive (flees, fights only when cornered), reactive (fights back and chases, doesn't help).
+
+## Movement
+Base speed levels: crawl, slow, medium/slow, medium, medium/fast, fast. Each unit has a movement
+package that changes its speed by terrain:
+
+| package | road | open | bush | forest |
+|---|---|---|---|---|
+| Roadster | +3 | -1 | -2 | can't enter |
+| Normal | +1 | 0 | -1 | -2 |
+| Off-Road | -3 | -2 | 0 | +1 |
+
+Flyers ignore terrain; hovercraft and boats treat water as open ground; burrowing and jumping units
+are unaffected while underground or in the air.
+
+## Economy
+- **Three goods:** Resources (harvested from trees, returned to a town centre or store), Butanium
+  (Workbots and Butanium Rigs give 7 about every 75 s), Supplies (an optional game setting).
+- **Storage:** town centre 20,000 R / 50 B / 50 S; upgraded town centre 30,000 / 100 / 100; storage
+  building 10,000 / 50 / 50. Deliveries stop when full.
+- **Supplies on:** each Farm, Garden, Mess Hall or Supply synthesizer makes 5 Supplies about every
+  45 s; organic units eat their amount every ~45 s. **Supplies off:** each such building supports
+  5 units.
+- **Hunger** (supplies empty): speed -2 levels, -30% to hit, no spells, no songs, influence 0 and
+  frozen, flee at half life.
+- **Fuel shortage** (butanium empty, for units that burn it every ~75 s): speed crawl, -30% to hit,
+  no spells, influence held at half or below, flee at half life (not vehicles).
+- **Repair:** 3 R per 3 points, charged in steps of 3. Buildings work until 0 life, then are gone.
+- **Hiring:** townspeople join directly or through the leader's Persuasion: hire price 75% at level
+  1, 60% at 2, 50% at 3, then 5% less per level up to 6.
+- **Potential:** some recruits have it (shown by details in the portrait); the same training then
+  makes a better unit, and they can advance further. It can't be influenced.
+- **Extended training:** 500 R, raises every skill the unit already has by 1.
+
+## Influence
+- 0-5000. Rises slowly by itself, +500 per unit hired, +5000 for killing an enemy leader, + the
+  life of each enemy unit or building destroyed; 2000 R buys 1000 influence.
+- Spent: research 5000; War, Travel and Magic songs 2500; Work song 1250. Falls by the life of
+  each own unit or building lost; diseased rats in town drain 5 per second.
+- Losing the leader ends the scenario.
+- **Songs** (30 s, whole faction):
+  - War: heal 10, +5 damage per hit, rate of fire +1, +10% to hit, no spells;
+  - Work: builders build and harvest twice as fast, damage to structures doubled;
+  - Travel: reaction +2 levels, speed +2, no attacks or spells, -30% to be hit;
+  - Magic: every unit regains 30 mana.
+
+## Upgrades
+- **Cybernetics** (humanoids only, one package per unit; a new one replaces the old). Each package
+  is researched for 5000 R + 5000 influence.
+  - Defensive, 100 R per unit: Cable Muscles (+1 armour, -1 speed), Additional Heart (+10 life),
+    Cloaking Skin (+1 stealth).
+  - Offensive, 200 R: Reactive Sinew (rate of fire +1), NitroStat Heart (speed +1), Hyper Nerves
+    (reaction +1), Bionic Senses (+30% to hit).
+  - Specialized, 200 R + 1 butanium every ~75 s: Explosive Strength (+10 damage, +1 carry),
+    Adrenalized Heart (slow regeneration), Calcified Hide (+1 armour), Brain Chip (every skill +1),
+    Telescopic Vision (+2 sight).
+- **Vehicle upgrades** (all factions but the Marines; one research of 5000 R + 5000 influence opens
+  them all): Radar Reflective Paint 200 (stealth 1), Solar Power Plant 500 (no butanium),
+  All-Terrain Fitting 700 (all-terrain, -1 speed), Turbo Charger 200 (+2 speed, +1 butanium every
+  ~75 s), Plated Chassis 500 (+2 armour, -1 speed), Electric Motor 1000 (no butanium).
+- **Beast upgrades:** Obedience 150 (reaction and speed +1), Conditioning 500 (no supplies or
+  butanium, +1 armour), Endurance 800 (slow regeneration).
+
+## Skills
+Building (0-3) and Construction (structures and devices need given levels), Destruction (extra
+damage to buildings), Stealth, Detection, Magic, Persuasion (above), Bomb Planting (yes/no), Animal
+Handling:
+- level 1: neutral creatures don't attack first;
+- level 2: also pacifies a creature;
+- level 3: tames one creature by striking it, 70% chance;
+- level 4: tames up to two, 90%.
+
+## Constructed objects
+| object | life / armour | price | needs |
+|---|---|---|---|
+| Defensive wall | 75 per section / 3 | | Building 2 |
+| Offensive wall (passable, hurts) | 50 per section / 0 | | Building 3 |
+| Road (Human: Descendants, Marines; Yavaunian: S.U.N., Overlords) | | | Building 1 |
+| Bridge | 100 / 1 | 200 R per section | Building 1 |
+| Control bridge (retracts) | | 1000 R + 2 B per section | Building 2 |
+| Trip mine | | 500 R + 1 B | Construction 3 |
+| Activated mine | | 250 R | Construction 2 |
+| Security alarm (sees 8, ignores stealth) | 50 / 1 | 200 R | Construction 1 |
+| Bomb | | 500 R | Construction 3 (S.U.N.) or 2 |
+
+## Units
+From the unit pages. Speed, rate of fire and reaction are the help's words; damage and range in
+squares. Price: "hire" at an inn or town, "train" from a basic unit; a second figure is butanium or
+supplies.
+
+| unit | life | mana | speed | rate of fire | reaction | attack | damage | hit range | vision | armour | carry | skills | price |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Prime Maker | 100 |  | Medium/fast | Average | Slow | Flame | 7-15 close/5-10 ranged | 1-3 | 8 | 0 | 2 | Building-0, Construction-0, Destruction-0, Persuade-1 |  |
+| Shadow Dancer | 115 | 70 | Medium/fast | Average | Slow | Magic missile blast | 1-12 close/1-15 ranged | 1-4 | 7 | 0 | 1 | Magic-1, Persuasion-2, Stealth-2 |  |
+| Farmer | 40 |  | Medium | Slow | Slow | Hand-to-hand | 2x1-5 | 1 | 4 | 0 | 2 | Building-1, Construction-0, Destruction-1 | 1500 hire |
+| Defender | 65 |  | Medium | Average | Fast | Hand-to-hand | 2x1-8 | 1 | 5 | 0 | 1 | Stealth-1 | 600 train |
+| Cavalier | 70 |  | Medium | Rapid | Fast | Hand-to-hand | 3x1-8 | 1 | 6 | 0 | 1 | Stealth-1, Handling-1 | 600 train |
+| Mounted Cavalier | 110 |  | Medium/fast | Rapid | Slow | hand-to-hand | 3x4-8 | 1 | 7 | 2 | 2 | Stealth-1, Handling-1 | 600 + 2 supplies |
+| Shaman | 50 | 100 | Medium | Slow | Slow | Magic missile blast | 1-6 close/1-8 ranged | 1-6 | 8 | 0 | 1 | Magic-1 | 1000 train |
+| Guru | 55 | 125 | Medium | Average | Fast | Magic missile blast | 1-7 close/1-11 ranged | 1-7 | 9 | 0 | 1 | Magic-2, Persuasion-1 | 1000 train |
+| Combat Engineer | 50 |  | Medium | Slow | Fast | Lob blast | 3-10 (6-13 with potential)  | 2 | 4 | 0 | 2 | Building-0, Construction-2, Destruction-2, Detection-2, Destruction-3, Detection-3 | 1500 hire |
+| Ranger | 60 |  | Medium/fast | Very slow | Slow | Laser | 4-25 close/4-25 ranged | 1-9 | 10 | 0 | 1 | Detection-1, Stealth-3 | 800 train |
+| Druid | 55 | 100 | Medium/fast | Very slow | Slow | Freeze ray | 1-8 close/1-8 ranged | 1-7 | 8 | 0 | 1 | Magic-1 | 800 train |
+| Raging Spirit | 120 |  | Medium/fast | Rapid | Slow | Hand-to-hand | 3x5-12 | 1 | 5 | 1 | 1 |  |  |
+| Attack Drone | 80 |  | Fast |  | Slow | Blast | 15-75 |  | 4 | 0 | 0 |  | 2000 + 2 butanium |
+| Scout Drone | 80 |  | Fast |  | Slow | Blast | 1-20 |  | 10 | 0 | 0 |  | 800 + 3 butanium |
+| Prime Minister | 90 | 70 | Medium | Slow | Slow | Magic staff laser | 4-22 | 1-5 | 6 | 0 | 1 | Detection-1, Magic-0, Stealth-3, Persuasion-3 |  |
+| Imperial Guard | 55 |  | Medium | Slow | Slow | Ballistic | 5x1-5 close/5x1-3 ranged | 1-5 | 6 | 0 | 2 |  | 1500 hire |
+| Exterminator | 70 |  | Medium | Very slow | Slow | Flame | 9-17 close/5-12 ranged | 1-3 | 5 | 1 | 1 |  | 1000 train |
+| Elite | 75 |  | Medium | Slow | Fast | Flame | 9-19 close/6-14 ranged | 1-3 | 6 | 1 | 1 |  | 1000 train |
+| Psionic | 40 | 100 | Medium/fast | Slow | Slow | Ballistic mental jolt | 1-12 | 1-7 | 8 | 0 | 1 | Magic-1, Stealth-3 | 1000 train |
+| Minister | 60 | 125 | Medium/fast | Slow | Slow | Ballistic mental jolt | 4-15 | 1-8 | 9 | 0 | 1 | Magic-2, Persuasion-1, Stealth-3 | 1000 train |
+| Jump Troop | 125 |  | Medium | Very slow | Slow | Laser | 20-60 | 1-10 | 12 | 1 | 1 |  | 4000 train |
+| War General | 125 |  | Medium | Slow | Slow | Shotgun ballistic | 10x1-4 close/8x1-4 ranged | 1-4 | 6 | 1 | 1 | Persuasion-1 |  |
+| Herdsman | 55 |  | Medium/fast | Average | Fast | Wrench hand-to-hand | 3-7 | 1 | 3 | 0 | 2 | Building-1, Construction-0, Destruction-1, Construction-1 | 1500 hire |
+| Alchemist | 55 | 100 | Medium | Slow | Fast | Lob blast | 1-9 | 3 | 6 | 0 | 2 | Magic-1 | 900 train |
+| War Alchemist | 70 | 80 | Medium | Average | fast | Lob blast | 3-16 | 3 | 7 | 1 | 2 | Magic-1 | 900 train |
+| Two-Headed Colossus | 175 |  | Slow | Average | slow | Missile blast | 5-30 close/8-45 ranged | 1-8 | 6 | 3 | 2 |  | 5000 + 5 butanium |
+| Cannon | 150 |  | Crawl | Very slow | slow | Lob blast | 10-60 | 4-20 | 6 | 3 | 0 |  | 4000 + 4 butanium |
+| Johnas Breuner | 55 |  | Medium | Slow | Slow | Cane hand-to-hand | 1-8 | 1 | 5 | 0 | 2 | Persuasion-3 |  |
+| Domingo Mejia | 65 |  | Medium/fast | Average | Fast | Hammer hand-to-hand | 1-10 | 1 | 6 | 0 | 2 | Building-0, Construction-0, Destruction-3, Detection-3, Persuasion-1 |  |
+| Taherih Safien | 75 |  | Medium/fast | Very slow | Slow | Rifle ballistic | 1-10 close/1-20 ranged | 1-8 | 10 | 0 | 1 | Persuasion-2, Stealth-3 |  |
+| David The Stout | 100 |  | Medium | Slow | Fast | Shotgun ballistic | 8x1-6 close/5x1-6 ranged | 1-4 | 7 | 1 | 1 | Persuasion-1 |  |
+| Intern | 35 |  | Medium/fast | Average | Fast | Hand-to-hand | 1-8 | 1 | 5 | 0 | 2 | Building-1, Construction-0, Destruction-2, Building-1, Construction-1 | 1500 hire |
+| Professor | 40 | 70 | Medium | Very slow | Slow | Freeze ray | 4-8 | 1-7 | 8 | 0 | 2 | Building-2, Construction-2, Destruction-4, Magic-0 |  |
+| Inventor | 45 | 100 | Medium/fast | Very slow | Slow | Freeze ray | 4-9 | 1-8 | 9 | 0 | 2 | Building-3, Construction-3, Destruction-5, Magic-2 | 800 train |
+| Zoo Keeper | 70 |  | Medium | Rapid | Fast | Animal hand-to-hand | 3-8 | 1 | 6 | 0 | 1 |  | 800 train |
+| Zoologist | 80 |  | Medium | Rapid | Fast | Animal hand-to-hand | 5-10 | 1 | 7 | 0 | 1 |  | 800 train |
+| Security | 60 |  | Medium | Average | Slow | Revolver ballistic | 3x1-5 | 1-5 | 6 | 0 | 1 |  | 600 train |
+| Officer | 65 |  | Medium | Average | Slow | Revolver ballistic | 4x1-5 | 1-6 | 7 | 0 | 1 |  | 600 train |
+| Workbot | 110 |  | Medium |  | fast | none |  |  | 2 | 5 | 2 |  | 7000 + 3 butanium |
+| Surveillance Satellite | 135 |  | Crawl |  | slow | none |  |  | 30 | 0 |  |  | 7000 + 4 butanium |
+| Defense Satellite | 135 |  | Crawl | Very slow | slow | Laser | 20-80 | 1-5 | 5 | 0 |  |  | 7000 + 4 butanium |
+| Karl Richards | 75 |  | Medium/slow | Average | Fast | Pistol ballistic | 3x1-10 close/3x1-7 ranged | 1-3 | 8 | 0 | 1 | Detection-1, Persuasion-1, Stealth-2 |  |
+| Kate Turner | 80 |  | Fast | Rapid | fast | Karate hand-to-hand | 4-8 | 1 | 9 | 0 | 1 | Persuasion-3 |  |
+| Malcolm | 100 |  | Medium | Average | Fast | Missile blast | 2-20 | 4 | 7 | 1 | 1 | Detection-1, Destruction-4, Stealth-3 |  |
+| Enlistee | 40 |  | Medium | Average | Slow | Hand-to-hand | 1-8 | 1 | 3 | 0 | 2 | Building-1, Construction-0, Destruction-1 | 1500 hire |
+| Sapper | 60 |  | Medium/slow | Slow | Slow | Lob blast | 1-20 | 1-4 | 4 | 2 | 1 | Detection-2, Destruction-3, Stealth-2 | 900 train |
+| Grenadier | 65 |  | Medium | Slow | Slow | Lob blast | 5-25 | 1-4 | 5 | 2 | 2 | Detection-3, Destruction-4, Stealth-2 | 900 train |
+| Grunt | 50 |  | Medium/fast | Slow | Slow | Ballistic strafe | 8x1-4 close/6x1-4 ranged | 1-4 | 6 | 0 | 1 | Stealth-1 | 800 train |
+| Gunny Sergeant | 55 |  | Medium/fast | Average | Slow | Ballistic strafe | 8x1-6 close/6x1-6 ranged | 1-6 | 7 | 1 | 1 | Stealth-1 | 800 train |
+| Dog | 45 |  | Fast | Rapid | fast | biting | 1-6 | 1 | 5 | 0 | 0 |  | 750 + 1 supplies |
+| Techie | 60 |  | Medium/fast | Very slow | Slow | Freeze ray | 2-6 | 1-7 | 8 | 0 | 2 | Magic-1 | 1750 train |
+| Frogman | 70 |  | Medium | Average | fast | hand-to-hand knife | 4x3-6 | 1 | 8 | 0 | 2 | Detection-3, Stealth-4 | 1500 train |
+| Legionnaire | 75 |  | Medium | Very slow | slow | Laser | 20-80 | 1-10 | 11 | 1 | 1 | Stealth-1 | 2000 train |
+| Bio-Droid | 185 |  | Medium/fast | Rapid | Slow | Shotgun ballistic | 12x2-4 close/10x1-4 ranged | 1-3 | 5 | 1 | 1 |  | 3000 + 3 butanium |
+| Rook | 250 |  | Medium |  | slow | none |  |  |  | 3 | 4 |  | 2000 + 3 supplies |
+| Burrower | 180 |  | Medium | Slow | Slow | Ballistic | 6x4-8 | 1 |  | 4 | 2 | Stealth-1 | 3000 + 5 butanium |
+| Hover Pod | 90 |  | Fast | Slow | Fast | Ballistic | 3x2-5 close/3x1-4 ranged | 1-4 |  | 2 | 1 |  | 2000 + 3 butanium |
+| Hover Tank | 250 |  | Medium | Very slow | slow | Missile blast | 5-30 | 1-7 |  | 4 | 2 |  | 3500 + 6 butanium |
+| Chain Gun Mech | 235 |  | Medium/slow | Rapid | Slow | Ballistic strafe | 6x2-8 close/6x1-8 ranged | 1-4 |  | 4 |  |  | 6000 + 7 butanium |
+| Ambulance | 160 |  | Fast |  | Slow | none |  |  |  | 3 | 4 |  | 2500 + 4 butanium |
+| Mortar Skiff | 100 |  | Medium/fast | Very slow | Slow | Lob blast | 5-30 | 6 |  | 2 | 2 |  | 2000 + 3 butanium |
+| Gun Car | 125 |  | Medium | Average | Slow | Ballistic strafe | 4x1-8 | 1-8 |  | 3 | 3 |  | 1250 + 3 butanium |
+| WASP | 80 |  | Medium/fast | Slow | Slow | Missile blast | 5-15 | 1-8 |  | 0 | 1 | Stealth-1 | 3500 + 5 butanium |
+| Incinerator | 330 |  | Medium | Very slow | Slow | Flame | 10-20 close/7-15 ranged | 1-3 |  | 5 | 4 |  | 4500 + 5 butanium |
+| Viper | 145 |  | Medium/fast | Very slow | slow | Missile blast | 1-10 | 1-6 |  | 0 | 4 |  | 5000 + 5 butanium |
+| Stingray | 200 |  | Medium/slow | Slow | slow | Ballistic strafe | 6x1-12 | 1-8 |  | 4 | 4 |  | 3750 + 4 butanium |
+| Stealth Gun Tower | 145 |  |  | Average | fast | Ballistic strafe | 4x5-10 | 1-6 | 7 | 3 |  |  | 1500 |
+| Missile Tower | 200 |  |  | Average | fast | Missile blast | 5-20 | 2-10 | 5 | 4 |  |  |  |
+| Bonca | 90 |  | Medium | Average | Fast | Hand-to-hand | 4-14 | 1 | 4 | 1 | 1 |  |  |
+| Elder Bonca | 180 |  | Medium/slow | Slow | fast | Hand-to-hand | 8-24 | 1 | 4 | 2 | 1 |  |  |
+| Bonca Fledglling | 30 |  | Medium/fast | Slow | fast | none | 10-40 | 1 | 4 | 0 | 1 |  |  |
+| Dinge Vermin | 40 |  | Medium/fast | Average | Fast | Throw junk ballistic | 1-9 | 1-3 | 4 | 0 | 3 | Detection-1, Stealth-3 |  |
+| Diseased Rats | 30 |  | Fast | Rapid | fast | Hand-to-hand | 2-6 | 1 | 5 | 0 | 1 |  |  |
+| Grabby Briar | 65 |  | Medium | Average | Slow | Hand-to-hand | 3-13 | 1 | 4 | 0 | 3 | Detection-1, Stealth-5 |  |
+| Rubble Fiend | 120 |  | Medium | Average | Fast |  | 1-20 close/2-12 ranged | 1-3 | 4 | 3 | 1 | Detection-1, Stealth-5 |  |
+| Slinck Weed | 55 |  | Medium | Slow | slow | Hand-to-hand | 2-20 | 1 | 4 | 0 | 1 | Detection-1, Stealth-5 |  |
+| Foul Fess | 100 |  | Medium/slow | Average | Fast | Hand-to-hand | 5-25 | 1 | 4 | 4 | 1 | Stealth-1 |  |
+| Ionic Braki | 95 |  | Slow | Average | slow | Hand-to-hand | 1-10 | 1 | 4 | 4 | 1 | Detection-3 |  |
+| Snipe Thorn | 40 |  | Medium/fast | Slow | slow | Thorn bolts ballistic | 2x3-7 close/2x3-13 ranged | 1-7 | 8 | 0 | 1 |  |  |
+| Wild Ape | 25 |  | Fast | Average | Fast | Hand-to-hand | 1-4 | 1 | 4 | 0 | 1 |  |  |
+| Young Twins | 30 |  | Medium | Slow | Slow | Hand-to-hand | 1-4 | 1 | 4 | 0 | 2 |  |  |
+| Juien Gien | 65 | 120 | Medium/slow | Slow | fast | Magic missile blast | 1-10 close/1-16 ranged | 1-6 | 7 | 0 | 1 | Magic-3, Detection-3 |  |
+| Gamon the Seeing | 55 |  | Medium | Very slow | Fast | Magic missile blast | 1-10 close/1-20 ranged | 1-6 | 12 | 0 | 1 | Magic-6, Detection-3 |  |
+| Boa The Trader | 80 |  | Medium/fast | Slow | Slow | Freeze ray | 5-15 close/5-20 ranged | 1-6 | 7 | 2 | 3 |  |  |
+| Saw' Shaw | 100 |  | Medium/fast | Rapid | slow | Shotgun ballistic | 8x1-8 close/6x1-8 ranged | 1-3 | 5 | 5 | 1 | Persuasion-1 |  |
+| Wenda of Ohio | 160 |  | Fast | Very slow | Slow | Sniper's rifle ballistic | 4x10-20 close/4x10-30 ranged | 1-10 | 12 | 1 | 2 | Stealth-4, Detection-3 |  |
+| Elder Mates | 45 |  | Medium/fast | Rapid | fast | Hand-to-hand | 2-20 | 1 | 5 | 0 | 2 |  |  |
+| Artifact Vehicle | 140 |  | Medium/fast |  | Fast |  |  |  |  | 2 | 2 |  |  |
+
+
+## Structures
+
+| structure | hit points | armour | price |
+|---|---|---|---|
+| Garden | 250 | 1 | 2000 |
+| House of Justice | 1000 | 3 | 8000 |
+| Sanctuary House | 1250 | 4 |  |
+| Silo | 200 | 2 | 3500 |
+| Lookout Tower | 650 | 4 | 2500 |
+| School of Growth | 350 | 2 | 7000 |
+| Corral | 400 | 2 |  |
+| Temple of NagaRom | 750 | 3 | 8000 |
+| Greater Temple | 1000 | 4 |  |
+| Dish | 400 | 3 | 4500 |
+| Supply Synthesizer | 300 | 1 | 2250 |
+| Stronghold | 1000 | 3 | 8000 |
+| Citadel | 1250 | 4 | 4000 |
+| Warehouse | 200 | 1 | 3000 |
+| Gun Tower | 650 | 4 | 2500 |
+| Butanium Rig | 350 | 2 | 5000 |
+| Academy | 400 | 1 | 7000 |
+| Arcanery | 500 | 2 | 6000 |
+| Garage | 600 | 2 | 6000 |
+| Bio-Wing | 750 | 4 |  |
+| Communications Antenna | 200 | 1 | 3500 |
+| Farm | 250 | 1 | 2000 |
+| College | 1000 | 3 | 9000 |
+| Campus | 1250 | 4 |  |
+| Watch Tower | 650 | 4 | 3000 |
+| Security Office | 450 | 4 | 5000 |
+| Academic Hall | 650 | 2 | 7000 |
+| Engineering Lot | 550 | 2 | 6000 |
+| Laboratory | 650 | 2 | 6000 |
+| Radio Dispatch | 350 | 2 | 4500 |
+| Mess Hall | 300 | 1 | 2250 |
+| Headquarters | 1000 | 4 | 9500 |
+| Base | 1250 | 4 |  |
+| Guard Tower | 600 | 4 | 2250 |
+| Butanium Rig | 450 | 3 | 6500 |
+| Barracks | 400 | 2 | 7000 |
+| Firing Range | 250 | 1 | 4000 |
+| Kennel | 350 | 2 | 7000 |
+| MASH Facility | 450 | 2 | 5000 |
+| Uplink | 300 | 2 | 4000 |
+| Walls1. Defensive Walls/Barriers - | 75 | 3 |  |
+| Bridges and Control BridgesThese structures allow troop movement over terrain features such as rivers without the aid of amphibious or airborne vehicles. Bridges and Control bridges are capable of being destroyed. Therefore they become objects of dispute as factions battle for control of territory.1. Bridge  | 100 | 1 |  |
+| Mines, Alarms, and Bombs1. Trip MinesA unit must have a Construction skill level of 3 to build a Trip Mine. These are fixed, hidden explosive devices that will cause great damage to any unit that passes over them. Costs 500 Resources and 1 Butanium to build.2. Activated MinesA unit must have a Construction skill level of 2 to build an Activated Mine. These mines are fixed and hidden like Trip Mines. However, Activated Mines require that the unit who placed the mine also remain nearby to detonate it on command. Costs 250 Resources to build.3. Security Alarms | 50 | 1 | 500 |
+
+## Open
+- Training and build times; resource harvest rates; how fast influence rises by itself.
+- Speed and rate-of-fire levels as numbers (squares per second, seconds per attack).
+- The spells (RES.000 from about 1515) and items: summarised in the help, not yet copied here.
+- Which buildings research and train what for each faction (the faction building pages).
+- Everything here is from the help; none of it is checked in-game yet.

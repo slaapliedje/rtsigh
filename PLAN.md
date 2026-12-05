@@ -72,7 +72,10 @@ same engine.
 - Output: `docs/rules.md`: the game rules in our own words, with numbers and how each was found.
       WW1 started: tech tree of all four races (dependency chart + help), combat, movement,
       economy, research, influence, stealth and spells from the in-game help, relative unit stats
-      from the help's stat bars. Bar scale, costs, build times and WW2 still to do.
+      from the help's stat bars, all prices printed in the command hints. WW2 in
+      `docs/rules-ww2.md`: combat, movement, economy, influence, upgrades and every unit's and
+      structure's numbers, from its help. Still to do: WW1 bar scale and hire/train/research
+      prices, build and research times in both, speed and rate levels as real units.
 
 ### 3. Engine core on the PC
 - [ ] Engine formats: tilesets, sprite sheets with frames per direction/action, unit and
