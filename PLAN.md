@@ -117,6 +117,19 @@ same engine.
 ### 9. Release
 - [ ] Public repository, with the user's OK; README says the games must be owned.
 - [ ] Aminet / Apollo forum release with the user's OK.
+- [ ] PC release too (Linux and Windows): the originals run badly on today's systems (WW1 needs
+      Windows 98 mode, real 256-colour mode switches, GOG's ddraw wrapper and a Cinepak codec just
+      to start a mission), so the PC build we test with is worth shipping as a way to play. Needs a
+      PC platform layer good enough for players: windowed/fullscreen with scaling, sound, the
+      installer reading a GOG or Steam folder.
+
+### 9b. Atari Falcon (after the V4 build is out)
+- [ ] Target: Falcon030 with a CT60/CT63 (68060) and SuperVidel (chunky 8-bit 640x480, fast
+      video RAM). A stock Falcon (68030, bitplane VIDEL) is too slow for 640x480 and is not a goal.
+- [ ] One more platform layer: SuperVidel screen and flip, IKBD/mouse input, sound (16-bit DMA
+      sound or the DSP), GEMDOS file access. The 68k code paths of the V4 build should mostly carry
+      over; AMMX/SAGA-only paths need plain 68060 fallbacks.
+- [ ] Keeps a rule for all earlier work: no platform code in the engine core.
 
 ### 10. Our own game (after the engine plays both War Winds)
 - World, races, story and campaign: the user's design. Original names, art, units, sound.
@@ -126,7 +139,7 @@ same engine.
 
 ## Order of work and checkpoints
 1 → 3 (map view on the PC) → 8 early (map view on the V4, measure) → 4 → 5 → 6 (WW1 first) → 7 →
-WW2 → 9. Checkpoints to show the user: a rendered WW1 map (end of 1), units walking on the V4
+WW2 → 9 (V4, then PC release) → 9b (Falcon). Checkpoints to show the user: a rendered WW1 map (end of 1), units walking on the V4
 (early 8), a full WW1 mission won (6), first campaign complete, WW2 campaign complete.
 
 ## Open questions
