@@ -5,6 +5,8 @@
 #   tools/wwshot.sh setup              create the Wine prefix (once)
 #   tools/wwshot.sh shot OUT.png [S]   start the game, skip the intro, capture the main menu
 #                                      after S more seconds (default 4), then stop the game
+#   tools/wwshot.sh campaign OUT.png   start the Tha'Roon campaign, capture mission 1's opening view
+#                                      and leave the game running there
 #   tools/wwshot.sh start | stop       leave the game running for xdotool scripts, or stop it
 #
 # Needs: wine, winetricks, Xorg with the dummy driver (xf86-video-dummy), xdotool, ImageMagick.
@@ -51,12 +53,18 @@ setup)
 	wineboot -i >/dev/null 2>&1; wineserver -w
 	winecfg /v win98                       # the game refuses to run on Windows NT
 	winetricks -q cinepak >/dev/null       # Wine's own Cinepak decoder fails on the intro videos
+	# GOG's ddraw.dll wrapper in the game folder: with Wine's own DirectDraw the game crashes
+	# (null write) the moment a mission starts.
+	wine reg add 'HKCU\Software\Wine\DllOverrides' /v ddraw /d native,builtin /f >/dev/null 2>&1
+	# What GOG's installer sets; no cinematics at full-screen size.
+	wine reg add 'HKLM\Software\Strategic Simulations Inc.\War Wind\1.0' /v 'Full Screen Cinematics' \
+		/t REG_DWORD /d 0 /f >/dev/null 2>&1
 	wine reg add 'HKCU\Software\Wine\Drivers' /v Audio /d "" /f >/dev/null 2>&1   # no sound
 	wineserver -w
 	echo "prefix ready: $WINEPREFIX"
 	;;
-shot)
-	[ -n "$2" ] || { echo "usage: $0 shot OUT.png [SECONDS]"; exit 1; }
+shot|campaign)
+	[ -n "$2" ] || { echo "usage: $0 $1 OUT.png [SECONDS]"; exit 1; }
 	start_game
 	# The intro videos run at 320x240; the menu switches to 640x480. The server starts at
 	# 640x480, so first wait for the intro mode, then press Escape until the menu mode.
@@ -71,6 +79,22 @@ shot)
 		[ $i -lt 45 ] || { echo "no 640x480 menu after 90 s"; stop_game; exit 1; }
 	done
 	sleep "${3:-4}"
+	if [ "$1" = campaign ]; then
+		xdotool mousemove 117 100 click 1; sleep 6   # Tha'Roon
+		xdotool mousemove 378 432 click 1; sleep 6   # begin new campaign
+		xdotool mousemove 532 424 click 1; sleep 6   # accept the map screen
+		xdotool mousemove 532 424 click 1; sleep 5   # begin the scenario: a 320x240 video
+		i=0
+		until xdpyinfo | grep -q 'dimensions: *640x480'; do
+			sleep 2; i=$((i+1)); [ $i -lt 120 ] || { echo "mission did not start"; exit 1; }
+		done
+		sleep 10
+		xdotool mousemove 350 253 click 1; sleep 2   # close the tip of the day, if shown
+		xdotool mousemove 630 470; sleep 1           # cursor out of the view
+		import -window root "$2"
+		echo "wrote $2 (game left running)"
+		exit 0
+	fi
 	import -window root "$2"
 	stop_game
 	echo "wrote $2"

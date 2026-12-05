@@ -101,7 +101,7 @@ then size x count bytes. In WW1 every map is 170998 bytes:
 | 0 | 1 x 8 | base terrain sets used by this map (numbers into the 4-tile sets) |
 | 1 | 1 x 8 | transition sets used (numbers into the 64-tile sets) |
 | 2 | 2 x 9216 | 96 x 96 cells, rows top to bottom |
-| 3 | 2 x 36864 | 192 x 192 (two per cell each way); values like 0xf800, 0xe000, 0x0800: movement/height? open |
+| 3 | 2 x 36864 | 192 x 192 squares of 24 pixels: what each square is, and which object stands on it (below) |
 | 4 | 32 x 2048 | placed objects (below) |
 | 5 | 40 x 255 | per-unit extra data: +0 object slot of the unit, +16 a value (90 in LEVEL50: hit points?) |
 | 6 | 6 x 50 | per-building extra data: u16 object slot, u16 value (150, 50: hit points or stock?) |
@@ -118,6 +118,26 @@ dark and a light version: dirt, purple ground, ice, cratered dirt, swirled groun
 x,y in the frame header place them inside the 48 x 48 cell, and colour 0 lets the base show
 through. The editor's own RES.005 has these sets plus extra ones (18 base, 21 transition) that no
 shipped WW1 map uses.
+
+### Squares (block 3)
+One u16 per 24-pixel square, rows top to bottom. Bits 10-0 = the block-4 object slot standing on
+the square (0 = none; units fill their one square, road pieces theirs). Bits 15-11 = the square's
+type:
+
+| type | meaning |
+|---|---|
+| 0-26 | a plant: drawn with frame `type` of the plant set, anchored like an object at the square |
+| 27 | never used |
+| 28 | open (not on campaign map 0; common elsewhere) |
+| 29 | the band along water |
+| 30 | water |
+| 31 | plain ground |
+
+Plants have no object record; the grid is the only place they are. WW1 RES.001 entries 178, 179
+and 180 are three plant sets of 27 frames (0-2 three plant forms, repeated as 3-5; 6-11 blue pods
+and debris; 12-26 red stumps and rocks). They differ in colours per frame; campaign map 0 uses 179,
+and how a map picks its set is open. Checked in the running game: every visible pixel of three
+plants matched.
 
 The record counts match the editor's limits ("out of unit / structure / vehicle space"): 255 units,
 50 structures, 100 records in block 7 (vehicles?).
@@ -137,14 +157,23 @@ The record counts match the editor's limits ("out of unit / structure / vehicle 
 | 24 | 1 | player (0 = none); 90-97 on start markers |
 | others | | 0 so far |
 
-A sprite is drawn with its top-left at (x*24 + frame.x - 148, y*24 + frame.y - 88): the frame
-offsets are relative to an anchor at (148, 88). Checked with bridges spanning rivers bank to bank.
+A sprite is drawn with its top-left at (x*24 + frame.x - 147, y*24 + frame.y - 88): the frame
+offsets are relative to an anchor at (147, 88). Measured in the running game (campaign map 0), pixel
+exact for units and plants.
 
 The sprite reference names the editor's picture, not necessarily the game's. Most WW1 maps refer
 to archive 5, the map editor's own RES.005; the others to archive 1, with entry numbers that fit
 the game's RES.001 for buildings and units but point at cursors and markers for other classes (an
-older RES.001 numbering, it seems). The game must pick sprites by class and subtype; that table is
-still to be built. The editor's sprite for each class:
+older RES.001 numbering, it seems). The game picks sprites by class and subtype. Measured so far
+(Tha'Roon units on campaign map 0, every pixel matched): unit subtype 12 -> RES.001 entry 40, 15 ->
+42, 16 -> 43, 18 -> 44; the rest of the table is still to be measured. The frame shown (facing,
+animation) is not the record's frame field, which is 0 for all of these units.
+
+RES.001 layout around the units: entries 40-71 are 44-frame unit sets, 82-105 repeat 40-63 with
+the same shapes in other colours; 112-135 are 4-frame building sets, repeated as 140-163.
+(Entry 170 is a boat, not a plant: the class 0 row below was a guess from the map reference.)
+
+The editor's sprite for each class:
 
 | class | meaning (by its pictures) | editor RES.005 sprite | game RES.001 match (same frames) |
 |---|---|---|---|

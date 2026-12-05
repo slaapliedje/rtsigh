@@ -39,6 +39,23 @@ typedef struct {
 #define WARMAP_OBJECTS 4
 int  warmapObject(const Warmap *m, unsigned i, WarmapObject *o);   /* 1 if slot i is used */
 
+/* Block 3: 192 x 192 u16, one per 24-pixel square ("half cell"). Bits 15-11 = what the square
+ * is, bits 10-0 = the block-4 object standing on it (0 = none). Checked in-game on campaign map 0. */
+#define WARMAP_GRID 3
+#define WARMAP_GW 192
+#define WARMAP_GH 192
+#define WARMAP_SQTYPE(v)  ((v) >> 11)
+#define WARMAP_SQOBJ(v)   ((v) & 0x7ff)
+#define WARMAP_PLANTS 27               /* types 0-26: plant drawn with that frame of the plant set */
+#define WARMAP_SHORE 29                /* the band along water */
+#define WARMAP_WATER 30
+#define WARMAP_OPEN 31                 /* plain ground; 28 is still open */
+static inline uint16_t warmapSquare(const Warmap *m, int x, int y)
+{
+	const uint8_t *p = m->block[WARMAP_GRID].data + 2 * (y * WARMAP_GW + x);
+	return (uint16_t)(p[0] | p[1] << 8);
+}
+
 int warmapParse(Warmap *m, const uint8_t *data, uint32_t size);   /* 0 on success */
 static inline uint16_t warmapCell(const Warmap *m, int x, int y)
 {

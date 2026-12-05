@@ -5,9 +5,11 @@
  * RES001 is the game's sprite archive: palette 0 and the terrain sets come from it. The base
  * sets are the first run of 4-frame 48x48 sets, the transition sets the 64-frame run after it.
  * SHRINK (1, 2, 4...) averages SHRINK x SHRINK pixels into one.
- * Objects: buildings and units use the sprite their record names (archive 1 = RES001, archive 5 =
- * the editor's RES.005); vehicles, bridges and features use the editor's sprite for their class,
- * because their game-archive references point at unrelated entries (see docs/formats.md). */
+ * Objects: units whose game sprite set has been measured in-game use it (unitSet); other units and
+ * buildings use the sprite their record names (archive 1 = RES001, archive 5 = the editor's
+ * RES.005); vehicles, bridges and features use the editor's sprite for their class, because their
+ * game-archive references point at unrelated entries (see docs/formats.md).
+ * Plants come from the block-3 grid and the game's plant set (PLANTSET). */
 #include "../src/res.h"
 #include "../src/d3gr.h"
 #include "../src/warmap.h"
@@ -53,7 +55,7 @@ static void blit(uint8_t *img, unsigned stride, const D3grFrame *f, int opaque)
 		}
 }
 
-#define ANCHOR_X 148                       /* frame x,y of a sprite standing at its map position */
+#define ANCHOR_X 147                       /* frame x,y of a sprite standing at its map position */
 #define ANCHOR_Y 88
 
 /* Draw frame f with its offsets at map pixel (px, py), clipped, colour 0 transparent. */
@@ -79,6 +81,18 @@ static int drawEntry(uint8_t *img, int W, int H, const Res *r, unsigned entry, u
 	return 1;
 }
 
+/* Unit subtype -> game sprite set, as measured in the running game (campaign map 0). */
+static const struct { uint8_t type, entry; } unitSet[] = { { 12, 40 }, { 15, 42 }, { 16, 43 }, { 18, 44 } };
+static int unitEntry(unsigned type)
+{
+	unsigned i;
+	for (i = 0; i < sizeof unitSet / sizeof *unitSet; i++) if (unitSet[i].type == type) return unitSet[i].entry;
+	return -1;
+}
+
+/* One of three plant sets, 178-180; 179 matched campaign map 0. Which map uses which is open. */
+#define PLANTSET 179
+
 typedef struct { WarmapObject o; unsigned slot; } Obj;
 static int byDepth(const void *a, const void *b)
 {
@@ -90,10 +104,18 @@ static int byDepth(const void *a, const void *b)
 /* Returns the number of objects that could not be drawn. */
 static int drawObjects(uint8_t *img, int W, int H, const Warmap *m, const Res *game, const Res *editor)
 {
-	Obj *list = malloc(m->block[WARMAP_OBJECTS].count * sizeof *list);
-	unsigned n = 0, i; int skipped = 0;
+	Obj *list = malloc((m->block[WARMAP_OBJECTS].count + WARMAP_GW * WARMAP_GH) * sizeof *list);
+	unsigned n = 0, i; int skipped = 0, x, y;
 	for (i = 0; i < m->block[WARMAP_OBJECTS].count; i++)
 		if (warmapObject(m, i, &list[n].o)) list[n++].slot = i;
+	for (y = 0; y < WARMAP_GH; y++)                         /* plants: class 255 here, frame = type */
+		for (x = 0; x < WARMAP_GW; x++) {
+			unsigned t = WARMAP_SQTYPE(warmapSquare(m, x, y));
+			if (t >= WARMAP_PLANTS) continue;
+			memset(&list[n].o, 0, sizeof list[n].o);
+			list[n].o.cls = 255; list[n].o.frame = (uint16_t)t; list[n].o.x = (uint16_t)x; list[n].o.y = (uint16_t)y;
+			list[n++].slot = ~0u;
+		}
 	qsort(list, n, sizeof *list, byDepth);
 	for (i = 0; i < n; i++) {
 		const WarmapObject *o = &list[i].o;
@@ -104,11 +126,13 @@ static int drawObjects(uint8_t *img, int W, int H, const Warmap *m, const Res *g
 			break;
 		case 1: case 2:
 			if (o->cls == 2 && o->type == 254) { ok = 1; break; }   /* start position marker */
+			if (o->cls == 2 && unitEntry(o->type) >= 0) { ok = drawEntry(img, W, H, game, (unsigned)unitEntry(o->type), 0, px, py); break; }
 			ok = drawEntry(img, W, H, o->archive == 5 ? editor : game, o->entry, o->frame, px, py); break;
 		case 3: ok = drawEntry(img, W, H, editor, 167 + o->type, o->frame, px, py); break;
 		case 4: ok = drawEntry(img, W, H, editor, 214, o->frame, px, py); break;
 		case 5: ok = drawEntry(img, W, H, editor, 208 + o->type, o->frame, px, py); break;
 		case 6: ok = drawEntry(img, W, H, editor, 207, o->frame, px, py); break;
+		case 255: ok = drawEntry(img, W, H, game, PLANTSET, o->frame, px, py); break;
 		}
 		skipped += !ok;
 	}

@@ -18,6 +18,7 @@ int warmapParse(Warmap *m, const uint8_t *d, uint32_t size)
 	}
 	if (m->block[0].size * m->block[0].count < 8 || m->block[1].size * m->block[1].count < 8) return -4;
 	if (m->block[2].size != 2 || m->block[2].count != WARMAP_W * WARMAP_H) return -4;
+	if (m->block[WARMAP_GRID].size != 2 || m->block[WARMAP_GRID].count != WARMAP_GW * WARMAP_GH) return -4;
 	m->baseSet = m->block[0].data;
 	m->edgeSet = m->block[1].data;
 	m->tiles   = m->block[2].data;
