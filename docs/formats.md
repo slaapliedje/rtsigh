@@ -153,7 +153,7 @@ The record counts match the editor's limits ("out of unit / structure / vehicle 
 | 6 | 2 | y |
 | 8 | 2 | frame (piece shape for walls, roads and bridges; variant for features) |
 | 10 | 4 | sprite reference: 0x80000000 \| archive << 16 \| entry, as in RES.000 |
-| 24 | 1 | player (0 = none); 90-97 on start markers |
+| 24 | 1 | player: 1 = the human player (in campaigns always the campaign's race), 2-8 other players, 0 = creatures (wildlife) and objects nobody owns; 90-97 on start markers. Checked on the first mission of each race |
 | others | | 0 so far |
 
 A sprite is drawn with its top-left at (x*24 + frame.x - 147, y*24 + frame.y - 88): the frame
