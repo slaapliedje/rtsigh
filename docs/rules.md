@@ -83,6 +83,15 @@ More measured in the test scenario [seen]:
 - Hiring one: select the figure in the inn, right click for its bar, the thumbs-up icon reads
   "Hire Initiate (900R)". With only the starting four units and no Shelter it is refused with
   "You need to build a Shelter": housing counts from the first unit hired.
+- Shama'Li Shelter cost 600, as printed, three times. One Initiate builds it in 92-95 s (the
+  money is taken when work starts; the worker's full command bar came back 91-95 s later).
+- A second worker does not join a building by being sent to it: it has to use Repair on the
+  unfinished building. Repairing it is charged at the repair price (Shama'Li 2 per point) and
+  speeds the build up: a Shelter started at 4 s, helped by a second Initiate from about 58 s (66
+  resources = 33 points of repair), was finished by 71 s instead of about 97 s. The rate of
+  repair against building is not measured cleanly yet.
+- Shama'Li buildings are drawn without their roof while a unit is inside, and with it (the
+  domed picture) once empty: the picture says nothing about completion.
 - The Cavalier walks at 73-75 px/s, the same as the Shadow Dancer (level 6), though its help bar
   says 7: so either bar 7 is capped at the level-6 speed or the bar is not the speed level.
 

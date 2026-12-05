@@ -122,3 +122,12 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
 - Inn: the figures standing in it are selectable; their bar's thumbs-up icon shows "Hire NAME
   (nR)" while hovered. Selected units' boxes: small units a full red/orange box, large ones
   (Cavalier) orange corner brackets (240,156,0).
+- Placing a building: keep the cursor still over the spot for about 0.8 s before clicking. A
+  click straight after moving there is ignored without a message (that was the cause of several
+  "nothing was built" runs).
+- A unit's command bar opens to its right, or to its left when the unit is near the right side
+  of the view, and the build row under it is mirrored too. Poll a worker's state over the full
+  width: its bar shows only Stop while it builds; the full bar has yellow (248,204,0) icon
+  borders (about 400 pixels in a 30-pixel band).
+- Clicking the minimap with the left button sends the selected units there; the right button
+  moves the view. Arrow keys scroll ever faster the longer they are held.
