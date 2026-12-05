@@ -6,8 +6,12 @@ copy. Nothing is disassembled; we only look at the screen and control mouse and 
 ## Rig: `tools/wwshot.sh`
 - `tools/wwshot.sh setup` once: creates a Wine prefix (default `~/.local/share/wineprefixes/warwind`).
 - `tools/wwshot.sh shot OUT.png [SECONDS]`: starts the game, skips the intro, captures the main menu.
-- `tools/wwshot.sh campaign OUT.png`: starts the Tha'Roon campaign and captures mission 1 (campaign
-  map 0, view origin at map pixel 312,1128), leaving the game running.
+- `tools/wwshot.sh campaign OUT.png [RACE]`: starts a campaign (tharoon, obblinox, eaggra,
+  shamali) and captures mission 1, leaving the game running. Mission 1 is LEVELS.DAT slot 0 for
+  the Tha'Roon (view origin at map pixel 312,1128), 7 for the Obblinox (4080,96), 14 for the
+  Eaggra (1296,2112), 21 for the Shama'Li (1968,3120).
+- Scrolling: the arrow keys. A left click on the minimap orders the selected units there.
+- Enemy units stay hidden under fog, so a race's units are measured on its own campaign.
 - `tools/wwshot.sh start` / `stop`: leave it running for scripted input (`DISPLAY=:98 xdotool ...`).
 
 The game gets its own headless X server on display `:98`: Xorg with the dummy video driver and
@@ -33,6 +37,9 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
 - Sound off in the prefix (Audio driver = empty) for scripted runs.
 
 ## Checks so far
+- Mission 1 of all four campaigns against maprender: 98.0%, 93.8%, 97.7% and 98.4% of the visible,
+  not fog-dimmed pixels equal (Tha'Roon, Obblinox, Eaggra, Shama'Li). The rest is unit facing and
+  animation, selection marks, and the fog's dithered edges.
 - Campaign map 0, opening view: terrain, roads, plants and four unit types match our render in
   every pixel; 96.5% of all visible pixels are equal, the rest being unit facings and animation,
   selection marks and units that had moved. Fog of war blacks out every other pixel; comparisons

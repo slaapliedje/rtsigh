@@ -135,8 +135,8 @@ type:
 
 Plants have no object record; the grid is the only place they are. WW1 RES.001 entries 178, 179
 and 180 are three plant sets of 27 frames (0-2 three plant forms, repeated as 3-5; 6-11 blue pods
-and debris; 12-26 red stumps and rocks). They differ in colours per frame; campaign map 0 uses 179,
-and how a map picks its set is open. Checked in the running game: every visible pixel of three
+and debris; 12-26 red stumps and rocks). They differ in colours per frame; all four first missions use 178
+(179 shares frames 0, 2, 3, 5-11 with it; 180 differs). What 179 and 180 are for is open. Checked in the running game: every visible pixel of three
 plants matched.
 
 The record counts match the editor's limits ("out of unit / structure / vehicle space"): 255 units,
@@ -164,14 +164,30 @@ exact for units and plants.
 The sprite reference names the editor's picture, not necessarily the game's. Most WW1 maps refer
 to archive 5, the map editor's own RES.005; the others to archive 1, with entry numbers that fit
 the game's RES.001 for buildings and units but point at cursors and markers for other classes (an
-older RES.001 numbering, it seems). The game picks sprites by class and subtype. Measured so far
-(Tha'Roon units on campaign map 0, every pixel matched): unit subtype 12 -> RES.001 entry 40, 15 ->
-42, 16 -> 43, 18 -> 44; the rest of the table is still to be measured. The frame shown (facing,
-animation) is not the record's frame field, which is 0 for all of these units.
+older RES.001 numbering, it seems). The game picks sprites by class and subtype. Measured in the
+running game on mission 1 of all four campaigns (every visible pixel of the sprite matched):
 
-RES.001 layout around the units: entries 40-71 are 44-frame unit sets, 82-105 repeat 40-63 with
-the same shapes in other colours; 112-135 are 4-frame building sets, repeated as 140-163.
-(Entry 170 is a boat, not a plant: the class 0 row below was a guess from the map reference.)
+| class | subtype -> WW1 RES.001 entry |
+|---|---|
+| 0 | not drawn at all: markers (subtype 3 fills whole areas, about 1000 records on the campaign maps) |
+| 1 buildings | 112 + subtype (measured 18, 20), frame 1 = the finished building (frame 0 is a foundation) |
+| 2 Tha'Roon | 12 -> 40, 15 -> 42, 16 -> 43, 18 -> 44 |
+| 2 Obblinox | 22 -> 46, 23 -> 47, 25 -> 48, 27 -> 49, 28 -> 50 |
+| 2 Eaggra | 32 -> 52, 33 -> 53 |
+| 2 Shama'Li | 42 -> 58, 43 -> 59, 46 -> 61 |
+| 2 other | 57 -> 69 |
+| 5 roads | 3 -> 264, 4 -> 265 (pixel-identical to the editor's 211, 212) |
+
+Unit subtypes come in blocks of ten per race (Tha'Roon 12-21, Obblinox 22-31, Eaggra 32-41,
+Shama'Li 42-51) and each race has six sprite sets (40-45, 46-51, 52-57, 58-63). Within a race the
+same positions map the same way in every race measured so far: 0 -> 0, 1 -> 1, 3 -> 2, 4 and 5 ->
+3, 6 -> 4; positions 2, 7-9 not seen yet. The frame shown (facing, animation) is not the record's
+frame field, which is 0 for these units.
+
+RES.001 layout around the units: entries 28-39 creatures, 40-63 the four races' units (six each),
+64-81 special units and heroes, 82-105 the same shapes as 40-63 in other colours; 112-135 are
+4-frame building sets, repeated as 140-163 in other colours.
+(Entry 170 is a boat, not a plant; the class 0 row below was a guess from the map reference.)
 
 The editor's sprite for each class:
 

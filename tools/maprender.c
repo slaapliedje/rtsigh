@@ -81,8 +81,17 @@ static int drawEntry(uint8_t *img, int W, int H, const Res *r, unsigned entry, u
 	return 1;
 }
 
-/* Unit subtype -> game sprite set, as measured in the running game (campaign map 0). */
-static const struct { uint8_t type, entry; } unitSet[] = { { 12, 40 }, { 15, 42 }, { 16, 43 }, { 18, 44 } };
+/* Unit subtype -> game sprite set, as measured in the running game (mission 1 of each campaign).
+ * Subtypes come in blocks of ten per race (Tha'Roon 12, Obblinox 22, Eaggra 32, Shama'Li 42) and
+ * each race has six sets (40, 46, 52, 58); the full rule is not known yet, so only measured pairs. */
+static const struct { uint8_t type, entry; } unitSet[] = {
+	{ 12, 40 }, { 15, 42 }, { 16, 43 }, { 18, 44 },                 /* Tha'Roon */
+	{ 22, 46 }, { 23, 47 }, { 25, 48 }, { 27, 49 }, { 28, 50 },     /* Obblinox */
+	{ 32, 52 }, { 33, 53 },                                         /* Eaggra */
+	{ 42, 58 }, { 43, 59 }, { 46, 61 },                             /* Shama'Li */
+	{ 57, 69 },
+};
+#define BUILDINGSETS 112                   /* building subtype t -> RES.001 entry 112 + t (measured: 18, 20) */
 static int unitEntry(unsigned type)
 {
 	unsigned i;
@@ -90,8 +99,9 @@ static int unitEntry(unsigned type)
 	return -1;
 }
 
-/* One of three plant sets, 178-180; 179 matched campaign map 0. Which map uses which is open. */
-#define PLANTSET 179
+/* One of three plant sets, 178-180. 178 matched all four first missions (179 shares some frames
+ * with it; 180 differs). What 179 and 180 are for is open. */
+#define PLANTSET 178
 
 typedef struct { WarmapObject o; unsigned slot; } Obj;
 static int byDepth(const void *a, const void *b)
@@ -121,16 +131,18 @@ static int drawObjects(uint8_t *img, int W, int H, const Warmap *m, const Res *g
 		const WarmapObject *o = &list[i].o;
 		int px = o->x * 24, py = o->y * 24, ok = 0;
 		switch (o->cls) {
-		case 0:                                                 /* resources? (sub 3 = game entry 170) */
-			if (o->archive == 1 && o->entry) ok = drawEntry(img, W, H, game, o->entry, o->frame, px, py);
-			break;
+		case 0: ok = 1; break;      /* invisible in the game: markers (sub 3 fills areas), not drawn */
 		case 1: case 2:
 			if (o->cls == 2 && o->type == 254) { ok = 1; break; }   /* start position marker */
+			if (o->cls == 1 && o->type < 24) { ok = drawEntry(img, W, H, game, BUILDINGSETS + o->type, 1, px, py); break; }   /* frame 1 = finished */
 			if (o->cls == 2 && unitEntry(o->type) >= 0) { ok = drawEntry(img, W, H, game, (unsigned)unitEntry(o->type), 0, px, py); break; }
 			ok = drawEntry(img, W, H, o->archive == 5 ? editor : game, o->entry, o->frame, px, py); break;
 		case 3: ok = drawEntry(img, W, H, editor, 167 + o->type, o->frame, px, py); break;
 		case 4: ok = drawEntry(img, W, H, editor, 214, o->frame, px, py); break;
-		case 5: ok = drawEntry(img, W, H, editor, 208 + o->type, o->frame, px, py); break;
+		case 5:                     /* walls and roads: subtypes 3, 4 measured in-game (RES.001 264, 265) */
+			if (o->type == 3 || o->type == 4) ok = drawEntry(img, W, H, game, 261u + o->type, o->frame, px, py);
+			else ok = drawEntry(img, W, H, editor, 208 + o->type, o->frame, px, py);
+			break;
 		case 6: ok = drawEntry(img, W, H, editor, 207, o->frame, px, py); break;
 		case 255: ok = drawEntry(img, W, H, game, PLANTSET, o->frame, px, py); break;
 		}

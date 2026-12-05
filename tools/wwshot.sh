@@ -5,8 +5,9 @@
 #   tools/wwshot.sh setup              create the Wine prefix (once)
 #   tools/wwshot.sh shot OUT.png [S]   start the game, skip the intro, capture the main menu
 #                                      after S more seconds (default 4), then stop the game
-#   tools/wwshot.sh campaign OUT.png   start the Tha'Roon campaign, capture mission 1's opening view
-#                                      and leave the game running there
+#   tools/wwshot.sh campaign OUT.png [RACE]
+#                                      start a campaign (tharoon, the default, obblinox, eaggra or
+#                                      shamali), capture mission 1's opening view, leave it running
 #   tools/wwshot.sh start | stop       leave the game running for xdotool scripts, or stop it
 #
 # Needs: wine, winetricks, Xorg with the dummy driver (xf86-video-dummy), xdotool, ImageMagick.
@@ -64,7 +65,13 @@ setup)
 	echo "prefix ready: $WINEPREFIX"
 	;;
 shot|campaign)
-	[ -n "$2" ] || { echo "usage: $0 $1 OUT.png [SECONDS]"; exit 1; }
+	[ -n "$2" ] || { echo "usage: $0 $1 OUT.png [SECONDS | RACE]"; exit 1; }
+	race=tharoon
+	if [ "$1" = campaign ]; then race="${3:-tharoon}"; set -- "$1" "$2"; fi
+	case "$race" in                        # the race icons on the main menu
+	tharoon) rx=117 ry=100 ;; obblinox) rx=514 ry=90 ;; eaggra) rx=117 ry=380 ;; shamali) rx=514 ry=395 ;;
+	*) echo "unknown race $race"; exit 1 ;;
+	esac
 	start_game
 	# The intro videos run at 320x240; the menu switches to 640x480. The server starts at
 	# 640x480, so first wait for the intro mode, then press Escape until the menu mode.
@@ -80,7 +87,7 @@ shot|campaign)
 	done
 	sleep "${3:-4}"
 	if [ "$1" = campaign ]; then
-		xdotool mousemove 117 100 click 1; sleep 6   # Tha'Roon
+		xdotool mousemove $rx $ry click 1; sleep 6   # the race
 		xdotool mousemove 378 432 click 1; sleep 6   # begin new campaign
 		xdotool mousemove 532 424 click 1; sleep 6   # accept the map screen
 		xdotool mousemove 532 424 click 1; sleep 5   # begin the scenario: a 320x240 video
