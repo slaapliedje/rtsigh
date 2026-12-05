@@ -51,8 +51,9 @@ same engine.
 - [x] `.WSC` files (INI text): all sections, keys and values named (from the scenario editor's
       lists). They are multiplayer settings, not scripts.
 - [ ] WW2: `WW.DAT`, `SCENARIO/`, `NETWORK/` maps, differences from WW1. Map header, settings
-      and terrain decoded; all 89 maps render (`map2render`). Squares, objects, campaign order and
-      `WW.DAT` (10 bytes) open.
+      terrain, squares (plants, creeks) and objects decoded; all 89 maps render (`map2render`),
+      checked in-game on Badlands. Campaign order, player fields of the object record, the data
+      after the object list and `WW.DAT` (10 bytes) open.
 - [ ] Campaign structure of both games: mission order per race, briefings, cutscene links.
       WW1 done for maps and briefings (7 missions + 3 scenarios per race); campaign mission setup
       (AI, resources, victory rule), cutscene links and WW2 open.

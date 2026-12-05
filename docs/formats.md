@@ -270,8 +270,8 @@ SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutoria
 | 0x182 | four arrays of 8 x u32 without headers: unknown (30 / 1000), starting resources?, starting influence?, unknown (20) |
 | 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
 | 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
-| then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3; not decoded) |
-| then | the object tables: up to 644 objects, apparently stored one field per array, each array with a (size, 644) header; several empty (0, 0) blocks between. Not decoded |
+| then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3), below |
+| then | the object list: entries of u32 slot number, u32 size (644, or 0 for a free slot), then that many bytes. The list ends where the size is neither (what follows is not decoded) |
 
 Cell (8 bytes): u16 frame, u16 set 0-2 (RES.008 entry 3 x climate + set), u16 0, u16 15. Over all
 31 network maps the largest frame per set is 38, 35, 30, inside sets of 39, 36 and 32 frames.
@@ -279,4 +279,41 @@ The 96 x 96 tiles carry their own transitions (no overlay like WW1's).
 WW2's palette 0 is RES.001 entry 0. The GOG copy of War Wind II runs in the same Wine prefix as
 War Wind (GOG's ddraw wrapper, its intro is Smacker at 640x480).
 
-`map2render MAP RES001 RES008 OUT.png [SHRINK]` draws the terrain of any of the 89 maps.
+Square (6 bytes): u16 the slot of the object standing on it (0 = none), u16 a feature frame,
+u16 0. The feature is a plant, rock, tree or creek piece: that frame of RES.008 entry 6 + climate
+(370 frames; 370 = no feature). These are the creeks and plants of the map, which the cells do not
+carry.
+
+Object record (644 bytes; u16 unless noted; most of the rest is game state, mostly zero in a map):
+
+| offset | contents |
+|---|---|
+| +0 | 1 |
+| +4 | subtype |
+| +8 | class: 1 unit, 2 vehicle, 3 building, 4 (one sprite, RES.001 885), 6 ground feature (walls, pipes, dirt), 7 marker (RES.001 846, frame = subtype; the game draws nothing) |
+| +12 | frame |
+| +82, +84 | x, y in squares (24 pixels) |
+| +86 | sprite entry |
+| +88 | 0x8000 + archive number: 1 = RES.001, 8 = RES.008 |
+| +206 | hit points (units 25-200, buildings 250-1000, walls 30-75) |
+| +238, +258, +314 | set on units and vehicles only; perhaps player, stance, facing (not checked) |
+
+Unlike WW1, every object names the sprite the game draws: checked in-game on Badlands, where the
+buildings, the vehicle, the pipes, the dirt and the plants all match pixel for pixel outside the
+fog (82 % of the unfogged view equal; the rest is fog edges). Drawing rules found there:
+
+- A sprite standing at square (x, y) is drawn at (x * 24 + frame.x - 147, y * 24 + frame.y - 88),
+  the same anchor as WW1. The one unit in view matched exactly at (149, 87) instead; with one
+  sample it is open whether units carry a sub-square offset.
+- Class 6 ground features are 24-pixel tiles drawn at x * 24 + frame.x, y * 24 + frame.y (no
+  anchor). Square features are drawn 4 pixels left and 9 up of that.
+- Buildings: frames 0-2 are the base (ruined, damaged, whole), frames 3-4 the roof (ruined, whole)
+  drawn over it. Maps name base frame 2; the game also draws roof frame 4.
+- Depth order: by square y, then x.
+- Unit and vehicle sprites come in recoloured copies 208 entries apart (RES.001 entries 7... and
+  215...: entries 11-14 and 219-222 are the same sets), so the entry also chooses the player
+  colour. "One of Each" uses the first copy, Badlands the second.
+
+`map2render MAP RES001 RES008 OUT.png [SHRINK]` draws any of the 89 maps: terrain, square
+features and objects (env WW2_CLASS=n draws one class, WW2_ANCHOR="x,y" moves the anchor, for
+fitting against screenshots).

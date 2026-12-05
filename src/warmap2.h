@@ -22,7 +22,24 @@ typedef struct {
 	unsigned climate;
 	const uint8_t *cells;          /* 1024 x 8 bytes */
 	const uint8_t *squares;        /* 16384 x 6 bytes */
+	const uint8_t *objects;        /* object list: (u32 slot, u32 size, data) entries */
+	uint32_t objectsEnd;           /* bytes in the object list */
 } Warmap2;
+
+/* One placed object: a 644-byte record. Offsets are u16 unless noted. */
+typedef struct {
+	unsigned slot;                 /* the entry's u32 slot number */
+	unsigned type;                 /* +4 subtype */
+	unsigned cls;                  /* +8 1 unit, 2 vehicle, 3 building, 4, 6 tree, 7 marker */
+	unsigned frame;                /* +12 */
+	unsigned x, y;                 /* +82, +84 in squares (24 pixels) */
+	unsigned entry, archive;       /* +86 sprite entry, +88 0x8000 | archive number */
+	unsigned hp;                   /* +206 */
+	const uint8_t *rec;
+} Warmap2Object;
+#define WARMAP2_OBJSIZE 644
+/* Iterate: pass *pos = 0 first; returns 1 and fills o while there are objects. */
+int warmap2NextObject(const Warmap2 *m, uint32_t *pos, Warmap2Object *o);
 
 /* Cell: u16 frame, u16 set (0-2, plus 3 * climate = RES.008 entry), u16 0, u16 15. */
 static inline void warmap2Cell(const Warmap2 *m, int x, int y, unsigned *frame, unsigned *set)
@@ -31,6 +48,16 @@ static inline void warmap2Cell(const Warmap2 *m, int x, int y, unsigned *frame, 
 	*frame = (unsigned)(p[0] | p[1] << 8);
 	*set = (unsigned)(p[2] | p[3] << 8);
 }
+
+/* Square: u16 object slot standing on it (0 = none), u16 feature frame (a plant, rock or creek
+ * piece in RES.008 entry 6 + climate; WARMAP2_NOFEATURE = none), u16 0. */
+#define WARMAP2_NOFEATURE 370
+static inline unsigned warmap2SquareFeature(const Warmap2 *m, int x, int y)
+{
+	const uint8_t *p = m->squares + 6 * (y * WARMAP2_GW + x);
+	return (unsigned)(p[2] | p[3] << 8);
+}
+#define WARMAP2_FEATURES 6             /* RES.008 entry of the dirt feature set; + climate */
 
 int warmap2Is(const uint8_t *data, uint32_t size);                 /* 1 if a WW2 layout */
 int warmap2Parse(Warmap2 *m, const uint8_t *data, uint32_t size);  /* 0 on success */

@@ -22,5 +22,30 @@ int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 	m->climate = d[WARMAP2_CLIMATE];
 	m->cells = d + WARMAP2_CELLS + 8;
 	m->squares = d + p + 8;
+	p += 8 + 6u * WARMAP2_GW * WARMAP2_GH;
+	m->objects = d + p;
+	while (p + 8 <= size) {                /* entries of size 644, or 0 for a free slot */
+		uint32_t sz = le32(d + p + 4);
+		if ((sz != 0 && sz != WARMAP2_OBJSIZE) || p + 8 + sz > size) break;
+		p += 8 + sz;
+	}
+	m->objectsEnd = (uint32_t)(d + p - m->objects);
+	return 0;
+}
+
+int warmap2NextObject(const Warmap2 *m, uint32_t *pos, Warmap2Object *o)
+{
+	while (*pos + 8 <= m->objectsEnd) {
+		const uint8_t *e = m->objects + *pos, *r = e + 8;
+		uint32_t sz = le32(e + 4);
+		*pos += 8 + sz;
+		if (sz != WARMAP2_OBJSIZE) continue;
+		o->slot = le32(e);
+		o->type = le16(r + 4); o->cls = le16(r + 8); o->frame = le16(r + 12);
+		o->x = le16(r + 82); o->y = le16(r + 84);
+		o->entry = le16(r + 86); o->archive = le16(r + 88) & 0x7fff;
+		o->hp = le16(r + 206); o->rec = r;
+		return 1;
+	}
 	return 0;
 }

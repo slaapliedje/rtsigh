@@ -46,3 +46,10 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   skip black pixels.
 - Main menu = RES.004 picture 5 with RES.001 palette 1: no differing pixel outside the cursor and
   the hint text line.
+
+## War Wind II
+- `WARWIND2.EXE` runs in the same prefix and on the same server with nothing added. Escape skips
+  the intro; the multiplayer wizard (same layout as WW1's) lists the network scenarios by title.
+- Badlands, single player with two computer slots: the opening view shows map pixel (2278, 335) at
+  screen (6, 24); the view is 482 x 432. Against map2render, 82 % of the unfogged view is equal,
+  the rest being fog edges (WW2's fog is a half-tone, not black).

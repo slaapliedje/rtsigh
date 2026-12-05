@@ -1,7 +1,10 @@
 /* map2render MAP RES001 RES008 OUT.png [SHRINK]
  * Renders the terrain of a War Wind II level (32 x 32 cells of 96 x 96 pixels) to PNG.
  * MAP is a .LVL file or DATFILE:N (SCENARIO/LEVELS/LEVELS.DAT). Palette 0 comes from RES001,
- * the tile sets from RES008: entry 3 * climate + the cell's set. Objects are not drawn yet. */
+ * the tile sets from RES008: entry 3 * climate + the cell's set.
+ * Objects name their own sprite (archive, entry, frame); archive n is RES.00n next to RES001.
+ * They stand at square x * 24, y * 24 and are drawn in depth order (y, then x). Markers (class
+ * 7) are not drawn: the game shows nothing for them. */
 #include "../src/res.h"
 #include "../src/d3gr.h"
 #include "../src/warmap2.h"
@@ -11,6 +14,90 @@
 #include <string.h>
 
 #define CELL 96
+#define SQ 24
+/* A sprite standing at square (x, y) is drawn at (x * 24 + frame.x - ANCHOR_X, y * 24 + frame.y -
+ * ANCHOR_Y), the same anchor as War Wind 1. Ground features (class 6: walls, pipes, dirt) are
+ * 24-pixel tiles drawn with no anchor. Both checked in-game on Badlands; env WW2_ANCHOR="x,y"
+ * overrides the anchor and WW2_CLASS=n draws one class only, for fitting. */
+#define ANCHOR_X 147
+#define ANCHOR_Y 88
+#define FEATURE_X 4                      /* square features (plants, rocks, creeks): measured on Badlands */
+#define FEATURE_Y 9
+static int anchorX = ANCHOR_X, anchorY = ANCHOR_Y, onlyClass = -1;     /* frame x,y of a sprite standing at its square (env WW2_ANCHOR="x,y") */
+
+static void blitAt(uint8_t *img, int W, int H, const D3grFrame *f, int px, int py, int ax, int ay)
+{
+	int x, y, X0 = px + f->x - ax, Y0 = py + f->y - ay;
+	if (!f->pixels) return;
+	for (y = 0; y < f->h; y++) {
+		if (Y0 + y < 0 || Y0 + y >= H) continue;
+		for (x = 0; x < f->w; x++) {
+			uint8_t c = f->pixels[y * f->w + x];
+			if (c && X0 + x >= 0 && X0 + x < W) img[(size_t)(Y0 + y) * W + X0 + x] = c;
+		}
+	}
+}
+
+static int byDepth(const void *a, const void *b)
+{
+	const Warmap2Object *p = a, *q = b;
+	if (p->y != q->y) return p->y < q->y ? -1 : 1;
+	return p->x < q->x ? -1 : p->x > q->x;
+}
+
+/* Draw every object; archives are opened on demand from the folder of RES001. */
+static int drawObjects(uint8_t *img, int W, int H, const Warmap2 *m, const char *res001)
+{
+	static Res arc[10]; static int opened[10];
+	Warmap2Object *o = NULL; uint32_t pos = 0; size_t n = 0, cap = 0, i; int missing = 0;
+	Warmap2Object one;
+	while (warmap2NextObject(m, &pos, &one)) {
+		if (n == cap) o = realloc(o, (cap = cap ? 2 * cap : 256) * sizeof *o);
+		o[n++] = one;
+	}
+	/* Square features (plants, rocks, creek pieces) join the depth sort as class 255. */
+	for (pos = 0; pos < WARMAP2_GW * WARMAP2_GH; pos++) {
+		unsigned f = warmap2SquareFeature(m, (int)(pos % WARMAP2_GW), (int)(pos / WARMAP2_GW));
+		if (f == WARMAP2_NOFEATURE) continue;
+		if (n == cap) o = realloc(o, (cap = cap ? 2 * cap : 256) * sizeof *o);
+		memset(&o[n], 0, sizeof *o);
+		o[n].cls = 255; o[n].frame = f; o[n].archive = 8; o[n].entry = WARMAP2_FEATURES + m->climate;
+		o[n].x = pos % WARMAP2_GW; o[n].y = pos / WARMAP2_GW; n++;
+	}
+	qsort(o, n, sizeof *o, byDepth);
+	for (i = 0; i < n; i++) {
+		uint32_t sz; const uint8_t *e; D3gr g; unsigned a = o[i].archive;
+		if (o[i].cls == 7 || (onlyClass >= 0 && (int)o[i].cls != onlyClass)) continue;
+		if (a > 9) { missing++; continue; }
+		if (!opened[a]) {
+			char path[1024]; size_t l = strlen(res001);
+			snprintf(path, sizeof path, "%.*s%u", (int)(l - 1), res001, a);
+			opened[a] = resOpen(&arc[a], path) ? -1 : 1;
+		}
+		if (opened[a] < 0 || !(e = resEntry(&arc[a], o[i].entry, &sz)) || sz < 4 || memcmp(e, "D3GR", 4) ||
+		    d3grParse(&g, e, sz) || !g.count) {
+			missing++;
+			if (getenv("WW2_DEBUG")) fprintf(stderr, "cls %u type %u at %u,%u: no sprite %u:%u\n", o[i].cls, o[i].type, o[i].x, o[i].y, a, o[i].entry);
+			continue;
+		}
+		if (o[i].frame >= g.count) {
+			missing++;
+			if (getenv("WW2_DEBUG")) fprintf(stderr, "cls %u type %u at %u,%u: frame %u of %u in %u:%u\n", o[i].cls, o[i].type, o[i].x, o[i].y, o[i].frame, g.count, a, o[i].entry);
+			d3grFree(&g);
+			continue;
+		}
+		blitAt(img, W, H, &g.frame[o[i].frame], (int)o[i].x * SQ, (int)o[i].y * SQ,
+		       o[i].cls == 255 ? FEATURE_X : o[i].cls == 6 ? 0 : anchorX,
+		       o[i].cls == 255 ? FEATURE_Y : o[i].cls == 6 ? 0 : anchorY);
+		/* Buildings: frames 0-2 are the base (ruined, damaged, whole), 3-4 the roof drawn over it
+		 * (ruined, whole). The map names the base frame; the game adds the roof. */
+		if (o[i].cls == 3 && o[i].frame == 2 && g.count > 4 && g.frame[4].pixels)
+			blitAt(img, W, H, &g.frame[4], (int)o[i].x * SQ, (int)o[i].y * SQ, anchorX, anchorY);
+		d3grFree(&g);
+	}
+	free(o);
+	return missing;
+}
 
 static const uint8_t *loadMap(const char *spec, uint32_t *size, Res *dat)
 {
@@ -55,6 +142,10 @@ int main(int argc, char **argv)
 					idx[((size_t)y * CELL + f->y + fy) * W + x * CELL + f->x + fx] = f->pixels[fy * f->w + fx];
 		}
 	if (missing) fprintf(stderr, "%d cells name a frame the sets lack\n", missing);
+	if (getenv("WW2_CLASS")) onlyClass = atoi(getenv("WW2_CLASS"));
+	if (getenv("WW2_ANCHOR")) sscanf(getenv("WW2_ANCHOR"), "%d,%d", &anchorX, &anchorY);
+	if (getenv("WW2_NOOBJ") == NULL && (missing = drawObjects(idx, (int)W, (int)H, &m, argv[2])))
+		fprintf(stderr, "%d objects name a sprite that is not there\n", missing);
 	W /= shrink; H /= shrink;
 	rgba = malloc((size_t)W * H * 4);
 	for (y = 0; y < (int)H; y++)
