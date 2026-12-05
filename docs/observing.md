@@ -65,7 +65,16 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   great pumpkin` (wins the campaign); not tried yet.
 - The game has a unit info display with numbers (strings "HitPoints: %d", "Melee Dmg:", "Range
   Dmg:", "Armor:", "Stealth:"). The Hall of Heroes hint says a right click on a hero slot shows it,
-  but right clicks sent with xdotool did nothing there, neither quick nor held: still to solve.
+  but right clicks sent with xdotool did nothing there, neither quick nor held. Right clicks do
+  reach the game in a mission (checked): on empty ground they clear the selection, on a selected
+  unit they open its command bar (for the Tha'Roon leader: Move, Attack, Group move, Option
+  screen). The in-mission sidebar has no info button (its hover hints, top to bottom: leader's
+  name, influence, leader's portrait, total resources, show active units, show units in inn,
+  selected object's name, first inventory, portrait, health bar, the five upgrades and the
+  bio-upgrades figure), so the numbers screen is the Hall of Heroes one.
+- `!golden boy` checked: "Cheater most foul!" and the resource counter goes from 0 to 5000.
+  Tha'Roon mission 1 has no worker (leader, Executioners, a Rogue), so measuring build and
+  training prices needs a scenario that starts with workers.
 - The map editor (Editor/MAPEDIT.EXE, started from its own folder) runs on the same server; it
   ignores a map named on its command line. It saves anywhere through its dialog (e.g. a Z:\ path
   into a scratch folder), which is how the subtype names in formats.md were found.
