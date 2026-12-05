@@ -314,6 +314,27 @@ fog (82 % of the unfogged view equal; the rest is fog edges). Drawing rules foun
   215...: entries 11-14 and 219-222 are the same sets), so the entry also chooses the player
   colour. "One of Each" uses the first copy, Badlands the second.
 
+### War Wind II campaigns
+Four campaigns of 12 missions each, in LEVELS.DAT order:
+
+| campaign | main-menu emblem | slots | first objective |
+|---|---|---|---|
+| S.U.N. | bottom right (sun) | 0-11 | Rescue all surviving units |
+| Overlord | top left | 12-23 | Destroy all S.U.N. structures |
+| Marines | top right (star) | 24-35 | Build 2 Towers, 3 Mess Halls, and 1 Headquarters |
+| Descendants | bottom left (atom) | 36-47 | Build or repair 1 College, 3 Farms, and 2 Towers |
+
+Slot i has its short objective at RES.000 string 1152 + i and its full briefing (objective,
+restrictions, story) at 1201 + i. Checked: each campaign's opening briefing in-game, and the
+Overlord mission 1 map against LEVELS.DAT slot 12 (87 % of the view equal; the rest is units).
+Strings 1200 and 1249 are a 49th objective and briefing ("Kill the Overlord Prime Minister") with
+no map in LEVELS.DAT: open. 1250-1260 are the tutorials' texts (slots 48-57). The game's help
+pages (RES.000 from 1405) carry each unit's life, speed, attack and damage figures.
+
+The campaign maps carry no title, description or player settings (all zero), like WW1's.
+The player that owns each object is not yet found: no small field of the unit record groups
+units by place, and buildings have none set. It may be in the data after the object list.
+
 `map2render MAP RES001 RES008 OUT.png [SHRINK]` draws any of the 89 maps: terrain, square
 features and objects (env WW2_CLASS=n draws one class, WW2_ANCHOR="x,y" moves the anchor, for
 fitting against screenshots).

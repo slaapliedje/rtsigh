@@ -53,3 +53,7 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
 - Badlands, single player with two computer slots: the opening view shows map pixel (2278, 335) at
   screen (6, 24); the view is 482 x 432. Against map2render, 82 % of the unfogged view is equal,
   the rest being fog edges (WW2's fog is a half-tone, not black).
+- Campaigns: the main menu's corner emblems (94,84 Overlord; 543,84 Marines; 94,380 Descendants;
+  543,380 S.U.N.) open the campaign screen with the first briefing; Start Game (350,25), then the
+  tip of the day (its right button moves on), then Yes on the briefing (press and release slowly;
+  a quick click is missed). Overlord mission 1 opens with screen (8,25) = map (0,0).
