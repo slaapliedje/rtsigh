@@ -8,6 +8,8 @@ came from:
 - **[chart]**: GOG's "Dependency Charts.pdf" (the printed tech tree).
 - **[bars]**: measured from the stat bars on the help pages (see Units).
 - **[seen]**: observed in the running game (docs/observing.md).
+- **[cmd]**: the prices printed in the command hints (WW1 RES.000 strings 0-300, one block of
+  75 per race in race order).
 - **open**: still to be measured.
 
 War Wind II gets its own section once its help text (WW2 RES.000 from 1405, which gives numbers)
@@ -32,6 +34,40 @@ death ends the game for that player [help][chart].
 Also available to all: solid walls, offensive walls (damage whoever passes through; cannot be
 destroyed), rock roads, paved roads, bridges, land mines, truck, barge (water's edge only),
 cruiser, scout drone, attack drone [chart][help].
+
+## Prices [cmd]
+Resources (R). Each race pays its own prices:
+
+| item | Tha'Roon | Obblinox | Eaggra | Shama'Li |
+|---|---|---|---|---|
+| Courthouse | 3000 | 2500 | 2250 | 2750 |
+| Inn | 1750 | 1500 | 1250 | 1500 |
+| Home | 650 | 600 | 550 | 600 |
+| War college | 2000 | 2000 | 2000 | 2000 |
+| Technical facility | 1750 | 1750 | 1500 | 1750 |
+| Arcanery | 2000 | 3000 | 2250 | 2250 |
+| Land mine | 650 | 600 | 550 | 700 |
+| Solid wall | 60 | 50 | 35 | 50 |
+| Offensive wall | 125 | 100 | 75 | 100 |
+| Rock road | 50 | 40 | 35 | 50 |
+| Paved road | 85 | 85 | 60 | 75 |
+| Truck | 1250 | 1250 | 850 | 1500 |
+| Barge | 1750 | 1750 | 1250 | 1750 |
+| Cruiser | 2500 | 2500 | 2000 | 3000 |
+| Bridge | 400 | 400 | 300 | 350 |
+| Scout drone | 765 | 750 | 740 | 750 |
+| Attack drone | 3500 | 3400 | 3300 | 3500 |
+| Strength upgrade | 75 | 125 | 150 | 150 |
+| Stealth upgrade | 100 | 150 | 200 | 75 |
+| Vision upgrade | 75 | 150 | 150 | 125 |
+| Speed upgrade | 100 | 200 | 200 | 200 |
+| Resilience upgrade | 75 | 100 | 175 | 125 |
+| Repair, per point | 2 | 1 | 1 | 2 |
+| Treatment (healing), per point | 2 | 4 | 3 | 5 |
+| Raise influence by 1000 [help] | 1000 | 1000 | 1000 | 1000 |
+
+The hire price of a unit at an inn is shown when it is hired ("Hire NAME (nR)"); training and
+research prices are not printed in the hints: open, to be read off the resource counter in-game.
 
 ## Tech tree [chart][help]
 "Train at X" means a unit enters building X and is trained there; "research at X" means some unit
@@ -306,7 +342,7 @@ before casting. Casting out of range makes the caster walk into range first.
 
 ## Open
 - Bar scale: hit points, damage and range in game units (measure a few units in-game).
-- Costs and build times of units, buildings, upgrades; research cost per race.
+- Hire, training and research prices; build, training and research times.
 - Influence thresholds for research and Battle Cry.
 - Inn arrival rate; crystal yields; healing and regeneration rates; spell costs, ranges and
   durations.
