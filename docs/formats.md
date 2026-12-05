@@ -88,10 +88,9 @@ help pages) and 1644 lists RES.004 pictures from 31 on (probably what `[^pN]` in
 WW1 has 1646 entries, WW2 2938, laid out the same way.
 
 ## Levels (.LVL, and SCENARIO/LEVELS.DAT)
-`LEVELS.DAT` uses the RES layout (count, offsets) and holds the campaign maps: 75 slots in WW1,
-maps in 0-27 and some in the 50s and 70s; unused slots hold the 7-byte text `EMPTY` CR LF.
-NETWORK/*.LVL are the multiplayer maps; each `TAGnn.WSC` (INI text: [General] Title, Author,
-Description, Victory, MapPath; [Players] Name1-8, Type1-8, ...) points at one of them.
+`LEVELS.DAT` uses the RES layout (count, offsets) and holds the 40 single-player maps in 75 slots;
+unused slots hold the 7-byte text `EMPTY` CR LF. NETWORK/*.LVL are the multiplayer maps, set up by
+the `TAGnn.WSC` files (below). Campaign order: see Campaigns.
 
 A level: `WARMAP`, u32 version (1), then nine blocks, each u32 record size, u32 record count,
 then size x count bytes. In WW1 every map is 170998 bytes:
@@ -106,7 +105,7 @@ then size x count bytes. In WW1 every map is 170998 bytes:
 | 5 | 40 x 255 | per-unit extra data: +0 object slot of the unit, +16 a value (90 in LEVEL50: hit points?) |
 | 6 | 6 x 50 | per-building extra data: u16 object slot, u16 value (150, 50: hit points or stock?) |
 | 7 | 27 x 100 | open |
-| 8 | 4 x 1 | open (200, 200 in LEVEL50) |
+| 8 | 4 x 1 | two u16; 200, 200 on most maps. Other values only on maps whose objective names a place, so probably an end marker square (x, y in 24-pixel squares; 200 = none). Not yet checked in-game |
 
 Cell (u16): bits 15-12 = transition index into block 1 (15 = no transition), bits 11-6 = frame in
 that transition set, bits 5-0 = base tile b: set block0[b >> 2], frame b & 3 (the four frames are
@@ -207,3 +206,50 @@ The editor's sprite for each class:
 `maprender MAP RES001 OUT.png [SHRINK [EDITORRES005]]` draws a map (MAP = file.LVL or
 LEVELS.DAT:N): terrain, and with the editor's RES.005 the objects too, using the editor's sprites
 for classes 3-6. All 146 WW1 maps render.
+
+## Multiplayer scenarios (NETWORK/TAGnn.WSC)
+INI text, CR LF. Not a script: the settings the scenario editor (SCNEDIT.EXE) writes; its tabs
+are the sections. Option names below are read off the editor's lists, in list order (value =
+position), and agree with the scenario descriptions.
+
+| section | keys | values |
+|---|---|---|
+| General | GameType | 0 Free for All, 1 Rabbit, 2 Us vs. Them, 3 Seven vs. Computer, 4 Battle Royal, 5 Scavenger Hunt, 6 Escort (the game's "Show Me" list) |
+| | Author, Title, Description | text |
+| | Victory | 0 Destroy leaders, 1 Destroy all units, 2 Get hunt items, 3 Player 1 exits map, 4 Any player exits map |
+| | Duration | minutes, 0 = no limit (only the Rabbit games set it, to 30) |
+| | MapPath | `DATA\NETWORK\LEVELnn.LVL`; several scenarios share a map |
+| Players | Name1-8 | slot names |
+| | Type1-8 | 0 Closed, 1 Human, 2 Computer, 3 Either |
+| | Race1-8 | 0 Tha'Roon, 1 Obblinox, 2 Eaggra, 3 Shama'Li, 4 Any (the map's) |
+| Alliances | Player1-8 | bit mask of the players on this one's side, its own bit included (14 = players 2-4) |
+| Resources | Player1-8 | starting resources |
+| Influences | Player1-8 | starting influence |
+| AI | Production1-8 | 0 Balanced, 1 Warriors, 2 Stealth, 3 Magic |
+| | Stance1-8 | 0 Passive, 1 Defensive, 2 Active, 3 Aggressive |
+
+The race order is the order of the unit subtype blocks (Tha'Roon 12-21 ... Shama'Li 42-51).
+WW1 ships 39 scenarios (one, TAG33, has no [AI] section).
+
+## Campaigns (WW1)
+Each race has seven campaign missions and three built-in scenarios (the race menu's "Load a
+built-in scenario"), all in SCENARIO/LEVELS.DAT. Race order as everywhere: Tha'Roon, Obblinox,
+Eaggra, Shama'Li.
+
+| race | missions 1-7 (slots) | built-in scenarios (slots) |
+|---|---|---|
+| Tha'Roon | 0-6 | 54, 60, 65 |
+| Obblinox | 7-13 | 58, 63, 74 |
+| Eaggra | 14-20 | 55, 69, 71 |
+| Shama'Li | 21-27 | 51, 62, 72 |
+
+Briefing and objective text are RES.000 strings 1179-1258: for race r (0-3) and map k (0-6 the
+missions, 7-9 the scenarios in slot order) the briefing is 1179 + 20r + 2k and the objective the
+string after it. Checked: mission 1 of each race was found in-game on these slots; player 1's
+units on every map are of the race, and the objectives name exactly the races the maps' other
+players have (Tha'Roon mission 3, "defeat all Shama' Li warriors": slot 2's enemies are Shama'Li;
+scenario "defeat all Eaggra, Obblinox, and Shama' Li forces": slot 54 has exactly those three).
+Players numbered 90-97 on some maps own units of player 1's race; meaning open.
+
+Where a campaign mission's setup lives (opponents' AI, starting resources, victory rule) is still
+open: no WSC file exists for them.

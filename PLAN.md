@@ -48,9 +48,12 @@ same engine.
       buildings, triggers. Render a whole map to PNG. Terrain and objects drawn (`maprender`,
       all WW1 maps); block 3 (squares, plants) decoded and checked in-game; the game's class/subtype -> sprite table
       half built (15 unit types, buildings, roads measured on all four first missions); blocks 5-8 and plant-set choice open; unit facing is not in the map (the game picks it).
-- [ ] `.WSC` scenario scripts (INI text): sections, keys, victory conditions.
+- [x] `.WSC` files (INI text): all sections, keys and values named (from the scenario editor's
+      lists). They are multiplayer settings, not scripts.
 - [ ] WW2: `WW.DAT`, `SCENARIO/`, `NETWORK/` maps, differences from WW1.
 - [ ] Campaign structure of both games: mission order per race, briefings, cutscene links.
+      WW1 done for maps and briefings (7 missions + 3 scenarios per race); campaign mission setup
+      (AI, resources, victory rule), cutscene links and WW2 open.
 - Output: `docs/formats.md` complete, a `wwdump` tool that exports everything to look at.
 
 ### 2. Observation of the originals (behaviour reference)
