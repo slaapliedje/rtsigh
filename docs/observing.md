@@ -57,3 +57,15 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   543,380 S.U.N.) open the campaign screen with the first briefing; Start Game (350,25), then the
   tip of the day (its right button moves on), then Yes on the briefing (press and release slowly;
   a quick click is missed). Overlord mission 1 opens with screen (8,25) = map (0,0).
+
+## Cheats and screens (WW1)
+- Enter opens the message line; published cheat codes typed there work: `!i am the bishop of
+  battle` wins the mission (checked: Tha'Roon mission 1 went to the Victory screen and the Hall of
+  Heroes). Also published: `!golden boy` (resources), `!the sun also rises` (fog off), `!the
+  great pumpkin` (wins the campaign); not tried yet.
+- The game has a unit info display with numbers (strings "HitPoints: %d", "Melee Dmg:", "Range
+  Dmg:", "Armor:", "Stealth:"). The Hall of Heroes hint says a right click on a hero slot shows it,
+  but right clicks sent with xdotool did nothing there, neither quick nor held: still to solve.
+- The map editor (Editor/MAPEDIT.EXE, started from its own folder) runs on the same server; it
+  ignores a map named on its command line. It saves anywhere through its dialog (e.g. a Z:\ path
+  into a scratch folder), which is how the subtype names in formats.md were found.
