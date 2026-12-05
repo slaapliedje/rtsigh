@@ -69,6 +69,13 @@ Resources (R). Each race pays its own prices:
 Checked in the game: Shama'Li rock road 50 per square and Sanctuary 2750, as printed [seen]. One
 Shama'Li Initiate builds a Sanctuary in about 100 s at the default game speed [seen].
 
+Walking speed [seen], on open ground in the test scenario, timed from screenshots about every
+0.2 s (docs/observing.md): Initiate (speed level 4) 49 pixels a second, Shadow Dancer (level 6)
+74, both straight lines within 3 pixels. That is about 12.3 pixels a second per level, half a
+square (24 px) a second per level. The Cavalier (bar level 7) came out at about 71, tracked less
+precisely (its selection box is not red, so by sprite difference): below what level 7 would give,
+open. Starting to move took 0.3-0.8 s after the order.
+
 The hire price of a unit at an inn is shown when it is hired ("Hire NAME (nR)"); training and
 research prices are not printed in the hints: open, to be read off the resource counter in-game.
 

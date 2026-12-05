@@ -108,3 +108,7 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   building showed its middle stage at 35-40 s and was finished at 118-122 s, so about 100 s of
   work. Most of the open ground near the start refused the Sanctuary (one spot of 42 tried was
   allowed): the placement rule is not known yet.
+- `tools/wwshot.sh test OUT.png` (with WW_DIR=out/wwcopy) starts the test scenario by itself.
+- Walking speed: order a move along the open strip between the two trenches of the start area
+  (y = 225 on screen), capture every 0.15-0.2 s and follow the selection box (its red/orange
+  vertical edges, at least 20 pixels tall). Results in docs/rules.md.

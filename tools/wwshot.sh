@@ -8,6 +8,8 @@
 #   tools/wwshot.sh campaign OUT.png [RACE]
 #                                      start a campaign (tharoon, the default, obblinox, eaggra or
 #                                      shamali), capture mission 1's opening view, leave it running
+#   tools/wwshot.sh test OUT.png       start "AAA Rules Test" (made by tools/ww1testmap.py in
+#                                      WW_DIR, a copy of the game), capture, leave it running
 #   tools/wwshot.sh start | stop       leave the game running for xdotool scripts, or stop it
 #
 # Needs: wine, winetricks, Xorg with the dummy driver (xf86-video-dummy), xdotool, ImageMagick.
@@ -48,6 +50,25 @@ start_game() {
 
 stop_game() { wineserver -k 2>/dev/null || true; }
 
+# Start the game and skip to the main menu. The intro videos run at 320x240, the menu at
+# 640x480; the server starts at 640x480, so wait for the intro mode, then Escape until the menu.
+to_menu() {
+	start_game
+	i=0
+	until xdpyinfo | grep -q 'dimensions: *320x240'; do
+		sleep 1; i=$((i+1))
+		[ $i -lt 60 ] || { echo "the intro never started"; stop_game; exit 1; }
+	done
+	i=0
+	until xdpyinfo | grep -q 'dimensions: *640x480'; do
+		sleep 2; xdotool key Escape; i=$((i+1))
+		[ $i -lt 45 ] || { echo "no 640x480 menu after 90 s"; stop_game; exit 1; }
+	done
+}
+
+# A click with the button held a moment: the in-game command icons ignore quick clicks.
+slow_click() { xdotool mousemove "$1" "$2"; sleep 0.3; xdotool mousedown 1; sleep 0.3; xdotool mouseup 1; sleep 1; }
+
 case "$1" in
 setup)
 	start_x
@@ -72,19 +93,7 @@ shot|campaign)
 	tharoon) rx=117 ry=100 ;; obblinox) rx=514 ry=90 ;; eaggra) rx=117 ry=380 ;; shamali) rx=514 ry=395 ;;
 	*) echo "unknown race $race"; exit 1 ;;
 	esac
-	start_game
-	# The intro videos run at 320x240; the menu switches to 640x480. The server starts at
-	# 640x480, so first wait for the intro mode, then press Escape until the menu mode.
-	i=0
-	until xdpyinfo | grep -q 'dimensions: *320x240'; do
-		sleep 1; i=$((i+1))
-		[ $i -lt 60 ] || { echo "the intro never started"; stop_game; exit 1; }
-	done
-	i=0
-	until xdpyinfo | grep -q 'dimensions: *640x480'; do
-		sleep 2; xdotool key Escape; i=$((i+1))
-		[ $i -lt 45 ] || { echo "no 640x480 menu after 90 s"; stop_game; exit 1; }
-	done
+	to_menu
 	sleep "${3:-4}"
 	if [ "$1" = campaign ]; then
 		xdotool mousemove $rx $ry click 1; sleep 6   # the race
@@ -106,7 +115,35 @@ shot|campaign)
 	stop_game
 	echo "wrote $2"
 	;;
+test)
+	[ -n "$2" ] || { echo "usage: $0 test OUT.png"; exit 1; }
+	[ -f "$WW_DIR/Data/NETWORK/LEVEL99.LVL" ] || { echo "no test map in $WW_DIR: run tools/ww1testmap.py on a copy"; exit 1; }
+	to_menu; sleep 4
+	# The multiplayer wizard: Next, Single Player, Next, a leader name, Finish.
+	xdotool mousemove 320 250 click 1; sleep 4
+	xdotool mousemove 288 302 click 1; sleep 2
+	xdotool mousemove 175 217 click 1; sleep 0.5
+	xdotool mousemove 288 302 click 1; sleep 2
+	xdotool mousemove 265 110 click 1; xdotool type Tester
+	xdotool mousemove 287 302 click 1; sleep 3
+	# The scenario list: "AAA Rules Test" is the fourth title starting with A.
+	xdotool mousemove 166 47 click 1; sleep 1
+	for k in 1 2 3 4; do xdotool key a; sleep 0.5; done
+	xdotool key Return; sleep 2
+	# Slot 1 the player (third item), slots 2-7 Closed (first item), Computer = Computer.
+	xdotool mousemove 165 197 click 1; sleep 0.8; xdotool mousemove 125 241 click 1; sleep 0.8
+	for y in 221 245 270 294 319 343; do
+		xdotool mousemove 165 $y click 1; sleep 0.8; xdotool mousemove 125 $((y+17)) click 1; sleep 0.8
+	done
+	xdotool mousemove 165 367 click 1; sleep 0.8; xdotool mousemove 118 412 click 1; sleep 1
+	xdotool mousemove 424 136 click 1; sleep 25                 # Play
+	xdotool mousemove 358 285 click 1; sleep 15                 # "no leader for player 8": No
+	xdotool mousemove 350 253 click 1; sleep 2                  # the tip of the day
+	xdotool mousemove 630 470; sleep 1
+	import -window root "$2"
+	echo "wrote $2 (game left running)"
+	;;
 start) start_game; echo "War Wind running on $DISP" ;;
 stop) stop_game ;;
-*) sed -n '2,9p' "$0"; exit 1 ;;
+*) sed -n '2,12p' "$0"; exit 1 ;;
 esac
