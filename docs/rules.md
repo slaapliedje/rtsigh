@@ -132,6 +132,15 @@ More measured in the test scenario [seen]:
   ("(S)end away").
 - Second runs: a Hostel 163-167 s (179-184 s the first time), a Shelter 89-94 s; so build times
   vary by about 15 s from run to run.
+- Same path, same session (town2, open ground, 350 px east): Initiate 49.0 px/s (39 frames),
+  Cavalier 75.1 px/s. All speeds measured so far fall into two groups: workers about 49 px/s
+  (2.0 squares a second) and the Shadow Dancer, Cavalier and Shaman 74-75 px/s (3.1 squares a
+  second), a ratio of about 3 to 2. Working guess for the engine until more units are timed:
+  2 and 3 squares a second at the default game speed.
+- The help pictures (RES.004 entries 31 + page, e.g. 63 for the mages page 32) show the four
+  units top to bottom, each with its own box of five bars; the bottom unit of the mages page has
+  the long range bar, as the Shaman should. So the race order looks right, and the fifth bar
+  still does not match walking speed.
 - The Shaman walks at 74-75 px/s (fitted over 29 frames), the same as the Shadow Dancer and the
   Cavalier, though its help bar is the shortest (level 2). Only the Initiate (49 px/s) is slower
   so far. So the fifth help bar is not walking speed as read, or the bars are matched to the
