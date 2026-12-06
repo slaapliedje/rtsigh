@@ -190,8 +190,8 @@ int main(int argc, char **argv)
 		for (i = 0; i < g.sim.nUnit; i++) {
 			const Unit *u = &g.sim.unit[i];
 			if (u->owner == PLAYER)
-				printf("  unit type %d hp %d speed %d at square %d,%d (%d,%d px) path %d\n", u->type, u->hp,
-				       g.sim.stats[u->type].speed, (u->x >> 8) / WORLD_SQ, (u->y >> 8) / WORLD_SQ, u->x >> 8, u->y >> 8, u->npath);
+				printf("  unit type %d hp %d speed %d frame %d%s at square %d,%d (%d,%d px) path %d\n", u->type, u->hp,
+				       g.sim.stats[u->type].speed, g.world.thing[u->thing].frame, g.world.thing[u->thing].mirror ? "m" : "", (u->x >> 8) / WORLD_SQ, (u->y >> 8) / WORLD_SQ, u->x >> 8, u->y >> 8, u->npath);
 		}
 		simFree(&g.sim); gfxFree(&screen); worldFree(&g.world);
 		return 0;

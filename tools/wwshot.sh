@@ -44,6 +44,11 @@ start_x() {
 
 game_running() { ps -eo args | grep -q 'WW\.EXE$'; }
 
+focus_game() {                      # keys go nowhere if no window has the focus (no window manager)
+	w=$(xdotool search --name '^War Wind$' 2>/dev/null | head -1)
+	[ -n "$w" ] && xdotool windowfocus "$w" 2>/dev/null
+	return 0
+}
 start_game() {
 	start_x
 	game_running && return 0
@@ -64,7 +69,7 @@ to_menu() {
 	done
 	i=0
 	until xdpyinfo | grep -q 'dimensions: *640x480'; do
-		sleep 2; xdotool key Escape; i=$((i+1))
+		sleep 2; focus_game; xdotool key Escape; i=$((i+1))
 		[ $i -lt 45 ] || { echo "no 640x480 menu after 90 s"; stop_game; exit 1; }
 	done
 }

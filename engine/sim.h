@@ -24,6 +24,9 @@ typedef struct {
 	int32_t x, y;                      /* top-left of its square, map pixels << 8 */
 	int16_t path[SIM_MAXPATH][2];      /* squares still to walk, last one first */
 	int npath;
+	uint8_t facing;                    /* 0 N, 1 NE ... 7 NW */
+	uint8_t animates;                  /* its sprite set has the walk layout below */
+	int32_t walked;                    /* map pixels << 8 walked, for the walk cycle */
 } Unit;
 
 typedef struct {

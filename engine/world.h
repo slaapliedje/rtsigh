@@ -11,6 +11,7 @@
 #define WORLD_SQ   24                  /* square: the grid units stand on, pixels */
 #define WORLD_ANCHOR_X 147             /* a sprite frame's x, y offsets are relative to this */
 #define WORLD_ANCHOR_Y 88              /* point at the top-left of its square (measured in-game) */
+#define WORLD_MIRROR_X 31              /* mirrored frame: x = square + 31 - (frame.x - 147 + w); measured, 30 seen once */
 
 typedef struct { const D3grFrame *base, *edge; } WorldCell;
 
@@ -21,6 +22,7 @@ typedef struct {
 	const D3gr *set;                   /* its sprite set */
 	uint16_t frame;
 	uint8_t kind, type, owner;         /* owner: 0 nobody, 1 the player, 2-8 others */
+	uint8_t mirror;                    /* draw the frame flipped left-right */
 } Thing;
 
 typedef struct {

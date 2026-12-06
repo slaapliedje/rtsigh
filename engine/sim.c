@@ -33,6 +33,28 @@ static int loadStats(Sim *s, const char *exe)
 	return 0;
 }
 
+#define WALK_STEP (6 << 8)             /* the walk cycle moves on a frame every 6 px (seen) */
+
+static void setFrame(Sim *s, Unit *u)
+{
+	static const uint8_t base[8] = { 0, 4, 8, 12, 16, 12, 8, 4 };
+	Thing *t = &s->world->thing[u->thing];
+	if (!u->animates) return;
+	t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP) % 4);
+	t->mirror = u->facing > 4;
+}
+
+static int facingOf(int32_t dx, int32_t dy)
+{
+	/* 8 directions; a step is straight when one axis is under half the other */
+	int sx = dx > 0 ? 1 : dx < 0 ? -1 : 0, sy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+	int32_t ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+	if (ay * 2 < ax) sy = 0;
+	if (ax * 2 < ay) sx = 0;
+	static const int8_t map[3][3] = { { 7, 0, 1 }, { 6, -1, 2 }, { 5, 4, 3 } };   /* [sy+1][sx+1] */
+	return map[sy + 1][sx + 1];
+}
+
 int simSpeedPerTick(const Sim *s, const Unit *u)
 {
 	/* Measured: speed 7 walks 49 px/s, speeds 9 and 10 both about 74 px/s, i.e. about 12.3 px/s
@@ -61,6 +83,11 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->thing = i; u->type = th->type; u->owner = th->owner;
 		u->hp = s->stats[u->type].hp;
 		u->x = th->x << 8; u->y = th->y << 8;
+		/* Unit sprite sets (not creatures): 5 directions x 4 walk frames, N, NE, E, SE, S; the
+		 * west side is the east side mirrored. Seen in the game: they start facing east. */
+		u->animates = s->stats[u->type].group != 11 && th->set && th->set->count >= 20;
+		u->facing = 2; u->walked = 2 * WALK_STEP;
+		setFrame(s, u);
 	}
 	return 0;
 }
@@ -154,34 +181,52 @@ static int findPath(const World *w, Unit *u, int sx, int sy, int tx, int ty)
 
 /* ---- orders ---- */
 
+/* The k-th square of a square spiral around (0, 0): rings of growing radius. */
+static void spiral(int k, int *dx, int *dy)
+{
+	int r = 0, side, pos;
+	if (k == 0) { *dx = *dy = 0; return; }
+	while ((2 * r + 1) * (2 * r + 1) <= k) r++;
+	pos = k - (2 * r - 1) * (2 * r - 1);               /* 0 .. 8r-1 around ring r */
+	side = pos / (2 * r); pos %= 2 * r;
+	switch (side) {
+	case 0: *dx = r; *dy = -r + 1 + pos; break;
+	case 1: *dx = r - 1 - pos; *dy = r; break;
+	case 2: *dx = -r; *dy = r - 1 - pos; break;
+	default: *dx = -r + 1 + pos; *dy = -r; break;
+	}
+}
+
 void simOrderMove(Sim *s, int owner, int tx, int ty)
 {
-	/* Each selected unit gets its own goal: free squares spiralling out from the target. A unit
-	 * that can't get there stops at the nearest square it can reach; no two units end on the same
+	/* Each selected unit heads for a free square spiralling out from the target. A unit that
+	 * can't get there stops at the nearest square it can reach; no two units end on the same
 	 * square. */
-	static const int ring[][2] = { {0,0},{1,0},{0,1},{-1,0},{0,-1},{1,1},{-1,1},{-1,-1},{1,-1},
-		{2,0},{0,2},{-2,0},{0,-2},{2,1},{1,2},{-1,2},{-2,1},{-2,-1},{-1,-2},{1,-2},{2,-1},
-		{2,2},{-2,2},{-2,-2},{2,-2},{3,0},{0,3},{-3,0},{0,-3},{3,1},{1,3},{-1,3},{-3,1},{-3,-1},
-		{-1,-3},{1,-3},{3,-1},{3,2},{2,3},{-2,3},{-3,2},{-3,-2},{-2,-3},{2,-3},{3,-2} };
-	enum { NRING = sizeof ring / sizeof *ring, MAXCLAIM = 256 };
-	int16_t claim[MAXCLAIM][2]; int nclaim = 0, i, r = 0;
+	enum { MAXCLAIM = 256, MAXK = 31 * 31 };
+	int16_t claim[MAXCLAIM][2]; int nclaim = 0, i, next = 0;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
-		int sx, sy, tries;
+		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner) continue;
 		sx = (u->x >> 8) / WORLD_SQ; sy = (u->y >> 8) / WORLD_SQ;
 		if (u->npath) { sx = u->path[u->npath - 1][0]; sy = u->path[u->npath - 1][1]; }   /* finish the step under way */
-		for (tries = 0; tries < 8 && r < NRING; tries++) {
-			int gx, gy, ex, ey, c;
-			do { gx = tx + ring[r][0]; gy = ty + ring[r][1]; r++; } while (r < NRING && !isFree(s->world, gx, gy));
+		u->npath = 0;
+		for (k = next; k < MAXK && tries < 8; k++) {
+			int gx, gy, ex, ey, c, dx, dy;
+			spiral(k, &dx, &dy); gx = tx + dx; gy = ty + dy;
+			if (!isFree(s->world, gx, gy)) continue;
+			for (c = 0; c < nclaim && (claim[c][0] != gx || claim[c][1] != gy); c++) {}
+			if (c < nclaim) continue;                       /* another unit's goal */
+			tries++;
 			findPath(s->world, u, sx, sy, gx, gy);
 			ex = u->npath ? u->path[0][0] : sx; ey = u->npath ? u->path[0][1] : sy;
 			for (c = 0; c < nclaim && (claim[c][0] != ex || claim[c][1] != ey); c++) {}
 			if (c == nclaim) {
 				if (nclaim < MAXCLAIM) { claim[nclaim][0] = (int16_t)ex; claim[nclaim][1] = (int16_t)ey; nclaim++; }
+				if (ex == gx && ey == gy && k == next) next = k + 1;   /* reached goals are used up in order */
 				break;
 			}
-			u->npath = 0;                               /* taken: try the next goal */
+			u->npath = 0;                                   /* would end where another does */
 		}
 		if (!u->npath && ((u->x >> 8) != sx * WORLD_SQ || (u->y >> 8) != sy * WORLD_SQ)) {
 			u->path[0][0] = (int16_t)sx; u->path[0][1] = (int16_t)sy; u->npath = 1;
@@ -199,9 +244,12 @@ static void moveUnit(Sim *s, Unit *u)
 		int32_t gy = (int32_t)u->path[u->npath - 1][1] * WORLD_SQ << 8;
 		int32_t ddx = gx - u->x, ddy = gy - u->y, adx = abs(ddx), ady = abs(ddy);
 		int32_t d = adx > ady ? adx : ady;              /* squares are reached on both axes at once */
-		if (d <= left) { u->x = gx; u->y = gy; left -= d; u->npath--; continue; }
+		int f = facingOf(ddx, ddy);
+		if (f >= 0) u->facing = (uint8_t)f;
+		if (d <= left) { u->x = gx; u->y = gy; left -= d; u->walked += d; u->npath--; continue; }
 		u->x += (int32_t)((int64_t)ddx * left / d);
 		u->y += (int32_t)((int64_t)ddy * left / d);
+		u->walked += left;
 		left = 0;
 	}
 }
@@ -214,6 +262,7 @@ void simStep(Sim *s)
 		Thing *t = &s->world->thing[u->thing];
 		moveUnit(s, u);
 		t->x = u->x >> 8; t->y = u->y >> 8;
+		setFrame(s, u);
 	}
 	s->tick++;
 }
