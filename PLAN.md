@@ -118,8 +118,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       no orders hits back; a target no path gets closer to is given up. Attack and fall frames
       and timing as seen in the game; bodies stay 60 s (not measured); health bar under selected
       units. Deterministic random numbers. Ranged attacks fire a bolt that flies to the target and
-      leaves sparks, as seen on the Shaman; any hit wakes a creature lying low. To do: which spark
-      set each unit fires (all use the Shaman's now), the help's other hit modifiers, how far creatures look for prey (now: next to them, as the weed did), spells, the stance settings.
+      leaves sparks, in the shooter's race colour, as seen in the game; any hit wakes a creature lying low.
+      To do: who fires the purple sparks (creatures and heroes use them for now), the help's other hit modifiers, how far creatures look for prey (now: next to them, as the weed did), spells, the stance settings.
 - [ ] Resources and economy as War Wind does it (gathering, storage, upkeep).
 - [ ] Buildings: construction, production queues, research, the dependency tree.
 - [ ] Veterancy and unit skills, spells/special abilities per race.

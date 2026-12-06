@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE [ranged]]
+"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE [ranged | T1,T2,T3]]
 
 Makes a quiet War Wind 1 test scenario for measuring prices and times, inside a COPY of the
 game folder (never the original: the game lists scenarios only from its own Data/NETWORK).
@@ -20,7 +20,10 @@ instead, for measuring combat.
 With cCREATURE (c0 Bonca ... c11 Snipethorn) it makes the quiet map as without arguments, but
 turns the computer's unit nearest to player 1 into that creature, owned by nobody, and writes
 LEVEL97.LVL with TAG97.WSC ("AAC Creature Test"). With "ranged" after it, player 1's two
-Initiates become a Shaman (type 50) and a Disciple (type 46), for watching ranged attacks.
+Initiates become a Shaman (type 50) and a Disciple (type 46), for watching ranged attacks. With
+three unit types instead (e.g. 16,26,36), player 1's two Initiates and Cavalier become those
+types, whatever their race; the leader (the Shadow Dancer, type 42) stays, as the game crashes
+without one.
 """
 import struct
 import sys
@@ -41,7 +44,9 @@ def main():
         sys.exit(__doc__)
     arg = sys.argv[2] if len(sys.argv) >= 3 else None
     ranged = len(sys.argv) == 4 and sys.argv[3] == 'ranged'
-    if len(sys.argv) == 4 and not (ranged and arg.startswith('c')):
+    types = ([int(t) for t in sys.argv[3].split(',')] if len(sys.argv) == 4 and not ranged
+             else None)
+    if len(sys.argv) == 4 and not (arg.startswith('c') and (ranged or len(types) == 3)):
         sys.exit(__doc__)
     creature = int(arg[1:]) if arg and arg.startswith('c') else None
     enemy = int(arg) if arg and creature is None else None
@@ -72,6 +77,10 @@ def main():
         struct.pack_into('<I', lv, o + 10, 0x80050000 | (90 + creature))   # the editor's sprite
         if ranged:                             # the Initiates (43) become a Shaman and a Disciple
             for i, t in zip([i for i in mine if rec(i)[0] == 43], (50, 46)):
+                lv[b4 + 32 * i] = t
+        if types:                              # all but the leader become the given types
+            order = sorted((i for i in mine if rec(i)[0] != 42), key=lambda i: rec(i)[0])
+            for i, t in zip(order, types):
                 lv[b4 + 32 * i] = t
     elif enemy is None:
         drop = {i for i in others if i not in keepset}

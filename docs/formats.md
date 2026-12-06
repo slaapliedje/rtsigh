@@ -440,9 +440,15 @@ Watched with a Shaman (type 50) shooting a Slinck Weed six squares away, on open
 - The hit woke the weed, which had been lying low as a bud: a ranged hit wakes a dormant
   creature, not only an enemy stepping next to it.
 - Sets 266-270 are five such spark sets in different colours (red, white, yellow, cyan,
-  purple), and 260 / 263 / 261 look like explosion, smoke and debris. Which set each unit
-  fires is not known yet: nothing in the unit table stands out as that choice. The engine uses
-  269 for all for now.
+  purple), and 260 / 263 / 261 look like explosion, smoke and debris. The set follows the
+  shooter's race: 266 + race (0 Tha'Roon red, 1 Obblinox white, 2 Eaggra yellow, 3 Shama'Li
+  cyan). Seen on each race's mage (Psychic, Sorceror, Druid, Shaman) and on the Shama'Li
+  Disciple, with the creature test map run once per race (`Race1` in the scenario file); no
+  field in the unit table carries it. Who fires the purple set 270 (creatures, heroes, the
+  other units?) is not seen yet. Every bolt flew in 36 px steps in each run.
+- Units placed on a map take their owner's race: a Shama'Li player's unit of the Tha'Roon
+  Rogue type (16) came out as a Disciple (46), the Shama'Li unit of the same rank. The game
+  crashes if a player's leader is replaced.
 - The help: units cannot fire through walls and structures (they walk round), and a ranged
   unit pauses after each volley ("rate of fire") and again when ordered to move. Units with
   both attacks used melee when next to the target.

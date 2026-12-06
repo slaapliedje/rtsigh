@@ -38,12 +38,20 @@ static int loadStats(Sim *s, const char *exe)
 #define WAKE_STEP     8
 #define GUARD_EVERY   6                /* steps between creatures looking around */
 /* Ranged attacks, measured on the Shaman: the bolt appears 1.5 squares out from the shooter and
- * flies about 460 px a second (36 px every 0.08 s), leaving sparks that fade in about 0.3 s. Which
- * of the five spark sets (RES.001 266-270) each unit fires is not known yet: all use 269. */
+ * flies about 460 px a second (36 px every 0.08 s), leaving sparks that fade in about 0.3 s. The
+ * spark set follows the race: RES.001 266 + race (0 Tha'Roon red, 1 Obblinox white, 2 Eaggra
+ * yellow, 3 Shama'Li cyan), seen on each race's mage and on the Shama'Li Disciple. Creatures,
+ * heroes and the other units are not seen yet and use the purple set 270. */
 #define SHOT_START    (36 << 8)
 #define SHOT_SPEED    (15 << 8)        /* per step: 450 px a second */
 #define SHOT_TRAIL    2                /* steps between trail sparks */
-#define SHOT_SPRITE   269
+#define SHOT_SPRITE   266
+#define SHOT_OTHER    270
+
+static uint16_t shotSprite(int type)       /* unit types 12-51: ten per race, in race order */
+{
+	return type >= 12 && type < 52 ? (uint16_t)(SHOT_SPRITE + (type - 12) / 10) : SHOT_OTHER;
+}
 
 static void setFrame(Sim *s, Unit *u)
 {
@@ -424,7 +432,7 @@ static void shoot(Sim *s, Unit *u, Unit *v)
 	s->shot[i].x = u->x + CENTRE + (d ? (int32_t)((int64_t)dx * SHOT_START / d) : 0);
 	s->shot[i].y = u->y + CENTRE + (d ? (int32_t)((int64_t)dy * SHOT_START / d) : 0);
 	s->shot[i].from = (uint16_t)(u - s->unit + 1); s->shot[i].to = (uint16_t)(v - s->unit + 1);
-	s->shot[i].age = 0; s->shot[i].sprite = SHOT_SPRITE;
+	s->shot[i].age = 0; s->shot[i].sprite = shotSprite(u->type);
 	s->shots++;
 }
 
