@@ -508,8 +508,12 @@ Tha'Roon, with and without a unit selected.
   together: "Hire Initiate (900R)" (name and price; no key brackets, though H works). Its sidebar
   shows both inventory slots black. Seen on the Shama'Li Hostel.
 - Messages: RES.000 string 812 + 28 x race + k: k 0 "You need more resources.", 1-6 "You need to
-  build a <building>" by role (Courthouse ... Arcanery), 7-14 "You need a <unit>" by rank, then
-  truck and barge. Printed in the hint font with the pen at 30,15 (the hint line's pen is
+  build a <building>" by role (Courthouse ... Arcanery), 7-14 "You need a <unit>" and 15-22 "This
+  can only be constructed by a <unit>", both by rank (2, 3, 5, 6, 7, 8, 9, 10), 23 "This requires
+  research in the <arcanery>", 24 "... in the <technical facility>", 25 "This requires you to
+  cast an Insight Spell", 26-27 the truck and barge. Other messages are single strings: 926 "More
+  resources needed to construct buildings.", 924 "Unit cannot be hired", 925 "Unit cannot find
+  room to stand outside your inn.", 982-985 commanding, 988 mana. Printed in the hint font with the pen at 30,15 (the hint line's pen is
   30,460: capitals' tops are 2 rows below the pen in both), for at least 4 s. Seen: "You need
   to build a Shelter" on refusing a hire for want of housing.
 - Build row: Build opens a second row one icon below the bar: the race's six buildings

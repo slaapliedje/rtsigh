@@ -133,7 +133,7 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *ou
 		gfxFill(out, bar, ui->health);
 		if (s->stats[u->type].mana) gfxFill(out, MANA_BAR, ui->mana);   /* full until mana is spent */
 		gfxFill(out, SLOT1, 0);
-		if (s->stats[u->type].group == 2) {             /* a worker: its loads */
+		if (s->stats[u->type].group == 2 || s->stats[u->type].group == 3) {   /* a worker: its loads */
 			gfxFill(out, SLOT2, 0);
 			if (u->loads > 0) draw(w, out, SET_SACK, 0, SLOT1.x0, SLOT1.y0);
 			if (u->loads > 1) draw(w, out, SET_SACK, 0, SLOT2.x0, SLOT2.y0);
@@ -193,7 +193,9 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 	if (u->recruit) { cmd[n++] = CMD_SENDAWAY; cmd[n++] = CMD_HIRE; return n; }   /* seen, in this order */
 	cmd[n++] = CMD_MOVE; cmd[n++] = CMD_ATTACK;
 	if (group == 1) { cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY; cmd[n++] = CMD_OPTIONS; }
-	if (group == 2) { cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN; }
+	if (group == 2 || group == 3) {                         /* workers; advanced workers too (assumed: they build) */
+		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN;
+	}
 	if (group == 9 || group == 10) { cmd[n++] = CMD_SPELL; cmd[n++] = CMD_LEARN; }
 	{
 		int kinds[4];
@@ -283,10 +285,12 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 	if (ui->msgTicks) text(worldSet(w, 0, FONT + 4 * ui->race), out, MSG_AT, ui->msg);
 }
 
-void uiMessage(Ui *ui, int k)
+void uiMessageString(Ui *ui, int index)
 {
-	if (string(ui, MESSAGES + 28 * ui->race + k, ui->msg, sizeof ui->msg)) ui->msgTicks = UI_MSG_TICKS;
+	if (string(ui, (unsigned)index, ui->msg, sizeof ui->msg)) ui->msgTicks = UI_MSG_TICKS;
 }
+
+void uiMessage(Ui *ui, int k) { uiMessageString(ui, MESSAGES + 28 * ui->race + k); }
 
 int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 {

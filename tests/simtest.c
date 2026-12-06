@@ -225,7 +225,18 @@ static int trainTest(const char *dir, const char *map)
 	race = (s.unit[worker].type - 12) / 10;
 	s.resources[1] = 100000;
 	if (simTrainKinds(&s, worker, kinds)) { printf("train: offered training without the building\n"); return 1; }
-	if (buildNear(&s, worker, race * 6 + 5) < 0) { printf("train: could not build the arcanery\n"); return 1; }
+	{	/* the arcanery: Tha'Roon, Eaggra and Obblinox ones need an advanced worker to build them (and
+		 * more); for the test a second worker is simply made one, and the rest given */
+		int builder = -1, r2;
+		for (i = 0; i < s.nUnit; i++) if (i != worker && s.unit[i].owner == 1 && s.unit[i].type == s.unit[worker].type) builder = i;
+		if (builder < 0) { printf("train: no second worker, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+		if (race != 3 && (r2 = simMayBuild(&s, builder, race * 6 + 5)) != SIM_NEED_BUILDER - 3) { printf("train: a worker may build the arcanery (%d)\n", r2); return 1; }
+		s.unit[builder].type = (uint8_t)(s.unit[builder].type + 1); w.thing[s.unit[builder].thing].type = s.unit[builder].type;
+		s.researched[1] = 0xff;
+		if (buildNear(&s, builder, race * 6 + 0) < 0 && race == 2) { printf("train: could not build the courthouse\n"); return 1; }
+		if (buildNear(&s, builder, race * 6 + 5) < 0) { printf("train: could not build the arcanery (%d)\n", simMayBuild(&s, builder, race * 6 + 5)); return 1; }
+		s.researched[1] = 0;
+	}
 	n = simTrainKinds(&s, worker, kinds);
 	if (n != 1 || kinds[0] != TRAIN_MAGE) { printf("train: offered %d kinds, not just Mage\n", n); return 1; }
 	res = (int)s.resources[1];
@@ -233,7 +244,7 @@ static int trainTest(const char *dir, const char *map)
 	if (s.resources[1] != res - s.stats[12 + race * 10 + 8].price) { printf("train: price not taken\n"); return 1; }
 	run_for(&s, 30);
 	if (s.unit[worker].type != 12 + race * 10 + 8) { printf("train: still type %d after 30 s\n", s.unit[worker].type); return 1; }
-	if (s.unit[worker].in[2]) { printf("train: the mage did not walk out\n"); return 1; }
+	if (s.unit[worker].in[2]) { printf("train: the mage did not walk out (at %d,%d, in %d,%d-%d,%d, npath %d, job %d)\n", s.unit[worker].sx, s.unit[worker].sy, s.unit[worker].in[0], s.unit[worker].in[1], s.unit[worker].in[2], s.unit[worker].in[3], s.unit[worker].npath, s.unit[worker].job); return 1; }
 	printf("train: worker became a mage for %d; ", s.stats[12 + race * 10 + 8].price);
 	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == worker;
 	for (i = 0; i < SIM_MAXSITES; i++) if (s.site[i].state == SITE_DONE && s.site[i].type == race * 6 + 5) break;

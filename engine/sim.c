@@ -600,13 +600,33 @@ static void moveOne(Sim *s, int unit, int x, int y)    /* a move order for one u
 	free(sel);
 }
 
+/* Out of the building in u->in[]: to the free square nearest below its middle, in rings round
+ * it (below the middle first: assumed). */
+static void walkOut(Sim *s, Unit *u)
+{
+	const World *w = s->world;
+	int r, x, y, bx = -1, by = -1; long bd = 0;
+	int cx = (u->in[0] + u->in[2]) / 2, cy = u->in[3];
+	for (r = 1; r <= 8 && bx < 0; r++)
+		for (y = u->in[1] - r; y < u->in[3] + r; y++)
+			for (x = u->in[0] - r; x < u->in[2] + r; x++) {
+				long d;
+				if (x >= u->in[0] - r + 1 && x < u->in[2] + r - 1 && y >= u->in[1] - r + 1 && y < u->in[3] + r - 1) continue;   /* the ring only */
+				if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || s->occ[y * w->gw + x]) continue;
+				if (u->swims != !!(w->ground[y * w->gw + x] & GROUND_WATER)) continue;
+				d = (long)(x - cx) * (x - cx) + (long)(y - cy) * (y - cy);
+				if (bx < 0 || d < bd) { bx = x; by = y; bd = d; }
+			}
+	if (bx >= 0) moveOne(s, (int)(u - s->unit), bx, by);
+}
+
 int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 {
 	Unit *u; const BuildingStats *b; int i;
 	if (builder < 0 || builder >= s->nUnit || s->unit[builder].owner != owner || s->unit[builder].state != UNIT_ALIVE) return -1;
+	if ((i = simMayBuild(s, builder, type)) != 0) return i;
 	if (!simCanPlace(s, type, sx, sy, builder)) return -1;
 	b = &s->bstats[type];
-	if (s->resources[owner] < b->price) return -2;
 	for (i = 0; i < SIM_MAXSITES && s->site[i].state != SITE_FREE; i++) ;
 	if (i == SIM_MAXSITES) return -1;
 	s->resources[owner] -= b->price;
@@ -648,7 +668,7 @@ static void buildSites(Sim *s)
 		}
 		if (++t->work >= b->need) {                             /* done: the builder walks out below it (assumed) */
 			t->state = SITE_DONE; u->site = 0;
-			moveOne(s, (int)(u - s->unit), t->sx + b->w / 2, t->sy + b->h);
+			walkOut(s, u);
 		}
 		else w->thing[t->thing].frame = t->work * 2 >= b->need ? 0 : 2;
 	}
@@ -784,7 +804,7 @@ int simOrderMine(Sim *s, int owner, int worker, int sx, int sy)
 	Unit *u;
 	if (worker < 0 || worker >= s->nUnit) return -1;
 	u = &s->unit[worker];
-	if (u->owner != owner || u->state != UNIT_ALIVE || s->stats[u->type].group != 2 || !simIsSource(s, sx, sy)) return -1;
+	if (u->owner != owner || u->state != UNIT_ALIVE || (s->stats[u->type].group != 2 && s->stats[u->type].group != 3) || !simIsSource(s, sx, sy)) return -1;
 	u->target = 0; u->site = 0;
 	u->srcx = (int16_t)sx; u->srcy = (int16_t)sy; u->srckind = (uint8_t)kindAt(s->world, sx, sy); u->tries = 0;
 	if (u->loads >= SIM_LOADS) goHome(s, u); else goMine(s, u);
@@ -918,7 +938,7 @@ int simHire(Sim *s, int owner, int r)
 	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
 	s->resources[owner] -= price;                           /* at the click (seen) */
 	u->recruit = 0;
-	moveOne(s, r, (u->in[0] + u->in[2]) / 2, u->in[3]);     /* walks out at once (seen), below it (assumed) */
+	walkOut(s, u);                                          /* walks out at once (seen) */
 	return 0;
 }
 
@@ -1158,7 +1178,39 @@ static void study(Sim *s, Unit *u)
 	if (++u->jobt < TRAIN_STEPS) return;
 	becomes(s, u, 12 + raceOf(u) * 10 + u->trainTo - 1);
 	u->job = JOB_NONE;
-	moveOne(s, (int)(u - s->unit), (u->in[0] + u->in[2]) / 2, u->in[3]);   /* walks out by itself (seen), below (assumed) */
+	walkOut(s, u);                                          /* walks out by itself (seen) */
+}
+
+/* Who may build what (dependency chart and help, docs/rules.md; the game's messages "This can
+ * only be constructed by a ..." confirm the builder is meant): builder rank, buildings needed (a
+ * bit per role), a unit rank in play, research needed (role). */
+typedef struct { uint8_t builder, roles, rank, research; } BuildRule;
+static const BuildRule buildRules[4][6] = {
+	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Citadel, Grande Parlour, Manor: a Servant */
+	  { 3, 1 << 0, 0, NONE }, { 2, 1 << 1, 0, NONE }, { 3, 1 << 0, 0, NONE } },   /* Academy: Architect, Citadel; Laboratory: Grande Parlour; University: Architect, Citadel */
+	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Stronghold, Mead Hall, Dormitory: a Worker */
+	  { 2, 1 << 0 | 1 << 1, 0, NONE }, { 2, 1 << 1, 0, NONE }, { 3, 1 << 0, 0, 4 } },  /* Military Base: Mead Hall, Stronghold; Garage: Mead Hall; Cathedral: Engineer, Stronghold, research at the Garage */
+	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Plantation, Watering Hole, Greenhouse: a Scrub */
+	  { 3, 0, 0, NONE }, { 2, 0, 0, NONE }, { 3, 1 << 0, 0, NONE } },   /* Garrison: Artisan; Plant: Scrub; Conservatory: Artisan, Plantation */
+	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Sanctuary, Hostel, Shelter: an Initiate */
+	  { 2, 0, 9, NONE }, { 2, 1 << 0 | 1 << 1 | 1 << 5, 0, NONE }, { 2, 0, 0, NONE } },  /* Outpost: a Shaman (and an Initiate); Guild House: Sanctuary, Hostel, Temple; Temple */
+};
+
+int simMayBuild(const Sim *s, int bi, int type)
+{
+	const Unit *u = &s->unit[bi];
+	const BuildRule *r;
+	int race = raceOf(u), role;
+	if (type < 0 || type >= 24 || race < 0) return -1;
+	role = type % 6;
+	r = &buildRules[type / 6][role];
+	if (simRank(u->type) != r->builder) return SIM_NEED_BUILDER - r->builder;
+	for (role = 0; role < 6; role++)
+		if ((r->roles >> role & 1) && !hasRole(s, u->owner, role)) return SIM_NEED_BUILDING - role;
+	if (r->rank && !countRank(s, u->owner, race, r->rank)) return SIM_NEED_UNIT - r->rank;
+	if (r->research != NONE && !(s->researched[u->owner] & (1u << r->research))) return SIM_NEED_RESEARCH - r->research;
+	if (s->resources[u->owner] < s->bstats[type].price) return SIM_NEED_RESOURCES;
+	return 0;
 }
 
 void simStep(Sim *s)

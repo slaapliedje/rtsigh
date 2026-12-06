@@ -127,7 +127,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       source, crystals blocking movement. Inns draw recruits, who are hired (or sent away)
       from their own bar, refused with the game's message when homes are full. Training (the
       tech tree as a table: the training row, price, walking in and out as a new unit) and
-      research (gating training). To do: building prerequisites in the Build row, research
+      research (gating training). Who may build what (builder, buildings, units, research),
+      refused with the game's own messages. To do: research
       unlocking spells and vehicles, storage,
       bio-slag, treasure, theft, heroes and the leader's inn bias.
 - [ ] Buildings: construction, production queues, research, the dependency tree.
@@ -183,6 +184,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       to start a mission), so the PC build we test with is worth shipping as a way to play. Needs a
       PC platform layer good enough for players: windowed/fullscreen with scaling, sound, the
       installer reading a GOG or Steam folder.
+- [ ] What players ask for (the Steam discussion, 2026-12): higher resolutions, subtitles and
+      translations (Chinese asked for by name), no black screens, Linux. Translations need our
+      own text path: the game's fonts are 8-bit with Latin letters only, so other scripts need
+      a Unicode font (and CJK glyphs) drawn alongside them, and strings looked up through a
+      translation table instead of straight from RES.000.
 
 ### 9b. Atari Falcon (after the V4 build is out)
 - [ ] Target: Falcon030 with a CT60/CT63 (68060) and SuperVidel (chunky 8-bit 640x480, fast

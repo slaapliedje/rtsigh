@@ -160,6 +160,18 @@ static int firstSelected(Game *g)
 
 /* A command chosen from the bar or by its key: Stop acts at once, Move and Attack wait for a
  * click on the map, the rest do nothing yet. */
+/* The game's message for a refusal code from the simulation (the race's 28 messages: docs/formats.md). */
+static void report(Game *g, int r)
+{
+	static const int8_t byRank[11] = { -1, -1, 0, 1, -1, 2, 3, 4, 5, 6, 7 };   /* rank -> place in the unit lists */
+	int k;
+	if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
+	else if (r <= SIM_NEED_RESEARCH && r > SIM_NEED_RESEARCH - 6) uiMessage(&g->ui, SIM_NEED_RESEARCH - r == 5 ? UI_MSG_RESEARCH_ARCANERY : UI_MSG_RESEARCH_TECH);
+	else if (r <= SIM_NEED_BUILDER && r > SIM_NEED_BUILDER - 11 && (k = byRank[SIM_NEED_BUILDER - r]) >= 0) uiMessage(&g->ui, UI_MSG_BUILDER + k);
+	else if (r <= SIM_NEED_UNIT && r > SIM_NEED_UNIT - 11 && (k = byRank[SIM_NEED_UNIT - r]) >= 0) uiMessage(&g->ui, UI_MSG_UNIT + k);
+	else if (r <= SIM_NEED_BUILDING && r > SIM_NEED_BUILDING - 6) uiMessage(&g->ui, UI_MSG_BUILD + SIM_NEED_BUILDING - r);
+}
+
 static void command(Game *g, int cmd)
 {
 	if (cmd == CMD_BUILD) {                             /* the Build row opens under the bar */
@@ -167,8 +179,11 @@ static void command(Game *g, int cmd)
 		return;
 	}
 	if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6 && g->ui.bar.open) {   /* then the outline */
-		g->placing = g->ui.race * 6 + cmd - CMD_BUILDING; g->builder = g->ui.bar.unit;
-		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = cmd;
+		int type = g->ui.race * 6 + cmd - CMD_BUILDING, r = simMayBuild(&g->sim, g->ui.bar.unit, type);
+		g->ui.bar.open = 0; g->pending = -1;
+		if (r == SIM_NEED_RESOURCES) { uiMessageString(&g->ui, UI_STR_BUILD_RESOURCES); g->ui.hint = -1; return; }
+		if (r) { report(g, r); g->ui.hint = -1; return; }
+		g->placing = type; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
 		return;
 	}
 	if (cmd == CMD_TRAIN) {                             /* the row of "train" choices */
@@ -181,13 +196,10 @@ static void command(Game *g, int cmd)
 	}
 	if ((cmd >= CMD_TRAINWARRIOR && cmd <= CMD_TRAINADV) || cmd == CMD_RESEARCH) {
 		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g), r;
-		static const int8_t needUnit[11] = { -1, -1, 7, 8, -1, 9, 10, 11, 12, 13, 14 };   /* rank -> "You need a ..." */
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
 		if (u < 0) return;
 		r = cmd == CMD_RESEARCH ? simOrderResearch(&g->sim, PLAYER, u) : simOrderTrain(&g->sim, PLAYER, u, cmd - CMD_TRAINWARRIOR);
-		if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
-		else if (r <= SIM_NEED_UNIT && r > SIM_NEED_UNIT - 11 && needUnit[SIM_NEED_UNIT - r] >= 0) uiMessage(&g->ui, needUnit[SIM_NEED_UNIT - r]);
-		else if (r <= SIM_NEED_BUILDING && r > SIM_NEED_BUILDING - 6) uiMessage(&g->ui, UI_MSG_BUILD + SIM_NEED_BUILDING - r);
+		report(g, r);
 		return;
 	}
 	if (cmd == CMD_HIRE || cmd == CMD_SENDAWAY) {        /* the recruit whose bar it is */

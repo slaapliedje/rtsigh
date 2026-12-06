@@ -146,6 +146,13 @@ More measured in the test scenario [seen]:
   done; 1000 at the order [seen at a Temple] and 50 s (44-54 s seen); assumed the same for
   every building and race, and no influence cost. A click on one of your own finished buildings
   sends the selected units in [seen].
+- Engine rule for building: the tech tree's builder ("This can only be constructed by a ..."
+  in the game's messages says the builder is meant), buildings, units and research per
+  building, checked when the building is picked from the Build row and again at the order.
+  Assumed where the chart doesn't say: the Laboratory, Plant, Military Base, Garage, Guild House
+  and Outpost are built by the race's worker; the Outpost's "Shaman, Initiate" means a Shaman in
+  play and an Initiate building it; advanced workers have the worker's bar (build, mine).
+  Not enough resources gives "More resources needed to construct buildings." (assumed).
 - Seen again in town2: an Initiate in the Temple offered "train Mage"; 100 came off the counter
   and it walked out a Shaman (the change came more than 5 s after the click there, so the
   earlier "within 3 s" may have been a quicker click).

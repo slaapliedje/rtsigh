@@ -132,6 +132,11 @@ int  simCanPlace(const Sim *s, int type, int sx, int sy, int builder);
 /* Orders: unit `builder` of player `owner` builds `type` at (sx, sy), paying its price now (seen
  * in the game). 0 on success, -1 not allowed there, -2 not enough resources. */
 int  simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy);
+/* May unit `builder` build `type` at all (the tech tree: who may build it, which buildings,
+ * units and research it needs, and its price)? 0, SIM_NEED_BUILDER - rank, SIM_NEED_BUILDING -
+ * role, SIM_NEED_UNIT - rank, SIM_NEED_RESEARCH - role or SIM_NEED_RESOURCES. simOrderBuild
+ * checks it too (and returns its code). */
+int  simMayBuild(const Sim *s, int builder, int type);
 /* Orders: unit `worker` of `owner` mines the crystal or forest at square (sx, sy) and carries
  * the loads to the nearest Courthouse, over and over, moving on to the nearest other source of
  * the same kind when it is used up. 0, or -1 (no worker, nothing to mine there). */
@@ -156,7 +161,7 @@ int  simHousing(const Sim *s, int owner);        /* how many the player's finish
  * its research); simOrderTrain pays at the order and sends it in: 0, SIM_NEED_RESOURCES,
  * SIM_NEED_BUILDING - role, or SIM_NEED_UNIT - rank (for the game's "You need ..." messages). */
 enum { TRAIN_WARRIOR, TRAIN_SCOUT, TRAIN_MAGE, TRAIN_ADVWORKER };
-enum { SIM_NEED_BUILDING = -100, SIM_NEED_UNIT = -200 };
+enum { SIM_NEED_BUILDING = -100, SIM_NEED_UNIT = -200, SIM_NEED_BUILDER = -300, SIM_NEED_RESEARCH = -400 };
 int  simTrainKinds(const Sim *s, int u, int kinds[4]);
 int  simOrderTrain(Sim *s, int owner, int u, int kind);
 /* Research: a unit standing in a finished war college, technical facility or arcanery whose

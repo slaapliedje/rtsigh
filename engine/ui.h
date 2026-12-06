@@ -58,8 +58,12 @@ void uiBuildRow(Ui *ui);
 void uiSubRow(Ui *ui, int from, const int *cmds, int n);
 /* Shows one of the race's messages at the top left of the view for a few seconds (seen): 0 "You
  * need more resources.", 1 + building role "You need to build a ...". */
-enum { UI_MSG_RESOURCES = 0, UI_MSG_BUILD = 1 };
+enum { UI_MSG_RESOURCES = 0, UI_MSG_BUILD = 1, UI_MSG_UNIT = 7, UI_MSG_BUILDER = 15,
+       UI_MSG_RESEARCH_ARCANERY = 23, UI_MSG_RESEARCH_TECH = 24 };   /* + place in the unit lists: ranks 2, 3, 5-10 */
 void uiMessage(Ui *ui, int k);
+/* Any RES.000 string as the message. */
+#define UI_STR_BUILD_RESOURCES 926     /* "More resources needed to construct buildings." */
+void uiMessageString(Ui *ui, int index);
 #define UI_MSG_TICKS (5 * SIM_HZ)      /* how long it stays (seen: at least 4 s; assumed 5) */
 /* The command of the icon at screen (x, y) on the open bar, or -1. */
 int  uiBarAt(const Ui *ui, int x, int y);
