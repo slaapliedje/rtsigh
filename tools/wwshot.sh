@@ -10,6 +10,8 @@
 #                                      shamali), capture mission 1's opening view, leave it running
 #   tools/wwshot.sh test OUT.png       start "AAA Rules Test" (made by tools/ww1testmap.py in
 #                                      WW_DIR, a copy of the game), capture, leave it running
+#   tools/wwshot.sh load NAME OUT.png  start the test as above, then load the game saved as NAME
+#                                      (WW_DIR/Saves/NAME.nsv) from the in-game menu, capture
 #   tools/wwshot.sh start | stop       leave the game running for xdotool scripts, or stop it
 #
 # Needs: wine, winetricks, Xorg with the dummy driver (xf86-video-dummy), xdotool, ImageMagick.
@@ -114,6 +116,18 @@ shot|campaign)
 	import -window root "$2"
 	stop_game
 	echo "wrote $2"
+	;;
+load)
+	[ -n "$3" ] || { echo "usage: $0 load NAME OUT.png"; exit 1; }
+	[ -f "$WW_DIR/Saves/$2.nsv" ] || { echo "no $WW_DIR/Saves/$2.nsv"; exit 1; }
+	"$0" test "$3" >/dev/null || exit 1
+	xdotool key Escape; sleep 1
+	xdotool mousemove 305 163 click 1; sleep 2      # Load a saved game: a Windows file dialog
+	xdotool mousemove 210 219 click 1; sleep 0.3; xdotool type "$2"; sleep 0.3
+	xdotool mousemove 376 220 click 1; sleep 12     # Open
+	xdotool mousemove 580 283; sleep 0.3
+	import -window root "$3"
+	echo "wrote $3 (game left running)"
 	;;
 test)
 	[ -n "$2" ] || { echo "usage: $0 test OUT.png"; exit 1; }

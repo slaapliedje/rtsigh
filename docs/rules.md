@@ -120,6 +120,22 @@ More measured in the test scenario [seen]:
   nothing in 3 minutes.
 - A freshly trained Shaman already has Healing and Seer, before any research; so the Temple's
   research gives something else (its hint: "Rsrch spells, Defender").
+- Research by a Shaman inside the Temple (its bar: Move, Attack, research, "Learn Spell"): 1000
+  resources, done within 44 s, and the influence bar stayed full (it starts at 5000 here). It
+  added "(P)ersonal vision quest" to the Temple's Learn Spell list (known spells are drawn yellow
+  there, unlearned ones green); learning it took 150 resources and kept the Shaman busy about
+  20 s. This matches the help (Vision Quest by research at the Temple).
+- Once a Temple exists, a worker's bar has "advance unit training" (train Mage) wherever the
+  worker stands, not only inside the Temple.
+- Hostel arrivals with a Temple standing were Initiates and Cavaliers (no heroes seen in about
+  ten arrivals). "Hire Cavalier (1000R)", taken at the click; recruits can also be dismissed
+  ("(S)end away").
+- Second runs: a Hostel 163-167 s (179-184 s the first time), a Shelter 89-94 s; so build times
+  vary by about 15 s from run to run.
+- The Shaman walks at 74-75 px/s (fitted over 29 frames), the same as the Shadow Dancer and the
+  Cavalier, though its help bar is the shortest (level 2). Only the Initiate (49 px/s) is slower
+  so far. So the fifth help bar is not walking speed as read, or the bars are matched to the
+  wrong units (the race order of the four portraits on each help page is still an assumption).
 - Research: a worker inside the Temple also gets "(H)conduct research". The click starts it at
   once (no list) and takes 1000 resources; the worker shows only Stop for 49-54 s. Afterwards
   the research icon is gone for good at that Temple. What it gave is not yet known. The bar under the leader portrait did

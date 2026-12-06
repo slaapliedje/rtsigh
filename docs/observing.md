@@ -149,3 +149,12 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   to read hit points from.
 - Repair and harvest targets: the cursor shows four blue corner marks over a valid target.
   Check for them before clicking; a click without them is ignored.
+- Saved games load only from the in-game menu (Escape, "Load a saved game"), not from the main
+  menu (which loads campaign saves) or the multiplayer wizard. `WW_DIR=out/wwcopy tools/wwshot.sh
+  load NAME OUT.png` starts the test scenario and loads Saves/NAME.nsv. town2 adds a Hostel, a
+  Shelter and a hired Cavalier to town1.
+- The sidebar: the vertical green bar beside the leader's portrait is influence, the blue bar
+  under it the leader's health (hover them for the names). A worker carrying loads shows them as
+  bags beside its portrait.
+- Catching a worker that shuttles out of view: drag a selection box over the area it passes
+  through, read the selected name, and press S to stop it once it is caught.
