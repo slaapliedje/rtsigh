@@ -38,6 +38,8 @@ typedef struct {
 	uint8_t swing;                     /* steps into the attack it is making, 0 = none */
 	uint8_t repath;                    /* steps until it may look for a way to its target again */
 	uint16_t dead;                     /* steps since it fell */
+	uint8_t dormant;                   /* 1: a creature lying low (weed bud, rock pile) until woken */
+	uint8_t waking;                    /* steps into getting up, 0 = not */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };

@@ -416,5 +416,14 @@ with an Initiate attacking a Slinck Weed northwards at about 21 captures a secon
 1.23-1.45 s apart, i.e. the swing (about 0.36 s) plus the table's delay (30 steps = 1 s), and the
 first attack came as soon as the unit arrived. Which attack frame lands the blow is not known
 (the engine uses the third). The Cavalier's set adds frame 44, the rider alone. Assumed, not yet
-checked, for the other races' units and the other attack directions; creatures'
-sets (28-39, 48 frames) are laid out differently.
+checked, for the other races' units and the other attack directions.
+
+Creatures (types 0-11, sets 28-39 as the unit table says): the sets of 44 frames or more (Bonca,
+Bonca Fledgling, Dinge Vermin, Foul Fess, Rubble Fiend, Slinck Weed, Snipethorn) use the same
+layout; the Slinck Weed was matched in the game (standing south = 18, attacking south = 36-39).
+The 48-frame sets add 44-47: the creature lying low (a weed bud, a pile of rocks) and getting up.
+The weed showed 44 until the Initiate stepped next to it, then 45, 46, 47 at about 0.28 s each,
+turned and struck back. Countenance (8 frames), Ionic Brakus (36), Mondra'Harth (22), Ruin Smoke
+and Retch Cloud (4 each) have other layouts, not yet understood. The sprite set the maps name for
+a creature (archive and entry in the object record) is not the one the game draws: the game uses
+the unit table's.

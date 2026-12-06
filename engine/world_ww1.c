@@ -1,6 +1,7 @@
 /* Fill a World from War Wind 1's own files. The drawing rules are the ones checked against the
  * running game (docs/formats.md); tools/maprender.c follows the same rules for PNG output. */
 #include "world.h"
+#include "ww1exe.h"
 #include "../src/warmap.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,21 +11,19 @@
 #define PLANTSET 178                   /* plant set of the four first missions; 179, 180 open */
 #define BUILDINGSETS 112               /* building type t -> RES.001 entry 112 + t, frame 1 */
 
-/* Unit type -> game sprite set, as measured in the running game. The full rule is not known. */
-static const struct { uint8_t type, entry; } unitSet[] = {
-	{ 12, 40 }, { 15, 42 }, { 16, 43 }, { 18, 44 },                 /* Tha'Roon */
-	{ 22, 46 }, { 23, 47 }, { 25, 48 }, { 27, 49 }, { 28, 50 },     /* Obblinox */
-	{ 32, 52 }, { 33, 53 },                                         /* Eaggra */
-	{ 42, 58 }, { 43, 59 }, { 46, 61 },                             /* Shama'Li */
-	{ 57, 69 },
-};
+/* Unit type -> game sprite set: the unit table in WW.EXE names it (it agreed with all 14 types
+ * measured in the game). Read once per load; -1 where the table is missing. */
+static int unitEntries[WW1_UNIT_TYPES];
 
-static int unitEntry(unsigned type)
+static void loadUnitEntries(const char *dir)
 {
-	unsigned i;
-	for (i = 0; i < sizeof unitSet / sizeof *unitSet; i++) if (unitSet[i].type == type) return unitSet[i].entry;
-	return -1;
+	uint8_t buf[WW1_UNIT_TYPES * WW1_UNIT_SIZE]; char exe[1024]; int t;
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (ww1ExeUnits(exe, buf)) { for (t = 0; t < WW1_UNIT_TYPES; t++) unitEntries[t] = -1; return; }
+	for (t = 0; t < WW1_UNIT_TYPES; t++) unitEntries[t] = buf[t * WW1_UNIT_SIZE + 19] | buf[t * WW1_UNIT_SIZE + 20] << 8;
 }
+
+static int unitEntry(unsigned type) { return type < WW1_UNIT_TYPES ? unitEntries[type] : -1; }
 
 const D3gr *worldSet(World *w, int a, unsigned entry)
 {
@@ -77,6 +76,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	const D3gr *base[MAXSETS], *edge[MAXSETS]; int nBase = 0, nEdge = 0, x, y;
 	Warmap m; const D3gr *pal;
 	memset(w, 0, sizeof *w);
+	loadUnitEntries(dir);
 	snprintf(path, sizeof path, "%s/Data/RES.001", dir);
 	if (resOpen(&w->res[0], path)) return fail(err, errlen, "cannot open %s", path);
 	snprintf(path, sizeof path, "%s/Editor/Data/RES.005", dir);

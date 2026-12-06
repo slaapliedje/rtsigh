@@ -1,27 +1,15 @@
 #include "sim.h"
+#include "ww1exe.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-/* War Wind 1's unit table inside WW.EXE: 71 records of 32 bytes (docs/formats.md). */
-#define EXE_DATA_FILE 0x91000
-#define EXE_DATA_VA   0x4b0000
-#define EXE_UNITS_VA  0x4b3c38
-#define EXE_UNIT_SIZE 32
-#define EXE_UNITS     71
-
 static int loadStats(Sim *s, const char *exe)
 {
-	FILE *f; uint8_t buf[EXE_UNITS * EXE_UNIT_SIZE]; int t;
-	if (!exe || !(f = fopen(exe, "rb"))) return -1;
-	if (fseek(f, EXE_DATA_FILE + EXE_UNITS_VA - EXE_DATA_VA, SEEK_SET) || fread(buf, 1, sizeof buf, f) != sizeof buf) {
-		fclose(f); return -1;
-	}
-	fclose(f);
-	for (t = 0; t < EXE_UNITS; t++)                     /* every record names a game sprite: +21 = 0x8001 */
-		if (buf[t * EXE_UNIT_SIZE + 21] != 0x01 || buf[t * EXE_UNIT_SIZE + 22] != 0x80) return -2;
-	for (t = 0; t < EXE_UNITS; t++) {
-		const uint8_t *r = buf + t * EXE_UNIT_SIZE;
+	uint8_t buf[WW1_UNIT_TYPES * WW1_UNIT_SIZE]; int t, r;
+	if ((r = ww1ExeUnits(exe, buf))) return r;
+	for (t = 0; t < WW1_UNIT_TYPES; t++) {
+		const uint8_t *r = buf + t * WW1_UNIT_SIZE;
 		UnitStats *u = &s->stats[t];
 		u->group = r[0];
 		u->hp = (uint16_t)(r[1] | r[2] << 8);
@@ -44,12 +32,22 @@ static int loadStats(Sim *s, const char *exe)
 #define SWING_HIT     (2 * SWING_STEP) /* the blow lands as the third frame shows (assumed) */
 #define DIE_STEP      10               /* steps per falling frame */
 #define BODY_STEPS    (60 * SIM_HZ)    /* how long the body stays before it is gone (not measured) */
+/* Creatures whose sets have 48 frames (Rubble Fiend, Slinck Weed) lie low as frame 44 and get up
+ * through 45-47, about 8 steps each, when another side's unit comes next to them (seen). */
+#define DORMANT_FRAME 44
+#define WAKE_STEP     8
+#define GUARD_EVERY   6                /* steps between creatures looking around */
 
 static void setFrame(Sim *s, Unit *u)
 {
 	static const uint8_t base[8] = { 0, 4, 8, 12, 16, 12, 8, 4 }, cycle[6] = { 2, 3, 2, 1, 0, 1 };
 	Thing *t = &s->world->thing[u->thing];
 	if (!u->animates) return;
+	if (u->dormant || u->waking) {
+		t->frame = (uint16_t)(DORMANT_FRAME + (u->dormant ? 0 : 1 + (u->waking - 1) / WAKE_STEP));
+		t->mirror = 0;
+		return;
+	}
 	if (u->state != UNIT_ALIVE) {
 		int k = u->dead / DIE_STEP;
 		t->frame = (uint16_t)(DIE_FRAME + (k > 3 ? 3 : k));
@@ -111,9 +109,11 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
 		u->swims = (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) != 0;
-		/* Unit sprite sets (not creatures): 5 directions x 4 walk frames, N, NE, E, SE, S; the
-		 * west side is the east side mirrored. Seen in the game: they start facing east. */
-		u->animates = s->stats[u->type].group != 11 && th->set && th->set->count >= 20;
+		/* Sprite sets of 44 frames or more, units' and most creatures': walk, attack and fall
+		 * frames for 5 directions, N, NE, E, SE, S; the west side is the east side mirrored. Seen
+		 * in the game: they start facing east. Other creatures' sets are not understood yet. */
+		u->animates = th->set && th->set->count >= 44;
+		u->dormant = u->animates && th->set->count >= 48 && s->stats[u->type].group == 11;
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		setFrame(s, u);
 	}
@@ -388,6 +388,22 @@ static void fight(Sim *s, Unit *u)
 	const UnitStats *a = &s->stats[u->type];
 	int range;
 	if (u->cool) u->cool--;
+	if (u->waking) { if (++u->waking > 3 * WAKE_STEP) u->waking = 0; return; }
+	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (s->stats[u->type].group == 11 && !u->target && !u->npath)) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
+		/* creatures go for another side's unit that comes next to them */
+		int j;
+		for (j = 0; j < s->nUnit; j++) {
+			Unit *o = &s->unit[j];
+			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || squaresApart(u, o) > 1) continue;
+			u->target = (uint16_t)(j + 1); u->tgx = u->tgy = -1; u->repath = 0;
+			break;
+		}
+	}
+	if (u->dormant) {
+		if (!u->target) return;
+		u->dormant = 0; u->waking = 1;                  /* gets up first, then fights */
+		return;
+	}
 	if (u->swing) {                                     /* an attack under way plays out */
 		v = u->target ? &s->unit[u->target - 1] : NULL;
 		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) strike(s, u, v);
@@ -428,7 +444,7 @@ void simStep(Sim *s)
 			continue;
 		}
 		fight(s, u);
-		moveUnit(s, u);
+		if (!u->dormant && !u->waking) moveUnit(s, u);
 		t->x = u->x >> 8; t->y = u->y >> 8;
 		setFrame(s, u);
 	}

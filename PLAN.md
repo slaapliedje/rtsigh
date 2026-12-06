@@ -100,7 +100,9 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       0.5 s for a walking unit, then go round; forest -1 speed (not Eaggra), roads +1/+2 as the
       help says (which map road type is rock and which paved is a guess); water creatures swim.
       `make test` plays 10 minutes of random move and attack orders on two maps, checks no square
-      is shared, and that the same orders replay to the same game. To do: creature animation.
+      is shared, and that the same orders replay to the same game. Every unit type is drawn from the sprite set the WW.EXE table names. Creatures
+      with the unit layout animate; the Rubble Fiend and Slinck Weed lie low until woken. To do:
+      the five creatures with other layouts.
 - [ ] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
 - [ ] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
       network play), integer maths only.
@@ -116,7 +118,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       no orders hits back; a target no path gets closer to is given up. Attack and fall frames
       and timing as seen in the game; bodies stay 60 s (not measured); health bar under selected
       units. Deterministic random numbers. To do: the help's other hit modifiers, projectiles for
-      ranged attacks, creatures attacking on their own, spells, the stance settings.
+      ranged attacks, how far creatures look for prey (now: next to them, as the weed did), spells, the stance settings.
 - [ ] Resources and economy as War Wind does it (gathering, storage, upkeep).
 - [ ] Buildings: construction, production queues, research, the dependency tree.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
