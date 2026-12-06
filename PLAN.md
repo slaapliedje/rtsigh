@@ -125,8 +125,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Veterancy and unit skills, spells/special abilities per race.
 
 ### 5. Interface
-- [ ] War Wind's interface layout from its own art (RES.004): panels, buttons, portraits,
-      cursors, menus, briefing screens.
+- [ ] War Wind's interface layout from its own art: panels, buttons, portraits, cursors, menus,
+      briefing screens. Done: the in-mission sidebar and bottom bar (RES.001 193-230, not
+      RES.004, which holds menus and campaign maps), pixel-exact against the original for two
+      races: leader portrait and flag, resource counter, the selected unit's name, portrait,
+      health and mana bars and bio-upgrade figure. To do: the minimap's look (the original draws
+      units as small icons), the leader's name, inventory and upgrade states, the two sidebar
+      buttons, the hint line, the command bar, cursors.
 - [ ] Selection (click, drag box, groups), orders (right-click context, hotkeys).
 - [ ] Load/save (engine format), options.
 

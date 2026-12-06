@@ -455,3 +455,27 @@ Watched with a Shaman (type 50) shooting a Slinck Weed six squares away, on open
 - Tha'Roon Rogues and Executioners ordered against an Ionic Brakus in forest stopped about
   five squares away and turned to it without any bolt showing; why is open (the help gives
   forest only a -10 % to hit).
+
+## In-mission interface (War Wind 1)
+
+Drawn from RES.001, not RES.004 (RES.004 holds the menus' widgets, full-screen pictures and the
+campaign map screens). Checked pixel for pixel against the running game for Shama'Li and
+Tha'Roon, with and without a unit selected.
+
+- 193 + race (0 Tha'Roon ... 3 Shama'Li): the sidebar and bottom bar, 22 frames whose x, y are
+  screen positions. Frame 0 the sidebar (518,0 122x453), 1 the bottom bar (0,453 640x27), 7-8
+  and 17-20 the two buttons and their pressed states, 10 / 14 / 15 covers for the name strip and
+  the two bar slots, drawn when nothing is selected. The map view is therefore 518x453.
+- 203 + race: the race flag, drawn at (588,26). 211 + race: portraits (55x71), frame = the unit's
+  rank in its race's block - 1; frame 0 (the leader) is drawn at (531,27), the selected unit's at
+  (531,302). 227 + race: the bio-upgrade figure, frame 0 at its own place (531,398); frames 1-5
+  are its parts.
+- The minimap is 96x96 at (530,136). The leader's health bar fills (531-625, 103-106) in
+  colour 0,128,248; the selected unit's (531-625, 378-381) in the same colour, its mana
+  (531-625, 388-391) in 232,248,0. The first inventory slot (594-624, 302-332) is black when a
+  unit is selected.
+- Text: font 245 (one frame per character code, drawn at its own x, y offset), advance = glyph
+  width + 1. The unit name (RES.000 string 346 + type) is centred on x 579 with its top at
+  y 284, the resource counter on x 578 at y 116; the pen starts (width + 1) / 2 left of the
+  centre.
+- 207-210, 215-224: more portrait sets (heroes, creatures, the leader's states?), not yet placed.

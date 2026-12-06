@@ -12,7 +12,7 @@
 typedef struct {
 	uint16_t hp;
 	uint8_t group;                     /* 1-10 place in its race's block, 11 creature, 12 hero, 13 summoned */
-	uint8_t speed, armour, melee, ranged, delay, range, sight;
+	uint8_t speed, armour, melee, ranged, delay, range, sight, mana;
 	uint16_t price;
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;

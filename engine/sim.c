@@ -14,7 +14,7 @@ static int loadStats(Sim *s, const char *exe)
 		u->group = r[0];
 		u->hp = (uint16_t)(r[1] | r[2] << 8);
 		u->speed = r[3]; u->armour = r[4]; u->melee = r[5]; u->ranged = r[8];
-		u->delay = r[10]; u->range = r[13]; u->sight = r[15];
+		u->delay = r[10]; u->range = r[13]; u->sight = r[15]; u->mana = r[18];
 		u->price = (uint16_t)(r[23] | r[24] << 8);
 		u->known = 1;
 	}
