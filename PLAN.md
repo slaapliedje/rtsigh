@@ -7,8 +7,9 @@ same engine.
 ## Ground rules
 - Clean-room. Formats come from the data files, community notes (retroGDX, MIT) and the games'
   own documentation (manual, the dependency chart PDF, the scenario editor's files). Behaviour
-  comes from playing the originals under Wine and measuring. **WW.EXE, WARWIND2.EXE and
-  SCNEDIT.EXE are never disassembled or decompiled.**
+  comes from playing the originals under Wine and measuring. Since 2026-12-06 (the user's
+  decision) the executables' code may be read to learn rules the data doesn't hold; nothing is
+  copied from it, and the engine stays our own code.
 - No game data, text or art in the repository. Test output (PNG dumps, screenshots) stays out
   of git.
 - The engine keeps its own formats. War Wind files go through an importer. Our own game later
@@ -169,9 +170,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       designated location); 11 need carrying, capturing, escorting or vehicles first. To do: the
       briefing screen (RES.004 0-3, the race's menu kit), the campaign map, the Hall of Heroes,
       the missions' own starting conditions ("no Architects", "no arcanery"), escapes costing
-      prestige. If the objectives' finer rules turn out to matter (what counts as escaping, timers),
-      reading how WW.EXE checks them would need the user's go-ahead first: the ground rules allow
-      its data tables, not its code.
+      prestige. Reading how WW.EXE checks each objective: approved
+      2026-12-06, in progress.
 - [ ] Computer player: build orders, scouting, attack waves, defence, per difficulty level.
       First version in (engine/ai.c, our own design, as the original's isn't known): players the
       scenario marks Computer or Either; it mines, builds its town in a fixed order by the human's

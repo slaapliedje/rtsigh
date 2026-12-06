@@ -9,8 +9,11 @@ is currently free on both). This repository contains no game data and none may b
 
 ## Ground rules
 - Clean-room: formats worked out from the data files themselves and from public community notes
-  (IceReaper/retroGDX, MIT). The game's code is never disassembled; data tables stored inside
-  the executables (unit and building stats) are read like any other data file.
+  (IceReaper/retroGDX, MIT). Data tables inside the executables (unit and building stats) are
+  read like any other data file. Since 2026-12-06 the original's code is read too, where the
+  data files can't tell us a rule (campaign objectives, for one), to learn what the game does.
+  Its code is never copied: the engine is our own code, and the docs describe rules in our own
+  words.
 - The engine's own formats are ours; the War Wind files are read by an importer.
 - War Wind data is little-endian; the engine swaps on load.
 
