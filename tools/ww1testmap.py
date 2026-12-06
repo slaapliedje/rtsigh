@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""ww1testmap.py COPY_DIR
+"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE]
 
 Makes a quiet War Wind 1 test scenario for measuring prices and times, inside a COPY of the
 game folder (never the original: the game lists scenarios only from its own Data/NETWORK).
 
 It takes Trench Warfare (TAG95.WSC, LEVEL95.LVL), keeps player 1's four units (Shama'Li: two
 Initiates, the Shadow Dancer, a Cavalier), drops every other unit and building except the
-computer's unit farthest from player 1, clears the squares (block 3) and per-unit records
-(block 5) that pointed at the dropped objects, and writes LEVEL99.LVL with TAG99.WSC ("AAA Rules
-Test": victory = player 1 exits the map, 30000 resources, 5000 influence). The game warns that
+computer's unit farthest from player 1, clears the squares (block 3), per-unit records
+(block 5) and per-building records (block 6) that pointed at the dropped objects, and writes
+LEVEL99.LVL with TAG99.WSC ("AAA Rules Test": victory = player 1 exits the map, 30000 resources, 5000 influence). The game warns that
 player 8 has no leader; answering No plays on. See docs/observing.md.
+
+With ENEMY_SUBTYPE (a unit subtype, e.g. 25 for the Obblinox Biker) it also keeps the computer's
+unit of that type nearest to player 1, and writes LEVEL98.LVL with TAG98.WSC ("AAB Combat Test")
+instead, for measuring combat.
 """
 import struct
 import sys
@@ -26,8 +30,10 @@ def blocks(lv):
 
 
 def main():
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
+    enemy = int(sys.argv[2]) if len(sys.argv) == 3 else None
+    num, title = ('98', 'AAB Combat Test') if enemy is not None else ('99', 'AAA Rules Test')
     net = Path(sys.argv[1]) / 'Data' / 'NETWORK'
     lv = bytearray((net / 'LEVEL95.LVL').read_bytes())
     b = blocks(lv)
@@ -41,7 +47,11 @@ def main():
     others = [i for i in used if rec(i)[1] in (1, 2) and rec(i)[24] != 1]
     computer = [i for i in others if rec(i)[24] == 12 and rec(i)[1] == 2]
     keep = max(computer, key=lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2)
-    drop = {i for i in others if i != keep}
+    keepset = {keep}
+    if enemy is not None:
+        foes = [i for i in computer if rec(i)[0] == enemy]
+        keepset.add(min(foes, key=lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2))
+    drop = {i for i in others if i not in keepset}
     for i in drop:
         lv[b4 + 32 * i:b4 + 32 * i + 32] = bytes(32)
     for s in range(b[3][2]):
@@ -52,16 +62,22 @@ def main():
         r = lv[b5 + 40 * k:b5 + 40 * k + 40]
         if any(r) and struct.unpack_from('<H', r, 0)[0] in drop:
             lv[b5 + 40 * k:b5 + 40 * k + 40] = bytes(40)
-    (net / 'LEVEL99.LVL').write_bytes(lv)
+    b6 = b[6][0]
+    for k in range(b[6][2]):                   # per-building records (u16 slot, ...)
+        r = lv[b6 + 6 * k:b6 + 6 * k + 6]
+        if any(r) and struct.unpack_from('<H', r, 0)[0] in drop:
+            lv[b6 + 6 * k:b6 + 6 * k + 6] = bytes(6)
+    (net / ('LEVEL%s.LVL' % num)).write_bytes(lv)
     w = (net / 'TAG95.WSC').read_bytes().decode('latin1')
-    for old, new in (('Title=Trench Warfare', 'Title=AAA Rules Test'), ('Victory=1', 'Victory=3'),
-                     ('LEVEL95.LVL', 'LEVEL99.LVL'),
+    for old, new in (('Title=Trench Warfare', 'Title=' + title), ('Victory=1', 'Victory=3'),
+                     ('LEVEL95.LVL', 'LEVEL%s.LVL' % num),
                      ('[Resources]\r\nPlayer1=3000', '[Resources]\r\nPlayer1=30000'),
                      ('[Influences]\r\nPlayer1=0', '[Influences]\r\nPlayer1=5000')):
         assert old in w, old
         w = w.replace(old, new)
-    (net / 'TAG99.WSC').write_bytes(w.encode('latin1'))
-    print('kept %d own units and computer unit %d at %s; dropped %d objects' % (len(mine), keep, xy(keep), len(drop)))
+    (net / ('TAG%s.WSC' % num)).write_bytes(w.encode('latin1'))
+    print('kept %d own units and computer units %s; dropped %d objects'
+          % (len(mine), ', '.join('%d at %s' % (i, xy(i)) for i in sorted(keepset)), len(drop)))
 
 
 if __name__ == '__main__':
