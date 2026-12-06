@@ -168,8 +168,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       resources and the key-unit rules are the game's own tables and rules in WW.EXE (found by
       reading its code, 2026-12-06); 21 of 28 missions can be won now, 7 need items or vehicles.
       To do: the briefing screen (RES.004 0-3, the race's menu kit), the campaign map, the Hall
-      of Heroes, the missions' building and research restrictions ("no Architects", "no
-      arcanery"; still to find in the code), influence, Tha'Roon 7's two extra checks.
+      of Heroes, the research restriction of Shama'Li 2 (the building and training ones
+      are done), heroes by mission (table found), influence, Tha'Roon 7's two extra checks.
 - [ ] Computer player: build orders, scouting, attack waves, defence, per difficulty level.
       First version in (engine/ai.c, our own design, as the original's isn't known): players the
       scenario marks Computer or Either; it mines, builds its town in a fixed order by the human's

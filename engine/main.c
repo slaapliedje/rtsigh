@@ -194,7 +194,7 @@ static void report(Game *g, int r)
 static void command(Game *g, int cmd)
 {
 	if (cmd == CMD_BUILD) {                             /* the Build row opens under the bar */
-		if (g->ui.bar.open) uiBuildRow(&g->ui);
+		if (g->ui.bar.open) uiBuildRow(&g->ui, &g->sim);
 		return;
 	}
 	if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6 && g->ui.bar.open) {   /* then the outline */
@@ -530,6 +530,7 @@ static int startMap(Game *g, char *err, int errlen)
 			static uint8_t objectives[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
 			long res[9], inf[9];
 			int race = g->slot / 7, ok = !ww1ExeObjectives(exe, objectives);
+			g->sim.mission = g->slot % 7;                 /* its restrictions (the human's race: that of the slot) */
 			if (!ww1ExeCampaignStart(exe, race, g->slot % 7, res, inf)) {   /* the mission's starting resources */
 				for (i = 1; i <= 8; i++) g->sim.resources[i] = res[i];
 				if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;

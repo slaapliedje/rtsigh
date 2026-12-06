@@ -55,7 +55,7 @@ void uiTextCentred(Ui *ui, World *w, Surface *out, int x, int y, const char *str
  * view: the map view's rectangle, which the bar stays inside. */
 void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view);
 /* Opens the Build row under the open bar. */
-void uiBuildRow(Ui *ui);
+void uiBuildRow(Ui *ui, const Sim *s);   /* leaves out what the mission forbids */
 /* Opens a row of cmds (in order from the unit outwards) under the bar, by its command `from`. */
 void uiSubRow(Ui *ui, int from, const int *cmds, int n);
 /* Shows one of the race's messages at the top left of the view for a few seconds (seen): 0 "You

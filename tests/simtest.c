@@ -401,7 +401,11 @@ static int campaignTest(const char *dir)
 	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("campaign: Eaggra 3 won short of 10,000R\n"); return 1; }
 	s.resources[1] = 10000;
 	if (victoryStep(&v, &s, 1) != GAME_WON) { printf("campaign: Eaggra 3 not won at 10,000R\n"); return 1; }
-	printf("campaign: won Tha'Roon 1 with the Eaggra gone and Eaggra 3 with 10,000R in the courthouse (the game's own objective records); lost with the leader dead\n");
+	s.mission = 2;
+	if (!simForbiddenRole(&s, 2, 5) || simForbiddenRole(&s, 2, 4)) { printf("campaign: Eaggra 3 should forbid the arcanery only\n"); return 1; }
+	s.mission = -1;
+	if (simForbiddenRole(&s, 2, 5)) { printf("campaign: restrictions outside a campaign\n"); return 1; }
+	printf("campaign: won Tha'Roon 1 with the Eaggra gone and Eaggra 3 with 10,000R in the courthouse (the game's own objective records); lost with the leader dead; Eaggra 3 forbids only the arcanery\n");
 	simFree(&s); worldFree(&w);
 	return 0;
 }

@@ -105,7 +105,8 @@ typedef struct {
 	/* per player, for the end screen: units that have joined (at the start and hired), lost,
 	 * destroyed of others', buildings finished */
 	long clan[9], lost[9], killed[9], built[9];
-	long gathered[9];                  /* resources brought in by its workers */
+	long gathered[9];
+	int mission;                       /* a campaign mission 0-6 (the human's race's), -1 none: its restrictions apply */                  /* resources brought in by its workers */
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
@@ -142,6 +143,10 @@ int  simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy);
  * role, SIM_NEED_UNIT - rank, SIM_NEED_RESEARCH - role or SIM_NEED_RESOURCES. simOrderBuild
  * checks it too (and returns its code). */
 int  simMayBuild(const Sim *s, int builder, int type);
+/* Whether a campaign mission forbids a building role or a trained unit type for a race (the
+ * game hides those; WW.EXE). */
+int  simForbiddenRole(const Sim *s, int race, int role);
+int  simForbiddenUnit(const Sim *s, int race, int type);
 /* The unfinished site of `owner` covering square (sx, sy), or -1; and sending a worker to carry on
  * building it (a site whose builder was sent elsewhere waits). 0 or -1. */
 int  simSiteAt(const Sim *s, int owner, int sx, int sy);
@@ -170,7 +175,7 @@ int  simHousing(const Sim *s, int owner);        /* how many the player's finish
  * its research); simOrderTrain pays at the order and sends it in: 0, SIM_NEED_RESOURCES,
  * SIM_NEED_BUILDING - role, or SIM_NEED_UNIT - rank (for the game's "You need ..." messages). */
 enum { TRAIN_WARRIOR, TRAIN_SCOUT, TRAIN_MAGE, TRAIN_ADVWORKER };
-enum { SIM_NEED_BUILDING = -100, SIM_NEED_UNIT = -200, SIM_NEED_BUILDER = -300, SIM_NEED_RESEARCH = -400 };
+enum { SIM_NEED_BUILDING = -100, SIM_NEED_UNIT = -200, SIM_NEED_BUILDER = -300, SIM_NEED_RESEARCH = -400, SIM_FORBIDDEN = -500 };
 int  simTrainKinds(const Sim *s, int u, int kinds[4]);
 int  simOrderTrain(Sim *s, int owner, int u, int kind);
 /* Research: a unit standing in a finished war college, technical facility or arcanery whose

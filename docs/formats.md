@@ -316,7 +316,16 @@ influence instead of the mission; 28 (Shama'Li 7) exactly nine Gurus (type 51) o
 x 62-70, y 29-37; 7 (Tha'Roon 7) two further checks not yet read. When a unit dies: the Rubble
 Fiend (type 7) in mission 4, the Druid (65) in 25, Adonna (64) in 24, 52 and 75, the Prime
 Minister (54) in 66, the truck in 19 lose the mission; the Prime Minister's death in 7 wins it.
-The end screen's font is RES.001 231 + 4 x race. The
+The end screen's font is RES.001 231 + 4 x race.
+
+Mission restrictions (code, by race and mission 1-7): the game hides these buildings from the
+Build row: Tha'Roon arcanery in 1-3 and everything in 6; Obblinox tech building in 1, arcanery in
+1-3; Eaggra arcanery in 1 and 3, inn and war college in 1; Shama'Li war college and tech building
+in 1. Training refuses the Architect (type 14) in Tha'Roon 2 and type 31 in Obblinox 3. The
+research a building offers depends on race, building and the researching unit's rank; in
+Shama'Li 2 the tech building leaves out one group of research (barge and bridge stay). Heroes:
+a table at 0x4b6594 (14 records of 10 bytes: u16 hero type 52-65, u32 bit mask of mission
+numbers, 4 bytes) says in which missions each hero may come to the inn. The
 briefing (1179 + ...) uses 0x01 for a line break and %s for the clan name; its hints include
 "Protect your Clan Leader. If your Clan Leader dies, the game is over."
 

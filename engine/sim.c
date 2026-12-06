@@ -134,6 +134,7 @@ int simInit(Sim *s, World *w, const char *exe)
 {
 	int i, n = 0, t;
 	memset(s, 0, sizeof *s);
+	s->mission = -1;
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
 	for (t = 0; t < 32; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; }
@@ -1116,6 +1117,7 @@ int simTrainKinds(const Sim *s, int u, int kinds[4])
 		const Training *t = training(un, k);
 		if (!t || !hasRole(s, un->owner, t->role)) continue;
 		if (t->research != NONE && !(s->researched[un->owner] & (1u << t->research))) continue;
+		if (simForbiddenUnit(s, raceOf(un), 12 + raceOf(un) * 10 + t->to - 1)) continue;
 		kinds[n++] = k;
 	}
 	return n;
@@ -1181,6 +1183,7 @@ int simOrderTrain(Sim *s, int owner, int ui, int kind)
 	race = raceOf(u);
 	if (!hasRole(s, owner, t->role)) return SIM_NEED_BUILDING - t->role;
 	if (t->reqRole != NONE && !hasRole(s, owner, t->reqRole)) return SIM_NEED_BUILDING - t->reqRole;
+	if (simForbiddenUnit(s, race, 12 + race * 10 + t->to - 1)) return SIM_FORBIDDEN;
 	if (t->reqRank && !countRank(s, owner, race, t->reqRank)) return SIM_NEED_UNIT - t->reqRank;
 	if (t->need && countRank(s, owner, race, t->from) < t->need) return SIM_NEED_UNIT - t->from;
 	price = s->stats[12 + race * 10 + t->to - 1].price;
@@ -1275,6 +1278,27 @@ static const BuildRule buildRules[4][6] = {
 	  { 2, 0, 9, NONE }, { 2, 1 << 0 | 1 << 1 | 1 << 5, 0, NONE }, { 2, 0, 0, NONE } },  /* Outpost: a Shaman (and an Initiate); Guild House: Sanctuary, Hostel, Temple; Temple */
 };
 
+/* The campaign's restrictions, as WW.EXE has them (by race and mission index, missions 1-7 = 0-6):
+ * buildings by role (1 Inn, 3 War college, 4 Tech, 5 Arcanery; Tha'Roon 6 none at all) and two
+ * unit types that may not be trained (Tha'Roon 2: the Architect; Obblinox 3: type 31). */
+int simForbiddenRole(const Sim *s, int race, int role)
+{
+	int m = s->mission;
+	if (m < 0) return 0;
+	switch (race) {
+	case 0: return (role == 5 && m < 3) || m == 5;
+	case 1: return (role == 4 && m == 0) || (role == 5 && m < 3);
+	case 2: return (role == 5 && (m == 0 || m == 2)) || ((role == 1 || role == 3) && m == 0);
+	case 3: return (role == 3 || role == 4) && m == 0;
+	}
+	return 0;
+}
+
+int simForbiddenUnit(const Sim *s, int race, int type)
+{
+	return s->mission >= 0 && ((race == 0 && type == 14 && s->mission == 1) || (race == 1 && type == 31 && s->mission == 2));
+}
+
 int simMayBuild(const Sim *s, int bi, int type)
 {
 	const Unit *u = &s->unit[bi];
@@ -1282,6 +1306,7 @@ int simMayBuild(const Sim *s, int bi, int type)
 	int race = raceOf(u), role;
 	if (type < 0 || type >= 24 || race < 0) return -1;
 	role = type % 6;
+	if (simForbiddenRole(s, type / 6, role)) return SIM_FORBIDDEN;
 	r = &buildRules[type / 6][role];
 	if (simRank(u->type) != r->builder) return SIM_NEED_BUILDER - r->builder;
 	for (role = 0; role < 6; role++)

@@ -240,10 +240,11 @@ void uiSubRow(Ui *ui, int from, const int *cmds, int n)
 
 /* The Build row (seen on an Initiate): the six buildings, then Solid wall, Offensive wall, Rock
  * road, Courthouse nearest the unit. */
-void uiBuildRow(Ui *ui)
+void uiBuildRow(Ui *ui, const Sim *s)
 {
 	int cmds[9], i, n = 0;
-	for (i = 0; i < 6; i++) cmds[n++] = CMD_BUILDING + i;
+	if (simForbiddenRole(s, ui->race, 0) && simForbiddenRole(s, ui->race, 2)) return;   /* no building at all */
+	for (i = 0; i < 6; i++) if (!simForbiddenRole(s, ui->race, i)) cmds[n++] = CMD_BUILDING + i;
 	cmds[n++] = CMD_SOLIDWALL; cmds[n++] = CMD_OFFWALL; cmds[n++] = CMD_ROCKROAD;
 	uiSubRow(ui, CMD_BUILD, cmds, n);
 }
