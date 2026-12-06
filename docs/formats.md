@@ -514,7 +514,16 @@ Tha'Roon, with and without a unit selected.
   to build a Shelter" on refusing a hire for want of housing.
 - Build row: Build opens a second row one icon below the bar: the race's six buildings
   (icons 50, 52, ... 60, Courthouse first, nearest the unit), Solid wall 64, Offensive wall 66,
-  Rock road 68. Seen opened to the unit's left: the row ends 9 px short of the bar's far end.
+  Rock road 68.
+- Training row: advance unit training (icon 32, the last on an Initiate's bar) opens a row of
+  the "train" choices the unit has where the player has the building: an Initiate with a Temple
+  was offered train Mage alone (icon 138, a wand; hint "train <M>age"). Read off the icon sheet,
+  not yet seen: train Warrior 134 (sword), train Scout 136 (binoculars), train Advanced worker
+  140 (pickaxe), conduct research 28 (open book).
+- Rows under the bar (seen on bars opened to the unit's left: the Build row of 9 and the
+  training row of 1): the row ends 63 px right of the left edge of the icon that opened it, its
+  first command nearest the unit. The engine mirrors that for bars opened to the right, and
+  opens the row above the bar where it would not fit in the view (both assumed).
 - Placing a building: an outline follows the mouse, a rectangle on square boundaries of the
   building's footprint (from the WW.EXE building table: +4 width, +3 height in squares), its
   top-left square being the square under the mouse minus half the footprint. It is green

@@ -136,6 +136,19 @@ More measured in the test scenario [seen]:
   player's units (leader included, recruits not) fill its homes [seen]: one home per 4, 3, 4, 5
   units by race [help]. The hired unit walks out below the Inn (assumed). Buildings show open,
   without roof, while any unit is inside (seen on the Hostel and Sanctuary).
+- Engine rule for training and research: the tech tree above as a table (who trains into what,
+  in which building, how many of the starting rank must be in play, which research and other
+  buildings or units are needed). Training is offered where the player has the building and the
+  research; the price (the new unit's, from the unit table) is taken at the order [seen], the
+  unit walks into the nearest such building and comes out the new unit [seen] after 3 s
+  (assumed). A missing building or unit gives the game's "You need ..." message. Research: a
+  unit inside a war college, technical facility or arcanery whose research the player hasn't
+  done; 1000 at the order [seen at a Temple] and 50 s (44-54 s seen); assumed the same for
+  every building and race, and no influence cost. A click on one of your own finished buildings
+  sends the selected units in [seen].
+- Seen again in town2: an Initiate in the Temple offered "train Mage"; 100 came off the counter
+  and it walked out a Shaman (the change came more than 5 s after the click there, so the
+  earlier "within 3 s" may have been a quicker click).
 - A freshly trained Shaman already has Healing and Seer, before any research; so the Temple's
   research gives something else (its hint: "Rsrch spells, Defender").
 - Research by a Shaman inside the Temple (its bar: Move, Attack, research, "Learn Spell"): 1000

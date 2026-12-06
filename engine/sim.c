@@ -934,6 +934,233 @@ int simSendAway(Sim *s, int owner, int r)
 	return 0;
 }
 
+/* ---- training and research ----
+ * The tech tree from the dependency chart and the help (docs/rules.md): who can be trained into
+ * what, where, and what it needs. "need" counts units of the starting rank in play. Seen in the
+ * game: an Initiate in the Temple was offered "train Mage" alone; it cost 100 (the Shaman's
+ * price in the unit table) at the click, and the Shaman walked out by itself, within 3 s; a
+ * Temple's research cost 1000 and kept the unit busy 44-54 s. Assumed: every training takes
+ * 3 s, every research 1000 and 50 s; a unit sent to train from outside walks in first. */
+#define TRAIN_STEPS    (3 * SIM_HZ)
+#define RESEARCH_STEPS (50 * SIM_HZ)
+#define RESEARCH_PRICE 1000
+#define NONE 255
+typedef struct { uint8_t from, kind, to, role, need, research, reqRole, reqRank; } Training;
+static const Training trainings[4][7] = {
+	{	/* Tha'Roon */
+		{ 2, TRAIN_WARRIOR, 7, 3, 0, NONE, NONE, 0 },  /* Executioner at the Academy */
+		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 0 },    /* Rogue */
+		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, NONE, 0 },     /* Psychic at the University */
+		{ 2, TRAIN_ADVWORKER, 3, 4, 5, NONE, NONE, 0 },/* Architect: 5 Servants, Laboratory */
+		{ 7, TRAIN_WARRIOR, 8, 3, 3, 3, NONE, 0 },     /* Destroyer: 3 Executioners, research at the Academy */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, 3, NONE, 0 },       /* Assassin: 4 Rogues, research at the Academy */
+		{ 9, TRAIN_MAGE, 10, 5, 4, 5, NONE, 0 },       /* Psionic: 4 Psychics, research at the University */
+	}, {	/* Obblinox */
+		{ 2, TRAIN_WARRIOR, 7, 3, 0, NONE, NONE, 0 },  /* Veteran at the Military Base */
+		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 8 },    /* Agent: needs a Captain */
+		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, 3, 0 },        /* Sorcerer at a Cathedral: needs a Military Base */
+		{ 2, TRAIN_ADVWORKER, 3, 4, 4, NONE, NONE, 0 },/* Engineer: 4 Workers, Garage */
+		{ 7, TRAIN_WARRIOR, 8, 3, 3, NONE, 4, 0 },     /* Captain: 3 Veterans, a Garage */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, 3, 4, 0 },          /* Spy: 4 Agents, Garage, research at the Military Base */
+		{ 9, TRAIN_MAGE, 10, 5, 5, 5, NONE, 0 },       /* Warlock: 5 Sorcerers, research at the Cathedral */
+	}, {	/* Eaggra */
+		{ 2, TRAIN_WARRIOR, 7, 3, 0, NONE, 0, 0 },     /* Squire at a Garrison: needs a Plantation */
+		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 0 },    /* Scout */
+		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, NONE, 0 },     /* Druid at a Conservatory */
+		{ 2, TRAIN_ADVWORKER, 3, 4, 3, NONE, NONE, 0 },/* Artisan: 3 Scrubs, Plant */
+		{ 7, TRAIN_WARRIOR, 8, 3, 5, 3, NONE, 0 },     /* Knight: 5 Squires, research at the Garrison */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, NONE, NONE, 0 },    /* Ranger: 4 Scouts */
+		{ 9, TRAIN_MAGE, 10, 5, 4, 5, NONE, 0 },       /* Arch Druid: 4 Druids, research at the Conservatory */
+	}, {	/* Shama'Li */
+		{ 2, TRAIN_WARRIOR, 7, 3, 0, 5, NONE, 0 },     /* Defender at an Outpost: research at a Temple */
+		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 0 },    /* Disciple at an Outpost */
+		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, NONE, 0 },     /* Shaman at the Temple */
+		{ 2, TRAIN_ADVWORKER, 3, 4, 4, NONE, NONE, 0 },/* Designer: 4 Initiates, Guild House */
+		{ 7, TRAIN_WARRIOR, 8, 3, 4, 3, NONE, 0 },     /* Templar: 4 Defenders, research at the Outpost */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, 3, NONE, 0 },       /* Grand Master: 4 Disciples, research at the Outpost */
+		{ 9, TRAIN_MAGE, 10, 5, 4, NONE, NONE, 0 },    /* Guru: 4 Shamans at the Temple */
+	}
+};
+
+int simRank(int type) { return type >= 12 && type < 52 ? (type - 12) % 10 + 1 : 0; }
+
+static int countRank(const Sim *s, int owner, int race, int rank)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		n += v->owner == owner && v->state == UNIT_ALIVE && !v->recruit && v->type == 12 + race * 10 + rank - 1;
+	}
+	return n;
+}
+
+/* Unit u's race (0-3), or -1 for creatures and others. */
+static int raceOf(const Unit *u) { return u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : -1; }
+
+static const Training *training(const Unit *u, int kind)
+{
+	int race = raceOf(u), k;
+	if (race < 0) return NULL;
+	for (k = 0; k < 7; k++)
+		if (trainings[race][k].from == simRank(u->type) && trainings[race][k].kind == kind) return &trainings[race][k];
+	return NULL;
+}
+
+int simTrainKinds(const Sim *s, int u, int kinds[4])
+{
+	const Unit *un = &s->unit[u];
+	int k, n = 0;
+	if (un->recruit || un->state != UNIT_ALIVE) return 0;
+	for (k = TRAIN_WARRIOR; k <= TRAIN_ADVWORKER; k++) {
+		const Training *t = training(un, k);
+		if (!t || !hasRole(s, un->owner, t->role)) continue;
+		if (t->research != NONE && !(s->researched[un->owner] & (1u << t->research))) continue;
+		kinds[n++] = k;
+	}
+	return n;
+}
+
+/* The owner's nearest finished building of `role` to the unit: its World.thing, -1 none. */
+static int nearestRole(const Sim *s, const Unit *u, int role)
+{
+	const World *w = s->world; int i, best = -1; long bd = 0;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		long dx, dy, d;
+		if (t->owner != u->owner || t->type % 6 != role || !finished(s, i)) continue;
+		dx = t->x / WORLD_SQ - u->sx; dy = t->y / WORLD_SQ - u->sy; d = dx * dx + dy * dy;
+		if (best < 0 || d < bd) { best = i; bd = d; }
+	}
+	return best;
+}
+
+static int insideThing(const Sim *s, const Unit *u, int k)
+{
+	const Thing *t = &s->world->thing[k];
+	const BuildingStats *b = &s->bstats[t->type];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ;
+	return u->sx >= x0 && u->sy >= y0 && u->sx < x0 + b->w && u->sy < y0 + b->h;
+}
+
+static void enter(Sim *s, Unit *u, int k)                 /* walk into building k */
+{
+	const Thing *t = &s->world->thing[k];
+	const BuildingStats *b = &s->bstats[t->type];
+	u->in[0] = (int16_t)(t->x / WORLD_SQ); u->in[1] = (int16_t)(t->y / WORLD_SQ);
+	u->in[2] = (int16_t)(u->in[0] + b->w); u->in[3] = (int16_t)(u->in[1] + b->h);
+	u->entering = 1;
+	moveOne(s, (int)(u - s->unit), u->in[0] + b->w / 2, u->in[1] + b->h / 2);
+}
+
+int simOrderEnter(Sim *s, int owner, int sx, int sy)
+{
+	const World *w = s->world; int i, k = -1;
+	for (i = 0; i < w->nThing && k < 0; i++) {
+		const Thing *t = &w->thing[i]; const BuildingStats *b;
+		int x0, y0;
+		if (t->owner != owner || !finished(s, i)) continue;
+		b = &s->bstats[t->type]; x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
+		if (sx >= x0 && sy >= y0 && sx < x0 + b->w && sy < y0 + b->h) k = i;
+	}
+	if (k < 0) return 0;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
+		u->target = 0; u->site = 0; u->job = JOB_NONE;
+		if (!insideThing(s, u, k)) enter(s, u, k);
+	}
+	return 1;
+}
+
+int simOrderTrain(Sim *s, int owner, int ui, int kind)
+{
+	Unit *u; const Training *t; int race, price, k;
+	if (ui < 0 || ui >= s->nUnit) return -1;
+	u = &s->unit[ui];
+	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || !(t = training(u, kind))) return -1;
+	race = raceOf(u);
+	if (!hasRole(s, owner, t->role)) return SIM_NEED_BUILDING - t->role;
+	if (t->reqRole != NONE && !hasRole(s, owner, t->reqRole)) return SIM_NEED_BUILDING - t->reqRole;
+	if (t->reqRank && !countRank(s, owner, race, t->reqRank)) return SIM_NEED_UNIT - t->reqRank;
+	if (t->need && countRank(s, owner, race, t->from) < t->need) return SIM_NEED_UNIT - t->from;
+	price = s->stats[12 + race * 10 + t->to - 1].price;
+	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
+	s->resources[owner] -= price;                           /* at the click (seen) */
+	k = nearestRole(s, u, t->role);
+	u->target = 0; u->site = 0;
+	u->job = JOB_TRAIN; u->trainTo = t->to; u->jobt = 0; u->tries = 0;
+	if (!insideThing(s, u, k)) enter(s, u, k);
+	else {                                                   /* already in it: the footprint is its way out */
+		const Thing *th = &s->world->thing[k]; const BuildingStats *b = &s->bstats[th->type];
+		u->in[0] = (int16_t)(th->x / WORLD_SQ); u->in[1] = (int16_t)(th->y / WORLD_SQ);
+		u->in[2] = (int16_t)(u->in[0] + b->w); u->in[3] = (int16_t)(u->in[1] + b->h);
+		u->npath = 0;
+	}
+	return 0;
+}
+
+int simResearchRole(const Sim *s, int ui)
+{
+	const Unit *u = &s->unit[ui];
+	const World *w = s->world;
+	int i, j;
+	if (u->state != UNIT_ALIVE || u->recruit || raceOf(u) < 0 || u->job == JOB_RESEARCH) return -1;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		int role = t->type % 6;
+		if (t->owner != u->owner || role < 3 || !finished(s, i) || !insideThing(s, u, i)) continue;
+		if (s->researched[u->owner] & (1u << role)) return -1;
+		for (j = 0; j < s->nUnit; j++)                      /* one research of a kind at a time */
+			if (s->unit[j].job == JOB_RESEARCH && s->unit[j].owner == u->owner && s->unit[j].researchRole == role) return -1;
+		return role;
+	}
+	return -1;
+}
+
+int simOrderResearch(Sim *s, int owner, int ui)
+{
+	Unit *u; int role;
+	if (ui < 0 || ui >= s->nUnit || s->unit[ui].owner != owner || (role = simResearchRole(s, ui)) < 0) return -1;
+	if (s->resources[owner] < RESEARCH_PRICE) return SIM_NEED_RESOURCES;
+	s->resources[owner] -= RESEARCH_PRICE;                  /* at the click (seen) */
+	u = &s->unit[ui];
+	u->target = 0; u->site = 0; u->npath = 0;
+	u->job = JOB_RESEARCH; u->researchRole = (uint8_t)role; u->jobt = 0;
+	return 0;
+}
+
+static void becomes(Sim *s, Unit *u, int type)            /* trained: the same unit, a new type */
+{
+	Thing *t = &s->world->thing[u->thing];
+	int full = s->stats[u->type].hp ? s->stats[u->type].hp : 1;
+	u->hp = (uint16_t)((long)u->hp * s->stats[type].hp / full);   /* keeps its share of hit points (assumed) */
+	if (!u->hp) u->hp = 1;
+	u->type = (uint8_t)type; t->type = (uint8_t)type;
+	t->set = worldUnitSet(s->world, (unsigned)type);
+	u->animates = t->set && t->set->count >= 44;
+	u->loads = 0; u->carried = 0;
+	setFrame(s, u);
+}
+
+static void study(Sim *s, Unit *u)
+{
+	int idle = !u->npath && u->nx < 0;
+	if (u->job == JOB_RESEARCH) {
+		if (++u->jobt >= RESEARCH_STEPS) { s->researched[u->owner] |= (uint8_t)(1u << u->researchRole); u->job = JOB_NONE; }
+		return;
+	}
+	if (!u->in[2] || u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3]) {
+		if (idle && ++u->tries > 3) u->job = JOB_NONE;       /* can't get in (it has paid: kept, assumed) */
+		return;
+	}
+	if (!idle) return;
+	u->entering = 0;
+	if (++u->jobt < TRAIN_STEPS) return;
+	becomes(s, u, 12 + raceOf(u) * 10 + u->trainTo - 1);
+	u->job = JOB_NONE;
+	moveOne(s, (int)(u - s->unit), (u->in[0] + u->in[2]) / 2, u->in[3]);   /* walks out by itself (seen), below (assumed) */
+}
+
 void simStep(Sim *s)
 {
 	int i;
@@ -969,9 +1196,14 @@ void simStep(Sim *s)
 			t->frame = inside ? 0 : 1;
 		}
 	}
-	for (i = 0; i < s->nUnit; i++) if (s->unit[i].job && s->unit[i].state == UNIT_ALIVE) work(s, &s->unit[i]);
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->state != UNIT_ALIVE || !u->job) continue;
+		if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
+	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
 		Unit *u = &s->unit[i];
+		if (u->entering && u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3] && !u->npath) u->entering = 0;   /* in */
 		if (u->in[2] && !u->entering && (u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3])) u->in[2] = 0;
 	}
 	s->tick++;

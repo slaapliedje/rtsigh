@@ -16,9 +16,10 @@
 /* Commands, numbered as their hint strings in RES.000 (2 + 75 * race + command). */
 enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, CMD_GROUP = 6,
        CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_RETURN = 13,
-       CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_OPTIONS = 21, CMD_LEARN = 24,
+       CMD_RESEARCH = 14, CMD_TRAIN = 16, CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_OPTIONS = 21, CMD_LEARN = 24,
        CMD_BUILDING = 25,              /* + the race's building 0-5: Courthouse ... Arcanery */
-       CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34, CMD_COUNT = 75 };
+       CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34,
+       CMD_TRAINWARRIOR = 67, CMD_TRAINSCOUT = 68, CMD_TRAINMAGE = 69, CMD_TRAINADV = 70, CMD_COUNT = 75 };
 #define UI_BARMAX 12
 
 typedef struct {                       /* a unit's command bar, open beside it on the map */
@@ -26,7 +27,8 @@ typedef struct {                       /* a unit's command bar, open beside it o
 	int cmd[UI_BARMAX];
 	int x, y;                          /* screen position of the first icon */
 	int left;                          /* opened to the unit's left */
-	int sub, nsub, subcmd[UI_BARMAX], subx;   /* the Build row under it, when open */
+	int sub, nsub, subcmd[UI_BARMAX], subx, suby;   /* a row under it (Build, training), when open */
+	int viewBottom;                    /* the map view's bottom: a row that won't fit under opens above */
 } UiBar;
 
 typedef struct {
@@ -52,6 +54,8 @@ void uiTextCentred(Ui *ui, World *w, Surface *out, int x, int y, const char *str
 void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view);
 /* Opens the Build row under the open bar. */
 void uiBuildRow(Ui *ui);
+/* Opens a row of cmds (in order from the unit outwards) under the bar, by its command `from`. */
+void uiSubRow(Ui *ui, int from, const int *cmds, int n);
 /* Shows one of the race's messages at the top left of the view for a few seconds (seen): 0 "You
  * need more resources.", 1 + building role "You need to build a ...". */
 enum { UI_MSG_RESOURCES = 0, UI_MSG_BUILD = 1 };

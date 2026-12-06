@@ -17,7 +17,7 @@ typedef struct {
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;
 
-enum { JOB_NONE, JOB_MINE, JOB_HOME };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH };
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
 typedef struct {
@@ -71,6 +71,7 @@ typedef struct {
 	uint16_t jobt;                     /* steps into the load being mined */
 	uint8_t srckind, tries;            /* the source's GROUND_ kind; attempts to get there */
 	uint8_t recruit;                   /* waiting in an Inn to be hired: only Hire and Send away */
+	uint8_t trainTo, researchRole;     /* JOB_TRAIN: the rank it becomes; JOB_RESEARCH: where */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -99,6 +100,7 @@ typedef struct {
 	Site site[SIM_MAXSITES];
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
+	uint8_t researched[9];             /* per player: bit per building role whose research is done */
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
@@ -145,6 +147,26 @@ int  simSendAway(Sim *s, int owner, int recruit);
 int  simHirePrice(const Sim *s, int unit);
 int  simPopulation(const Sim *s, int owner);     /* own units that need housing */
 int  simHousing(const Sim *s, int owner);        /* how many the player's finished homes house */
+
+/* Training (docs/rules.md, tech tree): a unit becomes another rank of its race in a war college
+ * (role 3), technical facility (4) or arcanery (5). Ranks: 1 leader, 2 worker, 3 advanced
+ * worker, 4 mercenary, 5 scout, 6 advanced scout, 7 warrior, 8 advanced warrior, 9 mage, 10
+ * advanced mage. Kinds offered: TRAIN_WARRIOR ... TRAIN_ADVWORKER, as the game's four "train"
+ * commands. simTrainKinds lists the kinds unit u may be offered (the player has the building and
+ * its research); simOrderTrain pays at the order and sends it in: 0, SIM_NEED_RESOURCES,
+ * SIM_NEED_BUILDING - role, or SIM_NEED_UNIT - rank (for the game's "You need ..." messages). */
+enum { TRAIN_WARRIOR, TRAIN_SCOUT, TRAIN_MAGE, TRAIN_ADVWORKER };
+enum { SIM_NEED_BUILDING = -100, SIM_NEED_UNIT = -200 };
+int  simTrainKinds(const Sim *s, int u, int kinds[4]);
+int  simOrderTrain(Sim *s, int owner, int u, int kind);
+/* Research: a unit standing in a finished war college, technical facility or arcanery whose
+ * research the player hasn't done can conduct it. simResearchRole: that role, or -1. */
+int  simResearchRole(const Sim *s, int u);
+int  simOrderResearch(Sim *s, int owner, int u);
+/* Orders: the selected units of `owner` go into the owner's finished building covering square
+ * (sx, sy) (seen: a click on a building sends units in). 1 if there is such a building. */
+int  simOrderEnter(Sim *s, int owner, int sx, int sy);
+int  simRank(int type);                          /* 1-10 for the race units 12-51, else 0 */
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */

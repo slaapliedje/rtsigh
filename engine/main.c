@@ -146,6 +146,7 @@ static void orderAt(Game *g, int x, int y)
 			return;
 		}
 		if (mineAt(g, mx, my)) return;                                    /* on crystals or forest: workers mine */
+		if (simOrderEnter(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ)) return;   /* on an own building: in */
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
 }
@@ -168,6 +169,25 @@ static void command(Game *g, int cmd)
 	if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6 && g->ui.bar.open) {   /* then the outline */
 		g->placing = g->ui.race * 6 + cmd - CMD_BUILDING; g->builder = g->ui.bar.unit;
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = cmd;
+		return;
+	}
+	if (cmd == CMD_TRAIN) {                             /* the row of "train" choices */
+		int kinds[4], n, k, cmds[4];
+		if (!g->ui.bar.open) return;
+		n = simTrainKinds(&g->sim, g->ui.bar.unit, kinds);
+		for (k = 0; k < n; k++) cmds[k] = CMD_TRAINWARRIOR + kinds[k];
+		uiSubRow(&g->ui, CMD_TRAIN, cmds, n);
+		return;
+	}
+	if ((cmd >= CMD_TRAINWARRIOR && cmd <= CMD_TRAINADV) || cmd == CMD_RESEARCH) {
+		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g), r;
+		static const int8_t needUnit[11] = { -1, -1, 7, 8, -1, 9, 10, 11, 12, 13, 14 };   /* rank -> "You need a ..." */
+		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
+		if (u < 0) return;
+		r = cmd == CMD_RESEARCH ? simOrderResearch(&g->sim, PLAYER, u) : simOrderTrain(&g->sim, PLAYER, u, cmd - CMD_TRAINWARRIOR);
+		if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
+		else if (r <= SIM_NEED_UNIT && r > SIM_NEED_UNIT - 11 && needUnit[SIM_NEED_UNIT - r] >= 0) uiMessage(&g->ui, needUnit[SIM_NEED_UNIT - r]);
+		else if (r <= SIM_NEED_BUILDING && r > SIM_NEED_BUILDING - 6) uiMessage(&g->ui, UI_MSG_BUILD + SIM_NEED_BUILDING - r);
 		return;
 	}
 	if (cmd == CMD_HIRE || cmd == CMD_SENDAWAY) {        /* the recruit whose bar it is */

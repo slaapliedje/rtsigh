@@ -208,6 +208,48 @@ static int hireTest(const char *dir, const char *map)
 	return 0;
 }
 
+static void run_for(Sim *s, double secs) { uint32_t t; for (t = 0; t < secs * SIM_HZ; t++) { simStep(s); if (check(s, s->tick)) exit(1); } }
+
+/* Player 1 builds its arcanery, trains a worker into a mage (price at the order, then the new
+ * type, walking out), sends it in to research, and is told it needs more mages for the advanced
+ * one. */
+static int trainTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1, race, kinds[4], n, res, r;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && worker < 0; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) worker = i;
+	if (worker < 0) { printf("train: no worker for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	race = (s.unit[worker].type - 12) / 10;
+	s.resources[1] = 100000;
+	if (simTrainKinds(&s, worker, kinds)) { printf("train: offered training without the building\n"); return 1; }
+	if (buildNear(&s, worker, race * 6 + 5) < 0) { printf("train: could not build the arcanery\n"); return 1; }
+	n = simTrainKinds(&s, worker, kinds);
+	if (n != 1 || kinds[0] != TRAIN_MAGE) { printf("train: offered %d kinds, not just Mage\n", n); return 1; }
+	res = (int)s.resources[1];
+	if (simOrderTrain(&s, 1, worker, TRAIN_MAGE) != 0) { printf("train: order refused\n"); return 1; }
+	if (s.resources[1] != res - s.stats[12 + race * 10 + 8].price) { printf("train: price not taken\n"); return 1; }
+	run_for(&s, 30);
+	if (s.unit[worker].type != 12 + race * 10 + 8) { printf("train: still type %d after 30 s\n", s.unit[worker].type); return 1; }
+	if (s.unit[worker].in[2]) { printf("train: the mage did not walk out\n"); return 1; }
+	printf("train: worker became a mage for %d; ", s.stats[12 + race * 10 + 8].price);
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == worker;
+	for (i = 0; i < SIM_MAXSITES; i++) if (s.site[i].state == SITE_DONE && s.site[i].type == race * 6 + 5) break;
+	if (!simOrderEnter(&s, 1, s.site[i].sx + 1, s.site[i].sy + 1)) { printf("no building to enter\n"); return 1; }
+	run_for(&s, 20);
+	if (simResearchRole(&s, worker) != 5) { printf("research not offered inside (role %d)\n", simResearchRole(&s, worker)); return 1; }
+	if (simOrderResearch(&s, 1, worker) != 0) { printf("research refused\n"); return 1; }
+	run_for(&s, 55);
+	if (!(s.researched[1] & (1 << 5))) { printf("research not done after 55 s\n"); return 1; }
+	r = simOrderTrain(&s, 1, worker, TRAIN_MAGE);
+	if (race != 3 && r != SIM_NEED_UNIT - 9) { printf("advanced mage not refused for want of mages (%d)\n", r); return 1; }
+	printf("researched; advanced mage refused as it needs more mages\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -215,5 +257,5 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	return buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map);
+	return buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map);
 }

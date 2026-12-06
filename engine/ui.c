@@ -165,6 +165,12 @@ static int icon(int cmd)
 	case CMD_RETURN: return 26;
 	case CMD_LEARN: return 48;
 	case CMD_SENDAWAY: return 34;                            /* seen on a recruit in the Hostel */
+	case CMD_TRAIN: return 32;                               /* seen: advance unit training */
+	case CMD_TRAINMAGE: return 138;                          /* seen: train Mage */
+	case CMD_TRAINWARRIOR: return 134;                       /* the others read off the icon sheet */
+	case CMD_TRAINSCOUT: return 136;
+	case CMD_TRAINADV: return 140;
+	case CMD_RESEARCH: return 28;
 	case CMD_HIRE: return 36;
 	case CMD_SOLIDWALL: return 64;
 	case CMD_OFFWALL: return 66;
@@ -189,23 +195,39 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 	if (group == 1) { cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY; cmd[n++] = CMD_OPTIONS; }
 	if (group == 2) { cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN; }
 	if (group == 9 || group == 10) { cmd[n++] = CMD_SPELL; cmd[n++] = CMD_LEARN; }
+	{
+		int kinds[4];
+		if (simTrainKinds(s, (int)(u - s->unit), kinds)) cmd[n++] = CMD_TRAIN;   /* seen last on the Initiate's bar */
+		if (simResearchRole(s, (int)(u - s->unit)) >= 0) cmd[n++] = CMD_RESEARCH;  /* where: assumed */
+	}
 	return n;
 }
 
+/* A second row of icons one row under the bar, opened by bar command `from`; cmds in order from
+ * the unit outwards. Seen on bars opened to the unit's left (the Build row, 9 icons, and the
+ * training row, 1): the row ends 63 px right of the left edge of the icon that opened it, its
+ * first command nearest the unit. Opened to the right it is assumed to mirror that. */
+void uiSubRow(Ui *ui, int from, const int *cmds, int n)
+{
+	UiBar *b = &ui->bar; int i, j, ix;
+	for (j = 0; j < b->n && b->cmd[j] != from; j++) ;
+	if (j == b->n || n > UI_BARMAX) return;
+	ix = b->x + j * ICON;
+	b->nsub = n;
+	for (i = 0; i < n; i++) b->subcmd[b->left ? n - 1 - i : i] = cmds[i];
+	b->subx = b->left ? ix + 63 - n * ICON : ix + ICON - 63;
+	b->suby = b->y + 2 * ICON <= b->viewBottom ? b->y + ICON : b->y - ICON;   /* above when it won't fit (assumed) */
+	b->sub = 1;
+}
+
 /* The Build row (seen on an Initiate): the six buildings, then Solid wall, Offensive wall, Rock
- * road, one row under the bar; opened to the unit's left it ends 9 px short of the bar's end,
- * Courthouse nearest the unit. Opened to the right it is assumed to mirror that. */
+ * road, Courthouse nearest the unit. */
 void uiBuildRow(Ui *ui)
 {
-	UiBar *b = &ui->bar; int i, t;
-	b->nsub = 0;
-	for (i = 0; i < 6; i++) b->subcmd[b->nsub++] = CMD_BUILDING + i;
-	b->subcmd[b->nsub++] = CMD_SOLIDWALL; b->subcmd[b->nsub++] = CMD_OFFWALL; b->subcmd[b->nsub++] = CMD_ROCKROAD;
-	if (b->left) {
-		for (i = 0; i < b->nsub / 2; i++) { t = b->subcmd[i]; b->subcmd[i] = b->subcmd[b->nsub - 1 - i]; b->subcmd[b->nsub - 1 - i] = t; }
-		b->subx = b->x + b->n * ICON - 9 - b->nsub * ICON;
-	} else b->subx = b->x + 9;
-	b->sub = 1;
+	int cmds[9], i, n = 0;
+	for (i = 0; i < 6; i++) cmds[n++] = CMD_BUILDING + i;
+	cmds[n++] = CMD_SOLIDWALL; cmds[n++] = CMD_OFFWALL; cmds[n++] = CMD_ROCKROAD;
+	uiSubRow(ui, CMD_BUILD, cmds, n);
 }
 
 void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
@@ -214,7 +236,7 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	const Unit *un = &s->unit[u];
 	int right = un->facing >= 1 && un->facing <= 3;          /* opens on the side it faces (seen) */
 	b->n = commands(s, un, b->cmd);
-	b->open = b->n > 0; b->unit = u; b->sub = 0;
+	b->open = b->n > 0; b->unit = u; b->sub = 0; b->viewBottom = view.y1;
 	{                                                        /* seen: "Hire Initiate (900R)" */
 		char name[32];
 		if (!string(ui, UNIT_NAMES + un->type, name, sizeof name)) name[0] = 0;
@@ -235,7 +257,7 @@ int uiBarAt(const Ui *ui, int x, int y)
 {
 	const UiBar *b = &ui->bar;
 	if (!b->open) return -1;
-	if (b->sub && y >= b->y + ICON && y < b->y + 2 * ICON && x >= b->subx && x < b->subx + b->nsub * ICON)
+	if (b->sub && y >= b->suby && y < b->suby + ICON && x >= b->subx && x < b->subx + b->nsub * ICON)
 		return b->subcmd[(x - b->subx) / ICON];
 	if (y < b->y || y >= b->y + ICON || x < b->x || x >= b->x + b->n * ICON) return -1;
 	return b->cmd[(x - b->x) / ICON];
@@ -252,7 +274,7 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 	if (ui->bar.open && ui->bar.sub)
 		for (i = 0; i < ui->bar.nsub; i++) {
 			int f = icon(ui->bar.subcmd[i]);
-			if (f >= 0) draw(w, out, SET_ICONS, f + (ui->bar.subcmd[i] == hover), ui->bar.subx + i * ICON, ui->bar.y + ICON);
+			if (f >= 0) draw(w, out, SET_ICONS, f + (ui->bar.subcmd[i] == hover), ui->bar.subx + i * ICON, ui->bar.suby);
 		}
 	i = hover >= 0 ? hover : ui->hint;
 	if (i == CMD_HIRE) text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, ui->hire);
@@ -270,6 +292,10 @@ int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 {
 	int cmd[UI_BARMAX], n = commands(s, &s->unit[u], cmd), i;
 	char buf[64], *p;
+	if (ui->bar.open && ui->bar.sub && ui->bar.unit == u)  /* an open row's commands first */
+		for (i = 0; i < ui->bar.nsub; i++)
+			if (string(ui, HINTS + 75 * ui->race + ui->bar.subcmd[i], buf, sizeof buf) && (p = strchr(buf, '<')) &&
+			    (p[1] | 32) == key) return ui->bar.subcmd[i];
 	for (i = 0; i < n; i++)                                  /* the letter in angle brackets */
 		if (string(ui, HINTS + 75 * ui->race + cmd[i], buf, sizeof buf) && (p = strchr(buf, '<')) &&
 		    (p[1] | 32) == key) return cmd[i];
