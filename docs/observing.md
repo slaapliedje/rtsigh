@@ -158,3 +158,12 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   bags beside its portrait.
 - Catching a worker that shuttles out of view: drag a selection box over the area it passes
   through, read the selected name, and press S to stop it once it is caught.
+- Combat scenarios: `tools/ww1testmap.py out/wwcopy cN` makes "AAC Creature Test", the quiet
+  map with one creature (c10 Slinck Weed stays put; c0 Bonca wanders) 17 squares north of the
+  start; `TEST_PRESSES=3 tools/wwshot.sh test` starts it. Keeping a computer unit instead
+  ("AAB Combat Test") crashed the game when its base was removed, and brought its army when the
+  base was kept.
+- Keys: the letter in brackets in a command hint is its key: with a unit selected, A then a
+  click on the target attacks, even when the unit is out of view.
+- Health: the selected unit's sidebar bar (row y=380, x 531-625, colour 0,128,248) can be logged
+  as fast as screenshots allow (about 50 a second for a 1-pixel crop).

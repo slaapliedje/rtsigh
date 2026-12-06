@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE]
+"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE]
 
 Makes a quiet War Wind 1 test scenario for measuring prices and times, inside a COPY of the
 game folder (never the original: the game lists scenarios only from its own Data/NETWORK).
@@ -11,9 +11,15 @@ computer's unit farthest from player 1, clears the squares (block 3), per-unit r
 LEVEL99.LVL with TAG99.WSC ("AAA Rules Test": victory = player 1 exits the map, 30000 resources, 5000 influence). The game warns that
 player 8 has no leader; answering No plays on. See docs/observing.md.
 
-With ENEMY_SUBTYPE (a unit subtype, e.g. 25 for the Obblinox Biker) it also keeps the computer's
-unit of that type nearest to player 1, and writes LEVEL98.LVL with TAG98.WSC ("AAB Combat Test")
+With ENEMY_SUBTYPE (a unit subtype, e.g. 25 for the Obblinox Biker) it keeps the computer player's
+buildings and its units more than 40 squares away, plus its unit of that type nearest to player
+1, makes the computer and player 1 passive (Stance8=0,
+Stance1=0: nobody fights unless ordered), and writes LEVEL98.LVL with TAG98.WSC ("AAB Combat Test")
 instead, for measuring combat.
+
+With cCREATURE (c0 Bonca ... c11 Snipethorn) it makes the quiet map as without arguments, but
+turns the computer's unit nearest to player 1 into that creature, owned by nobody, and writes
+LEVEL97.LVL with TAG97.WSC ("AAC Creature Test").
 """
 import struct
 import sys
@@ -32,8 +38,11 @@ def blocks(lv):
 def main():
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
-    enemy = int(sys.argv[2]) if len(sys.argv) == 3 else None
-    num, title = ('98', 'AAB Combat Test') if enemy is not None else ('99', 'AAA Rules Test')
+    arg = sys.argv[2] if len(sys.argv) == 3 else None
+    creature = int(arg[1:]) if arg and arg.startswith('c') else None
+    enemy = int(arg) if arg and creature is None else None
+    num, title = (('98', 'AAB Combat Test') if enemy is not None else
+                  ('97', 'AAC Creature Test') if creature is not None else ('99', 'AAA Rules Test'))
     net = Path(sys.argv[1]) / 'Data' / 'NETWORK'
     lv = bytearray((net / 'LEVEL95.LVL').read_bytes())
     b = blocks(lv)
@@ -48,10 +57,25 @@ def main():
     computer = [i for i in others if rec(i)[24] == 12 and rec(i)[1] == 2]
     keep = max(computer, key=lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2)
     keepset = {keep}
-    if enemy is not None:
-        foes = [i for i in computer if rec(i)[0] == enemy]
-        keepset.add(min(foes, key=lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2))
-    drop = {i for i in others if i not in keepset}
+    dist2 = lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2
+    if creature is not None:                   # the nearest computer unit becomes a creature
+        beast = min(computer, key=dist2)
+        keepset.add(beast)
+        drop = {i for i in others if i not in keepset}
+        o = b4 + 32 * beast
+        lv[o] = creature
+        lv[o + 24] = 0
+        struct.pack_into('<I', lv, o + 10, 0x80050000 | (90 + creature))   # the editor's sprite
+    elif enemy is None:
+        drop = {i for i in others if i not in keepset}
+    else:
+        # Keep the computer player whole (its buildings and its units more than 40 squares
+        # away: removing all of them made the game crash once its unit was seen), drop its
+        # units near player 1 except the nearest one of the chosen type, and the other players.
+        foe = min((i for i in computer if rec(i)[0] == enemy), key=dist2)
+        keepset = {i for i in others if rec(i)[24] == 12 and (rec(i)[1] == 1 or dist2(i) > 40 ** 2)}
+        keepset.add(foe)
+        drop = {i for i in others if i not in keepset}
     for i in drop:
         lv[b4 + 32 * i:b4 + 32 * i + 32] = bytes(32)
     for s in range(b[3][2]):
@@ -75,9 +99,12 @@ def main():
                      ('[Influences]\r\nPlayer1=0', '[Influences]\r\nPlayer1=5000')):
         assert old in w, old
         w = w.replace(old, new)
+    if enemy is not None:                      # the computer (player 8) passive: 0 Passive ... 3 Aggressive
+        assert 'Stance8=3' in w and 'Stance1=1' in w
+        w = w.replace('Stance8=3', 'Stance8=0').replace('Stance1=1', 'Stance1=0')
     (net / ('TAG%s.WSC' % num)).write_bytes(w.encode('latin1'))
-    print('kept %d own units and computer units %s; dropped %d objects'
-          % (len(mine), ', '.join('%d at %s' % (i, xy(i)) for i in sorted(keepset)), len(drop)))
+    print('kept %d own units and %d computer objects (nearest %s); dropped %d objects'
+          % (len(mine), len(keepset), xy(min(keepset, key=dist2)), len(drop)))
 
 
 if __name__ == '__main__':

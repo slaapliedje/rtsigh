@@ -154,6 +154,27 @@ More measured in the test scenario [seen]:
 - The Cavalier walks at 73-75 px/s, the same as the Shadow Dancer (level 6), though its help bar
   says 7: so either bar 7 is capped at the level-6 speed or the bar is not the speed level.
 
+Combat [seen], against a Slinck Weed (a creature that stays where it is placed), in the
+"AAC Creature Test" scenario. Damage is read from the selected unit's health bar in the sidebar
+(95 pixels when full), so it is relative to that unit's hit points:
+- Slinck Weed against an Initiate: hits about 1.0 s apart taking 43, 12, 21 and at least 19
+  pixels; dead after four hits, 5 s.
+- Slinck Weed against a Cavalier (two fights): hits 1.05-1.45 s apart taking 33, 5, 17, 19, 5
+  pixels in one fight; about 88 pixels over about 9 s in the other.
+- Cavalier against the Slinck Weed: hits 1.0-1.45 s apart (one gap of 2.65 s, probably a miss)
+  taking 8, 20, 21, 14, 21 and the last 11 pixels; dead after six hits, 9 s.
+- So damage per hit varies widely (a ratio of 6 or more between hits on the same target), and
+  attacks come about every 1-1.4 s. The weed took about 24 pixels a hit off the Initiate and
+  about 16 off the Cavalier: a ratio of 1.5, against 1.75 between their hit-point bars in the
+  help (14 and 8), so the help's hit-point bar is roughly proportional to hit points.
+- Player units cannot attack their own side: a Cavalier ordered to attack an Initiate walked up
+  to it and did nothing.
+- A unit cannot be attacked or seen under fog unless it was seen before; the weed, once seen,
+  stayed drawn (dimmed) under the fog and could be targeted there.
+
+The scenario's [AI] stance does not keep a computer player at home: in "AAB Combat Test" with
+Stance8=0 (Passive) and its base kept, its units still came and fought within a minute.
+
 All times here were taken at the default game speed: the Game Speed slider in the options sits
 a little past the middle (about 58 % along its track).
 
