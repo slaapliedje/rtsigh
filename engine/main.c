@@ -60,6 +60,9 @@ typedef struct {
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	char cheat[24];                    /* the last letters typed */
 	int next;                          /* set at the end screen: 1 next mission, 2 the same again, 3 quit */
+	int briefing;                      /* the briefing is up before a campaign mission */
+	uint8_t briefPalette[768];
+	const char *clan;                  /* the clan's name in the briefings */
 	Ghost *ghost;
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
@@ -345,6 +348,16 @@ static void step(Game *g, Input *in)
 	int dx = 0, dy = 0;
 	unsigned pressed = in->pressed, released = in->released;
 	in->pressed = in->released = 0;
+	if (g->briefing) {                                  /* Accept (or Enter) starts, Back (or Escape) quits */
+		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE, k;
+		if (in->quit || in->key[KEY_ESCAPE] || at == BRIEF_BACK) { g->quit = 1; return; }
+		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r' || in->typed[k] == ' ') at = BRIEF_ACCEPT;
+		in->ntyped = 0;
+		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
+		if (at == BRIEF_DOWN || in->key[KEY_DOWN]) uiBriefingScroll(&g->ui, 1);
+		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; }
+		return;
+	}
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
 		if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 		else if (pressed || in->ntyped)                 /* in a campaign: on to the next mission, or this one again */
@@ -435,6 +448,7 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 static void draw(Game *g, Surface *s, const Input *in)
 {
 	int i;
+	if (g->briefing) { uiBriefingDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return; }
 	swapGhosts(g, 1);
 	worldSortDepth(&g->world);
@@ -545,6 +559,7 @@ static int startMap(Game *g, char *err, int errlen)
 	}
 	fogUpdate(&g->fog, &g->sim); applySight(g);
 	centreOnPlayer(g);
+	g->briefing = g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->slot, g->clan, g->briefPalette) == 0;
 	return 0;
 }
 
@@ -558,10 +573,11 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
+	int briefShot = 0, shotMx = -1, shotMy = -1;
 	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
-	g.resources = -1; g.slot = -1;
+	g.resources = -1; g.slot = -1; g.clan = "House Rtsigh";
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
@@ -585,6 +601,9 @@ int main(int argc, char **argv)
 			if (c) sscanf(c + 1, "%ld,%ld,%ld,%ld,%ld,%ld", &endStats[0], &endStats[1], &endStats[2], &endStats[3], &endStats[4], &endStats[5]);
 			a += 2;
 		}
+		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
+		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
+		else if (!strcmp(argv[a], "--mouse") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &shotMx, &shotMy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--select") && a + 1 < argc) pick = atoi(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
@@ -650,12 +669,14 @@ int main(int argc, char **argv)
 			uiBarOpen(&g.ui, &g.sim, i, g.view.screen.x0 - g.view.x + th->x, g.view.screen.y0 - g.view.y + th->y, g.view.screen);
 			g.ui.hint = CMD_MOVE;
 		}
+		if (!briefShot) g.briefing = 0;
 		if (endWant) {
 			endScreen(&g, endWant);
 			if (endStats[0] >= 0) memcpy(g.endStat, endStats, sizeof g.endStat);
 		}
-		draw(&g, &screen, NULL);
-		if (writeShot(shot, &screen, g.ended ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
+		if (shotMx >= 0) { Input fake; memset(&fake, 0, sizeof fake); fake.mx = shotMx; fake.my = shotMy; fake.mouseIn = 1; draw(&g, &screen, &fake); }
+		else draw(&g, &screen, NULL);
+		if (writeShot(shot, &screen, g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		{
 			int hid = 0;
 			for (i = 0; i < g.sim.nUnit; i++) hid += g.world.thing[g.sim.unit[i].thing].hidden;
@@ -678,7 +699,7 @@ int main(int argc, char **argv)
 	}
 
 	if (platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
-	platPalette(g.world.palette);
+	platPalette(g.briefing ? g.briefPalette : g.world.palette);
 	memset(&in, 0, sizeof in);
 	next = platMillis();
 	while (!g.quit) {
@@ -693,7 +714,7 @@ int main(int argc, char **argv)
 			endMap(&g);
 			if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
 		}
-		if (g.newPalette) { platPalette(g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
+		if (g.newPalette) { platPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
 		draw(&g, &screen, &in);
 		platPresent(&screen);
 		now = platMillis();

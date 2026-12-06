@@ -318,6 +318,22 @@ Fiend (type 7) in mission 4, the Druid (65) in 25, Adonna (64) in 24, 52 and 75,
 Minister (54) in 66, the truck in 19 lose the mission; the Prime Minister's death in 7 wins it.
 The end screen's font is RES.001 231 + 4 x race.
 
+Briefing screen (code at 0x46acd4 and the button table at 0x4b6f78, checked pixel for pixel
+against Tha'Roon 1 and Obblinox 1): palette RES.004 entry 24 (the same for every race); the
+race's kit RES.004 entry = race, frames 0 (the frame), 17 (the plain lower panel) and 41 (a plate
+over a button the briefing does not use), each at its own position. The text box (x 20-618,
+y 20-306) is tiled with 16x16 tiles from RES.001 197 + race: tiles 9, 10, 17, 18 picked by the C
+library's rand() (s = s * 1103515245 + 12345, (s >> 16) & 0x7fff, % 4) seeded with 0x8000, row
+by row from the top left, so the pattern never changes. Text: font RES.001 231 + 4 x race, from
+x 26, y 26, lines 20 px apart; the briefing string is RES.000 1179 + 20 x race + 2 x mission,
+with 0x01 for a line break and %s for the clan's name; its own gaps (two spaces after a full
+stop, the indent before the name) are kept. Buttons (rectangles from the table): scroll arrow
+446,342-480,376 (upper half up), Accept 509,402-555,448, Back 561,402-607,448. The arrow is kit
+frame 34 at 444,340 when the text has more than 13 lines (35/36 while its half is pressed);
+Accept and Back show kit frames 15 and 16 only while pressed, not under the mouse. The hint
+under the box (RES.000 525 + the button's table number: 527 "Begin the scenario.") is in the
+race's hint font at 26,313.
+
 Mission restrictions (code, by race and mission 1-7): the game hides these buildings from the
 Build row: Tha'Roon arcanery in 1-3 and everything in 6; Obblinox tech building in 1, arcanery in
 1-3; Eaggra arcanery in 1 and 3, inn and war college in 1; Shama'Li war college and tech building

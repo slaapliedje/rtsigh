@@ -65,8 +65,11 @@ int uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player)
 	return 0;
 }
 
+static void briefFree(Ui *ui);
+
 void uiFree(Ui *ui)
 {
+	briefFree(ui);
 	if (ui->endOk) d3grFree(&ui->end);
 	if (ui->text.data) resClose(&ui->text);
 	if (ui->menus.data) resClose(&ui->menus);
@@ -346,6 +349,158 @@ int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 #define END_PALETTE_WON  15            /* + race: 32 bytes, then 256 x 6-bit RGB */
 #define END_PALETTE_LOST 23
 #define END_STRINGS      1045          /* "Victory", "Defeat", then the six counts' "...: %d" */
+
+/* Briefing layout, from the game's button table (WW.EXE 0x4b6f78) and the screenshots. */
+#define BRIEF_PALETTE  24                  /* RES.004: the menu palette (all races) */
+#define BRIEF_STRINGS  1179                /* + 20 x race + 2 x map */
+#define BRIEF_BOX_X0 20                    /* the map window, filled dark, holds the text */
+#define BRIEF_BOX_Y0 20
+#define BRIEF_BOX_X1 619                   /* the code clips to 20..618 x 20..306 */
+#define BRIEF_BOX_Y1 307
+#define BRIEF_TILES 197                    /* RES.001: + race, 16x16 tiles filling the box */
+#define BRIEF_X 26                         /* text: font 231 + 4 x race, lines every 20 px (seen) */
+#define BRIEF_Y 26
+#define BRIEF_DY 20
+#define BRIEF_WIDTH 561
+#define BRIEF_ROWS 14                      /* lines that fit */
+#define BRIEF_HINT_X 26                    /* the hint under the box (assumed: the race's hint font) */
+#define BRIEF_HINT_Y 313
+#define BRIEF_HINT 525                     /* RES.000: + the button table's number */
+
+static void briefFree(Ui *ui)
+{
+	if (ui->kitOk) { d3grFree(&ui->kit); ui->kitOk = 0; }
+	free(ui->brief); ui->brief = NULL; ui->briefLines = ui->briefTop = 0;
+}
+
+int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768])
+{
+	uint32_t n; const uint8_t *p; int i, race = slot / 7, len;
+	const D3gr *f = worldSet(w, 0, END_FONT + 4 * race);
+	char *raw, *src, *out, word[256];
+	briefFree(ui);
+	if (!ui->menus.data || !f) return -1;
+	p = resEntry(&ui->menus, (uint32_t)race, &n);
+	if (!p || d3grParse(&ui->kit, p, n)) return -1;
+	ui->kitOk = 1;
+	p = resEntry(&ui->menus, BRIEF_PALETTE, &n);
+	if (!p || n < 32 + 768) return -1;
+	for (i = 0; i < 768; i++) pal[i] = (uint8_t)(p[32 + i] << 2);
+	{	/* the box's dark fill, (20,12,12) on the screenshots: the nearest colour of the palette */
+		int best = 1 << 30;
+		for (i = 1; i < 256; i++) {
+			int d = abs(pal[3*i] - 20) + abs(pal[3*i+1] - 12) + abs(pal[3*i+2] - 12);
+			if (d < best) { best = d; ui->briefFill = (uint8_t)i; }
+		}
+	}
+	/* the text: 0x01 breaks a line, %s is the clan's name; wrapped at word gaps */
+	if (!(raw = malloc(8192)) || !(ui->brief = malloc(8192))) { free(raw); return -1; }
+	{
+		char fmt[4096];
+		if (!string(ui, BRIEF_STRINGS + 20 * (unsigned)race + 2 * (unsigned)(slot % 7), fmt, sizeof fmt)) fmt[0] = 0;
+		snprintf(raw, 8192, fmt, clan);
+	}
+	out = ui->brief; src = raw; len = 0;
+	{
+		char line[512]; int gapN = 1; line[0] = 0;
+		while (1) {
+			int wl = 0;
+			if (!line[0]) {                    /* a line's leading spaces stay (the clan's name is indented) */
+				int sp = 0;
+				while (src[sp] == ' ' && sp < 60) sp++;
+				if (sp && src[sp] && src[sp] != 1) { memset(line, ' ', (size_t)sp); line[sp] = 0; }
+			}
+			{ int gap = 0; while (*src == ' ') src++, gap++; gapN = gap; }
+			while (src[wl] && src[wl] != ' ' && src[wl] != 1 && wl < 255) wl++;
+			memcpy(word, src, (size_t)wl); word[wl] = 0;
+			if (wl) {
+				char test[768];
+				int lead = line[0] && line[strspn(line, " ")] == 0;
+				char gapS[8] = " ";
+				if (gapN > 1 && gapN < 8) { memset(gapS, ' ', (size_t)gapN); gapS[gapN] = 0; }   /* the text's own gaps (two after a full stop) */
+				snprintf(test, sizeof test, "%.511s%s%.255s", line, line[0] && !lead ? gapS : "", word);
+				if (line[0] && textWidth(f, test) > BRIEF_WIDTH) {
+					len += snprintf(out + len, (size_t)(8192 - len), "%s", line) + 1; ui->briefLines++;
+					snprintf(line, sizeof line, "%s", word);
+				} else snprintf(line, sizeof line, "%s", test);
+				src += wl;
+			}
+			if (*src == 1 || !*src) {
+				len += snprintf(out + len, (size_t)(8192 - len), "%s", line) + 1; ui->briefLines++;
+				line[0] = 0;
+				if (!*src || len > 8000) break;
+				src++;
+			}
+		}
+	}
+	free(raw);
+	return 0;
+}
+
+/* Click areas, from the game's button table (WW.EXE 0x4b6f78): records 0, 1, 2 and 6. */
+static const struct { int x0, y0, x1, y1, id; } briefButton[] = {
+	{ 446, 342, 480, 357, BRIEF_UP }, { 446, 358, 480, 376, BRIEF_DOWN },
+	{ 509, 402, 555, 448, BRIEF_ACCEPT }, { 561, 402, 607, 448, BRIEF_BACK },
+};
+
+int uiBriefingAt(const Ui *ui, int x, int y)
+{
+	unsigned k;
+	if (!ui->kitOk) return BRIEF_NONE;
+	for (k = 0; k < sizeof briefButton / sizeof briefButton[0]; k++)
+		if (x >= briefButton[k].x0 && x <= briefButton[k].x1 && y >= briefButton[k].y0 && y <= briefButton[k].y1) return briefButton[k].id;
+	return BRIEF_NONE;
+}
+
+void uiBriefingScroll(Ui *ui, int lines)
+{
+	ui->briefTop += lines;
+	if (ui->briefTop > ui->briefLines - BRIEF_ROWS) ui->briefTop = ui->briefLines - BRIEF_ROWS;
+	if (ui->briefTop < 0) ui->briefTop = 0;
+}
+
+void uiBriefingDraw(Ui *ui, World *w, Surface *out, int mx, int my, int held)
+{
+	static const int kitFrames[] = { 0, 17, 41 };   /* frame, the plain lower panel, the plate over the unused button */
+	Rect all = { 0, 0, out->w, out->h };
+	const D3gr *f = worldSet(w, 0, END_FONT + 4 * ui->race), *hint = worldSet(w, 0, FONT + 4 * ui->race);
+	int k, y, at = uiBriefingAt(ui, mx, my);
+	const char *line;
+	memset(out->px, 0, (size_t)out->pitch * (size_t)out->h);
+	if (!ui->kitOk) return;
+	for (k = 0; k < 3; k++) if (kitFrames[k] < ui->kit.count && ui->kit.frame[kitFrames[k]].pixels)
+		gfxBlit(out, all, &ui->kit.frame[kitFrames[k]], ui->kit.frame[kitFrames[k]].x, ui->kit.frame[kitFrames[k]].y, 0);
+	{	/* the code: the arrow lit when there is more text than fits (kit frame 34, 35/36 pressing
+		 * its upper/lower half); Accept and Back pressed (frames 15, 16). Hovering only shows the
+		 * hint: in the original the buttons did not light under the mouse. */
+		int fr = -1, bx = 0, by = 0;
+		if (ui->briefLines > BRIEF_ROWS - 1) { fr = held && at == BRIEF_UP ? 35 : held && at == BRIEF_DOWN ? 36 : 34; bx = 444; by = 340; }
+		if (fr >= 0 && fr < ui->kit.count && ui->kit.frame[fr].pixels) gfxBlit(out, all, &ui->kit.frame[fr], bx, by, 0);
+		fr = !held ? -1 : at == BRIEF_ACCEPT ? 15 : at == BRIEF_BACK ? 16 : -1;
+		if (fr >= 0 && fr < ui->kit.count && ui->kit.frame[fr].pixels) gfxBlit(out, all, &ui->kit.frame[fr], ui->kit.frame[fr].x, ui->kit.frame[fr].y, 0);
+	}
+	{	/* the box: tiles 9, 10, 17, 18 of the race's set, picked by the C library's generator seeded
+		 * with 0x8000 (as the game does), so the pattern is the same every time */
+		static const uint8_t pick[4] = { 9, 10, 17, 18 };
+		const D3gr *t = worldSet(w, 0, BRIEF_TILES + (unsigned)ui->race);
+		Rect box = { BRIEF_BOX_X0, BRIEF_BOX_Y0, BRIEF_BOX_X1, BRIEF_BOX_Y1 };
+		uint32_t seed = 0x8000; int x;
+		gfxFill(out, box, ui->briefFill);
+		for (y = BRIEF_BOX_Y0; y < BRIEF_BOX_Y1; y += 16)
+			for (x = BRIEF_BOX_X0; x < BRIEF_BOX_X1; x += 16) {
+				int fr;
+				seed = seed * 0x41c64e6du + 0x3039u;
+				fr = pick[((seed >> 16) & 0x7fff) % 4];
+				if (t && fr < t->count && t->frame[fr].pixels) gfxBlit(out, box, &t->frame[fr], x, y, 1);
+			}
+	}
+	for (k = 0, y = BRIEF_Y, line = ui->brief; line && k < ui->briefLines; k++, line += strlen(line) + 1)
+		if (k >= ui->briefTop && k < ui->briefTop + BRIEF_ROWS) { text(f, out, BRIEF_X, y, line); y += BRIEF_DY; }
+	if (at == BRIEF_ACCEPT || at == BRIEF_BACK) {    /* the button table: 2 Accept, 6 Back */
+		char s[96];
+		if (string(ui, BRIEF_HINT + (at == BRIEF_ACCEPT ? 2 : 6), s, sizeof s)) text(hint, out, BRIEF_HINT_X, BRIEF_HINT_Y, s);
+	}
+}
 
 int uiEndOpen(Ui *ui, int won, uint8_t pal[768])
 {

@@ -36,6 +36,8 @@ typedef struct {
 	Res text;                          /* RES.000: the game's strings (unit names) */
 	Res menus;                         /* RES.004: full-screen pictures (the end screens) */
 	D3gr end; int endOk;               /* the end screen's picture, when loaded */
+	D3gr kit; int kitOk;               /* the campaign screens: the race's menu kit (RES.004 entry = race) */
+	char *brief; int briefLines, briefTop; uint8_t briefFill;   /* the briefing text, wrapped (lines split by 0), and the first line shown */
 	uint8_t health, mana;              /* colours of the health and mana bars */
 	UiBar bar;
 	int hint;                          /* command whose name the hint line shows, -1 none */
@@ -79,5 +81,12 @@ int  uiCommandKey(Ui *ui, const Sim *s, int u, char key);
  * the picture was found. stat: resources, units in the clan, remaining, lost, buildings
  * finished, units destroyed. */
 int  uiEndOpen(Ui *ui, int won, uint8_t pal[768]);
+/* The briefing before a campaign mission (seen on Tha'Roon 1 and Obblinox 1): the race's
+ * menu kit, the text with the clan's name, Accept and Back. pal: the menu palette. */
+int  uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768]);
+void uiBriefingDraw(Ui *ui, World *w, Surface *out, int mx, int my, int held);   /* held: left button down */
+enum { BRIEF_NONE, BRIEF_ACCEPT, BRIEF_BACK, BRIEF_UP, BRIEF_DOWN };
+int  uiBriefingAt(const Ui *ui, int x, int y);      /* which button is at x, y */
+void uiBriefingScroll(Ui *ui, int lines);
 void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6]);
 #endif
