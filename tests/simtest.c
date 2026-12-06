@@ -30,7 +30,8 @@ static int check(const Sim *s, uint32_t tick)
 			if (!shared || u->npath) { printf("tick %u: unit %d at %d,%d but the square is held by %d\n", tick, i, u->sx, u->sy, s->occ[u->sy * w->gw + u->sx]); return 1; }
 		}
 		if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] != me) { printf("tick %u: unit %d steps into %d,%d held by %d\n", tick, i, u->nx, u->ny, s->occ[u->ny * w->gw + u->nx]); return 1; }
-		if (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx]) { printf("tick %u: unit %d stands on a blocked square\n", tick, i); return 1; }
+		int inside = u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3];
+		if (!inside && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx])) { printf("tick %u: unit %d stands on a blocked square\n", tick, i); return 1; }
 	}
 	return 0;
 }
@@ -83,6 +84,44 @@ static uint32_t run(const char *dir, const char *map, int report)
 	return hash;
 }
 
+/* A worker of player 1 builds the race's Inn on the nearest free spot: the price is paid at the
+ * order, the building goes up once the worker is there, and is done after its build time. */
+static int buildTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1, type, x, y, r, site = -1;
+	uint32_t t, start = 0, done;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && worker < 0; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) worker = i;
+	if (worker < 0) { printf("build: no worker for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	type = (s.unit[worker].type - 12) / 10 * 6 + 1;
+	s.resources[1] = 10000;
+	for (r = 2; r < 30 && site < 0; r++)
+		for (y = s.unit[worker].sy - r; y <= s.unit[worker].sy + r && site < 0; y++)
+			for (x = s.unit[worker].sx - r; x <= s.unit[worker].sx + r && site < 0; x++)
+				if (simOrderBuild(&s, 1, worker, type, x, y) == 0) site = 0;
+	if (site < 0) { printf("build: no room for building %d\n", type); return 1; }
+	if (s.resources[1] != 10000 - s.bstats[type].price) { printf("build: price not paid\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 600 && s.site[0].state != SITE_DONE; t++) {
+		simStep(&s);
+		if (check(&s, s.tick)) return 1;
+		if (!start && s.site[0].state == SITE_RISING) start = s.tick;
+	}
+	if (s.site[0].state != SITE_DONE) { printf("build: not done after 10 min\n"); return 1; }
+	done = s.tick;
+	for (t = 0; t < SIM_HZ * 10; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	{
+		const Unit *u = &s.unit[worker]; const Site *st = &s.site[0];
+		if (u->sx >= st->sx && u->sy >= st->sy && u->sx < st->sx + s.bstats[type].w && u->sy < st->sy + s.bstats[type].h) { printf("build: the worker is still inside\n"); return 1; }
+	}
+	printf("build: building %d (%dx%d, %d) went up after %.1f s and was done %.1f s later\n", type, s.bstats[type].w, s.bstats[type].h,
+	       s.bstats[type].price, start / (double)SIM_HZ, (done - start) / (double)SIM_HZ);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -90,5 +129,5 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	return 0;
+	return buildTest(argv[1], map);
 }

@@ -26,6 +26,7 @@
 #include "fog.h"
 #include "minimap.h"
 #include "ui.h"
+#include "scenario.h"
 #include "../platform/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,8 +50,10 @@ typedef struct {
 	World world; View view; Sim sim; Fog fog; Minimap minimap; Ui ui; int quit;
 	Ghost *ghost;
 	int mapDrag;                       /* left button went down on the minimap */
-	long resources;
+	long resources;                    /* --resources, -1 = the scenario's */
 	int pending;                       /* command waiting for a left click on the map, -1 none */
+	int placing, builder;              /* building type being placed (-1 none) and who builds it */
+	uint8_t okColour, badColour;
 	int dragging, dx0, dy0;            /* left button held: where it went down (screen) */
 	uint8_t selColour, dragColour;
 } Game;
@@ -135,6 +138,15 @@ static int firstSelected(Game *g)
  * click on the map, the rest do nothing yet. */
 static void command(Game *g, int cmd)
 {
+	if (cmd == CMD_BUILD) {                             /* the Build row opens under the bar */
+		if (g->ui.bar.open) uiBuildRow(&g->ui);
+		return;
+	}
+	if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6 && g->ui.bar.open) {   /* then the outline */
+		g->placing = g->ui.race * 6 + cmd - CMD_BUILDING; g->builder = g->ui.bar.unit;
+		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = cmd;
+		return;
+	}
 	g->ui.bar.open = 0;
 	if (cmd == CMD_STOP) { simOrderStop(&g->sim, PLAYER); g->pending = -1; g->ui.hint = -1; return; }
 	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK ? cmd : -1;
@@ -153,6 +165,21 @@ static void pendingAt(Game *g, int x, int y)
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
 done:
 	g->pending = -1; g->ui.hint = -1;
+}
+
+/* The building outline under the mouse: its top-left square, and whether it may go there (seen in
+ * the game: the square under the mouse minus half the footprint; green where allowed, red not;
+ * only on squares the player has seen). */
+static int placeAt(Game *g, int x, int y, int *sx, int *sy)
+{
+	const BuildingStats *b = &g->sim.bstats[g->placing];
+	int i, j;
+	*sx = (g->view.x + x - g->view.screen.x0) / WORLD_SQ - b->w / 2;
+	*sy = (g->view.y + y - g->view.screen.y0) / WORLD_SQ - b->h / 2;
+	if (!simCanPlace(&g->sim, g->placing, *sx, *sy, g->builder)) return 0;
+	for (j = *sy; j < *sy + b->h; j++)
+		for (i = *sx; i < *sx + b->w; i++) if (!g->fog.explored[j * g->fog.gw + i]) return 0;
+	return 1;
 }
 
 static void centreView(Game *g, int mx, int my)
@@ -226,9 +253,17 @@ static void step(Game *g, Input *in)
 	}
 	if ((pressed & 1) && g->ui.bar.open) {             /* a click on the bar, or anywhere: it closes */
 		int cmd = uiBarAt(&g->ui, in->pmx, in->pmy);
-		g->ui.bar.open = 0;
 		if (cmd >= 0) { command(g, cmd); pressed &= ~1u; }
+		else g->ui.bar.open = 0;
 	}
+	if ((pressed & 1) && g->placing >= 0 && in->pmx < g->view.screen.x1 && in->pmy < g->view.screen.y1) {
+		int sx, sy;
+		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) && simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy) == 0) {
+			g->placing = -1; g->ui.hint = -1;
+		}
+		pressed &= ~1u;
+	}
+	if ((pressed & 2) && g->placing >= 0) { g->placing = -1; g->ui.hint = -1; pressed &= ~2u; }
 	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
 	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; pressed &= ~2u; } }
 	if (pressed & 1) {
@@ -253,8 +288,8 @@ static void step(Game *g, Input *in)
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	simStep(&g->sim);
 	if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
-	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0)) {   /* Escape cancels first */
-		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
+	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0)) {   /* Escape cancels first */
+		g->ui.bar.open = 0; g->pending = -1; g->placing = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
 	}
 	if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 }
@@ -285,7 +320,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 	{                                                   /* the sidebar shows the first selected unit */
 		int sel = -1;
 		for (i = 0; i < g->sim.nUnit && sel < 0; i++) if (g->sim.unit[i].selected) sel = i;
-		uiDraw(&g->ui, &g->world, &g->sim, sel, g->resources, s);
+		uiDraw(&g->ui, &g->world, &g->sim, sel, g->sim.resources[PLAYER], s);
 	}
 	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, s);
 	for (i = 0; i < g->sim.nUnit; i++) {
@@ -303,6 +338,12 @@ static void draw(Game *g, Surface *s, const Input *in)
 			gfxFillClip(s, g->view.screen, lit, g->selColour);
 			gfxFillClip(s, g->view.screen, bar, g->fog.black);
 		}
+	}
+	if (in && g->placing >= 0 && in->mx < g->view.screen.x1 && in->my < g->view.screen.y1) {   /* the outline */
+		const BuildingStats *b = &g->sim.bstats[g->placing];
+		int sx, sy, ok = placeAt(g, in->mx, in->my, &sx, &sy);
+		int x0 = g->view.screen.x0 - g->view.x + sx * WORLD_SQ, y0 = g->view.screen.y0 - g->view.y + sy * WORLD_SQ;
+		gfxRect(s, g->view.screen, x0, y0, x0 + b->w * WORLD_SQ, y0 + b->h * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
@@ -329,8 +370,9 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256], exe[1024];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
-	int ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0;
 	uint32_t next;
+	g.resources = -1;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
@@ -360,12 +402,19 @@ int main(int argc, char **argv)
 	g.selColour = nearestColour(g.world.palette, 0, 252, 0);
 	g.dragColour = nearestColour(g.world.palette, 252, 252, 252);
 	g.view.screen = (Rect){ 0, 0, UI_VIEW_W, UI_VIEW_H };
-	g.pending = -1;
+	g.pending = -1; g.placing = -1;
+	g.okColour = nearestColour(g.world.palette, 0, 152, 0);
+	g.badColour = nearestColour(g.world.palette, 248, 0, 0);
 	if (fogInit(&g.fog, &g.world, PLAYER, fog) ||
 	    uiInit(&g.ui, dir, &g.world, &g.sim, PLAYER) ||
 	    minimapInit(&g.minimap, &g.world, UI_MINIMAP) ||
 	    !(g.ghost = calloc((size_t)(g.sim.nUnit ? g.sim.nUnit : 1), sizeof *g.ghost))) {
 		fprintf(stderr, "rtsigh: out of memory\n"); return 1;
+	}
+	{
+		Scenario sc;
+		if (scenarioFind(dir, map, &sc)) for (i = 1; i <= 8; i++) g.sim.resources[i] = sc.resources[i];
+		if (g.resources >= 0) g.sim.resources[PLAYER] = g.resources;
 	}
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
@@ -373,7 +422,6 @@ int main(int argc, char **argv)
 
 	if (shot) {
 #ifdef RTSIGH_SHOT
-		int i;
 		if (mvx >= 0) {
 			for (i = 0; i < g.sim.nUnit; i++) g.sim.unit[i].selected = g.sim.unit[i].owner == PLAYER;
 			simOrderMove(&g.sim, PLAYER, mvx, mvy);

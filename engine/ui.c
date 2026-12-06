@@ -145,26 +145,55 @@ static int icon(int cmd)
 	case CMD_MOVE: return 0;
 	case CMD_ATTACK: return 2;
 	case CMD_STOP: return 4;
-	case CMD_BUILD: return 50;
 	case CMD_GROUP: return 12;
 	case CMD_SPELL: return 14;
 	case CMD_BATTLECRY: return 16;
 	case CMD_OPTIONS: return 42;
-	default: return -1;
+	case CMD_BUILD: return 6;                                /* seen: the worker's bar and Build row */
+	case CMD_DROP: return 8;
+	case CMD_WORKLAND: return 20;
+	case CMD_REPAIR: return 22;
+	case CMD_RETURN: return 26;
+	case CMD_LEARN: return 48;
+	case CMD_SOLIDWALL: return 64;
+	case CMD_OFFWALL: return 66;
+	case CMD_ROCKROAD: return 68;
+	default:
+		if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6) return 50 + 2 * (cmd - CMD_BUILDING);
+		return -1;
 	}
 }
 
-/* Which commands a unit's bar offers. Seen in the game: the leader has Move, Attack, Group move,
- * battle cry and the Option screen; a Rogue has Move and Attack. The rest is not seen yet:
- * mages get Cast spell, and nobody gets the other commands until they work. */
+/* Which commands a unit's bar offers, in order from the unit outwards. Seen in the game: the
+ * leader has Move, Attack, Group move, battle cry, Option screen; a Rogue Move, Attack; a Shaman
+ * Move, Attack, Cast spell, Learn spell; an Initiate (the worker, rank 2) Move, Attack, Build,
+ * Drop, Work land, Repair, Return resources (and advance unit training inside a Temple, left
+ * out). Other ranks are assumed to be like the Rogue, the Guru like the Shaman. */
 static int commands(const Sim *s, const Unit *u, int *cmd)
 {
 	int n = 0, group = s->stats[u->type].group;
 	if (group == 11 || group == 0) return 0;                 /* creatures */
 	cmd[n++] = CMD_MOVE; cmd[n++] = CMD_ATTACK;
 	if (group == 1) { cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY; cmd[n++] = CMD_OPTIONS; }
-	if (group == 9 || group == 10) cmd[n++] = CMD_SPELL;
+	if (group == 2) { cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN; }
+	if (group == 9 || group == 10) { cmd[n++] = CMD_SPELL; cmd[n++] = CMD_LEARN; }
 	return n;
+}
+
+/* The Build row (seen on an Initiate): the six buildings, then Solid wall, Offensive wall, Rock
+ * road, one row under the bar; opened to the unit's left it ends 9 px short of the bar's end,
+ * Courthouse nearest the unit. Opened to the right it is assumed to mirror that. */
+void uiBuildRow(Ui *ui)
+{
+	UiBar *b = &ui->bar; int i, t;
+	b->nsub = 0;
+	for (i = 0; i < 6; i++) b->subcmd[b->nsub++] = CMD_BUILDING + i;
+	b->subcmd[b->nsub++] = CMD_SOLIDWALL; b->subcmd[b->nsub++] = CMD_OFFWALL; b->subcmd[b->nsub++] = CMD_ROCKROAD;
+	if (b->left) {
+		for (i = 0; i < b->nsub / 2; i++) { t = b->subcmd[i]; b->subcmd[i] = b->subcmd[b->nsub - 1 - i]; b->subcmd[b->nsub - 1 - i] = t; }
+		b->subx = b->x + b->n * ICON - 9 - b->nsub * ICON;
+	} else b->subx = b->x + 9;
+	b->sub = 1;
 }
 
 void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
@@ -173,12 +202,12 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	const Unit *un = &s->unit[u];
 	int right = un->facing >= 1 && un->facing <= 3;          /* opens on the side it faces (seen) */
 	b->n = commands(s, un, b->cmd);
-	b->open = b->n > 0; b->unit = u;
+	b->open = b->n > 0; b->unit = u; b->sub = 0;
 	if (!b->open) return;
 	if (right && sqx + WORLD_SQ + b->n * ICON > view.x1) right = 0;
 	if (!right && sqx - b->n * ICON < view.x0) right = 1;
 	b->x = right ? sqx + WORLD_SQ : sqx - b->n * ICON;
-	b->y = sqy;
+	b->y = sqy; b->left = !right;
 	if (!right) {                                            /* Move stays next to the unit */
 		int i, t;
 		for (i = 0; i < b->n / 2; i++) { t = b->cmd[i]; b->cmd[i] = b->cmd[b->n - 1 - i]; b->cmd[b->n - 1 - i] = t; }
@@ -188,17 +217,25 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 int uiBarAt(const Ui *ui, int x, int y)
 {
 	const UiBar *b = &ui->bar;
-	if (!b->open || y < b->y || y >= b->y + ICON || x < b->x || x >= b->x + b->n * ICON) return -1;
+	if (!b->open) return -1;
+	if (b->sub && y >= b->y + ICON && y < b->y + 2 * ICON && x >= b->subx && x < b->subx + b->nsub * ICON)
+		return b->subcmd[(x - b->subx) / ICON];
+	if (y < b->y || y >= b->y + ICON || x < b->x || x >= b->x + b->n * ICON) return -1;
 	return b->cmd[(x - b->x) / ICON];
 }
 
 void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 {
-	char buf[64]; int i, hover = uiBarAt(ui, mx, my);
+	char buf[200]; int i, hover = uiBarAt(ui, mx, my);
 	if (ui->bar.open)
 		for (i = 0; i < ui->bar.n; i++) {
 			int f = icon(ui->bar.cmd[i]);
 			if (f >= 0) draw(w, out, SET_ICONS, f + (ui->bar.cmd[i] == hover), ui->bar.x + i * ICON, ui->bar.y);
+		}
+	if (ui->bar.open && ui->bar.sub)
+		for (i = 0; i < ui->bar.nsub; i++) {
+			int f = icon(ui->bar.subcmd[i]);
+			if (f >= 0) draw(w, out, SET_ICONS, f + (ui->bar.subcmd[i] == hover), ui->bar.subx + i * ICON, ui->bar.y + ICON);
 		}
 	i = hover >= 0 ? hover : ui->hint;
 	if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))

@@ -14,14 +14,19 @@
 #define UI_MINIMAP ((Rect){ 530, 136, 626, 232 })
 
 /* Commands, numbered as their hint strings in RES.000 (2 + 75 * race + command). */
-enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_GROUP = 6, CMD_SPELL = 7,
-       CMD_BATTLECRY = 8, CMD_OPTIONS = 21, CMD_COUNT = 75 };
+enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, CMD_GROUP = 6,
+       CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_RETURN = 13,
+       CMD_OPTIONS = 21, CMD_LEARN = 24,
+       CMD_BUILDING = 25,              /* + the race's building 0-5: Courthouse ... Arcanery */
+       CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34, CMD_COUNT = 75 };
 #define UI_BARMAX 12
 
 typedef struct {                       /* a unit's command bar, open beside it on the map */
 	int open, unit, n;
 	int cmd[UI_BARMAX];
 	int x, y;                          /* screen position of the first icon */
+	int left;                          /* opened to the unit's left */
+	int sub, nsub, subcmd[UI_BARMAX], subx;   /* the Build row under it, when open */
 } UiBar;
 
 typedef struct {
@@ -43,6 +48,8 @@ void uiTextCentred(Ui *ui, World *w, Surface *out, int x, int y, const char *str
 /* Opens unit u's command bar; sqx, sqy: the screen position of the top-left of its square;
  * view: the map view's rectangle, which the bar stays inside. */
 void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view);
+/* Opens the Build row under the open bar. */
+void uiBuildRow(Ui *ui);
 /* The command of the icon at screen (x, y) on the open bar, or -1. */
 int  uiBarAt(const Ui *ui, int x, int y);
 /* The bar and the hint line; mx, my: the mouse, for the highlighted icon. */

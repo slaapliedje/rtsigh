@@ -4,6 +4,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* One builder's work per unit of the table's build time: about 17 s, from the Sanctuary (10) and
+ * Hostel (9) timed in the game with one Initiate (180-195 s and 163-184 s, walking included). */
+#define BUILD_STEPS (17 * SIM_HZ)
+
 static int loadStats(Sim *s, const char *exe)
 {
 	uint8_t buf[WW1_UNIT_TYPES * WW1_UNIT_SIZE]; int t, r;
@@ -17,6 +21,18 @@ static int loadStats(Sim *s, const char *exe)
 		u->delay = r[10]; u->range = r[13]; u->sight = r[15]; u->mana = r[18];
 		u->price = (uint16_t)(r[23] | r[24] << 8);
 		u->known = 1;
+	}
+	{
+		uint8_t b[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE];
+		if ((r = ww1ExeBuildings(exe, b))) return r;
+		for (t = 0; t < WW1_BUILDING_TYPES; t++) {
+			const uint8_t *r = b + t * WW1_BUILDING_SIZE;
+			BuildingStats *bs = &s->bstats[t];
+			bs->h = r[3]; bs->w = r[4]; bs->sprite = r[6];
+			bs->price = (uint16_t)(r[10] | r[11] << 8);
+			bs->hp = (uint16_t)(r[21] | r[22] << 8);
+			bs->need = (uint32_t)r[12] * BUILD_STEPS;
+		}
 	}
 	return 0;
 }
@@ -107,6 +123,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	memset(s, 0, sizeof *s);
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
+	for (t = 0; t < 32; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; }
 	if (exe && loadStats(s, exe)) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
 	s->rng = 0x5eed1234u;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT) n++;
@@ -143,6 +160,7 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 {
 	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
 	if (u->swims) return (w->ground[y * w->gw + x] & GROUND_WATER) != 0;
+	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return 1;   /* walking out of a building */
 	return !w->blocked[y * w->gw + x];
 }
 
@@ -261,7 +279,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
-		u->target = 0;
+		u->target = 0; u->site = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
 		for (k = next; k < MAXK && tries < 8; k++) {
@@ -355,7 +373,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
-		u->target = (uint16_t)(target + 1);
+		u->target = (uint16_t)(target + 1); u->site = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
 }
@@ -366,7 +384,7 @@ void simOrderStop(Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
-		u->target = 0; u->npath = 0; u->wait = 0;
+		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
 }
@@ -525,6 +543,101 @@ static void fight(Sim *s, Unit *u)
 	u->tgx = v->sx; u->tgy = v->sy; u->repath = SIM_HZ / 2;
 }
 
+/* ---- buildings ---- */
+
+int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
+{
+	const World *w = s->world; const BuildingStats *b;
+	int x, y;
+	if (type < 0 || type >= 24) return 0;
+	b = &s->bstats[type];
+	if (sx < 0 || sy < 0 || sx + b->w > w->gw || sy + b->h > w->gh) return 0;
+	for (y = sy; y < sy + b->h; y++)
+		for (x = sx; x < sx + b->w; x++) {
+			int k = y * w->gw + x, o = s->occ[k];
+			if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER))) return 0;
+			if (o && o - 1 != builder) return 0;
+		}
+	for (x = 0; x < SIM_MAXSITES; x++) {                     /* nor over another planned building */
+		const Site *t = &s->site[x]; const BuildingStats *tb = &s->bstats[t->type];
+		if (t->state == SITE_WAITING && sx < t->sx + tb->w && t->sx < sx + b->w && sy < t->sy + tb->h && t->sy < sy + b->h) return 0;
+	}
+	return 1;
+}
+
+static void moveOne(Sim *s, int unit, int x, int y)    /* a move order for one unit alone */
+{
+	int j;
+	uint8_t *sel = malloc((size_t)s->nUnit);
+	if (!sel) return;
+	for (j = 0; j < s->nUnit; j++) { sel[j] = s->unit[j].selected; s->unit[j].selected = j == unit; }
+	simOrderMove(s, s->unit[unit].owner, x, y);
+	for (j = 0; j < s->nUnit; j++) s->unit[j].selected = sel[j];
+	free(sel);
+}
+
+int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
+{
+	Unit *u; const BuildingStats *b; int i;
+	if (builder < 0 || builder >= s->nUnit || s->unit[builder].owner != owner || s->unit[builder].state != UNIT_ALIVE) return -1;
+	if (!simCanPlace(s, type, sx, sy, builder)) return -1;
+	b = &s->bstats[type];
+	if (s->resources[owner] < b->price) return -2;
+	for (i = 0; i < SIM_MAXSITES && s->site[i].state != SITE_FREE; i++) ;
+	if (i == SIM_MAXSITES) return -1;
+	s->resources[owner] -= b->price;
+	s->site[i].state = SITE_WAITING; s->site[i].type = (uint8_t)type; s->site[i].owner = (uint8_t)owner;
+	s->site[i].sx = (int16_t)sx; s->site[i].sy = (int16_t)sy; s->site[i].thing = -1;
+	s->site[i].builder = (uint16_t)(builder + 1); s->site[i].work = 0;
+	u = &s->unit[builder];
+	moveOne(s, builder, sx + b->w / 2, sy + b->h / 2);       /* to the middle of the site (seen) */
+	u->site = (uint16_t)(i + 1);
+	return 0;
+}
+
+/* Seen in the game: nothing shows until the builder reaches the middle of the site; then the
+ * building stands as frame 2 (its damaged, open picture) with the builder inside, frame 0 (open)
+ * from about halfway, and when done frame 1 (roofed), or 0 while units are inside. */
+static void buildSites(Sim *s)
+{
+	World *w = s->world; int i, x, y;
+	for (i = 0; i < SIM_MAXSITES; i++) {
+		Site *t = &s->site[i];
+		const BuildingStats *b = &s->bstats[t->type];
+		Unit *u = t->builder ? &s->unit[t->builder - 1] : NULL;
+		int working;
+		if (t->state == SITE_FREE) continue;
+		if (t->state == SITE_DONE) {
+			int inside = 0, j;
+			for (j = 0; j < s->nUnit && !inside; j++) {
+				const Unit *v = &s->unit[j];
+				inside = v->state == UNIT_ALIVE && v->sx >= t->sx && v->sy >= t->sy && v->sx < t->sx + b->w && v->sy < t->sy + b->h;
+			}
+			w->thing[t->thing].frame = inside ? 0 : 1;
+			continue;
+		}
+		working = u && u->state == UNIT_ALIVE && u->site == i + 1 && !u->npath && u->nx < 0 &&
+		          u->sx == t->sx + b->w / 2 && u->sy == t->sy + b->h / 2;
+		if (!working) {
+			if (u && (u->state != UNIT_ALIVE || u->site != i + 1)) t->builder = 0;   /* sent elsewhere: it waits */
+			continue;
+		}
+		if (t->state == SITE_WAITING) {                         /* the builder is there: it goes up */
+			int k = worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
+			if (k < 0) continue;
+			t->thing = k; t->state = SITE_RISING;
+			for (y = t->sy; y < t->sy + b->h; y++)
+				for (x = t->sx; x < t->sx + b->w; x++) w->blocked[y * w->gw + x] = 1;
+			u->in[0] = t->sx; u->in[1] = t->sy; u->in[2] = (int16_t)(t->sx + b->w); u->in[3] = (int16_t)(t->sy + b->h);
+		}
+		if (++t->work >= b->need) {                             /* done: the builder walks out below it (assumed) */
+			t->state = SITE_DONE; u->site = 0;
+			moveOne(s, (int)(u - s->unit), t->sx + b->w / 2, t->sy + b->h);
+		}
+		else w->thing[t->thing].frame = t->work * 2 >= b->need ? 0 : 2;
+	}
+}
+
 void simStep(Sim *s)
 {
 	int i;
@@ -543,5 +656,10 @@ void simStep(Sim *s)
 		setFrame(s, u);
 	}
 	flyShots(s);
+	buildSites(s);
+	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
+		Unit *u = &s->unit[i];
+		if (u->in[2] && (u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3])) u->in[2] = 0;
+	}
 	s->tick++;
 }

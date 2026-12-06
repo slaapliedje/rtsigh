@@ -18,6 +18,23 @@ typedef struct {
 } UnitStats;
 
 typedef struct {
+	uint8_t w, h;                      /* footprint in squares */
+	uint16_t price, hp, sprite;
+	uint32_t need;                     /* steps of one builder's work */
+} BuildingStats;
+
+/* A building ordered by a player: a site until its builder arrives, then going up, then done. */
+enum { SITE_FREE, SITE_WAITING, SITE_RISING, SITE_DONE };
+#define SIM_MAXSITES 128
+typedef struct {
+	uint8_t state, type, owner;
+	int16_t sx, sy;                    /* top-left square of the footprint */
+	int thing;                         /* its World.thing once it stands, else -1 */
+	uint16_t builder;                  /* 1 + the unit building it, 0 = none */
+	uint32_t work;                     /* steps worked */
+} Site;
+
+typedef struct {
 	int thing;                         /* its entry in World.thing (for drawing) */
 	uint8_t type, owner, selected;
 	uint16_t hp;
@@ -40,6 +57,8 @@ typedef struct {
 	uint16_t dead;                     /* steps since it fell */
 	uint8_t dormant;                   /* 1: a creature lying low (weed bud, rock pile) until woken */
 	uint8_t waking;                    /* steps into getting up, 0 = not */
+	uint16_t site;                     /* 1 + the site it is ordered to build, 0 = none */
+	int16_t in[4];                     /* inside a building: its footprint x0, y0, x1, y1 (exclusive), which it may cross; in[2] = 0: not inside */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -63,6 +82,9 @@ typedef struct {
 typedef struct {
 	World *world;
 	UnitStats stats[256];
+	BuildingStats bstats[32];
+	long resources[9];                 /* per player */
+	Site site[SIM_MAXSITES];
 	Unit *unit; int nUnit;
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
@@ -86,6 +108,14 @@ void simOrderMove(Sim *s, int owner, int sx, int sy);
 void simOrderAttack(Sim *s, int owner, int target);
 /* Orders: the selected units of player `owner` stop (finishing the step under way). */
 void simOrderStop(Sim *s, int owner);
+/* May player `owner` put building `type` (0-23) with its top-left at square (sx, sy)? builder:
+ * the unit that will build it (it may stand there), or -1. Squares must be on the map, open
+ * ground (not water, forest, walls or buildings) and free of other units; whether the player
+ * has looked there is the caller's to check. */
+int  simCanPlace(const Sim *s, int type, int sx, int sy, int builder);
+/* Orders: unit `builder` of player `owner` builds `type` at (sx, sy), paying its price now (seen
+ * in the game). 0 on success, -1 not allowed there, -2 not enough resources. */
+int  simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */

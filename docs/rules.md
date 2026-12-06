@@ -132,6 +132,9 @@ More measured in the test scenario [seen]:
   ("(S)end away").
 - Second runs: a Hostel 163-167 s (179-184 s the first time), a Shelter 89-94 s; so build times
   vary by about 15 s from run to run.
+- Engine rule for now: one builder does one unit of the WW.EXE table's build time (+12) in about
+  17 s, which fits the Sanctuary (10 units) and Hostel (9) timings minus the walk; the Shelter
+  and Temple don't fit it yet. The price is taken when the building is ordered (seen).
 - Same path, same session (town2, open ground, 350 px east): Initiate 49.0 px/s (39 frames),
   Cavalier 75.1 px/s. All speeds measured so far fall into two groups: workers about 49 px/s
   (2.0 squares a second) and the Shadow Dancer, Cavalier and Shaman 74-75 px/s (3.1 squares a

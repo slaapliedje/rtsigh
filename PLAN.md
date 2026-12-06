@@ -133,7 +133,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       units as small icons), the leader's name, inventory and upgrade states, the two sidebar
       buttons, cursors, what the command bar offers each unit type (seen: leader and Rogue).
       Done too: the race fonts, the hint line (pixel-exact) and the command bar: right click on
-      an own selected unit or the command's letter; Move, Attack and Stop work.
+      an own selected unit or the command's letter; Move, Attack and Stop work. Workers' and
+      mages' bars as seen in the original; the Build row; placing a building (outline green or
+      red, only on explored open ground) and the worker putting it up, with the construction
+      frames seen in the original. Starting resources come from the map's scenario (.WSC).
+- [ ] Visual improvements as options, the original look always available: the smooth fog
+      (done, `--fog classic` gives the original's), vsync, higher resolutions, and the like.
 - [ ] Selection (click, drag box, groups), orders (right-click context, hotkeys).
 - [ ] Load/save (engine format), options.
 

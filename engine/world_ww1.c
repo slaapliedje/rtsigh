@@ -115,7 +115,8 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	w->cw = WARMAP_W; w->ch = WARMAP_H;
 	w->pw = w->cw * WORLD_TILE; w->ph = w->ch * WORLD_TILE;
 	w->cell = calloc((size_t)w->cw * w->ch, sizeof *w->cell);
-	w->thing = calloc(m.block[WARMAP_OBJECTS].count + WARMAP_GW * WARMAP_GH, sizeof *w->thing);
+	w->capThing = (int)m.block[WARMAP_OBJECTS].count + WARMAP_GW * WARMAP_GH + WORLD_SPARE;
+	w->thing = calloc((size_t)w->capThing, sizeof *w->thing);
 	if (!w->cell || !w->thing) return fail(err, errlen, "%s", "out of memory");
 	for (y = 0; y < w->ch; y++)
 		for (x = 0; x < w->cw; x++) {
@@ -174,9 +175,18 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 			}
 		}
 	qsort(w->thing, (size_t)w->nThing, sizeof *w->thing, byDepth);
-	if (!(w->order = malloc(sizeof *w->order * (size_t)(w->nThing ? w->nThing : 1)))) return fail(err, errlen, "%s", "out of memory");
+	if (!(w->order = malloc(sizeof *w->order * (size_t)w->capThing))) return fail(err, errlen, "%s", "out of memory");
 	for (i = 0; i < (uint32_t)w->nThing; i++) w->order[i] = (int)i;
 	return 0;
+}
+
+int worldAddThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame)
+{
+	int n = w->nThing;
+	if (n >= w->capThing || !set || !set->count) return -1;
+	addThing(w, x, y, kind, type, owner, set, frame);
+	w->order[n] = n;                                   /* worldSortDepth puts it in place */
+	return n;
 }
 
 static int before(const Thing *p, const Thing *q)

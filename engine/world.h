@@ -36,7 +36,7 @@ typedef struct {
 	int pw, ph;                        /* size in pixels */
 	WorldCell *cell;
 	Thing *thing;                      /* fixed order: indexes into it stay valid */
-	int nThing;
+	int nThing, capThing;              /* things made during play are added at the end */
 	int *order;                        /* thing indexes back to front (worldSortDepth) */
 	uint8_t palette[768];              /* 8-bit RGB */
 	Res res[2];                        /* the game's RES.001, the editor's RES.005 */
@@ -54,4 +54,8 @@ int  worldLoadWW1(World *w, const char *dir, const char *map, char *err, int err
 void worldFree(World *w);
 const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game, 1 editor */
 void worldSortDepth(World *w);         /* re-sorts order after things moved; cheap when few did */
+/* A thing made during play (a building going up): its index, or -1 when there is no room. x, y in
+ * squares. */
+int  worldAddThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame);
+#define WORLD_SPARE 512                /* room for things made during play */
 #endif

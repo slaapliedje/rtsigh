@@ -496,5 +496,19 @@ Tha'Roon, with and without a unit selected.
   square to its left, with the order mirrored so that Move is always next to the unit. Seen: the
   leader (Move, Attack, Group move, battle cry, Option screen) open right while facing east and
   left while facing west; a Rogue (Move, Attack) facing north opened left, wherever it was
-  clicked. What other units offer is not seen yet.
+  clicked. Also seen: Stop 4, Build 6, Drop 8, Cast spell 14, Work land 20, Repair 22, Return
+  resources 26, advance unit training 32, Learn spell 48. A Shaman offers Move, Attack, Cast
+  spell, Learn spell; an Initiate (the worker) Move, Attack, Build, Drop, Work land, Repair,
+  Return resources, and advance unit training while inside a Temple.
+- Build row: Build opens a second row one icon below the bar: the race's six buildings
+  (icons 50, 52, ... 60, Courthouse first, nearest the unit), Solid wall 64, Offensive wall 66,
+  Rock road 68. Seen opened to the unit's left: the row ends 9 px short of the bar's far end.
+- Placing a building: an outline follows the mouse, a rectangle on square boundaries of the
+  building's footprint (from the WW.EXE building table: +4 width, +3 height in squares), its
+  top-left square being the square under the mouse minus half the footprint. It is green
+  (0,152,0) where the building may go and red (248,0,0) where not; the price is taken at the
+  click. Nothing shows while the worker walks over; when it reaches the middle of the site the
+  building appears as frame 2 of its sprite set (open, unfinished) with the worker inside, at
+  the footprint's top-left square with the usual sprite anchor; frame 0 (open, finished walls)
+  from about halfway; frame 1 (roofed) when done. Seen on the Shama'Li Hostel (set 131).
 - 207-210, 215-224: more portrait sets (heroes, creatures, the leader's states?), not yet placed.
