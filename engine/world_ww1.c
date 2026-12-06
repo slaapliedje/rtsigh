@@ -150,19 +150,27 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 		}
 	}
 	w->gw = WARMAP_GW; w->gh = WARMAP_GH;
-	if (!(w->blocked = calloc((size_t)w->gw * w->gh, 1))) return fail(err, errlen, "%s", "out of memory");
+	w->blocked = calloc((size_t)w->gw * w->gh, 1);
+	w->ground = calloc((size_t)w->gw * w->gh, 1);
+	if (!w->blocked || !w->ground) return fail(err, errlen, "%s", "out of memory");
 	for (y = 0; y < WARMAP_GH; y++)
 		for (x = 0; x < WARMAP_GW; x++) {
 			uint16_t v = warmapSquare(&m, x, y);
 			unsigned t = WARMAP_SQTYPE(v), on = WARMAP_SQOBJ(v);
 			uint8_t *b = &w->blocked[y * w->gw + x];
 			WarmapObject o;
-			if (t < WARMAP_PLANTS) addThing(w, x, y, THING_PLANT, t, 0, worldSet(w, 0, PLANTSET), t);
-			if (t == WARMAP_WATER) *b = 1;
+			if (t < WARMAP_PLANTS) {
+				addThing(w, x, y, THING_PLANT, t, 0, worldSet(w, 0, PLANTSET), t);
+				w->ground[y * w->gw + x] |= GROUND_FOREST;
+			}
+			if (t == WARMAP_WATER) { *b = 1; w->ground[y * w->gw + x] |= GROUND_WATER; }
 			if (on && warmapObject(&m, on, &o)) {
 				if (o.cls == 1) *b = 1;                                   /* building */
 				else if (o.cls == 5 && o.type != 3 && o.type != 4) *b = 1; /* wall (3, 4 are roads) */
 				else if (o.cls == 4) *b = 0;                              /* bridge over water */
+				/* roads: which of 3 and 4 is rock and which paved is a guess */
+				if (o.cls == 5 && o.type == 3) w->ground[y * w->gw + x] |= GROUND_ROCKROAD;
+				if (o.cls == 5 && o.type == 4) w->ground[y * w->gw + x] |= GROUND_PAVED;
 			}
 		}
 	qsort(w->thing, (size_t)w->nThing, sizeof *w->thing, byDepth);
@@ -195,6 +203,6 @@ void worldFree(World *w)
 		if (w->res[a].data) resClose(&w->res[a]);
 	}
 	if (w->mapArchive.data) resClose(&w->mapArchive);
-	free(w->mapFile); free(w->cell); free(w->thing); free(w->blocked); free(w->order);
+	free(w->mapFile); free(w->cell); free(w->thing); free(w->blocked); free(w->ground); free(w->order);
 	memset(w, 0, sizeof *w);
 }

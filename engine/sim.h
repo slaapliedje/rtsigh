@@ -24,6 +24,10 @@ typedef struct {
 	int32_t x, y;                      /* top-left of its square, map pixels << 8 */
 	int16_t path[SIM_MAXPATH][2];      /* squares still to walk, last one first */
 	int npath;
+	int16_t sx, sy;                    /* the square it holds: stands on, or is stepping out of */
+	int16_t nx, ny;                    /* the square it is stepping into and holds too; nx < 0 = none */
+	uint8_t swims;                     /* starts in water (Foul Fess): water is its ground, land blocks it */
+	uint8_t wait;                      /* steps spent waiting for a square another unit holds */
 	uint8_t facing;                    /* 0 N, 1 NE ... 7 NW */
 	uint8_t animates;                  /* its sprite set has the walk layout below */
 	int32_t walked;                    /* map pixels << 8 walked, for the walk cycle */
@@ -33,7 +37,9 @@ typedef struct {
 	World *world;
 	UnitStats stats[256];
 	Unit *unit; int nUnit;
+	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
+	uint32_t waits, detours, stops;    /* counts, for tests */
 } Sim;
 
 /* Builds the units from the world's things and the passability grid. exe: the game's WW.EXE,

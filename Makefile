@@ -13,6 +13,16 @@ ENGINE_HDR = engine/gfx.h engine/view.h engine/world.h engine/sim.h platform/pla
 
 all: $(B)/rtsigh $(TOOLS)
 
+SIM_SRC = engine/sim.c engine/world_ww1.c src/warmap.c src/d3gr.c src/res.c
+$(B)/simtest: tests/simtest.c $(SIM_SRC) engine/sim.h engine/world.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tests/simtest.c $(SIM_SRC)
+
+# make test WW="path to your War Wind folder"
+WW ?= data-gog/War Wind
+test: $(B)/simtest
+	$(B)/simtest "$(WW)"
+	$(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:0
+
 $(B)/rtsigh: $(ENGINE_SRC) $(ENGINE_HDR) | $(B)
 	$(CC) $(CFLAGS) -DRTSIGH_SHOT $(SDL_CFLAGS) -o $@ $(ENGINE_SRC) $(SDL_LIBS) -lz
 
@@ -31,7 +41,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: all clean
+.PHONY: test all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

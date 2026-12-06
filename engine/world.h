@@ -15,6 +15,8 @@
 
 typedef struct { const D3grFrame *base, *edge; } WorldCell;
 
+enum { GROUND_FOREST = 1, GROUND_ROCKROAD = 2, GROUND_PAVED = 4, GROUND_WATER = 8 };
+
 enum { THING_PLANT, THING_UNIT, THING_BUILDING, THING_VEHICLE, THING_BRIDGE, THING_WALL, THING_FEATURE };
 
 typedef struct {
@@ -29,6 +31,7 @@ typedef struct {
 	int cw, ch;                        /* size in cells */
 	int gw, gh;                        /* size in squares */
 	uint8_t *blocked;                  /* gw x gh: 1 where no unit may stand (water, buildings, walls) */
+	uint8_t *ground;                   /* gw x gh: GROUND_* flags for speed */
 	int pw, ph;                        /* size in pixels */
 	WorldCell *cell;
 	Thing *thing;                      /* fixed order: indexes into it stay valid */

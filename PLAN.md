@@ -91,8 +91,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Units: started. Stats from WW.EXE; select (click, drag), move orders with A* over the
       24-px squares (water, buildings, walls block), one unit per end square, measured walking
       speeds (speed 7 = 49 px/s, 9 and over = 74 px/s, provisional). Facing and walk cycle as seen
-      in the game (docs/formats.md). To do: units blocking each other, forest slowdown,
-      creature animation, attack and death frames.
+      in the game (docs/formats.md). Units hold their square (and the next while stepping), wait
+      0.5 s for a walking unit, then go round; forest -1 speed (not Eaggra), roads +1/+2 as the
+      help says (which map road type is rock and which paved is a guess); water creatures swim.
+      `make test` plays 10 minutes of random orders on two maps and checks no square is shared.
+      To do: creature animation, attack and death frames.
 - [ ] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
 - [ ] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
       network play), integer maths only.
