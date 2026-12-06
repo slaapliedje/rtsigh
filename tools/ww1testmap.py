@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE]
+"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE [ranged]]
 
 Makes a quiet War Wind 1 test scenario for measuring prices and times, inside a COPY of the
 game folder (never the original: the game lists scenarios only from its own Data/NETWORK).
@@ -19,7 +19,8 @@ instead, for measuring combat.
 
 With cCREATURE (c0 Bonca ... c11 Snipethorn) it makes the quiet map as without arguments, but
 turns the computer's unit nearest to player 1 into that creature, owned by nobody, and writes
-LEVEL97.LVL with TAG97.WSC ("AAC Creature Test").
+LEVEL97.LVL with TAG97.WSC ("AAC Creature Test"). With "ranged" after it, player 1's two
+Initiates become a Shaman (type 50) and a Disciple (type 46), for watching ranged attacks.
 """
 import struct
 import sys
@@ -36,9 +37,12 @@ def blocks(lv):
 
 
 def main():
-    if len(sys.argv) not in (2, 3):
+    if len(sys.argv) not in (2, 3, 4):
         sys.exit(__doc__)
-    arg = sys.argv[2] if len(sys.argv) == 3 else None
+    arg = sys.argv[2] if len(sys.argv) >= 3 else None
+    ranged = len(sys.argv) == 4 and sys.argv[3] == 'ranged'
+    if len(sys.argv) == 4 and not (ranged and arg.startswith('c')):
+        sys.exit(__doc__)
     creature = int(arg[1:]) if arg and arg.startswith('c') else None
     enemy = int(arg) if arg and creature is None else None
     num, title = (('98', 'AAB Combat Test') if enemy is not None else
@@ -66,6 +70,9 @@ def main():
         lv[o] = creature
         lv[o + 24] = 0
         struct.pack_into('<I', lv, o + 10, 0x80050000 | (90 + creature))   # the editor's sprite
+        if ranged:                             # the Initiates (43) become a Shaman and a Disciple
+            for i, t in zip([i for i in mine if rec(i)[0] == 43], (50, 46)):
+                lv[b4 + 32 * i] = t
     elif enemy is None:
         drop = {i for i in others if i not in keepset}
     else:

@@ -427,3 +427,25 @@ turned and struck back. Countenance (8 frames), Ionic Brakus (36), Mondra'Harth 
 and Retch Cloud (4 each) have other layouts, not yet understood. The sprite set the maps name for
 a creature (archive and entry in the object record) is not the one the game draws: the game uses
 the unit table's.
+
+## Ranged attacks (War Wind 1, seen in the game)
+
+Watched with a Shaman (type 50) shooting a Slinck Weed six squares away, on open ground:
+
+- The bolt is frame 0 of RES.001 set 269 (a cyan ball). It appears about 1.5 squares (36 px)
+  out from the shooter, towards the target, and moves 36 px about every 0.08 s, so roughly
+  460 px a second; six squares took about 0.25 s.
+- Behind it, each place it passed shows frames 1, 2, 3 of the same set (the ball breaking into
+  sparks), about 0.08 s each, then nothing. On arrival the same burst plays on the target.
+- The hit woke the weed, which had been lying low as a bud: a ranged hit wakes a dormant
+  creature, not only an enemy stepping next to it.
+- Sets 266-270 are five such spark sets in different colours (red, white, yellow, cyan,
+  purple), and 260 / 263 / 261 look like explosion, smoke and debris. Which set each unit
+  fires is not known yet: nothing in the unit table stands out as that choice. The engine uses
+  269 for all for now.
+- The help: units cannot fire through walls and structures (they walk round), and a ranged
+  unit pauses after each volley ("rate of fire") and again when ordered to move. Units with
+  both attacks used melee when next to the target.
+- Tha'Roon Rogues and Executioners ordered against an Ionic Brakus in forest stopped about
+  five squares away and turned to it without any bolt showing; why is open (the help gives
+  forest only a -10 % to hit).

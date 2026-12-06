@@ -37,6 +37,13 @@ static int loadStats(Sim *s, const char *exe)
 #define DORMANT_FRAME 44
 #define WAKE_STEP     8
 #define GUARD_EVERY   6                /* steps between creatures looking around */
+/* Ranged attacks, measured on the Shaman: the bolt appears 1.5 squares out from the shooter and
+ * flies about 460 px a second (36 px every 0.08 s), leaving sparks that fade in about 0.3 s. Which
+ * of the five spark sets (RES.001 266-270) each unit fires is not known yet: all use 269. */
+#define SHOT_START    (36 << 8)
+#define SHOT_SPEED    (15 << 8)        /* per step: 450 px a second */
+#define SHOT_TRAIL    2                /* steps between trail sparks */
+#define SHOT_SPRITE   269
 
 static void setFrame(Sim *s, Unit *u)
 {
@@ -359,14 +366,40 @@ static void release(Sim *s, Unit *u)
 	if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] == me) s->occ[u->ny * w->gw + u->nx] = 0;
 }
 
-static void strike(Sim *s, Unit *u, Unit *v)
+int simPuffFrame(const Puff *p)
+{
+	return 1 + (p->age - 1) / SIM_PUFF_STEP;
+}
+
+static void puff(Sim *s, int32_t x, int32_t y, uint16_t sprite)
+{
+	int i;
+	for (i = 0; i < SIM_MAXPUFFS; i++)
+		if (!s->puff[i].age) { s->puff[i] = (Puff){ (int16_t)(x >> 8), (int16_t)(y >> 8), 1, sprite }; return; }
+}
+
+static int32_t isqrt(int64_t v)
+{
+	int64_t r = 0, b = (int64_t)1 << 62;
+	while (b > v) b >>= 2;
+	while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+	return (int32_t)r;
+}
+
+#define CENTRE ((WORLD_TILE / 2) << 8)
+
+static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 {
 	/* The help: a 70 % chance to hit, 10 % less against a moving target; damage at random up to
 	 * the attack's maximum, less the target's armour, at least 1. Melee next to the target,
 	 * the ranged attack farther out. */
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
 	int chance = 70 - (v->npath ? 10 : 0), max, dmg;
-	max = squaresApart(u, v) <= 1 && a->melee ? a->melee : a->ranged ? a->ranged : a->melee;
+	max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
+	if (v->dormant) {                                   /* any attack wakes a creature lying low (seen) */
+		v->dormant = 0; v->waking = 1;
+		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
+	}
 	if ((int)rnd(s, 100) >= chance || !max) { s->misses++; return; }
 	dmg = 1 + (int)rnd(s, (uint32_t)max) - d->armour;
 	if (dmg < 1) dmg = 1;
@@ -380,6 +413,45 @@ static void strike(Sim *s, Unit *u, Unit *v)
 	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
 	release(s, v);
 	s->deaths++;
+}
+
+static void shoot(Sim *s, Unit *u, Unit *v)
+{
+	int i;
+	int32_t dx = v->x - u->x, dy = v->y - u->y, d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
+	for (i = 0; i < SIM_MAXSHOTS && s->shot[i].to; i++) ;
+	if (i == SIM_MAXSHOTS) { strike(s, u, v, 1); return; }   /* no room: lands at once */
+	s->shot[i].x = u->x + CENTRE + (d ? (int32_t)((int64_t)dx * SHOT_START / d) : 0);
+	s->shot[i].y = u->y + CENTRE + (d ? (int32_t)((int64_t)dy * SHOT_START / d) : 0);
+	s->shot[i].from = (uint16_t)(u - s->unit + 1); s->shot[i].to = (uint16_t)(v - s->unit + 1);
+	s->shot[i].age = 0; s->shot[i].sprite = SHOT_SPRITE;
+	s->shots++;
+}
+
+static void flyShots(Sim *s)
+{
+	int i;
+	for (i = 0; i < SIM_MAXPUFFS; i++)
+		if (s->puff[i].age && ++s->puff[i].age > 3 * SIM_PUFF_STEP) s->puff[i].age = 0;
+	for (i = 0; i < SIM_MAXSHOTS; i++) {
+		Shot *h = &s->shot[i];
+		Unit *v;
+		int32_t dx, dy, d;
+		if (!h->to) continue;
+		v = &s->unit[h->to - 1];
+		if (v->state != UNIT_ALIVE) { puff(s, h->x, h->y, h->sprite); h->to = 0; continue; }   /* fizzles */
+		dx = v->x + CENTRE - h->x; dy = v->y + CENTRE - h->y;   /* follows its target */
+		d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
+		if (d <= SHOT_SPEED) {                          /* arrives: the burst, then the hit is rolled */
+			puff(s, v->x + CENTRE, v->y + CENTRE, h->sprite);
+			strike(s, &s->unit[h->from - 1], v, 1);
+			h->to = 0;
+			continue;
+		}
+		if (++h->age % SHOT_TRAIL == 0) puff(s, h->x, h->y, h->sprite);
+		h->x += (int32_t)((int64_t)dx * SHOT_SPEED / d);
+		h->y += (int32_t)((int64_t)dy * SHOT_SPEED / d);
+	}
 }
 
 static void fight(Sim *s, Unit *u)
@@ -406,7 +478,10 @@ static void fight(Sim *s, Unit *u)
 	}
 	if (u->swing) {                                     /* an attack under way plays out */
 		v = u->target ? &s->unit[u->target - 1] : NULL;
-		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) strike(s, u, v);
+		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) {
+			if ((squaresApart(u, v) > 1 || !a->melee) && a->ranged) shoot(s, u, v);
+			else strike(s, u, v, 0);
+		}
 		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; }
 		return;
 	}
@@ -448,5 +523,6 @@ void simStep(Sim *s)
 		t->x = u->x >> 8; t->y = u->y >> 8;
 		setFrame(s, u);
 	}
+	flyShots(s);
 	s->tick++;
 }

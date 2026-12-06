@@ -44,6 +44,22 @@ typedef struct {
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
 
+/* A ranged attack in flight, and the sparks it leaves behind (seen in the game: the Shaman's bolt
+ * is frame 0 of RES.001 set 269, its trail and the burst on the target frames 1-3). */
+#define SIM_MAXSHOTS 128
+#define SIM_MAXPUFFS 512
+typedef struct {
+	int32_t x, y;                      /* centre, map pixels << 8 */
+	uint16_t from, to;                 /* 1 + shooter, 1 + target; to = 0: slot free */
+	uint8_t age;                       /* steps in flight */
+	uint16_t sprite;                   /* RES.001 entry of the bolt */
+} Shot;
+typedef struct {
+	int16_t x, y;                      /* centre, map pixels */
+	uint8_t age;                       /* steps since it was left; 0 = slot free */
+	uint16_t sprite;
+} Puff;
+
 typedef struct {
 	World *world;
 	UnitStats stats[256];
@@ -52,8 +68,12 @@ typedef struct {
 	uint32_t tick;
 	uint32_t rng;                      /* the game's own random numbers: same seed, same game */
 	uint32_t waits, detours, stops;    /* counts, for tests */
-	uint32_t hits, misses, deaths;
+	uint32_t hits, misses, deaths, shots;
+	Shot shot[SIM_MAXSHOTS];
+	Puff puff[SIM_MAXPUFFS];
 } Sim;
+
+#define SIM_PUFF_STEP 3                /* steps per spark frame (1, 2, 3), then it is gone */
 
 /* Builds the units from the world's things and the passability grid. exe: the game's WW.EXE,
  * for the unit tables (may be NULL: then every unit gets placeholder stats). */
@@ -66,4 +86,5 @@ void simOrderMove(Sim *s, int owner, int sx, int sy);
 void simOrderAttack(Sim *s, int owner, int target);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
+int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
 #endif

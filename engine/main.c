@@ -197,6 +197,17 @@ static void step(Game *g, Input *in)
 	if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 }
 
+/* A spark-set frame centred on map point (x, y): frames of one set share frame 0's centre. */
+static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int y)
+{
+	const D3gr *set = worldSet(&g->world, 0, entry);
+	const D3grFrame *f0, *f;
+	if (!set || frame >= set->count) return;
+	f0 = &set->frame[0]; f = &set->frame[frame];
+	gfxBlit(s, g->view.screen, f, g->view.screen.x0 - g->view.x + x + f->x - (f0->x + f0->w / 2),
+	        g->view.screen.y0 - g->view.y + y + f->y - (f0->y + f0->h / 2), 0);
+}
+
 static void draw(Game *g, Surface *s, const Input *in)
 {
 	int i;
@@ -204,6 +215,10 @@ static void draw(Game *g, Surface *s, const Input *in)
 	worldSortDepth(&g->world);
 	viewDraw(&g->view, &g->world, s);
 	swapGhosts(g, 0);
+	for (i = 0; i < SIM_MAXPUFFS; i++)
+		if (g->sim.puff[i].age) drawSpark(g, s, g->sim.puff[i].sprite, simPuffFrame(&g->sim.puff[i]), g->sim.puff[i].x, g->sim.puff[i].y);
+	for (i = 0; i < SIM_MAXSHOTS; i++)
+		if (g->sim.shot[i].to) drawSpark(g, s, g->sim.shot[i].sprite, 0, g->sim.shot[i].x >> 8, g->sim.shot[i].y >> 8);
 	fogDraw(&g->fog, &g->view, s);
 	gfxFill(s, (Rect){ g->view.screen.x1, 0, SCREEN_W, SCREEN_H }, g->panel);          /* the sidebar */
 	gfxFill(s, (Rect){ g->view.screen.x1, 0, g->view.screen.x1 + 2, SCREEN_H }, g->panelEdge);
@@ -323,7 +338,7 @@ int main(int argc, char **argv)
 			for (i = 0; i < g.sim.nUnit; i++) hid += g.world.thing[g.sim.unit[i].thing].hidden;
 			printf("%s: %s, view at %d,%d, %d things, %d units (%d out of sight), tick %u\n", shot, g.world.title,
 			       g.view.x, g.view.y, g.world.nThing, g.sim.nUnit, hid, g.sim.tick);
-			printf("combat: %u hits, %u misses, %u deaths\n", g.sim.hits, g.sim.misses, g.sim.deaths);
+			printf("combat: %u shots, %u hits, %u misses, %u deaths\n", g.sim.shots, g.sim.hits, g.sim.misses, g.sim.deaths);
 		}
 		for (i = 0; i < g.sim.nUnit; i++) {
 			const Unit *u = &g.sim.unit[i];
