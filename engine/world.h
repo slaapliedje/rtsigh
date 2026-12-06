@@ -25,6 +25,7 @@ typedef struct {
 	uint16_t frame;
 	uint8_t kind, type, owner;         /* owner: 0 nobody, 1 the player, 2-8 others */
 	uint8_t mirror;                    /* draw the frame flipped left-right */
+	uint8_t hidden;                    /* not drawn and not clickable (out of the player's sight) */
 } Thing;
 
 typedef struct {

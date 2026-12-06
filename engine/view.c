@@ -37,6 +37,7 @@ void viewDraw(const View *v, const World *w, Surface *s)
 	for (i = 0; i < w->nThing; i++) {              /* sorted back to front */
 		const Thing *t = &w->thing[w->order[i]];
 		const D3grFrame *f;
+		if (t->hidden) continue;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
 		f = &t->set->frame[t->frame];
 		if (t->mirror) gfxBlitMirror(s, v->screen, f, ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w), oy + t->y + f->y - WORLD_ANCHOR_Y);
@@ -61,7 +62,7 @@ int viewThingAt(const View *v, const World *w, int x, int y, int kind)
 		const Thing *t = &w->thing[k];
 		const D3grFrame *f;
 		Rect r;
-		if (t->kind != kind) continue;
+		if (t->kind != kind || t->hidden) continue;
 		r = viewThingRect(v, w, k);
 		if (x < r.x0 || y < r.y0 || x >= r.x1 || y >= r.y1) continue;
 		f = &t->set->frame[t->frame];

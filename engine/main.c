@@ -10,12 +10,16 @@
  *   --shot F.png  draw one frame into F.png without a window, and exit
  *   --move SX,SY  (with --shot) order all the player's units to square SX,SY first
  *   --ticks N     (with --shot) run N game steps (30 a second) before drawing
- * Mouse: left click or drag selects, right click sends the selected units there. Arrow keys or the
- * mouse at the window edge scroll; Escape quits. */
+ *   --fog STYLE   smooth (default), classic (the original's checkerboard) or off
+ * Mouse: left click or drag selects, right click sends the selected units there. On the minimap,
+ * left moves the view, right sends the selected units. Arrow keys or the mouse at the window edge
+ * scroll; Escape quits. */
 #include "gfx.h"
 #include "world.h"
 #include "view.h"
 #include "sim.h"
+#include "fog.h"
+#include "minimap.h"
 #include "../platform/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,14 +30,21 @@
 
 #define SCREEN_W 640
 #define SCREEN_H 480
+#define VIEW_W 516                     /* the map view; the sidebar takes the rest, as in the original */
+#define FOG_EVERY 6                    /* recompute sight every 6 steps (0.2 s) */
 #define TICK_MS (1000 / SIM_HZ)
 #define SCROLL 12                      /* pixels per step */
 #define EDGE 4                         /* mouse this close to the window edge scrolls */
 #define PLAYER 1                       /* the human player's number on the map */
 #define DRAG 4                         /* a press that moves less than this is a click */
 
+typedef struct { uint8_t seen, mirror; uint16_t frame; int32_t x, y; } Ghost;   /* where a unit was last seen */
+
 typedef struct {
-	World world; View view; Sim sim; int quit;
+	World world; View view; Sim sim; Fog fog; Minimap minimap; int quit;
+	Ghost *ghost;
+	int mapDrag;                       /* left button went down on the minimap */
+	uint8_t panel, panelEdge;
 	int dragging, dx0, dy0;            /* left button held: where it went down (screen) */
 	uint8_t selColour, dragColour;
 } Game;
@@ -90,7 +101,56 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1)
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
+	if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) {}          /* a point on the minimap */
+	else if (x >= g->view.screen.x1) return;                              /* elsewhere on the sidebar */
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
+}
+
+static void centreView(Game *g, int mx, int my)
+{
+	g->view.x = mx - (g->view.screen.x1 - g->view.screen.x0) / 2;
+	g->view.y = my - (g->view.screen.y1 - g->view.screen.y0) / 2;
+	viewScroll(&g->view, &g->world, 0, 0);
+}
+
+/* Other players' units: hidden out of sight, or drawn where they were last seen. */
+static void applySight(Game *g)
+{
+	int i;
+	for (i = 0; i < g->sim.nUnit; i++) {
+		Unit *u = &g->sim.unit[i];
+		Thing *t = &g->world.thing[u->thing];
+		Ghost *gh = &g->ghost[i];
+		if (u->owner == PLAYER || fogSees(&g->fog, u->sx, u->sy)) {
+			gh->seen = 1; gh->x = t->x; gh->y = t->y; gh->frame = t->frame; gh->mirror = t->mirror;
+			t->hidden = 0;
+		} else {
+			t->hidden = 1;
+			u->selected = 0;
+		}
+	}
+}
+
+/* Draw the remembered ghosts in place of hidden units, then put the real state back. */
+static void swapGhosts(Game *g, int in)
+{
+	int i;
+	for (i = 0; i < g->sim.nUnit; i++) {
+		Thing *t = &g->world.thing[g->sim.unit[i].thing];
+		Ghost *gh = &g->ghost[i];
+		Ghost keep;
+		if (!t->hidden && in) continue;
+		if (in) {
+			if (!gh->seen) continue;
+			keep.x = t->x; keep.y = t->y; keep.frame = t->frame; keep.mirror = t->mirror; keep.seen = 2;
+			t->x = gh->x; t->y = gh->y; t->frame = gh->frame; t->mirror = gh->mirror; t->hidden = 0;
+			*gh = keep;                                     /* gh now holds the real state */
+		} else if (gh->seen == 2) {
+			keep = *gh;
+			gh->x = t->x; gh->y = t->y; gh->frame = t->frame; gh->mirror = t->mirror; gh->seen = 1;
+			t->x = keep.x; t->y = keep.y; t->frame = keep.frame; t->mirror = keep.mirror; t->hidden = 1;
+		}
+	}
 }
 
 /* Turns this step's input into scrolling, selection and orders, then advances the game. */
@@ -106,22 +166,47 @@ static void step(Game *g, Input *in)
 		if (in->key[KEY_DOWN]  || (in->mouseIn && in->my >= SCREEN_H - EDGE)) dy += SCROLL;
 		viewScroll(&g->view, &g->world, dx, dy);
 	}
-	if (pressed & 1) { g->dragging = 1; g->dx0 = in->pmx; g->dy0 = in->pmy; }
-	if ((released & 1) && g->dragging) { g->dragging = 0; selectAt(g, g->dx0, g->dy0, in->rmx, in->rmy); }
+	if (pressed & 1) {
+		int mx, my;
+		if (minimapToMap(&g->minimap, &g->world, in->pmx, in->pmy, &mx, &my)) g->mapDrag = 1;
+		else if (in->pmx < g->view.screen.x1) { g->dragging = 1; g->dx0 = in->pmx; g->dy0 = in->pmy; }
+	}
+	if (g->mapDrag) {
+		int mx, my, x = in->buttons & 1 ? in->mx : in->rmx, y = in->buttons & 1 ? in->my : in->rmy;
+		if (x < g->minimap.area.x0) x = g->minimap.area.x0;
+		if (y < g->minimap.area.y0) y = g->minimap.area.y0;
+		if (x >= g->minimap.area.x1) x = g->minimap.area.x1 - 1;
+		if (y >= g->minimap.area.y1) y = g->minimap.area.y1 - 1;
+		if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) centreView(g, mx, my);
+		if (!(in->buttons & 1)) g->mapDrag = 0;
+	}
+	if ((released & 1) && g->dragging) {
+		int x = in->rmx < g->view.screen.x1 ? in->rmx : g->view.screen.x1 - 1;
+		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, in->rmy);
+	}
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	simStep(&g->sim);
+	if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
 	if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 }
 
 static void draw(Game *g, Surface *s, const Input *in)
 {
 	int i;
+	swapGhosts(g, 1);
 	worldSortDepth(&g->world);
 	viewDraw(&g->view, &g->world, s);
+	swapGhosts(g, 0);
+	fogDraw(&g->fog, &g->view, s);
+	gfxFill(s, (Rect){ g->view.screen.x1, 0, SCREEN_W, SCREEN_H }, g->panel);          /* the sidebar */
+	gfxFill(s, (Rect){ g->view.screen.x1, 0, g->view.screen.x1 + 2, SCREEN_H }, g->panelEdge);
+	gfxRect(s, (Rect){ 0, 0, SCREEN_W, SCREEN_H }, g->minimap.area.x0 - 2, g->minimap.area.y0 - 2,
+	        g->minimap.area.x1 + 1, g->minimap.area.y1 + 1, g->panelEdge);
+	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, s);
 	for (i = 0; i < g->sim.nUnit; i++) {
 		const Unit *u = &g->sim.unit[i];
 		Rect r;
-		if (!u->selected) continue;
+		if (!u->selected || g->world.thing[u->thing].hidden) continue;
 		r = viewThingRect(&g->view, &g->world, u->thing);
 		gfxRect(s, g->view.screen, r.x0 - 2, r.y0 - 2, r.x1 + 1, r.y1 + 1, g->selColour);
 	}
@@ -149,18 +234,22 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256], exe[1024];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
-	int ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, a = 1;
+	int ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1;
 	uint32_t next;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
 		else if (!strcmp(argv[a], "--move") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &mvx, &mvy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
+		else if (!strcmp(argv[a], "--fog") && a + 1 < argc) {
+			fog = !strcmp(argv[a + 1], "classic") ? FOG_CLASSIC : !strcmp(argv[a + 1], "off") ? FOG_OFF : FOG_SMOOTH;
+			a += 2;
+		}
 		else if (!strcmp(argv[a], "--scale") && a + 1 < argc && (scale = atoi(argv[a + 1])) > 0) a += 2;
 		else break;
 	}
 	if (a >= argc || argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--shot F.png [--move SX,SY] [--ticks N]] WARWIND_DIR [MAP]\n");
+		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--shot F.png [--move SX,SY] [--ticks N]] WARWIND_DIR [MAP]\n");
 		return 1;
 	}
 	dir = argv[a];
@@ -171,7 +260,15 @@ int main(int argc, char **argv)
 	if (gfxInit(&screen, SCREEN_W, SCREEN_H)) { fprintf(stderr, "rtsigh: out of memory\n"); return 1; }
 	g.selColour = nearestColour(g.world.palette, 0, 252, 0);
 	g.dragColour = nearestColour(g.world.palette, 252, 252, 252);
-	g.view.screen = (Rect){ 0, 0, SCREEN_W, SCREEN_H };
+	g.view.screen = (Rect){ 0, 0, VIEW_W, SCREEN_H };
+	g.panel = nearestColour(g.world.palette, 40, 32, 24);
+	g.panelEdge = nearestColour(g.world.palette, 120, 100, 60);
+	if (fogInit(&g.fog, &g.world, PLAYER, fog) ||
+	    minimapInit(&g.minimap, &g.world, (Rect){ VIEW_W + 14, 12, VIEW_W + 14 + 96, 12 + 96 }) ||
+	    !(g.ghost = calloc((size_t)(g.sim.nUnit ? g.sim.nUnit : 1), sizeof *g.ghost))) {
+		fprintf(stderr, "rtsigh: out of memory\n"); return 1;
+	}
+	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
 	else centreOnPlayer(&g);
 
@@ -182,17 +279,26 @@ int main(int argc, char **argv)
 			for (i = 0; i < g.sim.nUnit; i++) g.sim.unit[i].selected = g.sim.unit[i].owner == PLAYER;
 			simOrderMove(&g.sim, PLAYER, mvx, mvy);
 		}
-		for (i = 0; i < ticks; i++) simStep(&g.sim);
+		for (i = 0; i < ticks; i++) {
+			simStep(&g.sim);
+			if (g.sim.tick % FOG_EVERY == 0) { fogUpdate(&g.fog, &g.sim); applySight(&g); }
+		}
+		fogUpdate(&g.fog, &g.sim); applySight(&g);
 		draw(&g, &screen, NULL);
 		if (writeShot(shot, &screen, g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
-		printf("%s: %s, view at %d,%d, %d things, %d units, tick %u\n", shot, g.world.title, g.view.x, g.view.y,
-		       g.world.nThing, g.sim.nUnit, g.sim.tick);
+		{
+			int hid = 0;
+			for (i = 0; i < g.sim.nUnit; i++) hid += g.world.thing[g.sim.unit[i].thing].hidden;
+			printf("%s: %s, view at %d,%d, %d things, %d units (%d out of sight), tick %u\n", shot, g.world.title,
+			       g.view.x, g.view.y, g.world.nThing, g.sim.nUnit, hid, g.sim.tick);
+		}
 		for (i = 0; i < g.sim.nUnit; i++) {
 			const Unit *u = &g.sim.unit[i];
 			if (u->owner == PLAYER)
 				printf("  unit type %d hp %d speed %d frame %d%s at square %d,%d (%d,%d px) path %d\n", u->type, u->hp,
 				       g.sim.stats[u->type].speed, g.world.thing[u->thing].frame, g.world.thing[u->thing].mirror ? "m" : "", (u->x >> 8) / WORLD_SQ, (u->y >> 8) / WORLD_SQ, u->x >> 8, u->y >> 8, u->npath);
 		}
+		fogFree(&g.fog); minimapFree(&g.minimap); free(g.ghost);
 		simFree(&g.sim); gfxFree(&screen); worldFree(&g.world);
 		return 0;
 #else
@@ -216,6 +322,7 @@ int main(int argc, char **argv)
 		if ((int32_t)(next - now) > 0) platSleep(next - now > 5 ? 5 : next - now);
 	}
 	platQuit();
+	fogFree(&g.fog); minimapFree(&g.minimap); free(g.ghost);
 	simFree(&g.sim); gfxFree(&screen); worldFree(&g.world);
 	return 0;
 }

@@ -87,7 +87,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Importer: War Wind data to engine formats (run once, at install time, on the V4 too).
 - [ ] Map view: tile renderer, scrolling, fog of war, minimap. Started: `build/rtsigh` draws a
       WW1 map with everything on it (identical to maprender's output, which was checked against
-      the game) and scrolls; fixed 30 steps a second. Fog and minimap to do.
+      the game) and scrolls; fixed 30 steps a second. Fog of war: sight circles of about the
+      unit's sight value in squares (rough measurement), terrain always shown, other players' units
+      hidden out of sight and remembered where last seen; drawn as a smooth darkening (ours) or
+      the original's checkerboard (--fog classic). Minimap in a sidebar: black where never seen;
+      left click moves the view, right click sends units. To do: forest hides units and cuts
+      sight, the original's exact sight radius.
 - [ ] Units: started. Stats from WW.EXE; select (click, drag), move orders with A* over the
       24-px squares (water, buildings, walls block), one unit per end square, measured walking
       speeds (speed 7 = 49 px/s, 9 and over = 74 px/s, provisional). Facing and walk cycle as seen
