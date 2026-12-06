@@ -155,6 +155,59 @@ static int mineTest(const char *dir, const char *map)
 	return trips ? 0 : 1;
 }
 
+/* Builds building `type` with `worker` on the nearest free spot and waits until it is done; the
+ * site index, or -1. */
+static int buildNear(Sim *s, int worker, int type)
+{
+	int x, y, r, site = -1, i;
+	uint32_t t;
+	for (r = 2; r < 40 && site < 0; r++)
+		for (y = s->unit[worker].sy - r; y <= s->unit[worker].sy + r && site < 0; y++)
+			for (x = s->unit[worker].sx - r; x <= s->unit[worker].sx + r && site < 0; x++)
+				if (simOrderBuild(s, 1, worker, type, x, y) == 0)
+					for (i = 0; i < SIM_MAXSITES; i++) if (s->site[i].state == SITE_WAITING && s->site[i].sx == x && s->site[i].sy == y) site = i;
+	if (site < 0) return -1;
+	for (t = 0; t < SIM_HZ * 600 && s->site[site].state != SITE_DONE; t++) { simStep(s); if (check(s, s->tick)) exit(1); }
+	return s->site[site].state == SITE_DONE ? site : -1;
+}
+
+/* Player 1 builds an Inn; recruits gather; hiring is refused without room in homes, works once
+ * there are enough, and the hired unit walks out; Send away removes one. */
+static int hireTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1, race, r = -1, pop, homes, res;
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && worker < 0; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) worker = i;
+	if (worker < 0) { printf("hire: no worker for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	race = (s.unit[worker].type - 12) / 10;
+	s.resources[1] = 100000;
+	if (buildNear(&s, worker, race * 6 + 1) < 0) { printf("hire: could not build the Inn\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 60 && r < 0; t++) {
+		simStep(&s);
+		for (i = 0; i < s.nUnit; i++) if (s.unit[i].recruit && s.unit[i].state == UNIT_ALIVE) r = i;
+	}
+	if (r < 0) { printf("hire: nobody came to the Inn in a minute\n"); return 1; }
+	printf("hire: first recruit (type %d) after %.1f s; ", s.unit[r].type, t / (double)SIM_HZ);
+	pop = simPopulation(&s, 1);
+	if (pop >= simHousing(&s, 1) && simHire(&s, 1, r) != SIM_NEED_HOME) { printf("hiring not refused without room\n"); return 1; }
+	for (homes = 0; simHousing(&s, 1) <= pop; homes++)
+		if (buildNear(&s, worker, race * 6 + 2) < 0) { printf("could not build a home\n"); return 1; }
+	res = (int)s.resources[1];
+	if (simHire(&s, 1, r) != 0) { printf("hiring refused with room for %d, %d units\n", simHousing(&s, 1), pop); return 1; }
+	if (s.resources[1] != res - simHirePrice(&s, r)) { printf("price not taken\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 15; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.unit[r].in[2]) { printf("the hired unit is still in the Inn\n"); return 1; }
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].recruit && s.unit[i].state == UNIT_ALIVE) break;
+	if (i < s.nUnit && (simSendAway(&s, 1, i) != 0 || s.unit[i].state != UNIT_DEAD)) { printf("send away failed\n"); return 1; }
+	printf("refused, then hired for %d after %d homes; %d recruits came in all\n", simHirePrice(&s, r), homes, s.nUnit - s.capUnit + SIM_SPARE_UNITS);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -162,5 +215,5 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	return buildTest(argv[1], map) || mineTest(argv[1], map);
+	return buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map);
 }

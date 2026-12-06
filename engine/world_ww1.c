@@ -25,6 +25,12 @@ static void loadUnitEntries(const char *dir)
 
 static int unitEntry(unsigned type) { return type < WW1_UNIT_TYPES ? unitEntries[type] : -1; }
 
+const D3gr *worldUnitSet(World *w, unsigned type)
+{
+	int e = unitEntry(type);
+	return e >= 0 ? worldSet(w, 0, (unsigned)e) : NULL;
+}
+
 const D3gr *worldSet(World *w, int a, unsigned entry)
 {
 	uint32_t sz; const uint8_t *e;

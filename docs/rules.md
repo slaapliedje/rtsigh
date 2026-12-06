@@ -128,6 +128,14 @@ More measured in the test scenario [seen]:
   load is worth 100, 150, 200 or now and then 250 (two loads: 200-500, about 350 on average,
   against 300 measured); a forest load 100. A crystal holds 4 loads, a forest square 8, then
   leaves bare ground; crystals block movement. With no Courthouse the worker waits, loaded.
+- Engine rule for Inns (seen where marked): a finished Inn draws a recruit every 20-30 s [seen],
+  the first 20-30 s after it is done, at most 10 waiting (assumed). Of every ten, 3 are the
+  race's mercenary where it may have one (Rover, Biker: the Inn alone; Weed: a Garrison too;
+  Cavalier: a Temple too [chart]), the rest its worker; heroes are left out for now. Hiring costs
+  the unit table's price, taken at the click [seen]; it is refused, with nothing taken, while the
+  player's units (leader included, recruits not) fill its homes [seen]: one home per 4, 3, 4, 5
+  units by race [help]. The hired unit walks out below the Inn (assumed). Buildings show open,
+  without roof, while any unit is inside (seen on the Hostel and Sanctuary).
 - A freshly trained Shaman already has Healing and Seer, before any research; so the Temple's
   research gives something else (its hint: "Rsrch spells, Defender").
 - Research by a Shaman inside the Temple (its bar: Move, Attack, research, "Learn Spell"): 1000

@@ -16,7 +16,7 @@
 /* Commands, numbered as their hint strings in RES.000 (2 + 75 * race + command). */
 enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, CMD_GROUP = 6,
        CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_RETURN = 13,
-       CMD_OPTIONS = 21, CMD_LEARN = 24,
+       CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_OPTIONS = 21, CMD_LEARN = 24,
        CMD_BUILDING = 25,              /* + the race's building 0-5: Courthouse ... Arcanery */
        CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34, CMD_COUNT = 75 };
 #define UI_BARMAX 12
@@ -35,6 +35,8 @@ typedef struct {
 	uint8_t health, mana;              /* colours of the health and mana bars */
 	UiBar bar;
 	int hint;                          /* command whose name the hint line shows, -1 none */
+	char hire[64];                     /* the Hire hint of the open bar's recruit: "Hire NAME (nR)" */
+	char msg[96]; int msgTicks;        /* a message at the top left of the view, and steps left */
 } Ui;
 
 /* dir: the War Wind folder. The race is the one most of the player's units belong to. */
@@ -50,6 +52,11 @@ void uiTextCentred(Ui *ui, World *w, Surface *out, int x, int y, const char *str
 void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view);
 /* Opens the Build row under the open bar. */
 void uiBuildRow(Ui *ui);
+/* Shows one of the race's messages at the top left of the view for a few seconds (seen): 0 "You
+ * need more resources.", 1 + building role "You need to build a ...". */
+enum { UI_MSG_RESOURCES = 0, UI_MSG_BUILD = 1 };
+void uiMessage(Ui *ui, int k);
+#define UI_MSG_TICKS (5 * SIM_HZ)      /* how long it stays (seen: at least 4 s; assumed 5) */
 /* The command of the icon at screen (x, y) on the open bar, or -1. */
 int  uiBarAt(const Ui *ui, int x, int y);
 /* The bar and the hint line; mx, my: the mouse, for the highlighted icon. */

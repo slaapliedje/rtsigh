@@ -14,6 +14,12 @@
 #define CRYSTAL_LOADS 4
 #define FOREST_LOADS  8
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
+/* Inns (seen on the Shama'Li Hostel: townspeople gathered one about every 20-30 s, 9 by 305 s,
+ * Initiates and, with a Temple, Cavaliers). Assumed: the first comes 20-30 s after it is done,
+ * at most RECRUIT_MAX wait, and of every ten 3 are mercenaries where the race may have them. */
+#define ARRIVE_MIN    (20 * SIM_HZ)
+#define ARRIVE_SPREAD (10 * SIM_HZ)
+#define RECRUIT_MAX   10
 
 static int loadStats(Sim *s, const char *exe)
 {
@@ -134,10 +140,12 @@ int simInit(Sim *s, World *w, const char *exe)
 	if (exe && loadStats(s, exe)) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
 	s->rng = 0x5eed1234u;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT) n++;
-	s->unit = calloc((size_t)(n ? n : 1), sizeof *s->unit);
+	s->capUnit = n + SIM_SPARE_UNITS;
+	s->unit = calloc((size_t)s->capUnit, sizeof *s->unit);
+	s->btimer = calloc((size_t)w->capThing, sizeof *s->btimer);
 	s->occ = calloc((size_t)w->gw * w->gh, sizeof *s->occ);
 	s->left = calloc((size_t)w->gw * w->gh, 1);
-	if (!s->unit || !s->occ || !s->left) return -1;
+	if (!s->unit || !s->occ || !s->left || !s->btimer) return -1;
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
 		if (w->ground[i] & GROUND_CRYSTAL) { s->left[i] = CRYSTAL_LOADS; w->blocked[i] = 1; }   /* the pods block (assumed) */
 		else if (w->ground[i] & GROUND_FOREST) s->left[i] = FOREST_LOADS;
@@ -164,7 +172,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	return 0;
 }
 
-void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); memset(s, 0, sizeof *s); }
+void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); free(s->btimer); memset(s, 0, sizeof *s); }
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
@@ -290,7 +298,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
-		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		u->target = 0; u->site = 0; u->job = JOB_NONE;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
@@ -383,7 +391,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 	if (target < 0 || target >= s->nUnit) return;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
-		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
 		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE;
 		u->tgx = u->tgy = -1; u->repath = 0;
@@ -395,7 +403,7 @@ void simOrderStop(Sim *s, int owner)
 	int i;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
-		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
@@ -623,15 +631,7 @@ static void buildSites(Sim *s)
 		Unit *u = t->builder ? &s->unit[t->builder - 1] : NULL;
 		int working;
 		if (t->state == SITE_FREE) continue;
-		if (t->state == SITE_DONE) {
-			int inside = 0, j;
-			for (j = 0; j < s->nUnit && !inside; j++) {
-				const Unit *v = &s->unit[j];
-				inside = v->state == UNIT_ALIVE && v->sx >= t->sx && v->sy >= t->sy && v->sx < t->sx + b->w && v->sy < t->sy + b->h;
-			}
-			w->thing[t->thing].frame = inside ? 0 : 1;
-			continue;
-		}
+		if (t->state == SITE_DONE) continue;
 		working = u && u->state == UNIT_ALIVE && u->site == i + 1 && !u->npath && u->nx < 0 &&
 		          u->sx == t->sx + b->w / 2 && u->sy == t->sy + b->h / 2;
 		if (!working) {
@@ -803,6 +803,137 @@ int simOrderReturn(Sim *s, int owner, int worker)
 	return u->job == JOB_HOME ? 0 : -1;
 }
 
+/* ---- Inns, hiring, housing ---- */
+
+/* A finished building of the race buildings (0-23): not a site still going up. */
+static int finished(const Sim *s, int i)
+{
+	const Thing *t = &s->world->thing[i];
+	int j;
+	if (t->kind != THING_BUILDING || t->type >= 24 || t->hidden) return 0;
+	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) return 0;
+	return 1;
+}
+
+static int hasRole(const Sim *s, int owner, int role)
+{
+	int i;
+	for (i = 0; i < s->world->nThing; i++)
+		if (s->world->thing[i].owner == owner && s->world->thing[i].type % 6 == role && finished(s, i)) return 1;
+	return 0;
+}
+
+int simHousing(const Sim *s, int owner)
+{
+	static const int perHome[4] = { 4, 3, 4, 5 };      /* units a home houses, per race (help) */
+	int i, n = 0;
+	for (i = 0; i < s->world->nThing; i++) {
+		const Thing *t = &s->world->thing[i];
+		if (t->owner == owner && t->type % 6 == 2 && finished(s, i)) n += perHome[t->type / 6];
+	}
+	return n;
+}
+
+int simPopulation(const Sim *s, int owner)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int g = s->stats[u->type].group;
+		if (u->owner == owner && u->state == UNIT_ALIVE && !u->recruit && g != 0 && g != 11) n++;
+	}
+	return n;
+}
+
+int simHirePrice(const Sim *s, int unit) { return s->stats[s->unit[unit].type].price; }
+
+/* A new unit of `type` for `owner` on square (sx, sy): its index, or -1 when there is no room. */
+static int addUnit(Sim *s, int type, int owner, int sx, int sy)
+{
+	World *w = s->world;
+	Unit *u; int k;
+	if (s->nUnit >= s->capUnit) return -1;
+	if ((k = worldAddThing(w, sx, sy, THING_UNIT, (unsigned)type, (unsigned)owner, worldUnitSet(w, (unsigned)type), 0)) < 0) return -1;
+	u = &s->unit[s->nUnit];
+	memset(u, 0, sizeof *u);
+	u->thing = k; u->type = (uint8_t)type; u->owner = (uint8_t)owner;
+	u->hp = s->stats[type].hp;
+	u->x = (sx * WORLD_SQ) << 8; u->y = (sy * WORLD_SQ) << 8;
+	u->sx = (int16_t)sx; u->sy = (int16_t)sy; u->nx = u->ny = -1;
+	s->occ[sy * w->gw + sx] = (uint16_t)(s->nUnit + 1);
+	u->animates = w->thing[k].set && w->thing[k].set->count >= 44;
+	u->facing = 2;
+	s->nUnit++;
+	setFrame(s, u);
+	return s->nUnit - 1;
+}
+
+static void arrive(Sim *s, int inn)
+{
+	World *w = s->world;
+	const Thing *t = &w->thing[inn];
+	const BuildingStats *b = &s->bstats[t->type];
+	int race = t->type / 6, x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, i, n = 0, merc, k, start, u;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		n += v->recruit && v->state == UNIT_ALIVE && v->sx >= x0 && v->sy >= y0 && v->sx < x0 + b->w && v->sy < y0 + b->h;
+	}
+	if (n >= RECRUIT_MAX) return;
+	/* mercenaries: Tha'Roon and Obblinox with the Inn alone, Eaggra with a Garrison (war college),
+	 * Shama'Li with a Temple (arcanery), from the dependency chart */
+	merc = rnd(s, 10) < 3 && (race < 2 || hasRole(s, t->owner, race == 2 ? 3 : 5));
+	start = (int)rnd(s, (uint32_t)(b->w * b->h));
+	for (k = 0; k < b->w * b->h; k++) {                    /* a free square inside */
+		int q = (start + k) % (b->w * b->h), x = x0 + q % b->w, y = y0 + q / b->w;
+		if (s->occ[y * w->gw + x]) continue;
+		if ((u = addUnit(s, 12 + race * 10 + (merc ? 3 : 1), t->owner, x, y)) < 0) return;
+		s->unit[u].recruit = 1;
+		s->unit[u].in[0] = (int16_t)x0; s->unit[u].in[1] = (int16_t)y0;
+		s->unit[u].in[2] = (int16_t)(x0 + b->w); s->unit[u].in[3] = (int16_t)(y0 + b->h);
+		s->unit[u].facing = (uint8_t)rnd(s, 8);                 /* they stand every which way (seen) */
+		setFrame(s, &s->unit[u]);
+		return;
+	}
+}
+
+static void inns(Sim *s)
+{
+	int i;
+	for (i = 0; i < s->world->nThing; i++) {
+		if (s->world->thing[i].type % 6 != 1 || !finished(s, i)) continue;
+		if (!s->btimer[i]) s->btimer[i] = (uint16_t)(ARRIVE_MIN + rnd(s, ARRIVE_SPREAD + 1));
+		else if (!--s->btimer[i]) { arrive(s, i); s->btimer[i] = (uint16_t)(ARRIVE_MIN + rnd(s, ARRIVE_SPREAD + 1)); }
+	}
+}
+
+int simHire(Sim *s, int owner, int r)
+{
+	Unit *u;
+	int price;
+	if (r < 0 || r >= s->nUnit) return -1;
+	u = &s->unit[r];
+	if (!u->recruit || u->owner != owner || u->state != UNIT_ALIVE) return -1;
+	if (simPopulation(s, owner) >= simHousing(s, owner)) return SIM_NEED_HOME;   /* seen: nothing taken */
+	price = simHirePrice(s, r);
+	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
+	s->resources[owner] -= price;                           /* at the click (seen) */
+	u->recruit = 0;
+	moveOne(s, r, (u->in[0] + u->in[2]) / 2, u->in[3]);     /* walks out at once (seen), below it (assumed) */
+	return 0;
+}
+
+int simSendAway(Sim *s, int owner, int r)
+{
+	Unit *u;
+	if (r < 0 || r >= s->nUnit) return -1;
+	u = &s->unit[r];
+	if (!u->recruit || u->owner != owner || u->state != UNIT_ALIVE) return -1;
+	release(s, u);
+	u->state = UNIT_DEAD; u->selected = 0; u->recruit = 0;
+	s->world->thing[u->thing].hidden = 1;
+	return 0;
+}
+
 void simStep(Sim *s)
 {
 	int i;
@@ -822,6 +953,22 @@ void simStep(Sim *s)
 	}
 	flyShots(s);
 	buildSites(s);
+	inns(s);
+	if (s->tick % 6 == 0) {                                  /* finished buildings: open while anyone is inside (seen) */
+		World *w = s->world; int j;
+		for (i = 0; i < w->nThing; i++) {
+			Thing *t = &w->thing[i];
+			const BuildingStats *b;
+			int x0, y0, inside = 0;
+			if (t->kind != THING_BUILDING || t->type >= 24 || !finished(s, i)) continue;
+			b = &s->bstats[t->type]; x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
+			for (j = 0; j < s->nUnit && !inside; j++) {
+				const Unit *v = &s->unit[j];
+				inside = v->state == UNIT_ALIVE && v->sx >= x0 && v->sy >= y0 && v->sx < x0 + b->w && v->sy < y0 + b->h;
+			}
+			t->frame = inside ? 0 : 1;
+		}
+	}
 	for (i = 0; i < s->nUnit; i++) if (s->unit[i].job && s->unit[i].state == UNIT_ALIVE) work(s, &s->unit[i]);
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
 		Unit *u = &s->unit[i];

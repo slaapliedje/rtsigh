@@ -9,6 +9,8 @@
 #define ICON        24
 #define HINTS       2                  /* RES.000: command hints, 75 per race */
 #define HINT_AT     30, 460
+#define MSG_AT      30, 15             /* messages: the hint font, top left of the view (seen) */
+#define MESSAGES    812                /* RES.000: + 28 x race, the race's messages */
 #define UNIT_NAMES  346                /* RES.000 string of unit type 0 */
 #define LEADER_AT   531, 27
 #define FACE_AT     531, 302
@@ -162,6 +164,8 @@ static int icon(int cmd)
 	case CMD_REPAIR: return 22;
 	case CMD_RETURN: return 26;
 	case CMD_LEARN: return 48;
+	case CMD_SENDAWAY: return 34;                            /* seen on a recruit in the Hostel */
+	case CMD_HIRE: return 36;
 	case CMD_SOLIDWALL: return 64;
 	case CMD_OFFWALL: return 66;
 	case CMD_ROCKROAD: return 68;
@@ -180,6 +184,7 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 {
 	int n = 0, group = s->stats[u->type].group;
 	if (group == 11 || group == 0) return 0;                 /* creatures */
+	if (u->recruit) { cmd[n++] = CMD_SENDAWAY; cmd[n++] = CMD_HIRE; return n; }   /* seen, in this order */
 	cmd[n++] = CMD_MOVE; cmd[n++] = CMD_ATTACK;
 	if (group == 1) { cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY; cmd[n++] = CMD_OPTIONS; }
 	if (group == 2) { cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN; }
@@ -210,6 +215,11 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	int right = un->facing >= 1 && un->facing <= 3;          /* opens on the side it faces (seen) */
 	b->n = commands(s, un, b->cmd);
 	b->open = b->n > 0; b->unit = u; b->sub = 0;
+	{                                                        /* seen: "Hire Initiate (900R)" */
+		char name[32];
+		if (!string(ui, UNIT_NAMES + un->type, name, sizeof name)) name[0] = 0;
+		snprintf(ui->hire, sizeof ui->hire, "Hire %s (%dR)", name, simHirePrice(s, u));
+	}
 	if (!b->open) return;
 	if (right && sqx + WORLD_SQ + b->n * ICON > view.x1) right = 0;
 	if (!right && sqx - b->n * ICON < view.x0) right = 1;
@@ -245,8 +255,15 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 			if (f >= 0) draw(w, out, SET_ICONS, f + (ui->bar.subcmd[i] == hover), ui->bar.subx + i * ICON, ui->bar.y + ICON);
 		}
 	i = hover >= 0 ? hover : ui->hint;
-	if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))
+	if (i == CMD_HIRE) text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, ui->hire);
+	else if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))
 		text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, buf);
+	if (ui->msgTicks) text(worldSet(w, 0, FONT + 4 * ui->race), out, MSG_AT, ui->msg);
+}
+
+void uiMessage(Ui *ui, int k)
+{
+	if (string(ui, MESSAGES + 28 * ui->race + k, ui->msg, sizeof ui->msg)) ui->msgTicks = UI_MSG_TICKS;
 }
 
 int uiCommandKey(Ui *ui, const Sim *s, int u, char key)

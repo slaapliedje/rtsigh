@@ -503,6 +503,15 @@ Tha'Roon, with and without a unit selected.
   resources 26, advance unit training 32, Learn spell 48. A Shaman offers Move, Attack, Cast
   spell, Learn spell; an Initiate (the worker) Move, Attack, Build, Drop, Work land, Repair,
   Return resources, and advance unit training while inside a Temple.
+- A recruit waiting in an Inn: its bar is Send away (icon 34, thumbs down) next to the unit, then
+  Hire (36, thumbs up); no Move or Attack. The Hire hint is not a string of its own but put
+  together: "Hire Initiate (900R)" (name and price; no key brackets, though H works). Its sidebar
+  shows both inventory slots black. Seen on the Shama'Li Hostel.
+- Messages: RES.000 string 812 + 28 x race + k: k 0 "You need more resources.", 1-6 "You need to
+  build a <building>" by role (Courthouse ... Arcanery), 7-14 "You need a <unit>" by rank, then
+  truck and barge. Printed in the hint font with the pen at 30,15 (the hint line's pen is
+  30,460: capitals' tops are 2 rows below the pen in both), for at least 4 s. Seen: "You need
+  to build a Shelter" on refusing a hire for want of housing.
 - Build row: Build opens a second row one icon below the bar: the race's six buildings
   (icons 50, 52, ... 60, Courthouse first, nearest the unit), Solid wall 64, Offensive wall 66,
   Rock road 68. Seen opened to the unit's left: the row ends 9 px short of the bar's far end.

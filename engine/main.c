@@ -104,7 +104,7 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1)
 		Unit *u = &g->sim.unit[i];
 		Rect r = viewThingRect(&g->view, &g->world, u->thing);
 		int cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
-		if (u->owner == PLAYER && u->state == UNIT_ALIVE && g->sim.stats[u->type].group != 11 && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) u->selected = 1;
+		if (u->owner == PLAYER && u->state == UNIT_ALIVE && !u->recruit && g->sim.stats[u->type].group != 11 && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) u->selected = 1;
 	}
 }
 
@@ -168,6 +168,17 @@ static void command(Game *g, int cmd)
 	if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6 && g->ui.bar.open) {   /* then the outline */
 		g->placing = g->ui.race * 6 + cmd - CMD_BUILDING; g->builder = g->ui.bar.unit;
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = cmd;
+		return;
+	}
+	if (cmd == CMD_HIRE || cmd == CMD_SENDAWAY) {        /* the recruit whose bar it is */
+		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g), r;
+		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
+		if (u < 0) return;
+		if (cmd == CMD_SENDAWAY) { simSendAway(&g->sim, PLAYER, u); return; }
+		r = simHire(&g->sim, PLAYER, u);
+		if (r == SIM_NEED_HOME) uiMessage(&g->ui, UI_MSG_BUILD + 2);      /* "You need to build a Shelter" (seen) */
+		else if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
+		else if (r == 0) { int i; for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = i == u; }
 		return;
 	}
 	g->ui.bar.open = 0;
@@ -275,7 +286,8 @@ static void step(Game *g, Input *in)
 	{                                                   /* typed command letters */
 		int k, u = firstSelected(g);
 		for (k = 0; k < in->ntyped && u >= 0; k++) {
-			int cmd = in->typed[k] == 's' ? CMD_STOP : uiCommandKey(&g->ui, &g->sim, u, in->typed[k]);
+			int cmd = uiCommandKey(&g->ui, &g->sim, u, in->typed[k]);
+			if (cmd < 0 && in->typed[k] == 's') cmd = CMD_STOP;
 			if (cmd >= 0) command(g, cmd);
 		}
 		in->ntyped = 0;
@@ -316,6 +328,7 @@ static void step(Game *g, Input *in)
 	}
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	simStep(&g->sim);
+	if (g->ui.msgTicks) g->ui.msgTicks--;
 	if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
 	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0)) {   /* Escape cancels first */
 		g->ui.bar.open = 0; g->pending = -1; g->placing = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
@@ -437,7 +450,7 @@ int main(int argc, char **argv)
 	if (fogInit(&g.fog, &g.world, PLAYER, fog) ||
 	    uiInit(&g.ui, dir, &g.world, &g.sim, PLAYER) ||
 	    minimapInit(&g.minimap, &g.world, UI_MINIMAP) ||
-	    !(g.ghost = calloc((size_t)(g.sim.nUnit ? g.sim.nUnit : 1), sizeof *g.ghost))) {
+	    !(g.ghost = calloc((size_t)g.sim.capUnit, sizeof *g.ghost))) {
 		fprintf(stderr, "rtsigh: out of memory\n"); return 1;
 	}
 	{

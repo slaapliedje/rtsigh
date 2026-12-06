@@ -58,5 +58,7 @@ void worldSortDepth(World *w);         /* re-sorts order after things moved; che
 /* A thing made during play (a building going up): its index, or -1 when there is no room. x, y in
  * squares. */
 int  worldAddThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame);
+/* The sprite set unit type `type` is drawn with (from WW.EXE's unit table, as measured). */
+const D3gr *worldUnitSet(World *w, unsigned type);
 #define WORLD_SPARE 512                /* room for things made during play */
 #endif

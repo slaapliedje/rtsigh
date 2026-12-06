@@ -124,7 +124,9 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       mine crystals and forest (Work land, or right click), carry two loads to the nearest
       Courthouse and go back, moving on to the next source when one is used up; Return
       resources; loads shown as sacks. Assumed until measured: mining time, load worth, loads per
-      source, crystals blocking movement. To do: storage, bio-slag, treasure, theft.
+      source, crystals blocking movement. Inns draw recruits, who are hired (or sent away)
+      from their own bar, refused with the game's message when homes are full. To do: storage,
+      bio-slag, treasure, theft, heroes and the leader's inn bias.
 - [ ] Buildings: construction, production queues, research, the dependency tree.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
 

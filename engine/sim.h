@@ -29,6 +29,7 @@ typedef struct {
 /* A building ordered by a player: a site until its builder arrives, then going up, then done. */
 enum { SITE_FREE, SITE_WAITING, SITE_RISING, SITE_DONE };
 #define SIM_MAXSITES 128
+#define SIM_SPARE_UNITS 512            /* room for units that arrive during play */
 typedef struct {
 	uint8_t state, type, owner;
 	int16_t sx, sy;                    /* top-left square of the footprint */
@@ -69,6 +70,7 @@ typedef struct {
 	uint16_t carried;                  /* their worth */
 	uint16_t jobt;                     /* steps into the load being mined */
 	uint8_t srckind, tries;            /* the source's GROUND_ kind; attempts to get there */
+	uint8_t recruit;                   /* waiting in an Inn to be hired: only Hire and Send away */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -96,7 +98,8 @@ typedef struct {
 	long resources[9];                 /* per player */
 	Site site[SIM_MAXSITES];
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
-	Unit *unit; int nUnit;
+	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
+	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
 	uint32_t rng;                      /* the game's own random numbers: same seed, same game */
@@ -134,6 +137,14 @@ int  simOrderMine(Sim *s, int owner, int worker, int sx, int sy);
 /* Orders: the worker takes what it carries to the nearest Courthouse now. */
 int  simOrderReturn(Sim *s, int owner, int worker);
 int  simIsSource(const Sim *s, int sx, int sy);
+/* Hiring a recruit waiting in an Inn: 0 hired (it walks out), SIM_NEED_RESOURCES, or
+ * SIM_NEED_HOME (no room in the player's homes; nothing is taken). Send away: it leaves. */
+enum { SIM_NEED_RESOURCES = -2, SIM_NEED_HOME = -3 };
+int  simHire(Sim *s, int owner, int recruit);
+int  simSendAway(Sim *s, int owner, int recruit);
+int  simHirePrice(const Sim *s, int unit);
+int  simPopulation(const Sim *s, int owner);     /* own units that need housing */
+int  simHousing(const Sim *s, int owner);        /* how many the player's finished homes house */
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
