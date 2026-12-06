@@ -1,0 +1,31 @@
+/* The computer players. Our own design (the original's is not known): each one gathers, builds
+ * its town in a fixed order by the same rules as a human player, hires, trains, researches,
+ * defends its buildings and, if its stance is Active or Aggressive, sends waves at the nearest
+ * enemy. It orders its units only through the simulation's single-unit orders, so the human's
+ * selection is never touched, and it is deterministic: the same game gives the same orders. */
+#ifndef AI_H
+#define AI_H
+#include <stdint.h>
+#include "sim.h"
+
+typedef struct {
+	int on[9];                         /* players run by the computer */
+	int race[9];
+	int production[9];                 /* scenario: 0 balanced, 1 warriors, 2 stealth, 3 magic */
+	int stance[9];                     /* scenario: 0 passive, 1 defensive, 2 active, 3 aggressive */
+	uint32_t lastWave[9];
+	int trained[9];                    /* trainings ordered, for balanced production */
+	int researcher[9];                 /* 1 + the unit sent in to research, 0 none */
+	uint8_t *wave;                     /* per unit: 1 = out attacking */
+	int capUnit;
+	/* counts for tests and reports */
+	int builds[9], hires[9], trains[9], researches[9], waves[9];
+} Ai;
+
+/* Which players the computer runs: type[] from the scenario (2 computer, 3 either), or NULL for
+ * every player but `human` that has units. production and stance may be NULL (balanced,
+ * active). */
+int  aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *production, const int *stance);
+void aiFree(Ai *ai);
+void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
+#endif

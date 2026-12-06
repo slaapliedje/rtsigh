@@ -155,6 +155,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 ### 6. Scenarios, AI and campaigns
 - [ ] Scenario loader: start conditions, triggers, victory/defeat, messages.
 - [ ] Computer player: build orders, scouting, attack waves, defence, per difficulty level.
+      First version in (engine/ai.c, our own design, as the original's isn't known): players the
+      scenario marks Computer or Either; it mines, builds its town in a fixed order by the human's
+      rules (sending another worker when a builder is called away or can't get there), hires,
+      trains (Production: warriors, scouts, mages or a mix), researches, defends its buildings,
+      and with an Active or Aggressive stance sends waves of 6 or 4 fighters at the nearest
+      enemy at most once a minute. `--no-ai` turns it off. To do: scouting, walls, spells,
+      vehicles, retreating, difficulty levels, the campaign missions' own setups.
 - [ ] WW1 campaigns (all four races) playable start to finish.
 - [ ] WW2 differences (new races, units, rules), WW2 campaigns playable.
 - [ ] Skirmish on the `NETWORK/` maps against the computer.

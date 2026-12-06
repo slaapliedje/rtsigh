@@ -27,6 +27,7 @@
 #include "minimap.h"
 #include "ui.h"
 #include "scenario.h"
+#include "ai.h"
 #include "../platform/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,7 +48,7 @@
 typedef struct { uint8_t seen, mirror; uint16_t frame; int32_t x, y; } Ghost;   /* where a unit was last seen */
 
 typedef struct {
-	World world; View view; Sim sim; Fog fog; Minimap minimap; Ui ui; int quit;
+	World world; View view; Sim sim; Fog fog; Minimap minimap; Ui ui; Ai ai; int quit;
 	Ghost *ghost;
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
@@ -146,6 +147,13 @@ static void orderAt(Game *g, int x, int y)
 			return;
 		}
 		if (mineAt(g, mx, my)) return;                                    /* on crystals or forest: workers mine */
+		{	/* on an own unfinished building: the first selected worker carries on building it */
+			int site = simSiteAt(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ), i;
+			if (site >= 0) {
+				for (i = 0; i < g->sim.nUnit; i++)
+					if (g->sim.unit[i].selected && g->sim.unit[i].owner == PLAYER && simOrderResume(&g->sim, PLAYER, i, site) == 0) return;
+			}
+		}
 		if (simOrderEnter(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ)) return;   /* on an own building: in */
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
@@ -359,6 +367,7 @@ static void step(Game *g, Input *in)
 		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, y);
 	}
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
+	aiStep(&g->ai, &g->sim);
 	simStep(&g->sim);
 	if (g->ui.msgTicks) g->ui.msgTicks--;
 	if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
@@ -444,7 +453,7 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256], exe[1024];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, noAi = 0;
 	uint32_t next;
 	g.resources = -1;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
@@ -453,6 +462,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--move") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &mvx, &mvy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
+		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--select") && a + 1 < argc) pick = atoi(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
@@ -464,7 +474,7 @@ int main(int argc, char **argv)
 		else break;
 	}
 	if (a >= argc || argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
+		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--no-ai] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
 		return 1;
 	}
 	dir = argv[a];
@@ -487,8 +497,16 @@ int main(int argc, char **argv)
 	}
 	{
 		Scenario sc;
-		if (scenarioFind(dir, map, &sc)) for (i = 1; i <= 8; i++) g.sim.resources[i] = sc.resources[i];
+		int found = scenarioFind(dir, map, &sc);
+		if (found) for (i = 1; i <= 8; i++) g.sim.resources[i] = sc.resources[i];
 		if (g.resources >= 0) g.sim.resources[PLAYER] = g.resources;
+		/* computer players: those the scenario marks computer or either (campaign maps: every
+		 * other player with units, active), unless --no-ai */
+		if (aiInit(&g.ai, &g.sim, noAi ? -1 : PLAYER, found ? sc.type : NULL, found ? sc.production : NULL, found ? sc.stance : NULL)) {
+			fprintf(stderr, "rtsigh: out of memory\n"); return 1;
+		}
+		if (noAi) memset(g.ai.on, 0, sizeof g.ai.on);
+		for (i = 1; i <= 8; i++) if (g.ai.on[i]) printf("player %d: computer (race %d, stance %d, production %d)\n", i, g.ai.race[i], g.ai.stance[i], g.ai.production[i]);
 	}
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
@@ -518,6 +536,7 @@ int main(int argc, char **argv)
 		if (pick >= 0)
 			for (i = 0; i < g.sim.nUnit; i++) g.sim.unit[i].selected = g.sim.unit[i].owner == PLAYER && g.sim.unit[i].type == pick;
 		for (i = 0; i < ticks; i++) {
+			aiStep(&g.ai, &g.sim);
 			simStep(&g.sim);
 			if (g.sim.tick % FOG_EVERY == 0) { fogUpdate(&g.fog, &g.sim); applySight(&g); }
 		}

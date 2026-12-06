@@ -1,0 +1,305 @@
+#include "ai.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define THINK        SIM_HZ            /* each computer player thinks once a second */
+#define WORKERS      6                 /* workers it keeps; more are trained into fighters */
+#define DEFEND       12                /* squares round its buildings it defends */
+#define WAVE_GAP     (60 * SIM_HZ)     /* at least this long between attack waves */
+#define CHASE        30                /* squares a wave looks for its next target */
+#define RESERVE      1000              /* kept back from hiring and training while it builds */
+static const int waveSize[4] = { 0, 0, 6, 4 };   /* by stance: Passive and Defensive send none */
+static const int buildOrder[] = { 0, 1, 2, 4, 3, 5 };   /* Courthouse, Inn, home, technical, war college, arcanery */
+
+int aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *production, const int *stance)
+{
+	int p, i, count[9][4];
+	memset(ai, 0, sizeof *ai);
+	memset(count, 0, sizeof count);
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner >= 1 && u->owner <= 8 && u->type >= 12 && u->type < 52) count[u->owner][(u->type - 12) / 10]++;
+	}
+	for (p = 1; p <= 8; p++) {
+		int r, best = -1;
+		for (r = 0; r < 4; r++) if (count[p][r] && (best < 0 || count[p][r] > count[p][best])) best = r;
+		if (p == human || best < 0) continue;
+		if (type && type[p] != 2 && type[p] != 3) continue;
+		ai->on[p] = 1; ai->race[p] = best;
+		ai->production[p] = production ? production[p] & 3 : 0;
+		ai->stance[p] = stance ? stance[p] & 3 : 2;
+	}
+	ai->capUnit = s->capUnit;
+	ai->wave = calloc((size_t)s->capUnit, 1);
+	return ai->wave ? 0 : -1;
+}
+
+void aiFree(Ai *ai) { free(ai->wave); memset(ai, 0, sizeof *ai); }
+
+static int idle(const Unit *u)
+{
+	return u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->npath && u->nx < 0;
+}
+
+static int fighter(const Sim *s, const Unit *u)
+{
+	int g = s->stats[u->type].group;
+	return g >= 4 && g <= 10 && !u->recruit && u->state == UNIT_ALIVE;
+}
+
+/* Its home: the middle of its first finished Courthouse, else of any unit; 0 if it has nothing. */
+static int home(const Sim *s, int p, int *hx, int *hy)
+{
+	const World *w = s->world; int i;
+	*hx = *hy = 0;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->owner == p && t->type < 24 && t->type % 6 == 0 && simFinished(s, i)) {
+			*hx = t->x / WORLD_SQ + s->bstats[t->type].w / 2; *hy = t->y / WORLD_SQ + s->bstats[t->type].h / 2;
+			return 2;
+		}
+	}
+	{	/* no Courthouse yet: the unit nearest the middle of its units */
+		long cx = 0, cy = 0, n = 0, bd = -1;
+		for (i = 0; i < s->nUnit; i++)
+			if (s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && !s->unit[i].recruit) { cx += s->unit[i].sx; cy += s->unit[i].sy; n++; }
+		if (!n) return 0;
+		cx /= n; cy /= n;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			long d = (u->sx - cx) * (u->sx - cx) + (u->sy - cy) * (u->sy - cy);
+			if (u->owner == p && u->state == UNIT_ALIVE && !u->recruit && (bd < 0 || d < bd)) { bd = d; *hx = u->sx; *hy = u->sy; }
+		}
+		return 1;
+	}
+}
+
+static long d2(const Unit *u, int x, int y) { return (long)(u->sx - x) * (u->sx - x) + (long)(u->sy - y) * (u->sy - y); }
+
+/* Its free worker nearest (x, y) that is not `not` (and of rank `rank`, if not 0); -1 none. */
+static int nearestWorker(const Sim *s, int p, int x, int y, int rank, int not)
+{
+	int i, best = -1;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int g = s->stats[u->type].group;
+		if (i == not || u->owner != p || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || u->site ||
+		    u->job == JOB_TRAIN || u->job == JOB_RESEARCH || (rank && simRank(u->type) != rank)) continue;
+		if (best < 0 || d2(u, x, y) < d2(&s->unit[best], x, y)) best = i;
+	}
+	return best;
+}
+
+static int building(const Sim *s, int p)                   /* a site of its own still going up */
+{
+	int i;
+	for (i = 0; i < SIM_MAXSITES; i++)
+		if (s->site[i].owner == p && (s->site[i].state == SITE_WAITING || s->site[i].state == SITE_RISING)) return 1;
+	return 0;
+}
+
+static int has(const Sim *s, int p, int role)                /* finished or going up */
+{
+	int i;
+	if (simHasRole(s, p, role)) return 1;
+	for (i = 0; i < SIM_MAXSITES; i++)
+		if (s->site[i].owner == p && s->site[i].type % 6 == role && (s->site[i].state == SITE_WAITING || s->site[i].state == SITE_RISING)) return 1;
+	return 0;
+}
+
+/* A spot for building `type` near (hx, hy) with a free square all round it, so paths stay open. */
+static int spot(const Sim *s, int type, int builder, int hx, int hy, int *ox, int *oy)
+{
+	const World *w = s->world; const BuildingStats *b = &s->bstats[type];
+	int r, dx, dy, x, y, i, j, ok;
+	for (r = 2; r <= 24; r += 1)
+		for (dy = -r; dy <= r; dy += 2)
+			for (dx = -r; dx <= r; dx += 2) {
+				if (abs(dx) != r && abs(dy) != r) continue;
+				x = hx + dx - b->w / 2; y = hy + dy - b->h / 2;
+				if (x < 1 || y < 1 || x + b->w + 1 >= w->gw || y + b->h + 1 >= w->gh) continue;
+				if (!simCanPlace(s, type, x, y, builder)) continue;
+				for (ok = 1, j = y - 1; j <= y + b->h && ok; j++)
+					for (i = x - 1; i <= x + b->w && ok; i++) ok = !w->blocked[j * w->gw + i];
+				if (ok) { *ox = x; *oy = y; return 1; }
+			}
+	return 0;
+}
+
+/* Builds the next thing on its list it may; sets *wantAdv when an advanced worker is needed.
+ * Returns the price it is saving for, or 0. */
+static int buildNext(Ai *ai, Sim *s, int p, int hx, int hy, int *wantAdv)
+{
+	int k, i, race = ai->race[p];
+	for (k = 0; k < SIM_MAXSITES; k++) {                    /* a site of its own nobody is building: send a worker */
+		const Site *t = &s->site[k];
+		const BuildingStats *b = &s->bstats[t->type];
+		Unit *v; int old = -1, mx = t->sx + b->w / 2, my = t->sy + b->h / 2;
+		if (t->owner != p || (t->state != SITE_WAITING && t->state != SITE_RISING)) continue;
+		v = t->builder ? &s->unit[t->builder - 1] : NULL;
+		if (v && v->state == UNIT_ALIVE && v->site == k + 1) {
+			if (v->npath || v->nx >= 0 || (v->sx == mx && v->sy == my)) continue;   /* on its way, or at work */
+			v->site = 0; old = t->builder - 1;              /* stopped short (no way there): another one */
+		}
+		if ((i = nearestWorker(s, p, mx, my, 0, old)) >= 0) simOrderResume(s, p, i, k);
+	}
+	if (building(s, p)) return 0;
+	for (k = 0; k < (int)(sizeof buildOrder / sizeof *buildOrder); k++) {
+		int role = buildOrder[k], type = race * 6 + role;
+		if (role == 2 ? simHousing(s, p) > simPopulation(s, p) + 1 || (has(s, p, 1) == 0 && simHasRole(s, p, 2)) : has(s, p, role)) continue;
+		{	/* the nearest worker of the rank that may build it */
+			int r, x, y, rank;
+			if ((i = nearestWorker(s, p, hx, hy, 2, -1)) < 0 && (i = nearestWorker(s, p, hx, hy, 3, -1)) < 0) return 0;
+			r = simMayBuild(s, i, type);
+			if (r <= SIM_NEED_BUILDER && r > SIM_NEED_BUILDER - 11) {
+				rank = SIM_NEED_BUILDER - r;
+				if ((i = nearestWorker(s, p, hx, hy, rank, -1)) < 0) { if (rank == 3) *wantAdv = 1; continue; }
+				r = simMayBuild(s, i, type);
+			}
+			if (r == SIM_NEED_RESOURCES) return s->bstats[type].price;
+			if (r) continue;                                /* needs another building, unit or research first */
+			if (spot(s, type, i, hx, hy, &x, &y) && simOrderBuild(s, p, i, type, x, y) == 0) { ai->builds[p]++; return 0; }
+		}
+	}
+	return 0;
+}
+
+static void gather(Sim *s, int p, int hx, int hy)          /* idle workers mine near home */
+{
+	int i, r, x, y, sx = -1, sy = -1;
+	for (r = 1; r <= 25 && sx < 0; r++)
+		for (y = hy - r; y <= hy + r && sx < 0; y++)
+			for (x = hx - r; x <= hx + r && sx < 0; x++)
+				if ((abs(x - hx) == r || abs(y - hy) == r) && simIsSource(s, x, y)) { sx = x; sy = y; }
+	if (sx < 0) return;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int g = s->stats[u->type].group;
+		if (u->owner == p && (g == 2 || g == 3) && idle(u)) simOrderMine(s, p, i, sx, sy);
+	}
+}
+
+static void hire(Ai *ai, Sim *s, int p, int reserve)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != p || !u->recruit || u->state != UNIT_ALIVE) continue;
+		if (s->resources[p] < simHirePrice(s, i) + reserve) return;
+		if (simHire(s, p, i) == SIM_NEED_HOME) return;
+		ai->hires[p]++;
+	}
+}
+
+static void train(Ai *ai, Sim *s, int p, int reserve, int wantAdv)
+{
+	int i, kinds[4], n, k, want, workers = simCountRank(s, p, ai->race[p], 2);
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int rank = simRank(u->type);
+		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit || u->site || u->job == JOB_TRAIN || u->job == JOB_RESEARCH) continue;
+		if (s->resources[p] < reserve + 200) return;
+		if (!(n = simTrainKinds(s, i, kinds))) continue;
+		if (rank == 2) {                                    /* a worker: advanced worker when needed, else a fighter if there are enough workers */
+			int order[4], no = 0, j;
+			for (k = 0; k < n; k++) if (kinds[k] == TRAIN_ADVWORKER && wantAdv) order[no++] = TRAIN_ADVWORKER;
+			if (!no && workers > WORKERS) {                 /* the preferred kind first, then the others it may have */
+				int pref = ai->production[p] == 1 ? TRAIN_WARRIOR : ai->production[p] == 2 ? TRAIN_SCOUT :
+				           ai->production[p] == 3 ? TRAIN_MAGE : (int)(ai->trained[p] % 3);
+				for (k = 0; k < n; k++) if (kinds[k] == pref) order[no++] = pref;
+				for (k = 0; k < n; k++) if (kinds[k] != TRAIN_ADVWORKER && kinds[k] != pref) order[no++] = kinds[k];
+			}
+			for (j = 0; j < no; j++) {
+				want = order[j];
+				if (simOrderTrain(s, p, i, want) == 0) { ai->trains[p]++; ai->trained[p]++; workers--; if (want == TRAIN_ADVWORKER) wantAdv = 0; break; }
+			}
+		} else if (rank >= 5 && idle(u)) {                  /* a fighter: its advanced rank when allowed */
+			if (simOrderTrain(s, p, i, kinds[0]) == 0) { ai->trains[p]++; }
+		}
+	}
+}
+
+static void research(Ai *ai, Sim *s, int p)
+{
+	const World *w = s->world;
+	int i, r = ai->researcher[p] - 1;
+	if (r >= 0) {                                           /* the one sent in: research once inside */
+		const Unit *u = &s->unit[r];
+		if (u->state != UNIT_ALIVE || u->owner != p) { ai->researcher[p] = 0; return; }
+		if (u->job == JOB_RESEARCH) return;
+		if (simResearchRole(s, r) >= 0) { if (simOrderResearch(s, p, r) == 0) ai->researches[p]++; ai->researcher[p] = 0; }
+		else if (!u->npath && u->nx < 0 && !u->entering) ai->researcher[p] = 0;   /* didn't get in */
+		return;
+	}
+	if (s->resources[p] < 3000) return;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		int role = t->type % 6, j;
+		if (t->owner != p || t->type >= 24 || role < 3 || (s->researched[p] >> role & 1) || !simFinished(s, i)) continue;
+		for (j = 0; j < s->nUnit; j++) {
+			const Unit *u = &s->unit[j];
+			if (u->owner == p && idle(u) && simRank(u->type) >= 2 && simUnitEnter(s, j, t->x / WORLD_SQ + 1, t->y / WORLD_SQ + 1)) {
+				ai->researcher[p] = j + 1;
+				return;
+			}
+		}
+	}
+}
+
+/* The enemy unit nearest (x, y) within `reach` squares: another player's, or with creatures
+ * a creature that is up; -1 none. */
+static int enemyNear(const Sim *s, int p, int x, int y, int reach, int creatures)
+{
+	int i, best = -1; long bd = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		long d;
+		if (v->state != UNIT_ALIVE || v->owner == p || v->recruit) continue;
+		if (v->owner == 0 ? !creatures || v->dormant : v->owner > 8) continue;
+		d = (long)(v->sx - x) * (v->sx - x) + (long)(v->sy - y) * (v->sy - y);
+		if (d <= (long)reach * reach && (best < 0 || d < bd)) { best = i; bd = d; }
+	}
+	return best;
+}
+
+static void fight(Ai *ai, Sim *s, int p, int hx, int hy)
+{
+	int i, n = 0, target;
+	/* defend: anyone near home */
+	if ((target = enemyNear(s, p, hx, hy, DEFEND, 1)) >= 0)
+		for (i = 0; i < s->nUnit; i++)
+			if (s->unit[i].owner == p && fighter(s, &s->unit[i]) && idle(&s->unit[i])) simUnitAttack(s, i, target);
+	/* units out on a wave: on to the next target near them, or home */
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (!ai->wave[i] || u->owner != p) continue;
+		if (u->state != UNIT_ALIVE) { ai->wave[i] = 0; continue; }
+		if (!idle(u)) continue;
+		if ((target = enemyNear(s, p, u->sx, u->sy, CHASE, 0)) >= 0) simUnitAttack(s, i, target);
+		else { ai->wave[i] = 0; simUnitMove(s, i, hx, hy); }
+	}
+	/* a new wave */
+	if (!waveSize[ai->stance[p]] || s->tick - ai->lastWave[p] < WAVE_GAP) return;
+	for (i = 0; i < s->nUnit; i++) n += s->unit[i].owner == p && fighter(s, &s->unit[i]) && idle(&s->unit[i]) && !ai->wave[i];
+	if (n < waveSize[ai->stance[p]] || (target = enemyNear(s, p, hx, hy, 1000, 0)) < 0) return;
+	for (i = 0; i < s->nUnit; i++)
+		if (s->unit[i].owner == p && fighter(s, &s->unit[i]) && idle(&s->unit[i])) { simUnitAttack(s, i, target); ai->wave[i] = 1; }
+	ai->lastWave[p] = s->tick; ai->waves[p]++;
+}
+
+void aiStep(Ai *ai, Sim *s)
+{
+	int p;
+	for (p = 1; p <= 8; p++) {
+		int hx, hy, at, reserve, wantAdv = 0;
+		if (!ai->on[p] || (s->tick + (uint32_t)p * 3) % THINK) continue;   /* players think in turn */
+		if (!(at = home(s, p, &hx, &hy))) continue;
+		reserve = buildNext(ai, s, p, hx, hy, &wantAdv);
+		if (reserve) reserve = reserve > RESERVE ? reserve : RESERVE;
+		if (at == 2) gather(s, p, hx, hy);
+		hire(ai, s, p, reserve);
+		train(ai, s, p, reserve, wantAdv);
+		research(ai, s, p);
+		fight(ai, s, p, hx, hy);
+	}
+}

@@ -181,7 +181,17 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
 	if (u->swims) return (w->ground[y * w->gw + x] & GROUND_WATER) != 0;
 	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return 1;   /* walking out of a building */
+	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return 1;   /* or out of the one before */
 	return !w->blocked[y * w->gw + x];
+}
+
+/* Its building is now (x0, y0)-(x1, y1); if it stands in another, that one stays its way out. */
+static void setIn(Unit *u, int x0, int y0, int x1, int y1)
+{
+	int on = u->in[2] && ((u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3]) ||
+	         (u->nx >= 0 && u->nx >= u->in[0] && u->ny >= u->in[1] && u->nx < u->in[2] && u->ny < u->in[3]));   /* on it or stepping onto it */
+	if (on && (u->in[0] != x0 || u->in[1] != y0)) memcpy(u->out, u->in, sizeof u->out);
+	u->in[0] = (int16_t)x0; u->in[1] = (int16_t)y0; u->in[2] = (int16_t)x1; u->in[3] = (int16_t)y1;
 }
 
 typedef struct { int32_t *g; int32_t *from; uint8_t *state; int32_t *heap; int nheap; int32_t *f; } Search;
@@ -219,7 +229,8 @@ static int dist(int ax, int ay, int bx, int by)          /* octile: straight 10,
 }
 
 /* Fills u->path from (sx, sy) to (tx, ty); if the goal can't be reached, to the reachable square
- * nearest to it. avoid: also go round units standing still. Returns the number of steps. */
+ * nearest to it. avoid: also go round units standing still; 2: and round any unit within two
+ * squares of the start. Returns the number of steps. */
 /* A unit other than u standing still on (x, y)? */
 static int standing(const Sim *s, const Unit *u, int x, int y)
 {
@@ -253,6 +264,7 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 		for (k = 0; k < 8; k++) {
 			int nx = cx + dx[k], ny = cy + dy[k], nb, g;
 			if (!canStand(w, u, nx, ny) || (avoid && standing(s, u, nx, ny))) continue;
+			if (avoid == 2 && abs(nx - sx) <= 2 && abs(ny - sy) <= 2 && s->occ[ny * w->gw + nx] && &s->unit[s->occ[ny * w->gw + nx] - 1] != u) continue;
 			if (k >= 4 && (!canStand(w, u, nx, cy) || !canStand(w, u, cx, ny))) continue;
 			nb = ny * w->gw + nx;
 			g = S.g[cur] + (k < 4 ? 10 : 14);
@@ -341,12 +353,28 @@ static void moveUnit(Sim *s, Unit *u)
 		int f;
 		if (u->nx < 0) {                                /* on its square: may it step into the next? */
 			uint16_t o = s->occ[py * w->gw + px];
+			if (!canStand(w, u, px, py)) {                  /* something went up on its way since: a new way */
+				int gx0 = u->path[0][0], gy0 = u->path[0][1];
+				s->detours++;
+				if (!canStand(w, u, gx0, gy0) || !findPath(s, u, u->sx, u->sy, gx0, gy0, 0)) u->npath = 0;
+				break;
+			}
 			if (o && o != me) {
 				const Unit *other = &s->unit[o - 1];
 				if (u->npath == 1 && !other->npath) { u->npath = 0; s->stops++; break; }   /* someone stands on the goal */
+				if (other->npath && other->nx < 0 && other->path[other->npath - 1][0] == u->sx && other->path[other->npath - 1][1] == u->sy) {
+					/* head on, each wanting the other's square: they pass each other. The squares
+					 * change hands at once; each then walks into its new square from where it is */
+					Unit *o2 = &s->unit[o - 1];
+					s->occ[py * w->gw + px] = me; s->occ[u->sy * w->gw + u->sx] = o;
+					o2->sx = u->sx; o2->sy = u->sy; o2->wait = 0;
+					u->sx = (int16_t)px; u->sy = (int16_t)py; u->wait = 0;
+					s->swaps++;
+					continue;
+				}
 				if (other->npath && ++u->wait < WAIT_STEPS) { s->waits++; break; }   /* it is walking: wait */
 				u->wait = 0; s->detours++;                                     /* go round */
-				findPath(s, u, u->sx, u->sy, u->path[0][0], u->path[0][1], 1);
+				findPath(s, u, u->sx, u->sy, u->path[0][0], u->path[0][1], other->npath ? 2 : 1);
 				break;
 			}
 			u->wait = 0;
@@ -360,7 +388,7 @@ static void moveUnit(Sim *s, Unit *u)
 		if (f >= 0) u->facing = (uint8_t)f;
 		if (d <= left) {                                /* arrived: let go of the square behind */
 			u->x = gx; u->y = gy; left -= d; u->walked += d; u->npath--;
-			if (s->occ[u->sy * w->gw + u->sx] == me) s->occ[u->sy * w->gw + u->sx] = 0;
+			if ((u->sx != px || u->sy != py) && s->occ[u->sy * w->gw + u->sx] == me) s->occ[u->sy * w->gw + u->sx] = 0;
 			u->sx = (int16_t)px; u->sy = (int16_t)py; u->nx = u->ny = -1;
 			continue;
 		}
@@ -602,16 +630,21 @@ static void moveOne(Sim *s, int unit, int x, int y)    /* a move order for one u
 
 /* Out of the building in u->in[]: to the free square nearest below its middle, in rings round
  * it (below the middle first: assumed). */
-static void walkOut(Sim *s, Unit *u)
+static int inFootprint(const Unit *u, int x, int y)
+{
+	return x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3];
+}
+
+static void walkOutOf(Sim *s, Unit *u, int x0, int y0, int x1, int y1)
 {
 	const World *w = s->world;
 	int r, x, y, bx = -1, by = -1; long bd = 0;
-	int cx = (u->in[0] + u->in[2]) / 2, cy = u->in[3];
+	int cx = (x0 + x1) / 2, cy = y1;
 	for (r = 1; r <= 8 && bx < 0; r++)
-		for (y = u->in[1] - r; y < u->in[3] + r; y++)
-			for (x = u->in[0] - r; x < u->in[2] + r; x++) {
+		for (y = y0 - r; y < y1 + r; y++)
+			for (x = x0 - r; x < x1 + r; x++) {
 				long d;
-				if (x >= u->in[0] - r + 1 && x < u->in[2] + r - 1 && y >= u->in[1] - r + 1 && y < u->in[3] + r - 1) continue;   /* the ring only */
+				if (x >= x0 - r + 1 && x < x1 + r - 1 && y >= y0 - r + 1 && y < y1 + r - 1) continue;   /* the ring only */
 				if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || s->occ[y * w->gw + x]) continue;
 				if (u->swims != !!(w->ground[y * w->gw + x] & GROUND_WATER)) continue;
 				d = (long)(x - cx) * (x - cx) + (long)(y - cy) * (y - cy);
@@ -619,6 +652,8 @@ static void walkOut(Sim *s, Unit *u)
 			}
 	if (bx >= 0) moveOne(s, (int)(u - s->unit), bx, by);
 }
+
+static void walkOut(Sim *s, Unit *u) { walkOutOf(s, u, u->in[0], u->in[1], u->in[2], u->in[3]); }
 
 int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 {
@@ -634,8 +669,41 @@ int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 	s->site[i].sx = (int16_t)sx; s->site[i].sy = (int16_t)sy; s->site[i].thing = -1;
 	s->site[i].builder = (uint16_t)(builder + 1); s->site[i].work = 0;
 	u = &s->unit[builder];
+	u->job = JOB_NONE; u->target = 0;                       /* building is its job now (its loads stay with it) */
 	moveOne(s, builder, sx + b->w / 2, sy + b->h / 2);       /* to the middle of the site (seen) */
 	u->site = (uint16_t)(i + 1);
+	return 0;
+}
+
+int simSiteAt(const Sim *s, int owner, int sx, int sy)
+{
+	int i;
+	for (i = 0; i < SIM_MAXSITES; i++) {
+		const Site *t = &s->site[i];
+		const BuildingStats *b = &s->bstats[t->type];
+		if ((t->state == SITE_WAITING || t->state == SITE_RISING) && t->owner == owner &&
+		    sx >= t->sx && sy >= t->sy && sx < t->sx + b->w && sy < t->sy + b->h) return i;
+	}
+	return -1;
+}
+
+int simOrderResume(Sim *s, int owner, int unit, int site)
+{
+	Unit *u; Site *t; const BuildingStats *b; int g;
+	if (unit < 0 || unit >= s->nUnit || site < 0 || site >= SIM_MAXSITES) return -1;
+	u = &s->unit[unit]; t = &s->site[site]; b = &s->bstats[t->type];
+	g = s->stats[u->type].group;
+	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || t->owner != owner ||
+	    (t->state != SITE_WAITING && t->state != SITE_RISING)) return -1;
+	if (t->builder && t->builder - 1 != unit) {             /* one builder at a time */
+		const Unit *v = &s->unit[t->builder - 1];
+		if (v->state == UNIT_ALIVE && v->site == site + 1) return -1;
+	}
+	u->job = JOB_NONE; u->target = 0;
+	if (t->state == SITE_RISING) setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);   /* it may walk into what stands */
+	moveOne(s, unit, t->sx + b->w / 2, t->sy + b->h / 2);
+	u->site = (uint16_t)(site + 1);
+	t->builder = (uint16_t)(unit + 1);
 	return 0;
 }
 
@@ -659,12 +727,23 @@ static void buildSites(Sim *s)
 			continue;
 		}
 		if (t->state == SITE_WAITING) {                         /* the builder is there: it goes up */
-			int k = worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
+			int k, j, clear = 1;
+			for (j = 0; j < s->nUnit; j++) {                    /* once nobody else stands on it (others step off: assumed) */
+				Unit *v = &s->unit[j];
+				int on = v->sx >= t->sx && v->sy >= t->sy && v->sx < t->sx + b->w && v->sy < t->sy + b->h;
+				if (v == u || v->state != UNIT_ALIVE || (v->in[2] && inFootprint(v, v->sx, v->sy))) continue;
+				if (!on && v->nx >= 0) on = v->nx >= t->sx && v->ny >= t->sy && v->nx < t->sx + b->w && v->ny < t->sy + b->h;
+				if (!on) continue;
+				clear = 0;
+				if (!v->npath && v->nx < 0) walkOutOf(s, v, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
+			}
+			if (!clear) continue;
+			k = worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
 			if (k < 0) continue;
 			t->thing = k; t->state = SITE_RISING;
 			for (y = t->sy; y < t->sy + b->h; y++)
 				for (x = t->sx; x < t->sx + b->w; x++) w->blocked[y * w->gw + x] = 1;
-			u->in[0] = t->sx; u->in[1] = t->sy; u->in[2] = (int16_t)(t->sx + b->w); u->in[3] = (int16_t)(t->sy + b->h);
+			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
 		if (++t->work >= b->need) {                             /* done: the builder walks out below it (assumed) */
 			t->state = SITE_DONE; u->site = 0;
@@ -725,8 +804,7 @@ static void goHome(Sim *s, Unit *u)
 	const Thing *t;
 	if (k < 0) { u->job = JOB_NONE; return; }            /* nowhere to take it: it waits, loaded */
 	t = &s->world->thing[k]; b = &s->bstats[t->type];
-	u->in[0] = (int16_t)(t->x / WORLD_SQ); u->in[1] = (int16_t)(t->y / WORLD_SQ);
-	u->in[2] = (int16_t)(u->in[0] + b->w); u->in[3] = (int16_t)(u->in[1] + b->h);
+	setIn(u, t->x / WORLD_SQ, t->y / WORLD_SQ, t->x / WORLD_SQ + b->w, t->y / WORLD_SQ + b->h);
 	u->entering = 1; u->job = JOB_HOME; u->tries = 0;
 	moveOne(s, (int)(u - s->unit), u->in[0] + b->w / 2, u->in[1] + b->h / 2);   /* in, as seen */
 }
@@ -1066,8 +1144,7 @@ static void enter(Sim *s, Unit *u, int k)                 /* walk into building 
 {
 	const Thing *t = &s->world->thing[k];
 	const BuildingStats *b = &s->bstats[t->type];
-	u->in[0] = (int16_t)(t->x / WORLD_SQ); u->in[1] = (int16_t)(t->y / WORLD_SQ);
-	u->in[2] = (int16_t)(u->in[0] + b->w); u->in[3] = (int16_t)(u->in[1] + b->h);
+	setIn(u, t->x / WORLD_SQ, t->y / WORLD_SQ, t->x / WORLD_SQ + b->w, t->y / WORLD_SQ + b->h);
 	u->entering = 1;
 	moveOne(s, (int)(u - s->unit), u->in[0] + b->w / 2, u->in[1] + b->h / 2);
 }
@@ -1112,8 +1189,7 @@ int simOrderTrain(Sim *s, int owner, int ui, int kind)
 	if (!insideThing(s, u, k)) enter(s, u, k);
 	else {                                                   /* already in it: the footprint is its way out */
 		const Thing *th = &s->world->thing[k]; const BuildingStats *b = &s->bstats[th->type];
-		u->in[0] = (int16_t)(th->x / WORLD_SQ); u->in[1] = (int16_t)(th->y / WORLD_SQ);
-		u->in[2] = (int16_t)(u->in[0] + b->w); u->in[3] = (int16_t)(u->in[1] + b->h);
+		setIn(u, th->x / WORLD_SQ, th->y / WORLD_SQ, th->x / WORLD_SQ + b->w, th->y / WORLD_SQ + b->h);
 		u->npath = 0;
 	}
 	return 0;
@@ -1256,7 +1332,40 @@ void simStep(Sim *s)
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
 		Unit *u = &s->unit[i];
 		if (u->entering && u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3] && !u->npath) u->entering = 0;   /* in */
-		if (u->in[2] && !u->entering && (u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3])) u->in[2] = 0;
+		if (u->in[2] && !u->entering && !inFootprint(u, u->sx, u->sy) && (u->nx < 0 || !inFootprint(u, u->nx, u->ny))) {
+			int k, back = 0;                                /* out, unless its path leads back in */
+			for (k = 0; k < u->npath && !back; k++) back = inFootprint(u, u->path[k][0], u->path[k][1]);
+			if (!back) u->in[2] = 0;
+		}
+		if (u->out[2] && !(u->sx >= u->out[0] && u->sy >= u->out[1] && u->sx < u->out[2] && u->sy < u->out[3]) &&
+		    (u->nx < 0 || !(u->nx >= u->out[0] && u->ny >= u->out[1] && u->nx < u->out[2] && u->ny < u->out[3]))) u->out[2] = 0;
 	}
 	s->tick++;
 }
+
+/* ---- for the computer players ---- */
+
+int simFinished(const Sim *s, int thing) { return finished(s, thing); }
+int simHasRole(const Sim *s, int owner, int role) { return hasRole(s, owner, role); }
+int simCountRank(const Sim *s, int owner, int race, int rank) { return countRank(s, owner, race, rank); }
+
+/* Runs order(owner) with only `unit` selected, then puts every selection back. */
+static void alone(Sim *s, int unit, void (*order)(Sim *, int, int, int, int), int a, int b)
+{
+	int j;
+	uint8_t *sel = malloc((size_t)s->nUnit);
+	if (!sel) return;
+	for (j = 0; j < s->nUnit; j++) { sel[j] = s->unit[j].selected; s->unit[j].selected = j == unit; }
+	order(s, s->unit[unit].owner, a, b, unit);
+	for (j = 0; j < s->nUnit; j++) s->unit[j].selected = sel[j];
+	free(sel);
+}
+
+static void doMove(Sim *s, int owner, int x, int y, int unit) { (void)unit; simOrderMove(s, owner, x, y); }
+static void doAttack(Sim *s, int owner, int t, int unused, int unit) { (void)unused; (void)unit; simOrderAttack(s, owner, t); }
+static int entered;
+static void doEnter(Sim *s, int owner, int x, int y, int unit) { (void)unit; entered = simOrderEnter(s, owner, x, y); }
+
+void simUnitMove(Sim *s, int unit, int sx, int sy) { alone(s, unit, doMove, sx, sy); }
+void simUnitAttack(Sim *s, int unit, int target) { alone(s, unit, doAttack, target, 0); }
+int simUnitEnter(Sim *s, int unit, int sx, int sy) { entered = 0; alone(s, unit, doEnter, sx, sy); return entered; }

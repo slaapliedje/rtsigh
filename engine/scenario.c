@@ -28,6 +28,9 @@ static int parse(FILE *f, const char *want, Scenario *sc)
 		else if (sscanf(line, "Player%d=", &n) == 1 && n >= 1 && n <= 8 && !strcasecmp(section, "[Resources]"))
 			sc->resources[n] = atol(strchr(line, '=') + 1);
 		else if (sscanf(line, "Race%d=", &n) == 1 && n >= 1 && n <= 8) sc->race[n] = atoi(strchr(line, '=') + 1);
+		else if (sscanf(line, "Type%d=", &n) == 1 && n >= 1 && n <= 8) sc->type[n] = atoi(strchr(line, '=') + 1);
+		else if (sscanf(line, "Production%d=", &n) == 1 && n >= 1 && n <= 8) sc->production[n] = atoi(strchr(line, '=') + 1);
+		else if (sscanf(line, "Stance%d=", &n) == 1 && n >= 1 && n <= 8) sc->stance[n] = atoi(strchr(line, '=') + 1);
 	}
 	return match;
 }

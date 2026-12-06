@@ -3,6 +3,8 @@
  * that everyone comes to rest, and that a second run of the same orders ends in the same state.
  * Uses your own War Wind data; prints a summary and exits 1 on a failure. */
 #include "../engine/sim.h"
+#include "../engine/ai.h"
+#include "../engine/scenario.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,7 +33,8 @@ static int check(const Sim *s, uint32_t tick)
 		}
 		if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] != me) { printf("tick %u: unit %d steps into %d,%d held by %d\n", tick, i, u->nx, u->ny, s->occ[u->ny * w->gw + u->nx]); return 1; }
 		int inside = u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3];
-		if (!inside && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx])) { printf("tick %u: unit %d stands on a blocked square\n", tick, i); return 1; }
+		inside |= u->out[2] && u->sx >= u->out[0] && u->sy >= u->out[1] && u->sx < u->out[2] && u->sy < u->out[3];
+		if (!inside && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx])) { printf("tick %u: unit %d (type %d owner %d) stands on a blocked square %d,%d (in %d,%d-%d,%d entering %d job %d site %d npath %d nx %d)\n", tick, i, u->type, u->owner, u->sx, u->sy, u->in[0], u->in[1], u->in[2], u->in[3], u->entering, u->job, u->site, u->npath, u->nx); return 1; }
 	}
 	return 0;
 }
@@ -103,20 +106,34 @@ static int buildTest(const char *dir, const char *map)
 			for (x = s.unit[worker].sx - r; x <= s.unit[worker].sx + r && site < 0; x++)
 				if (simOrderBuild(&s, 1, worker, type, x, y) == 0) site = 0;
 	if (site < 0) { printf("build: no room for building %d\n", type); return 1; }
+	{ int away = 0;
+	uint32_t paused = 0;
 	if (s.resources[1] != 10000 - s.bstats[type].price) { printf("build: price not paid\n"); return 1; }
 	for (t = 0; t < SIM_HZ * 600 && s.site[0].state != SITE_DONE; t++) {
 		simStep(&s);
 		if (check(&s, s.tick)) return 1;
 		if (!start && s.site[0].state == SITE_RISING) start = s.tick;
+		if (s.site[0].state == SITE_RISING && s.site[0].work == s.bstats[type].need / 2 && !away++) {
+			/* halfway: called away, the site waits; sent back, it carries on */
+			uint32_t work = s.site[0].work, k;
+			int i;
+			for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == worker;
+			simOrderMove(&s, 1, s.site[0].sx + s.bstats[type].w / 2, s.site[0].sy + s.bstats[type].h + 4);
+			for (k = 0; k < SIM_HZ * 8; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+			if (s.site[0].work != work || s.unit[worker].site) { printf("build: the site went on without its builder\n"); return 1; }
+			if (simSiteAt(&s, 1, s.site[0].sx, s.site[0].sy) != 0 || simOrderResume(&s, 1, worker, 0)) { printf("build: could not send the builder back\n"); return 1; }
+			paused += SIM_HZ * 8;                           /* the time away doesn't count */
+		}
 	}
 	if (s.site[0].state != SITE_DONE) { printf("build: not done after 10 min\n"); return 1; }
-	done = s.tick;
+	done = s.tick - paused;
+	}
 	for (t = 0; t < SIM_HZ * 10; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
 	{
 		const Unit *u = &s.unit[worker]; const Site *st = &s.site[0];
 		if (u->sx >= st->sx && u->sy >= st->sy && u->sx < st->sx + s.bstats[type].w && u->sy < st->sy + s.bstats[type].h) { printf("build: the worker is still inside\n"); return 1; }
 	}
-	printf("build: building %d (%dx%d, %d) went up after %.1f s and was done %.1f s later\n", type, s.bstats[type].w, s.bstats[type].h,
+	printf("build: building %d (%dx%d, %d) went up after %.1f s and was done %.1f s later (called away halfway and sent back)\n", type, s.bstats[type].w, s.bstats[type].h,
 	       s.bstats[type].price, start / (double)SIM_HZ, (done - start) / (double)SIM_HZ);
 	simFree(&s); worldFree(&w);
 	return 0;
@@ -261,6 +278,41 @@ static int trainTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Computer players for every player with units, for 20 minutes of game time: the same checks
+ * every step, no resources below zero, and a summary of what each one did. Returns a hash of the
+ * end state (for the same-game check), or 0 after printing a failure. */
+static uint32_t aiRun(const char *dir, const char *map, int report)
+{
+	static World w; static Sim s; static Ai ai; char err[256], exe[1024];
+	Scenario sc; int p, i, found; uint32_t t, hash = 2166136261u;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	found = scenarioFind(dir, map, &sc);
+	if (found) for (p = 1; p <= 8; p++) s.resources[p] = sc.resources[p];
+	else for (p = 1; p <= 8; p++) s.resources[p] = 4000;
+	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) exit(2);
+	for (t = 0; t < SIM_HZ * 60 * 20; t++) {
+		aiStep(&ai, &s); simStep(&s);
+		if (check(&s, s.tick)) exit(1);
+		for (p = 1; p <= 8; p++) if (s.resources[p] < 0) { printf("ai: player %d has %ld resources\n", p, (long)s.resources[p]); exit(1); }
+	}
+	for (p = 1; p <= 8; p++) {
+		int units = 0, fighters = 0, buildings = 0;
+		if (!ai.on[p]) continue;
+		for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit) {
+			units++; fighters += s.stats[s.unit[i].type].group >= 4 && s.stats[s.unit[i].type].group <= 10;
+		}
+		for (i = 0; i < w.nThing; i++) buildings += w.thing[i].owner == p && w.thing[i].kind == THING_BUILDING && simFinished(&s, i);
+		if (report) printf("ai: player %d (race %d): %d buildings ordered, %d finished; %d hires, %d trainings, %d researches, %d waves; %d units (%d fighters), %ld resources\n",
+		                   p, ai.race[p], ai.builds[p], buildings, ai.hires[p], ai.trains[p], ai.researches[p], ai.waves[p], units, fighters, (long)s.resources[p]);
+		hash = (hash ^ (uint32_t)units ^ (uint32_t)buildings << 8 ^ (uint32_t)s.resources[p] << 12) * 16777619u;
+	}
+	for (i = 0; i < s.nUnit; i++) hash = (hash ^ (uint32_t)(s.unit[i].sx | s.unit[i].sy << 8 | s.unit[i].hp << 16)) * 16777619u;
+	aiFree(&ai); simFree(&s); worldFree(&w);
+	return hash;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -268,5 +320,8 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	return buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map);
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map)) return 1;
+	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
+	printf("ai: same game twice: yes\n");
+	return 0;
 }

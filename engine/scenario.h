@@ -8,6 +8,9 @@ typedef struct {
 	char title[64];
 	long resources[9];                 /* [1..8] */
 	int race[9];                       /* 0-3, 4 the map's own choice */
+	int type[9];                       /* 0 closed, 1 human, 2 computer, 3 either */
+	int production[9];                 /* 0 balanced, 1 warriors, 2 stealth, 3 magic */
+	int stance[9];                     /* 0 passive, 1 defensive, 2 active, 3 aggressive */
 } Scenario;
 
 /* dir: the War Wind folder; map: as given to worldLoadWW1. 1 if a scenario was found. */

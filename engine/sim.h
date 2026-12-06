@@ -64,6 +64,7 @@ typedef struct {
 	uint16_t site;                     /* 1 + the site it is ordered to build, 0 = none */
 	int16_t in[4];                     /* inside a building: its footprint x0, y0, x1, y1 (exclusive), which it may cross; in[2] = 0: not inside */
 	uint8_t entering;                  /* walking into the building in[] names */
+	int16_t out[4];                    /* the building it is leaving for another (in[] changed while inside); out[2] = 0: none */
 	uint8_t job;                       /* JOB_NONE, JOB_MINE (to the source, mining), JOB_HOME (carrying it home) */
 	int16_t srcx, srcy;                /* the square it mines */
 	uint8_t loads;                     /* loads carried, up to SIM_LOADS */
@@ -105,7 +106,7 @@ typedef struct {
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
 	uint32_t rng;                      /* the game's own random numbers: same seed, same game */
-	uint32_t waits, detours, stops;    /* counts, for tests */
+	uint32_t waits, detours, stops, swaps;   /* counts, for tests */
 	uint32_t hits, misses, deaths, shots;
 	Shot shot[SIM_MAXSHOTS];
 	Puff puff[SIM_MAXPUFFS];
@@ -137,6 +138,10 @@ int  simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy);
  * role, SIM_NEED_UNIT - rank, SIM_NEED_RESEARCH - role or SIM_NEED_RESOURCES. simOrderBuild
  * checks it too (and returns its code). */
 int  simMayBuild(const Sim *s, int builder, int type);
+/* The unfinished site of `owner` covering square (sx, sy), or -1; and sending a worker to carry on
+ * building it (a site whose builder was sent elsewhere waits). 0 or -1. */
+int  simSiteAt(const Sim *s, int owner, int sx, int sy);
+int  simOrderResume(Sim *s, int owner, int unit, int site);
 /* Orders: unit `worker` of `owner` mines the crystal or forest at square (sx, sy) and carries
  * the loads to the nearest Courthouse, over and over, moving on to the nearest other source of
  * the same kind when it is used up. 0, or -1 (no worker, nothing to mine there). */
@@ -172,6 +177,13 @@ int  simOrderResearch(Sim *s, int owner, int u);
  * (sx, sy) (seen: a click on a building sends units in). 1 if there is such a building. */
 int  simOrderEnter(Sim *s, int owner, int sx, int sy);
 int  simRank(int type);                          /* 1-10 for the race units 12-51, else 0 */
+int  simFinished(const Sim *s, int thing);       /* a finished race building (not a site going up) */
+int  simHasRole(const Sim *s, int owner, int role);
+int  simCountRank(const Sim *s, int owner, int race, int rank);
+/* Orders for one unit, leaving everyone's selection alone (for the computer players). */
+void simUnitMove(Sim *s, int unit, int sx, int sy);
+void simUnitAttack(Sim *s, int unit, int target);
+int  simUnitEnter(Sim *s, int unit, int sx, int sy);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */

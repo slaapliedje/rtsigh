@@ -216,6 +216,21 @@ Combat [seen], against a Slinck Weed (a creature that stays where it is placed),
 The scenario's [AI] stance does not keep a computer player at home: in "AAB Combat Test" with
 Stance8=0 (Passive) and its base kept, its units still came and fought within a minute.
 
+Engine rules for the computer players (our own, not measured; engine/ai.c): they think once a
+second and use only the orders a human has, so they pay the same prices and meet the same
+building, unit and research requirements. Build order: Courthouse, Inn, home (again whenever
+the homes are within one of full), technical facility, war college, arcanery, one at a time,
+near the Courthouse with a free square round each building. They keep 6 workers and train the
+rest; hire whenever there is room, keeping 1000 back while saving for a building; research once
+they have 3000; defend 12 squares round home; send waves at most once a minute (Passive and
+Defensive: none; Active: 6 fighters; Aggressive: 4). A wave moves on to enemies within 30
+squares of where it is, then goes home.
+- Units passing head on (each wanting the other's square) swap squares; a unit whose path is
+  crossed by a building that has gone up since finds a new way; a site goes up once nobody but
+  its builder stands on it (others step off); a unit sent from one building to another may
+  cross the first on its way out; a builder called away leaves its site waiting, and any worker
+  can carry on (right-click on the site). All assumed: the original does something, unknown.
+
 All times here were taken at the default game speed: the Game Speed slider in the options sits
 a little past the middle (about 58 % along its track).
 
