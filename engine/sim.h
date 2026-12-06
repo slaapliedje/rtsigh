@@ -17,6 +17,9 @@ typedef struct {
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;
 
+enum { JOB_NONE, JOB_MINE, JOB_HOME };
+#define SIM_LOADS 2                    /* a worker carries two loads (help) */
+
 typedef struct {
 	uint8_t w, h;                      /* footprint in squares */
 	uint16_t price, hp, sprite;
@@ -59,6 +62,13 @@ typedef struct {
 	uint8_t waking;                    /* steps into getting up, 0 = not */
 	uint16_t site;                     /* 1 + the site it is ordered to build, 0 = none */
 	int16_t in[4];                     /* inside a building: its footprint x0, y0, x1, y1 (exclusive), which it may cross; in[2] = 0: not inside */
+	uint8_t entering;                  /* walking into the building in[] names */
+	uint8_t job;                       /* JOB_NONE, JOB_MINE (to the source, mining), JOB_HOME (carrying it home) */
+	int16_t srcx, srcy;                /* the square it mines */
+	uint8_t loads;                     /* loads carried, up to SIM_LOADS */
+	uint16_t carried;                  /* their worth */
+	uint16_t jobt;                     /* steps into the load being mined */
+	uint8_t srckind, tries;            /* the source's GROUND_ kind; attempts to get there */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -85,6 +95,7 @@ typedef struct {
 	BuildingStats bstats[32];
 	long resources[9];                 /* per player */
 	Site site[SIM_MAXSITES];
+	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
 	Unit *unit; int nUnit;
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
@@ -116,6 +127,13 @@ int  simCanPlace(const Sim *s, int type, int sx, int sy, int builder);
 /* Orders: unit `builder` of player `owner` builds `type` at (sx, sy), paying its price now (seen
  * in the game). 0 on success, -1 not allowed there, -2 not enough resources. */
 int  simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy);
+/* Orders: unit `worker` of `owner` mines the crystal or forest at square (sx, sy) and carries
+ * the loads to the nearest Courthouse, over and over, moving on to the nearest other source of
+ * the same kind when it is used up. 0, or -1 (no worker, nothing to mine there). */
+int  simOrderMine(Sim *s, int owner, int worker, int sx, int sy);
+/* Orders: the worker takes what it carries to the nearest Courthouse now. */
+int  simOrderReturn(Sim *s, int owner, int worker);
+int  simIsSource(const Sim *s, int sx, int sy);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */

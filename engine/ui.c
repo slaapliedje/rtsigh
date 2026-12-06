@@ -22,6 +22,8 @@
 #define BAR         ((Rect){ 531, 378, 626, 382 })   /* the selected unit's: same size, in its slot (531,378 96x5) */
 #define MANA_BAR    ((Rect){ 531, 388, 626, 392 })   /* its mana, in yellow */
 #define SLOT1       ((Rect){ 594, 302, 625, 333 })   /* first inventory slot: black when empty */
+#define SLOT2       ((Rect){ 594, 340, 625, 371 })   /* second: a worker's other load (black when empty: assumed) */
+#define SET_SACK    225                /* a load of resources in a slot: frame 0, seen on an Initiate */
 #define SET_BODY    227                /* + race: the bio-upgrade figure (frame 0) */
 
 static uint8_t nearest(const uint8_t *pal, int r, int g, int b)
@@ -129,6 +131,11 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *ou
 		gfxFill(out, bar, ui->health);
 		if (s->stats[u->type].mana) gfxFill(out, MANA_BAR, ui->mana);   /* full until mana is spent */
 		gfxFill(out, SLOT1, 0);
+		if (s->stats[u->type].group == 2) {             /* a worker: its loads */
+			gfxFill(out, SLOT2, 0);
+			if (u->loads > 0) draw(w, out, SET_SACK, 0, SLOT1.x0, SLOT1.y0);
+			if (u->loads > 1) draw(w, out, SET_SACK, 0, SLOT2.x0, SLOT2.y0);
+		}
 		if (u->type >= 12 && u->type < 52) draw(w, out, SET_BODY + (u->type - 12) / 10, 0, -1, 0);
 	} else {                                        /* nothing selected: the empty slots are covered */
 		draw(w, out, SET_FRAME + ui->race, 10, -1, 0);

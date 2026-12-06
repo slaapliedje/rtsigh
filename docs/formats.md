@@ -132,7 +132,10 @@ type:
 | 30 | water |
 | 31 | plain ground |
 
-Plants have no object record; the grid is the only place they are. WW1 RES.001 entries 178, 179
+Plants have no object record; the grid is the only place they are. Frames 6-11 are the rock
+crystals workers mine (seen: Work land on blue pods); 0-5 are taken to be the forest. RES.001 set
+225 frame 0 (32x32, offset 0,0) is a load of resources in a worker's inventory slot, drawn at
+594,302 for the first load and 594,340 for the second (seen on an Initiate carrying two). WW1 RES.001 entries 178, 179
 and 180 are three plant sets of 27 frames (0-2 three plant forms, repeated as 3-5; 6-11 blue pods
 and debris; 12-26 red stumps and rocks). They differ in colours per frame; all four first missions use 178
 (179 shares frames 0, 2, 3, 5-11 with it; 180 differs). What 179 and 180 are for is open. Checked in the running game: every visible pixel of three

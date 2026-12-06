@@ -108,6 +108,28 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1)
 	}
 }
 
+/* The source a click at map point (mx, my) means: the square under it, else a neighbour (the pods
+ * stand out of their squares). 1 and the square, or 0. */
+static int sourceAt(Game *g, int mx, int my, int *sx, int *sy)
+{
+	int cx = mx / WORLD_SQ, cy = my / WORLD_SQ, k;
+	static const int8_t d[9][2] = { {0,0}, {0,1}, {0,-1}, {1,0}, {-1,0}, {1,1}, {-1,1}, {1,-1}, {-1,-1} };
+	for (k = 0; k < 9; k++)
+		if (simIsSource(&g->sim, cx + d[k][0], cy + d[k][1]) && g->fog.explored[(cy + d[k][1]) * g->fog.gw + cx + d[k][0]]) {
+			*sx = cx + d[k][0]; *sy = cy + d[k][1]; return 1;
+		}
+	return 0;
+}
+
+static int mineAt(Game *g, int mx, int my)          /* selected workers mine there; 1 if any did */
+{
+	int sx, sy, i, n = 0;
+	if (!sourceAt(g, mx, my, &sx, &sy)) return 0;
+	for (i = 0; i < g->sim.nUnit; i++)
+		if (g->sim.unit[i].selected && simOrderMine(&g->sim, PLAYER, i, sx, sy) == 0) n++;
+	return n > 0;
+}
+
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
@@ -123,6 +145,7 @@ static void orderAt(Game *g, int x, int y)
 			          g->view.screen.y0 - g->view.y + th->y, g->view.screen);
 			return;
 		}
+		if (mineAt(g, mx, my)) return;                                    /* on crystals or forest: workers mine */
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
 }
@@ -149,7 +172,12 @@ static void command(Game *g, int cmd)
 	}
 	g->ui.bar.open = 0;
 	if (cmd == CMD_STOP) { simOrderStop(&g->sim, PLAYER); g->pending = -1; g->ui.hint = -1; return; }
-	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK ? cmd : -1;
+	if (cmd == CMD_RETURN) {
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderReturn(&g->sim, PLAYER, i);
+		g->pending = -1; g->ui.hint = -1; return;
+	}
+	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK || cmd == CMD_WORKLAND ? cmd : -1;
 	g->ui.hint = g->pending;
 }
 
@@ -161,6 +189,7 @@ static void pendingAt(Game *g, int x, int y)
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
 		if (g->pending == CMD_ATTACK && v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); goto done; }
+		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
 done:

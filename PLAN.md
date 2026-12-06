@@ -120,7 +120,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       units. Deterministic random numbers. Ranged attacks fire a bolt that flies to the target and
       leaves sparks, in the shooter's race colour, as seen in the game; any hit wakes a creature lying low.
       To do: who fires the purple sparks (creatures and heroes use them for now), the help's other hit modifiers, how far creatures look for prey (now: next to them, as the weed did), spells, the stance settings.
-- [ ] Resources and economy as War Wind does it (gathering, storage, upkeep).
+- [ ] Resources and economy as War Wind does it (gathering, storage, upkeep). Done: workers
+      mine crystals and forest (Work land, or right click), carry two loads to the nearest
+      Courthouse and go back, moving on to the next source when one is used up; Return
+      resources; loads shown as sacks. Assumed until measured: mining time, load worth, loads per
+      source, crystals blocking movement. To do: storage, bio-slag, treasure, theft.
 - [ ] Buildings: construction, production queues, research, the dependency tree.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
 

@@ -118,6 +118,16 @@ More measured in the test scenario [seen]:
   200, 300, 500, 300; average 300). After the first crystal it moved on to another by itself.
   An Initiate sent to Work Land on a patch of swirly dark ground stayed there and delivered
   nothing in 3 minutes.
+- In a game loaded from a save (town2) the Initiate already carried two loads (two sacks in its
+  slots). Sent to Work land on crystals it stood there working for 2.5 minutes and delivered
+  nothing; ordered to return resources it walked into the Sanctuary, but the counter didn't
+  change and it kept both sacks. Probably the original losing state across save and load; the
+  fresh-game trips above are the measurement to go by.
+- Engine rule for now (assumed where not measured): a worker mines 7 s per load next to the
+  source, carries two loads, walks into the nearest finished Courthouse and delivers. A crystal
+  load is worth 100, 150, 200 or now and then 250 (two loads: 200-500, about 350 on average,
+  against 300 measured); a forest load 100. A crystal holds 4 loads, a forest square 8, then
+  leaves bare ground; crystals block movement. With no Courthouse the worker waits, loaded.
 - A freshly trained Shaman already has Healing and Seer, before any research; so the Temple's
   research gives something else (its hint: "Rsrch spells, Defender").
 - Research by a Shaman inside the Temple (its bar: Move, Attack, research, "Learn Spell"): 1000

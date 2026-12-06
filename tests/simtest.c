@@ -122,6 +122,39 @@ static int buildTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* A worker of player 1 mines the nearest crystal or forest for 5 minutes: resources must grow, in
+ * deliveries of whole trips. */
+static int mineTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1, x, y, r, found = 0, trips = 0;
+	long before, last;
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && worker < 0; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) worker = i;
+	if (worker < 0) { printf("mine: no worker for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	for (i = 0, found = 0; i < w.nThing; i++) found |= w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 1 && w.thing[i].type < 24 && w.thing[i].type % 6 == 0;
+	if (!found) { printf("mine: no Courthouse for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	found = 0;
+	for (r = 1; r < 60 && !found; r++)
+		for (y = s.unit[worker].sy - r; y <= s.unit[worker].sy + r && !found; y++)
+			for (x = s.unit[worker].sx - r; x <= s.unit[worker].sx + r && !found; x++)
+				if (simIsSource(&s, x, y) && simOrderMine(&s, 1, worker, x, y) == 0) found = 1;
+	if (!found) { printf("mine: nothing to mine near the worker\n"); return 1; }
+	before = last = s.resources[1];
+	for (t = 0; t < SIM_HZ * 300; t++) {
+		simStep(&s);
+		if (check(&s, s.tick)) return 1;
+		if (s.resources[1] != last) { trips++; last = s.resources[1]; }
+	}
+	printf("mine: %s %d squares away; %d deliveries in 5 min, %ld in all\n",
+	       (w.ground[s.unit[worker].srcy * w.gw + s.unit[worker].srcx] & GROUND_CRYSTAL) ? "crystal" : "forest", r, trips, last - before);
+	simFree(&s); worldFree(&w);
+	return trips ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -129,5 +162,5 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	return buildTest(argv[1], map);
+	return buildTest(argv[1], map) || mineTest(argv[1], map);
 }

@@ -8,6 +8,13 @@
  * Hostel (9) timed in the game with one Initiate (180-195 s and 163-184 s, walking included). */
 #define BUILD_STEPS (17 * SIM_HZ)
 
+/* Harvesting (see the harvesting section below for what is seen and what assumed). */
+#define MINE_STEPS    (7 * SIM_HZ)     /* per load: a trip minus the walk, halved */
+#define FOREST_WORTH  100
+#define CRYSTAL_LOADS 4
+#define FOREST_LOADS  8
+#define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
+
 static int loadStats(Sim *s, const char *exe)
 {
 	uint8_t buf[WW1_UNIT_TYPES * WW1_UNIT_SIZE]; int t, r;
@@ -129,7 +136,12 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT) n++;
 	s->unit = calloc((size_t)(n ? n : 1), sizeof *s->unit);
 	s->occ = calloc((size_t)w->gw * w->gh, sizeof *s->occ);
-	if (!s->unit || !s->occ) return -1;
+	s->left = calloc((size_t)w->gw * w->gh, 1);
+	if (!s->unit || !s->occ || !s->left) return -1;
+	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
+		if (w->ground[i] & GROUND_CRYSTAL) { s->left[i] = CRYSTAL_LOADS; w->blocked[i] = 1; }   /* the pods block (assumed) */
+		else if (w->ground[i] & GROUND_FOREST) s->left[i] = FOREST_LOADS;
+	}
 	for (i = 0; i < w->nThing; i++) {
 		Thing *th = &w->thing[i];
 		Unit *u;
@@ -152,7 +164,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	return 0;
 }
 
-void simFree(Sim *s) { free(s->unit); free(s->occ); memset(s, 0, sizeof *s); }
+void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); memset(s, 0, sizeof *s); }
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
@@ -279,7 +291,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
-		u->target = 0; u->site = 0;
+		u->target = 0; u->site = 0; u->job = JOB_NONE;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
 		for (k = next; k < MAXK && tries < 8; k++) {
@@ -373,7 +385,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
-		u->target = (uint16_t)(target + 1); u->site = 0;
+		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
 }
@@ -384,7 +396,7 @@ void simOrderStop(Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
-		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0;
+		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
 }
@@ -555,7 +567,7 @@ int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 	for (y = sy; y < sy + b->h; y++)
 		for (x = sx; x < sx + b->w; x++) {
 			int k = y * w->gw + x, o = s->occ[k];
-			if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER))) return 0;
+			if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;
 			if (o && o - 1 != builder) return 0;
 		}
 	for (x = 0; x < SIM_MAXSITES; x++) {                     /* nor over another planned building */
@@ -571,7 +583,11 @@ static void moveOne(Sim *s, int unit, int x, int y)    /* a move order for one u
 	uint8_t *sel = malloc((size_t)s->nUnit);
 	if (!sel) return;
 	for (j = 0; j < s->nUnit; j++) { sel[j] = s->unit[j].selected; s->unit[j].selected = j == unit; }
-	simOrderMove(s, s->unit[unit].owner, x, y);
+	{
+		Unit *u = &s->unit[unit]; uint8_t job = u->job; uint16_t site = u->site;
+		simOrderMove(s, u->owner, x, y);
+		u->job = job; u->site = site;
+	}
 	for (j = 0; j < s->nUnit; j++) s->unit[j].selected = sel[j];
 	free(sel);
 }
@@ -638,6 +654,155 @@ static void buildSites(Sim *s)
 	}
 }
 
+/* ---- harvesting ----
+ * Seen in the game: an Initiate sent to rock crystals 17-18 squares from the Sanctuary delivered
+ * every 30-34 s, 200-500 a trip (300 on average), and moved on to another crystal by itself.
+ * The help: forests give a steady yield, crystals a random one, sometimes higher; workers carry
+ * two loads. Assumed until measured: the mining time per load, the worth of a forest load, how
+ * many loads a source holds, and that a used-up source leaves bare ground. */
+
+int simIsSource(const Sim *s, int sx, int sy)
+{
+	const World *w = s->world;
+	return sx >= 0 && sy >= 0 && sx < w->gw && sy < w->gh && s->left[sy * w->gw + sx] > 0;
+}
+
+static unsigned kindAt(const World *w, int sx, int sy) { return w->ground[sy * w->gw + sx] & (GROUND_CRYSTAL | GROUND_FOREST); }
+
+/* The nearest source of the given kind to (cx, cy), in rings; 0 if none within reach. */
+static int nearestSource(const Sim *s, unsigned kind, int cx, int cy, int *ox, int *oy)
+{
+	const World *w = s->world; int r, x, y;
+	for (r = 0; r <= SOURCE_REACH; r++)
+		for (y = cy - r; y <= cy + r; y++)
+			for (x = cx - r; x <= cx + r; x++) {
+				if (abs(x - cx) != r && abs(y - cy) != r) continue;
+				if (simIsSource(s, x, y) && (kindAt(w, x, y) & kind)) { *ox = x; *oy = y; return 1; }
+			}
+	return 0;
+}
+
+/* The owner's nearest finished Courthouse (building role 0) to the unit: its World.thing, -1 none. */
+static int courthouse(const Sim *s, const Unit *u)
+{
+	const World *w = s->world; int i, j, best = -1; long bd = 0;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		long dx, dy, d;
+		if (t->kind != THING_BUILDING || t->owner != u->owner || t->type >= 24 || t->type % 6) continue;
+		for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) break;
+		if (j < SIM_MAXSITES) continue;                   /* still going up */
+		dx = t->x / WORLD_SQ - u->sx; dy = t->y / WORLD_SQ - u->sy; d = dx * dx + dy * dy;
+		if (best < 0 || d < bd) { best = i; bd = d; }
+	}
+	return best;
+}
+
+static void goHome(Sim *s, Unit *u)
+{
+	int k = courthouse(s, u);
+	const BuildingStats *b;
+	const Thing *t;
+	if (k < 0) { u->job = JOB_NONE; return; }            /* nowhere to take it: it waits, loaded */
+	t = &s->world->thing[k]; b = &s->bstats[t->type];
+	u->in[0] = (int16_t)(t->x / WORLD_SQ); u->in[1] = (int16_t)(t->y / WORLD_SQ);
+	u->in[2] = (int16_t)(u->in[0] + b->w); u->in[3] = (int16_t)(u->in[1] + b->h);
+	u->entering = 1; u->job = JOB_HOME; u->tries = 0;
+	moveOne(s, (int)(u - s->unit), u->in[0] + b->w / 2, u->in[1] + b->h / 2);   /* in, as seen */
+}
+
+static void goMine(Sim *s, Unit *u)
+{
+	u->job = JOB_MINE; u->jobt = 0; u->entering = 0;
+	moveOne(s, (int)(u - s->unit), u->srcx, u->srcy);
+}
+
+static void takeLoad(Sim *s, Unit *u)
+{
+	World *w = s->world;
+	int k = u->srcy * w->gw + u->srcx;
+	if (w->ground[k] & GROUND_CRYSTAL) {                  /* 100-200, now and then 250 (assumed) */
+		static const uint16_t worth[8] = { 100, 100, 150, 150, 150, 200, 200, 250 };
+		u->carried = (uint16_t)(u->carried + worth[rnd(s, 8)]);
+	} else u->carried = (uint16_t)(u->carried + FOREST_WORTH);
+	u->loads++;
+	if (!--s->left[k]) {                                  /* used up: bare ground (assumed) */
+		w->ground[k] &= (uint8_t)~(GROUND_CRYSTAL | GROUND_FOREST);
+		w->blocked[k] = 0;
+		if (w->plant[k] >= 0) w->thing[w->plant[k]].hidden = 1;
+	}
+}
+
+static void work(Sim *s, Unit *u)
+{
+	World *w = s->world;
+	int idle = !u->npath && u->nx < 0, x, y;
+	if (u->job == JOB_HOME) {
+		int inside = u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3];
+		if (!inside) {
+			if (idle && ++u->tries > 3) u->job = JOB_NONE;    /* can't get in */
+			else if (idle) goHome(s, u);
+			return;
+		}
+		if (!idle) return;
+		s->resources[u->owner] += u->carried;
+		u->carried = 0; u->loads = 0;
+		if (!simIsSource(s, u->srcx, u->srcy)) {
+			if (!nearestSource(s, u->srckind, u->srcx, u->srcy, &x, &y)) { u->job = JOB_NONE; u->entering = 0; return; }
+			u->srcx = (int16_t)x; u->srcy = (int16_t)y;
+		}
+		goMine(s, u);
+		return;
+	}
+	/* JOB_MINE */
+	if (!simIsSource(s, u->srcx, u->srcy)) {              /* used up: the nearest other one */
+		if (!nearestSource(s, u->srckind, u->srcx, u->srcy, &x, &y)) {
+			if (u->loads) goHome(s, u); else u->job = JOB_NONE;
+			return;
+		}
+		u->srcx = (int16_t)x; u->srcy = (int16_t)y;
+		goMine(s, u);
+		return;
+	}
+	if (!idle) return;
+	if (abs(u->sx - u->srcx) > 1 || abs(u->sy - u->srcy) > 1) {   /* stopped short of it */
+		if (++u->tries > 3) { u->job = JOB_NONE; return; }
+		goMine(s, u);
+		return;
+	}
+	u->tries = 0;
+	if (u->srcx != u->sx || u->srcy != u->sy) u->facing = (uint8_t)facingOf(u->srcx - u->sx, u->srcy - u->sy);
+	if (++u->jobt < MINE_STEPS) return;
+	u->jobt = 0;
+	takeLoad(s, u);
+	if (u->loads >= SIM_LOADS) goHome(s, u);
+	(void)w;
+}
+
+int simOrderMine(Sim *s, int owner, int worker, int sx, int sy)
+{
+	Unit *u;
+	if (worker < 0 || worker >= s->nUnit) return -1;
+	u = &s->unit[worker];
+	if (u->owner != owner || u->state != UNIT_ALIVE || s->stats[u->type].group != 2 || !simIsSource(s, sx, sy)) return -1;
+	u->target = 0; u->site = 0;
+	u->srcx = (int16_t)sx; u->srcy = (int16_t)sy; u->srckind = (uint8_t)kindAt(s->world, sx, sy); u->tries = 0;
+	if (u->loads >= SIM_LOADS) goHome(s, u); else goMine(s, u);
+	return 0;
+}
+
+int simOrderReturn(Sim *s, int owner, int worker)
+{
+	Unit *u;
+	if (worker < 0 || worker >= s->nUnit) return -1;
+	u = &s->unit[worker];
+	if (u->owner != owner || u->state != UNIT_ALIVE || !u->loads) return -1;
+	u->target = 0; u->site = 0;
+	if (!u->srckind) u->srcx = u->srcy = -1;
+	goHome(s, u);
+	return u->job == JOB_HOME ? 0 : -1;
+}
+
 void simStep(Sim *s)
 {
 	int i;
@@ -657,9 +822,10 @@ void simStep(Sim *s)
 	}
 	flyShots(s);
 	buildSites(s);
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].job && s->unit[i].state == UNIT_ALIVE) work(s, &s->unit[i]);
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
 		Unit *u = &s->unit[i];
-		if (u->in[2] && (u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3])) u->in[2] = 0;
+		if (u->in[2] && !u->entering && (u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3])) u->in[2] = 0;
 	}
 	s->tick++;
 }
