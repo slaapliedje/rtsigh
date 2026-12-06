@@ -14,6 +14,18 @@ is currently free on both). This repository contains no game data and none may b
 - War Wind data is little-endian; the engine swaps on load.
 
 ## Layout
-- `src/`   engine sources (portable C: host build for tests, V4 build for play)
-- `tools/` data inspection tools for the PC
-- `docs/`  format notes in our own words
+- `engine/`   the engine: portable C, no platform code
+- `platform/` what each platform provides (`plat.h`); `sdl.c` is the PC version (SDL2)
+- `src/`      readers for the War Wind files, shared by the engine and the tools
+- `tools/`    data inspection tools and test rigs for the PC
+- `docs/`     format notes and game rules in our own words
+
+## Building and running on the PC
+Needs a C compiler, SDL2 and zlib. `make` builds `build/rtsigh` and the tools.
+
+    build/rtsigh [--scale N] [--at X,Y] WARWIND_DIR [MAP]
+
+WARWIND_DIR is your War Wind folder (the one with `Data/`). MAP is a map under `Data/`, by default
+`NETWORK/LEVEL50.LVL`; campaign maps are `SCENARIO/LEVELS.DAT:0` to `:27`. So far it shows the map
+with everything placed on it, and scrolls with the arrow keys or the mouse at the window edge;
+Escape quits. `--shot OUT.png` draws one frame to a PNG without a window.

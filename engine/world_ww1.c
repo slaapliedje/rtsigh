@@ -1,0 +1,172 @@
+/* Fill a World from War Wind 1's own files. The drawing rules are the ones checked against the
+ * running game (docs/formats.md); tools/maprender.c follows the same rules for PNG output. */
+#include "world.h"
+#include "../src/warmap.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAXSETS 64
+#define PLANTSET 178                   /* plant set of the four first missions; 179, 180 open */
+#define BUILDINGSETS 112               /* building type t -> RES.001 entry 112 + t, frame 1 */
+
+/* Unit type -> game sprite set, as measured in the running game. The full rule is not known. */
+static const struct { uint8_t type, entry; } unitSet[] = {
+	{ 12, 40 }, { 15, 42 }, { 16, 43 }, { 18, 44 },                 /* Tha'Roon */
+	{ 22, 46 }, { 23, 47 }, { 25, 48 }, { 27, 49 }, { 28, 50 },     /* Obblinox */
+	{ 32, 52 }, { 33, 53 },                                         /* Eaggra */
+	{ 42, 58 }, { 43, 59 }, { 46, 61 },                             /* Shama'Li */
+	{ 57, 69 },
+};
+
+static int unitEntry(unsigned type)
+{
+	unsigned i;
+	for (i = 0; i < sizeof unitSet / sizeof *unitSet; i++) if (unitSet[i].type == type) return unitSet[i].entry;
+	return -1;
+}
+
+const D3gr *worldSet(World *w, int a, unsigned entry)
+{
+	uint32_t sz; const uint8_t *e;
+	if (a < 0 || a > 1 || !w->res[a].data || entry >= w->res[a].count) return NULL;
+	if (!w->set[a]) {
+		w->set[a] = calloc(w->res[a].count, sizeof *w->set[a]);
+		w->parsed[a] = calloc(w->res[a].count, 1);
+		if (!w->set[a] || !w->parsed[a]) return NULL;
+	}
+	if (!w->parsed[a][entry]) {
+		w->parsed[a][entry] = 2;                           /* 2: tried and failed */
+		e = resEntry(&w->res[a], entry, &sz);
+		if (e && sz >= 4 && !memcmp(e, "D3GR", 4) && !d3grParse(&w->set[a][entry], e, sz)) w->parsed[a][entry] = 1;
+	}
+	return w->parsed[a][entry] == 1 ? &w->set[a][entry] : NULL;
+}
+
+static int isTileSet(const D3gr *g, unsigned frames)
+{
+	return g && g->count == frames && (g->kind & D3GR_TILE) && g->frame[0].w == WORLD_TILE && g->frame[0].h == WORLD_TILE;
+}
+
+static int byDepth(const void *a, const void *b)
+{
+	const Thing *p = a, *q = b;
+	if (p->y != q->y) return p->y < q->y ? -1 : 1;
+	return p->x < q->x ? -1 : p->x > q->x;
+}
+
+static void addThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame)
+{
+	Thing *t;
+	if (!set || !set->count) return;
+	t = &w->thing[w->nThing++];
+	t->x = x * WORLD_SQ; t->y = y * WORLD_SQ;
+	t->set = set; t->frame = (uint16_t)(frame < set->count ? frame : 0);
+	t->kind = (uint8_t)kind; t->type = (uint8_t)type; t->owner = (uint8_t)owner;
+}
+
+static int fail(char *err, int n, const char *msg, const char *arg)
+{
+	snprintf(err, (size_t)n, msg, arg);
+	return -1;
+}
+
+int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errlen)
+{
+	char path[1024]; const char *colon; const uint8_t *md; uint32_t msize, i;
+	const D3gr *base[MAXSETS], *edge[MAXSETS]; int nBase = 0, nEdge = 0, x, y;
+	Warmap m; const D3gr *pal;
+	memset(w, 0, sizeof *w);
+	snprintf(path, sizeof path, "%s/Data/RES.001", dir);
+	if (resOpen(&w->res[0], path)) return fail(err, errlen, "cannot open %s", path);
+	snprintf(path, sizeof path, "%s/Editor/Data/RES.005", dir);
+	if (resOpen(&w->res[1], path)) memset(&w->res[1], 0, sizeof w->res[1]);   /* optional */
+
+	if (!(pal = worldSet(w, 0, 0)) || !pal->palette) return fail(err, errlen, "%s", "RES.001 entry 0 is not a palette");
+	for (i = 0; i < 768; i++) w->palette[i] = (uint8_t)(pal->palette[i] << 2);   /* 6-bit x 4, as the game shows it */
+
+	/* Terrain sets: the first run of 4-frame 48x48 sets, then the run of 64-frame sets after it. */
+	for (i = 0; i < w->res[0].count && nEdge < MAXSETS; i++) {
+		const D3gr *g = worldSet(w, 0, i);
+		if (!nEdge && nBase < MAXSETS && isTileSet(g, 4)) { base[nBase++] = g; continue; }
+		if (nBase && g && g->count == 64 && (g->kind & D3GR_TILE)) { edge[nEdge++] = g; continue; }
+		if (nEdge) break;
+	}
+	if (!nBase || !nEdge) return fail(err, errlen, "%s", "no terrain sets in RES.001");
+
+	colon = strrchr(map, ':');
+	if (colon && colon[1] >= '0' && colon[1] <= '9') {
+		snprintf(path, sizeof path, "%s/Data/%.*s", dir, (int)(colon - map), map);
+		if (resOpen(&w->mapArchive, path)) return fail(err, errlen, "cannot open %s", path);
+		if (!(md = resEntry(&w->mapArchive, (uint32_t)atoi(colon + 1), &msize))) return fail(err, errlen, "no map %s", map);
+	} else {
+		FILE *f;
+		snprintf(path, sizeof path, "%s/Data/%s", dir, map);
+		if (!(f = fopen(path, "rb"))) return fail(err, errlen, "cannot open %s", path);
+		fseek(f, 0, SEEK_END); msize = (uint32_t)ftell(f); fseek(f, 0, SEEK_SET);
+		w->mapFile = malloc(msize ? msize : 1);
+		if (!w->mapFile || fread(w->mapFile, 1, msize, f) != msize) { fclose(f); return fail(err, errlen, "cannot read %s", path); }
+		fclose(f);
+		md = w->mapFile;
+	}
+	if (warmapParse(&m, md, msize)) return fail(err, errlen, "%s is not a War Wind 1 map", map);
+	snprintf(w->title, sizeof w->title, "%s", map);
+
+	w->cw = WARMAP_W; w->ch = WARMAP_H;
+	w->pw = w->cw * WORLD_TILE; w->ph = w->ch * WORLD_TILE;
+	w->cell = calloc((size_t)w->cw * w->ch, sizeof *w->cell);
+	w->thing = calloc(m.block[WARMAP_OBJECTS].count + WARMAP_GW * WARMAP_GH, sizeof *w->thing);
+	if (!w->cell || !w->thing) return fail(err, errlen, "%s", "out of memory");
+	for (y = 0; y < w->ch; y++)
+		for (x = 0; x < w->cw; x++) {
+			uint16_t v = warmapCell(&m, x, y);
+			unsigned b = WARMAP_BASE(v), bs = m.baseSet[(b >> 2) & 7], e = WARMAP_EDGE(v);
+			WorldCell *c = &w->cell[y * w->cw + x];
+			if (bs < (unsigned)nBase) c->base = &base[bs]->frame[b & 3];
+			if (e != WARMAP_NOEDGE && m.edgeSet[e & 7] < nEdge) c->edge = &edge[m.edgeSet[e & 7]]->frame[WARMAP_EDGEFRAME(v)];
+		}
+
+	for (i = 0; i < m.block[WARMAP_OBJECTS].count; i++) {
+		WarmapObject o; int ue;
+		if (!warmapObject(&m, i, &o)) continue;
+		switch (o.cls) {
+		case 1:
+			if (o.type < 24) addThing(w, o.x, o.y, THING_BUILDING, o.type, o.player, worldSet(w, 0, BUILDINGSETS + o.type), 1);
+			else addThing(w, o.x, o.y, THING_BUILDING, o.type, o.player, worldSet(w, o.archive == 5, o.entry), o.frame);
+			break;
+		case 2:
+			if (o.type == 254) break;                             /* start position marker */
+			if ((ue = unitEntry(o.type)) >= 0) addThing(w, o.x, o.y, THING_UNIT, o.type, o.player, worldSet(w, 0, (unsigned)ue), 0);
+			else addThing(w, o.x, o.y, THING_UNIT, o.type, o.player, worldSet(w, o.archive == 5, o.entry), o.frame);
+			break;
+		case 3: addThing(w, o.x, o.y, THING_VEHICLE, o.type, o.player, worldSet(w, 1, 167 + o.type), o.frame); break;
+		case 4: addThing(w, o.x, o.y, THING_BRIDGE, o.type, o.player, worldSet(w, 1, 214), o.frame); break;
+		case 5:                                                   /* walls and roads */
+			if (o.type == 3 || o.type == 4) addThing(w, o.x, o.y, THING_WALL, o.type, o.player, worldSet(w, 0, 261u + o.type), o.frame);
+			else addThing(w, o.x, o.y, THING_WALL, o.type, o.player, worldSet(w, 1, 208 + o.type), o.frame);
+			break;
+		case 6: addThing(w, o.x, o.y, THING_FEATURE, o.type, o.player, worldSet(w, 1, 207), o.frame); break;
+		default: break;                                           /* class 0: invisible markers */
+		}
+	}
+	for (y = 0; y < WARMAP_GH; y++)
+		for (x = 0; x < WARMAP_GW; x++) {
+			unsigned t = WARMAP_SQTYPE(warmapSquare(&m, x, y));
+			if (t < WARMAP_PLANTS) addThing(w, x, y, THING_PLANT, t, 0, worldSet(w, 0, PLANTSET), t);
+		}
+	qsort(w->thing, (size_t)w->nThing, sizeof *w->thing, byDepth);
+	return 0;
+}
+
+void worldFree(World *w)
+{
+	int a; uint32_t i;
+	for (a = 0; a < 2; a++) {
+		if (w->set[a]) for (i = 0; i < w->res[a].count; i++) if (w->parsed[a][i] == 1) d3grFree(&w->set[a][i]);
+		free(w->set[a]); free(w->parsed[a]);
+		if (w->res[a].data) resClose(&w->res[a]);
+	}
+	if (w->mapArchive.data) resClose(&w->mapArchive);
+	free(w->mapFile); free(w->cell); free(w->thing);
+	memset(w, 0, sizeof *w);
+}

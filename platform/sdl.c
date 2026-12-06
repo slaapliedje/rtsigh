@@ -1,0 +1,91 @@
+/* The PC platform layer on SDL2: a resizable window, the 640x480 surface scaled into it. */
+#include "plat.h"
+#include <SDL.h>
+
+static SDL_Window *win;
+static SDL_Renderer *ren;
+static SDL_Texture *tex;
+static uint32_t pal[256];
+static uint32_t *argb;
+static int W, H;
+
+int platInit(int w, int h, int scale, const char *title)
+{
+	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)) return -1;
+	W = w; H = h;
+	win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w * scale, h * scale, SDL_WINDOW_RESIZABLE);
+	if (!win) return -1;
+	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);
+	if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
+	if (!ren) return -1;
+	SDL_RenderSetLogicalSize(ren, w, h);
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+	tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+	argb = SDL_malloc((size_t)w * h * 4);
+	return tex && argb ? 0 : -1;
+}
+
+void platPalette(const uint8_t rgb[768])
+{
+	int i;
+	for (i = 0; i < 256; i++) pal[i] = 0xff000000u | (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+}
+
+void platPresent(const Surface *s)
+{
+	int x, y;
+	for (y = 0; y < H; y++)
+		for (x = 0; x < W; x++) argb[y * W + x] = pal[s->px[y * s->pitch + x]];
+	SDL_UpdateTexture(tex, NULL, argb, W * 4);
+	SDL_RenderClear(ren);
+	SDL_RenderCopy(ren, tex, NULL, NULL);
+	SDL_RenderPresent(ren);
+}
+
+static int keyIndex(SDL_Keycode k)
+{
+	switch (k) {
+	case SDLK_LEFT: return KEY_LEFT;
+	case SDLK_RIGHT: return KEY_RIGHT;
+	case SDLK_UP: return KEY_UP;
+	case SDLK_DOWN: return KEY_DOWN;
+	case SDLK_ESCAPE: return KEY_ESCAPE;
+	case SDLK_F12: return KEY_F12;
+	default: return -1;
+	}
+}
+
+void platPoll(Input *in)
+{
+	SDL_Event e; int k;
+	while (SDL_PollEvent(&e)) {
+		switch (e.type) {
+		case SDL_QUIT: in->quit = 1; break;
+		case SDL_KEYDOWN: case SDL_KEYUP:
+			if ((k = keyIndex(e.key.keysym.sym)) >= 0) in->key[k] = e.type == SDL_KEYDOWN;
+			break;
+		case SDL_MOUSEMOTION: in->mx = e.motion.x; in->my = e.motion.y; in->mouseIn = 1; break;
+		case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
+			unsigned bit = e.button.button == SDL_BUTTON_LEFT ? 1u : e.button.button == SDL_BUTTON_RIGHT ? 2u : 0u;
+			if (e.type == SDL_MOUSEBUTTONDOWN) in->buttons |= bit; else in->buttons &= ~bit;
+			break;
+		}
+		case SDL_WINDOWEVENT:
+			if (e.window.event == SDL_WINDOWEVENT_LEAVE) in->mouseIn = 0;
+			if (e.window.event == SDL_WINDOWEVENT_ENTER) in->mouseIn = 1;
+			break;
+		}
+	}
+}
+
+uint32_t platMillis(void) { return SDL_GetTicks(); }
+void platSleep(uint32_t ms) { SDL_Delay(ms); }
+
+void platQuit(void)
+{
+	SDL_free(argb);
+	if (tex) SDL_DestroyTexture(tex);
+	if (ren) SDL_DestroyRenderer(ren);
+	if (win) SDL_DestroyWindow(win);
+	SDL_Quit();
+}

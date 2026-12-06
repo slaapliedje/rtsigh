@@ -1,11 +1,20 @@
-# Host (PC) build of the inspection tools. The V4 build comes later.
+# Host (PC) build: the engine (SDL2) and the inspection tools. The V4 build comes later.
 CC     ?= cc
 CFLAGS ?= -O2 -g -Wall -Wextra -std=c99
 B = build
 
 TOOLS = $(B)/reslist $(B)/d3grdump $(B)/maprender $(B)/map2render
 
-all: $(TOOLS)
+SDL_CFLAGS := $(shell pkg-config --cflags sdl2)
+SDL_LIBS   := $(shell pkg-config --libs sdl2)
+ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c platform/sdl.c \
+             src/warmap.c src/d3gr.c src/res.c tools/png.c
+ENGINE_HDR = engine/gfx.h engine/view.h engine/world.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
+
+all: $(B)/rtsigh $(TOOLS)
+
+$(B)/rtsigh: $(ENGINE_SRC) $(ENGINE_HDR) | $(B)
+	$(CC) $(CFLAGS) -DRTSIGH_SHOT $(SDL_CFLAGS) -o $@ $(ENGINE_SRC) $(SDL_LIBS) -lz
 
 $(B):
 	mkdir -p $(B)

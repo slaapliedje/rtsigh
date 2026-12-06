@@ -1,0 +1,47 @@
+/* The world the engine runs: terrain and the things on it, in the engine's own terms. For now it
+ * is filled straight from the original War Wind files (world_ww1.c); the importer of milestone 3
+ * will later write these in the engine's own formats instead. */
+#ifndef WORLD_H
+#define WORLD_H
+#include <stdint.h>
+#include "../src/res.h"
+#include "../src/d3gr.h"
+
+#define WORLD_TILE 48                  /* terrain cell, pixels */
+#define WORLD_SQ   24                  /* square: the grid units stand on, pixels */
+#define WORLD_ANCHOR_X 147             /* a sprite frame's x, y offsets are relative to this */
+#define WORLD_ANCHOR_Y 88              /* point at the top-left of its square (measured in-game) */
+
+typedef struct { const D3grFrame *base, *edge; } WorldCell;
+
+enum { THING_PLANT, THING_UNIT, THING_BUILDING, THING_VEHICLE, THING_BRIDGE, THING_WALL, THING_FEATURE };
+
+typedef struct {
+	int32_t x, y;                      /* top-left of the thing's square, in map pixels */
+	const D3gr *set;                   /* its sprite set */
+	uint16_t frame;
+	uint8_t kind, type, owner;         /* owner: 0 nobody, 1 the player, 2-8 others */
+} Thing;
+
+typedef struct {
+	int cw, ch;                        /* size in cells */
+	int pw, ph;                        /* size in pixels */
+	WorldCell *cell;
+	Thing *thing;                      /* sorted back to front */
+	int nThing;
+	uint8_t palette[768];              /* 8-bit RGB */
+	Res res[2];                        /* the game's RES.001, the editor's RES.005 */
+	D3gr *set[2];                      /* parsed on first use, one per archive entry */
+	uint8_t *parsed[2];
+	uint8_t *mapFile;                  /* when the map came from a file of its own */
+	Res mapArchive;                    /* when it came from a level archive */
+	char title[64];
+} World;
+
+/* dir: the War Wind folder (with Data/ and Editor/Data/). map: a path under Data/ such as
+ * NETWORK/LEVEL50.LVL, or an archive and entry such as SCENARIO/LEVELS.DAT:0. 0 on success,
+ * else err holds a message. */
+int  worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errlen);
+void worldFree(World *w);
+const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game, 1 editor */
+#endif

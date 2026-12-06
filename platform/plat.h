@@ -1,0 +1,26 @@
+/* What the engine needs from a platform: a window or screen showing one 8-bit surface through a
+ * 256-colour palette, the mouse and keys, and a clock. platform/sdl.c is the PC version; the V4
+ * gets its own. */
+#ifndef PLAT_H
+#define PLAT_H
+#include <stdint.h>
+#include "../engine/gfx.h"
+
+enum { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_ESCAPE, KEY_F12, KEY_COUNT };
+
+typedef struct {
+	int quit;                          /* the window was closed */
+	int mx, my;                        /* mouse, in surface pixels */
+	int mouseIn;                       /* the mouse is over the window */
+	unsigned buttons;                  /* bit 0 left, bit 1 right */
+	uint8_t key[KEY_COUNT];            /* held down */
+} Input;
+
+int      platInit(int w, int h, int scale, const char *title);   /* window = w, h times scale; 0 on success */
+void     platPalette(const uint8_t rgb[768]);         /* 8-bit RGB */
+void     platPresent(const Surface *s);
+void     platPoll(Input *in);
+uint32_t platMillis(void);
+void     platSleep(uint32_t ms);
+void     platQuit(void);
+#endif

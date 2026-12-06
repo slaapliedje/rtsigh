@@ -59,7 +59,11 @@ same engine.
       (AI, resources, victory rule), cutscene links and WW2 open.
 - Output: `docs/formats.md` complete, a `wwdump` tool that exports everything to look at.
 
-### 2. Observation of the originals (behaviour reference)
+### 2. Observation of the originals (behaviour reference): done enough (2026-12-05)
+Closed with gaps that get filled when the engine needs them: armour, ranged combat, spells, AI
+behaviour, the meaning of the help's speed bar, WW2 build and training times. WW1 keeps no unit
+stats in its data files (maps, scenario files and RES.000 checked); the help's bars and fights
+give relative values only.
 - [ ] Run both games under Wine with screenshots and a mouse/keyboard script, so the same
       situation can be set up repeatedly. WW1 runs headless (`tools/wwshot.sh`, docs/observing.md);
       scripted play and WW2 still to do.
@@ -81,7 +85,9 @@ same engine.
 - [ ] Engine formats: tilesets, sprite sheets with frames per direction/action, unit and
       building definitions (text files), maps, scenarios.
 - [ ] Importer: War Wind data to engine formats (run once, at install time, on the V4 too).
-- [ ] Map view: tile renderer, scrolling, fog of war, minimap.
+- [ ] Map view: tile renderer, scrolling, fog of war, minimap. Started: `build/rtsigh` draws a
+      WW1 map with everything on it (identical to maprender's output, which was checked against
+      the game) and scrolls; fixed 30 steps a second. Fog and minimap to do.
 - [ ] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
 - [ ] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
       network play), integer maths only.
