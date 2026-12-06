@@ -363,3 +363,38 @@ state, with pointer-like values in it; not decoded.
 `map2render MAP RES001 RES008 OUT.png [SHRINK]` draws any of the 89 maps: terrain, square
 features and objects (env WW2_CLASS=n draws one class, WW2_ANCHOR="x,y" moves the anchor, for
 fitting against screenshots).
+
+## WW.EXE data tables (War Wind 1)
+WW.EXE (GOG build, md5 6c76007334d1bbd37f759cc796a8a8f7) keeps the unit and building stats as plain
+tables in its data section (DGROUP, file offset 0x91000 = address 0x4b0000). They were found by
+searching that section for known prices and sprite numbers; no code was read. `tools/ww1tables.py`
+prints them (output goes under `out/`, it is game data).
+
+**Units:** 71 records of 32 bytes at 0x4b3c38, indexed by unit type; RES.000 string 346 + type
+is the name. Offsets in the record:
+
+| off | size | meaning | evidence |
+|---|---|---|---|
+| +0 | u8 | group: 1-10 position in the race's block (1 leader, 2 worker ...), 11 creature, 12 hero, 13 summoned | cycles 1-10 per race |
+| +1 | u16 | hit points | Initiate 40, Cavalier 55, Slinck Weed 60; matches the share of the bar one weed hit took [seen] |
+| +3 | u8 | probably speed level (6-10) | Initiate 7, Cavalier 10, Shaman and Shadow Dancer 9; how it maps to px/s is open |
+| +4 | u8 | probably armour | |
+| +5 | u8 | melee damage, maximum | weed 20: its hits on the Initiate fit random 1-20 [seen] |
+| +8 | u8 | ranged damage (0 for melee units) | |
+| +10 | u8 | probably delay between attacks, in 1/30 s | 20-30; hits came every 1-1.4 s [seen] |
+| +13 | u8 | attack range in squares (1 = melee) | mages 6-8 |
+| +15 | u8 | probably sight | |
+| +18 | u8 | mana (spell casters) | Shaman 85, Guru 110 |
+| +19 | u16 | RES.001 sprite entry; +21 u16 0x8001 | the 14 entries measured in-game all match |
+| +23 | u16 | price: hire for base units, training for advanced ones | Initiate 900, Shaman 100 [seen]; Cavalier says 800 but hiring cost 1000 [seen]: open |
+| +25 | u8 | probably the unit it is trained from (by position) | |
+| +28 | u8 | ability flags (not decoded) | |
+
+**Buildings:** 28 records of 24 bytes at 0x4b5e50. Records 0-23 are the four races (Tha'Roon,
+Obblinox, Eaggra, Shama'Li), six each in the order courthouse, inn, home, war college, technical
+facility, arcanery; 24-27 are four more not yet identified. +3, +4 footprint (probably, in
+cells), +6 u16 RES.001 sprite entry (112 + record), +8 0x8001, +10 u16 price (all 24 match the
+hint prices), +12 build time in units of about 18.5 s at default speed (Sanctuary 10, Hostel 9,
+Shelter 5 fit [seen]; the Temple says 10 but took 140-145 s: open), +21 u16 probably hit points.
+
+A third table at 0x4b4808 holds the vehicles (sprite entries 168-172, one price per race).

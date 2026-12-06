@@ -62,8 +62,8 @@ same engine.
 ### 2. Observation of the originals (behaviour reference): done enough (2026-12-05)
 Closed with gaps that get filled when the engine needs them: armour, ranged combat, spells, AI
 behaviour, the meaning of the help's speed bar, WW2 build and training times. WW1 keeps no unit
-stats in its data files (maps, scenario files and RES.000 checked); the help's bars and fights
-give relative values only.
+stats in its data files; they are plain data tables inside WW.EXE (hit points, damage, range,
+prices, build times), read by tools/ww1tables.py and checked against the measurements.
 - [ ] Run both games under Wine with screenshots and a mouse/keyboard script, so the same
       situation can be set up repeatedly. WW1 runs headless (`tools/wwshot.sh`, docs/observing.md);
       scripted play and WW2 still to do.
