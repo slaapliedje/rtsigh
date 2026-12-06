@@ -63,6 +63,8 @@ void platPoll(Input *in)
 		case SDL_QUIT: in->quit = 1; break;
 		case SDL_KEYDOWN: case SDL_KEYUP:
 			if ((k = keyIndex(e.key.keysym.sym)) >= 0) in->key[k] = e.type == SDL_KEYDOWN;
+			if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym >= SDLK_a && e.key.keysym.sym <= SDLK_z && in->ntyped < (int)sizeof in->typed)
+				in->typed[in->ntyped++] = (char)e.key.keysym.sym;
 			break;
 		case SDL_MOUSEMOTION: in->mx = e.motion.x; in->my = e.motion.y; in->mouseIn = 1; break;
 		case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {

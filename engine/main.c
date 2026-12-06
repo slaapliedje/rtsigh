@@ -11,9 +11,12 @@
  *   --move SX,SY  (with --shot) order all the player's units to square SX,SY first
  *   --ticks N     (with --shot) run N game steps (30 a second) before drawing
  *   --select T    (with --shot) select the player's units of unit type T
+ *   --bar         (with --select) open the first selected unit's command bar
  *   --resources N the resource counter shows N (until the economy keeps it)
  *   --fog STYLE   smooth (default), classic (the original's checkerboard) or off
- * Mouse: left click or drag selects, right click sends the selected units there. On the minimap,
+ * Mouse: left click or drag selects, right click sends the selected units there; right click on
+ * one of your selected units opens its command bar (or press the command's letter: M move, A
+ * attack, S stop), then a left click gives the order. On the minimap,
  * left moves the view, right sends the selected units. Arrow keys or the mouse at the window edge
  * scroll; Escape quits. */
 #include "gfx.h"
@@ -47,6 +50,7 @@ typedef struct {
 	Ghost *ghost;
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;
+	int pending;                       /* command waiting for a left click on the map, -1 none */
 	int dragging, dx0, dy0;            /* left button held: where it went down (screen) */
 	uint8_t selColour, dragColour;
 } Game;
@@ -110,8 +114,45 @@ static void orderAt(Game *g, int x, int y)
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
 		if (v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); return; }
+		if (v && v->selected) {                                           /* own selected unit: its bar */
+			Thing *th = &g->world.thing[v->thing];
+			uiBarOpen(&g->ui, &g->sim, (int)(v - g->sim.unit), g->view.screen.x0 - g->view.x + th->x,
+			          g->view.screen.y0 - g->view.y + th->y, g->view.screen);
+			return;
+		}
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
+}
+
+static int firstSelected(Game *g)
+{
+	int i;
+	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected && g->sim.unit[i].owner == PLAYER) return i;
+	return -1;
+}
+
+/* A command chosen from the bar or by its key: Stop acts at once, Move and Attack wait for a
+ * click on the map, the rest do nothing yet. */
+static void command(Game *g, int cmd)
+{
+	g->ui.bar.open = 0;
+	if (cmd == CMD_STOP) { simOrderStop(&g->sim, PLAYER); g->pending = -1; g->ui.hint = -1; return; }
+	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK ? cmd : -1;
+	g->ui.hint = g->pending;
+}
+
+/* The left click that completes a Move or Attack. */
+static void pendingAt(Game *g, int x, int y)
+{
+	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
+	if (!minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) {
+		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
+		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
+		if (g->pending == CMD_ATTACK && v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); goto done; }
+	}
+	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
+done:
+	g->pending = -1; g->ui.hint = -1;
 }
 
 static void centreView(Game *g, int mx, int my)
@@ -175,6 +216,21 @@ static void step(Game *g, Input *in)
 		if (in->key[KEY_DOWN]  || (in->mouseIn && in->my >= SCREEN_H - EDGE)) dy += SCROLL;
 		viewScroll(&g->view, &g->world, dx, dy);
 	}
+	{                                                   /* typed command letters */
+		int k, u = firstSelected(g);
+		for (k = 0; k < in->ntyped && u >= 0; k++) {
+			int cmd = in->typed[k] == 's' ? CMD_STOP : uiCommandKey(&g->ui, &g->sim, u, in->typed[k]);
+			if (cmd >= 0) command(g, cmd);
+		}
+		in->ntyped = 0;
+	}
+	if ((pressed & 1) && g->ui.bar.open) {             /* a click on the bar, or anywhere: it closes */
+		int cmd = uiBarAt(&g->ui, in->pmx, in->pmy);
+		g->ui.bar.open = 0;
+		if (cmd >= 0) { command(g, cmd); pressed &= ~1u; }
+	}
+	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
+	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; pressed &= ~2u; } }
 	if (pressed & 1) {
 		int mx, my;
 		if (minimapToMap(&g->minimap, &g->world, in->pmx, in->pmy, &mx, &my)) g->mapDrag = 1;
@@ -197,6 +253,9 @@ static void step(Game *g, Input *in)
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	simStep(&g->sim);
 	if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
+	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0)) {   /* Escape cancels first */
+		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
+	}
 	if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 }
 
@@ -245,6 +304,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 			gfxFillClip(s, g->view.screen, bar, g->fog.black);
 		}
 	}
+	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
 		gfxRect(s, g->view.screen, g->dx0 < in->mx ? g->dx0 : in->mx, g->dy0 < in->my ? g->dy0 : in->my,
 		        g->dx0 > in->mx ? g->dx0 : in->mx, g->dy0 > in->my ? g->dy0 : in->my, g->dragColour);
@@ -269,13 +329,14 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256], exe[1024];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
-	int ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1;
+	int ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0;
 	uint32_t next;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
 		else if (!strcmp(argv[a], "--move") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &mvx, &mvy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
+		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--select") && a + 1 < argc) pick = atoi(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
@@ -299,6 +360,7 @@ int main(int argc, char **argv)
 	g.selColour = nearestColour(g.world.palette, 0, 252, 0);
 	g.dragColour = nearestColour(g.world.palette, 252, 252, 252);
 	g.view.screen = (Rect){ 0, 0, UI_VIEW_W, UI_VIEW_H };
+	g.pending = -1;
 	if (fogInit(&g.fog, &g.world, PLAYER, fog) ||
 	    uiInit(&g.ui, dir, &g.world, &g.sim, PLAYER) ||
 	    minimapInit(&g.minimap, &g.world, UI_MINIMAP) ||
@@ -338,6 +400,11 @@ int main(int argc, char **argv)
 			if (g.sim.tick % FOG_EVERY == 0) { fogUpdate(&g.fog, &g.sim); applySight(&g); }
 		}
 		fogUpdate(&g.fog, &g.sim); applySight(&g);
+		if (bar && (i = firstSelected(&g)) >= 0) {
+			Thing *th = &g.world.thing[g.sim.unit[i].thing];
+			uiBarOpen(&g.ui, &g.sim, i, g.view.screen.x0 - g.view.x + th->x, g.view.screen.y0 - g.view.y + th->y, g.view.screen);
+			g.ui.hint = CMD_MOVE;
+		}
 		draw(&g, &screen, NULL);
 		if (writeShot(shot, &screen, g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		{

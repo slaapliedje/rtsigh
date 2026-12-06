@@ -478,4 +478,23 @@ Tha'Roon, with and without a unit selected.
   width + 1. The unit name (RES.000 string 346 + type) is centred on x 579 with its top at
   y 284, the resource counter on x 578 at y 116; the pen starts (width + 1) / 2 left of the
   centre.
+- Fonts: one per race, 233 + 4 x race (Tha'Roon 233, Obblinox 237, Eaggra 241, Shama'Li 245),
+  used for the counter, the unit name and the hint line. A glyph's advance is its x offset plus
+  its width, one less when the set has the font flag (0x10 in byte 4, set only on Eaggra's 241
+  of these four); checked on all four races.
+- The hint line: the command's RES.000 string, pen at (30,460) in the race font. Command hints
+  are 75 strings per race from string 2: 2 + 75 x race + command (0 Move, 1 Attack, 2 Stop, 3
+  Build, 4 Drop, 5 Unload, 6 Group move, 7 Cast spell, 8 battle cry, 10 Work land, 11 Repair,
+  12 Take resources, 13 Return resources, 14 research, 15 bio-upgrade, 16 advance unit training,
+  17 Send away, 18 Hire, 19 Treatment, 20 Worker conversion, 21 Option screen, 22 Jump, 31-41
+  mines, walls, roads, vehicles, bridge, drones, 42-61 spells, 62-66 upgrades, 67-70 training).
+  The letter in angle brackets is the key. Checked pixel for pixel against the game.
+- Command bar: icons from set 202 (150 frames of 24x24 at offset 310,230, in pairs: even gold,
+  odd green = highlighted, which the hint line then names). Seen: Move 0, Attack 2, Group move
+  12, battle cry 16, Option screen 42. The bar is one row of icons on the unit's square row,
+  starting one square to the right of the unit when it faces east (NE, E, SE), else ending one
+  square to its left, with the order mirrored so that Move is always next to the unit. Seen: the
+  leader (Move, Attack, Group move, battle cry, Option screen) open right while facing east and
+  left while facing west; a Rogue (Move, Attack) facing north opened left, wherever it was
+  clicked. What other units offer is not seen yet.
 - 207-210, 215-224: more portrait sets (heroes, creatures, the leader's states?), not yet placed.

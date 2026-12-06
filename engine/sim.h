@@ -84,6 +84,8 @@ void simStep(Sim *s);
 void simOrderMove(Sim *s, int owner, int sx, int sy);
 /* Orders: the selected units of player `owner` attack unit `target` (an index into unit[]). */
 void simOrderAttack(Sim *s, int owner, int target);
+/* Orders: the selected units of player `owner` stop (finishing the step under way). */
+void simOrderStop(Sim *s, int owner);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */

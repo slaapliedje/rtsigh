@@ -4,7 +4,11 @@
 
 #define SET_FRAME   193                /* + race: sidebar (frame 0), bottom bar (1), slots */
 #define SET_FACES   211                /* + race: portraits, frame = rank - 1 */
-#define FONT        245
+#define FONT        233                /* + 4 * race */
+#define SET_ICONS   202                /* command icons, 24x24: even gold, odd (+1) highlighted */
+#define ICON        24
+#define HINTS       2                  /* RES.000: command hints, 75 per race */
+#define HINT_AT     30, 460
 #define UNIT_NAMES  346                /* RES.000 string of unit type 0 */
 #define LEADER_AT   531, 27
 #define FACE_AT     531, 302
@@ -42,6 +46,7 @@ int uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player)
 	if (resOpen(&ui->text, path)) memset(&ui->text, 0, sizeof ui->text);   /* names are optional */
 	ui->health = nearest(w->palette, 0, 128, 248);
 	ui->mana = nearest(w->palette, 232, 248, 0);
+	ui->hint = -1;
 	return 0;
 }
 
@@ -53,26 +58,45 @@ static const D3grFrame *frameOf(World *w, unsigned set, int f)
 	return g && f >= 0 && f < g->count && g->frame[f].pixels ? &g->frame[f] : NULL;
 }
 
-static int textWidth(World *w, const char *str)
+/* A glyph's advance: its x offset plus its width, one less in fonts flagged as such (Eaggra's);
+ * measured on the counter, unit names and hints of all four races. */
+static int advance(const D3gr *g, uint8_t c)
 {
-	int x = 0; const D3grFrame *f;
-	for (; *str; str++)
-		if ((f = frameOf(w, FONT, (uint8_t)*str)) || (f = frameOf(w, FONT, ' '))) x += f->w + 1;
-		else x += 4;
+	const D3grFrame *f = g && c < g->count ? &g->frame[c] : NULL;
+	if (!f || !f->w) return 4;
+	return f->x + f->w - (g->font ? 1 : 0);
+}
+
+static int textWidth(const D3gr *g, const char *str)
+{
+	int x = 0;
+	for (; *str; str++) x += advance(g, (uint8_t)*str);
 	return x;
 }
 
-void uiTextCentred(World *w, Surface *out, int x, int y, const char *str)
+static void text(const D3gr *g, Surface *out, int x, int y, const char *str)   /* x: the pen */
 {
 	Rect all = { 0, 0, out->w, out->h };
-	const D3gr *g = worldSet(w, 0, FONT);
-	x -= (textWidth(w, str) + 1) / 2;
 	for (; g && *str; str++) {
 		uint8_t c = (uint8_t)*str;
 		const D3grFrame *f = c < g->count ? &g->frame[c] : NULL;
 		if (f && f->pixels && c != ' ') gfxBlit(out, all, f, x + f->x, y + f->y, 0);
-		x += f && f->w ? f->w + 1 : 4;
+		x += advance(g, c);
 	}
+}
+
+void uiTextCentred(Ui *ui, World *w, Surface *out, int x, int y, const char *str)
+{
+	const D3gr *g = worldSet(w, 0, FONT + 4 * ui->race);
+	text(g, out, x - (textWidth(g, str) + 1) / 2, y, str);
+}
+
+static int string(const Ui *ui, unsigned i, char *buf, int len)   /* RES.000 string i; 0 if none */
+{
+	uint32_t n; const uint8_t *p;
+	if (!ui->text.data || i >= ui->text.count || !(p = resEntry(&ui->text, i, &n)) || !n) return 0;
+	snprintf(buf, (size_t)len, "%.*s", (int)(n < (uint32_t)len - 1 ? n : (uint32_t)len - 1), (const char *)p);
+	return 1;
 }
 
 static void draw(World *w, Surface *out, unsigned set, int f, int x, int y)   /* x < 0: at the frame's own place */
@@ -93,20 +117,14 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *ou
 	draw(w, out, SET_FLAG + ui->race, 0, FLAG_AT);
 	gfxFill(out, LEADER_BAR, ui->health);           /* full until the leader is tracked */
 	snprintf(buf, sizeof buf, "%ld", resources);
-	uiTextCentred(w, out, COUNT_X, COUNT_Y, buf);
+	uiTextCentred(ui, w, out, COUNT_X, COUNT_Y, buf);
 	if (sel >= 0 && sel < s->nUnit) {
 		const Unit *u = &s->unit[sel];
 		int full = s->stats[u->type].hp ? s->stats[u->type].hp : 1;
 		Rect bar = BAR;
 		if (u->type >= 12 && u->type < 52)
 			draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);
-		if (ui->text.data && (uint32_t)(UNIT_NAMES + u->type) < ui->text.count) {
-			uint32_t n; const uint8_t *p = resEntry(&ui->text, UNIT_NAMES + u->type, &n);
-			if (p && n) {
-				snprintf(buf, sizeof buf, "%.*s", (int)(n < sizeof buf - 1 ? n : sizeof buf - 1), (const char *)p);
-				uiTextCentred(w, out, NAME_X, NAME_Y, buf);
-			}
-		}
+		if (string(ui, UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
 		bar.x1 = bar.x0 + (bar.x1 - bar.x0) * (u->hp > 0 ? u->hp : 0) / full;
 		gfxFill(out, bar, ui->health);
 		if (s->stats[u->type].mana) gfxFill(out, MANA_BAR, ui->mana);   /* full until mana is spent */
@@ -117,4 +135,82 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *ou
 		draw(w, out, SET_FRAME + ui->race, 14, -1, 0);
 		draw(w, out, SET_FRAME + ui->race, 15, -1, 0);
 	}
+}
+
+/* Icon of each command (set 202, gold frame). Seen in the game: Move 0, Attack 2, Group move 12,
+ * battle cry 16, Option screen 42; the others are read off the icon sheet and not yet seen. */
+static int icon(int cmd)
+{
+	switch (cmd) {
+	case CMD_MOVE: return 0;
+	case CMD_ATTACK: return 2;
+	case CMD_STOP: return 4;
+	case CMD_BUILD: return 50;
+	case CMD_GROUP: return 12;
+	case CMD_SPELL: return 14;
+	case CMD_BATTLECRY: return 16;
+	case CMD_OPTIONS: return 42;
+	default: return -1;
+	}
+}
+
+/* Which commands a unit's bar offers. Seen in the game: the leader has Move, Attack, Group move,
+ * battle cry and the Option screen; a Rogue has Move and Attack. The rest is not seen yet:
+ * mages get Cast spell, and nobody gets the other commands until they work. */
+static int commands(const Sim *s, const Unit *u, int *cmd)
+{
+	int n = 0, group = s->stats[u->type].group;
+	if (group == 11 || group == 0) return 0;                 /* creatures */
+	cmd[n++] = CMD_MOVE; cmd[n++] = CMD_ATTACK;
+	if (group == 1) { cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY; cmd[n++] = CMD_OPTIONS; }
+	if (group == 9 || group == 10) cmd[n++] = CMD_SPELL;
+	return n;
+}
+
+void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
+{
+	UiBar *b = &ui->bar;
+	const Unit *un = &s->unit[u];
+	int right = un->facing >= 1 && un->facing <= 3;          /* opens on the side it faces (seen) */
+	b->n = commands(s, un, b->cmd);
+	b->open = b->n > 0; b->unit = u;
+	if (!b->open) return;
+	if (right && sqx + WORLD_SQ + b->n * ICON > view.x1) right = 0;
+	if (!right && sqx - b->n * ICON < view.x0) right = 1;
+	b->x = right ? sqx + WORLD_SQ : sqx - b->n * ICON;
+	b->y = sqy;
+	if (!right) {                                            /* Move stays next to the unit */
+		int i, t;
+		for (i = 0; i < b->n / 2; i++) { t = b->cmd[i]; b->cmd[i] = b->cmd[b->n - 1 - i]; b->cmd[b->n - 1 - i] = t; }
+	}
+}
+
+int uiBarAt(const Ui *ui, int x, int y)
+{
+	const UiBar *b = &ui->bar;
+	if (!b->open || y < b->y || y >= b->y + ICON || x < b->x || x >= b->x + b->n * ICON) return -1;
+	return b->cmd[(x - b->x) / ICON];
+}
+
+void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
+{
+	char buf[64]; int i, hover = uiBarAt(ui, mx, my);
+	if (ui->bar.open)
+		for (i = 0; i < ui->bar.n; i++) {
+			int f = icon(ui->bar.cmd[i]);
+			if (f >= 0) draw(w, out, SET_ICONS, f + (ui->bar.cmd[i] == hover), ui->bar.x + i * ICON, ui->bar.y);
+		}
+	i = hover >= 0 ? hover : ui->hint;
+	if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))
+		text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, buf);
+}
+
+int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
+{
+	int cmd[UI_BARMAX], n = commands(s, &s->unit[u], cmd), i;
+	char buf[64], *p;
+	for (i = 0; i < n; i++)                                  /* the letter in angle brackets */
+		if (string(ui, HINTS + 75 * ui->race + cmd[i], buf, sizeof buf) && (p = strchr(buf, '<')) &&
+		    (p[1] | 32) == key) return cmd[i];
+	return -1;
 }

@@ -16,6 +16,7 @@ typedef struct {
 	unsigned pressed, released;        /* went down / up since the engine last cleared them */
 	int pmx, pmy, rmx, rmy;            /* where the last press and release happened */
 	uint8_t key[KEY_COUNT];            /* held down */
+	char typed[16]; int ntyped;        /* letters a-z pressed since the engine last cleared them */
 } Input;
 
 int      platInit(int w, int h, int scale, const char *title);   /* window = w, h times scale; 0 on success */

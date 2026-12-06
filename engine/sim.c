@@ -360,6 +360,17 @@ void simOrderAttack(Sim *s, int owner, int target)
 	}
 }
 
+void simOrderStop(Sim *s, int owner)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
+		u->target = 0; u->npath = 0; u->wait = 0;
+		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
+	}
+}
+
 static int squaresApart(const Unit *a, const Unit *b)   /* Chebyshev distance between held squares */
 {
 	int dx = abs(a->sx - b->sx), dy = abs(a->sy - b->sy);

@@ -131,7 +131,9 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       races: leader portrait and flag, resource counter, the selected unit's name, portrait,
       health and mana bars and bio-upgrade figure. To do: the minimap's look (the original draws
       units as small icons), the leader's name, inventory and upgrade states, the two sidebar
-      buttons, the hint line, the command bar, cursors.
+      buttons, cursors, what the command bar offers each unit type (seen: leader and Rogue).
+      Done too: the race fonts, the hint line (pixel-exact) and the command bar: right click on
+      an own selected unit or the command's letter; Move, Attack and Stop work.
 - [ ] Selection (click, drag box, groups), orders (right-click context, hotkeys).
 - [ ] Load/save (engine format), options.
 
