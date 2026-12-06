@@ -5,6 +5,11 @@
 #define DATA_VA   0x4b0000
 #define UNITS_VA  0x4b3c38
 #define BUILDINGS_VA 0x4b5e50
+#define OBJECTIVES_VA 0x4b66f4
+#define MISSION_ID_VA 0x4b2774           /* per race 11 ints: the game's mission number (slot + 1) */
+#define START_RES_VA  0x4b2824           /* per race 10 ints: player 1's resources */
+#define START_INF_VA  0x4b28c4           /* per race 10 ints: player 1's influence */
+#define START_LIST_VA 0x4b2964           /* {mission, player, resources, influence}, 0 ends */
 
 int ww1ExeUnits(const char *path, uint8_t out[WW1_UNIT_TYPES * WW1_UNIT_SIZE])
 {
@@ -27,5 +32,41 @@ int ww1ExeBuildings(const char *path, uint8_t out[WW1_BUILDING_TYPES * WW1_BUILD
 	fclose(f);
 	for (b = 0; b < 24; b++)                   /* the race buildings use sprites 112-135 in order */
 		if (out[b * WW1_BUILDING_SIZE + 6] != 112 + b) return -2;
+	return 0;
+}
+
+int ww1ExeObjectives(const char *path, uint8_t out[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE])
+{
+	static const uint8_t th2[6] = { 1, 1, 5, 0, 1, 0 };   /* Tha'Roon 2: 5 Manors, Citadel, Grande Parlour, Laboratory */
+	FILE *f; int i;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, DATA_FILE + OBJECTIVES_VA - DATA_VA, SEEK_SET) ||
+	    fread(out, 1, WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE, f) != WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE) { fclose(f); return -1; }
+	fclose(f);
+	for (i = 0; i < 6; i++) if (out[WW1_OBJECTIVE_SIZE + 4 + i] != th2[i]) return -2;
+	return 0;
+}
+
+static long le32(const uint8_t *p) { return (long)(int32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24); }
+
+int ww1ExeCampaignStart(const char *path, int race, int map, long resources[9], long influence[9])
+{
+	uint8_t buf[START_LIST_VA - MISSION_ID_VA + 16 * 160];
+	FILE *f; int i; long id;
+	for (i = 0; i < 9; i++) resources[i] = influence[i] = 0;
+	if (race < 0 || race > 3 || map < 0 || map > 9) return -2;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, DATA_FILE + MISSION_ID_VA - DATA_VA, SEEK_SET) || fread(buf, 1, sizeof buf, f) != sizeof buf) { fclose(f); return -1; }
+	fclose(f);
+	id = le32(buf + race * 44 + map * 4);
+	if (le32(buf) != 1 || id < 1 || id > 80) return -2;          /* Tha'Roon 1 is the game's mission 1 */
+	resources[1] = le32(buf + START_RES_VA - MISSION_ID_VA + race * 40 + map * 4);
+	influence[1] = le32(buf + START_INF_VA - MISSION_ID_VA + race * 40 + map * 4);
+	for (i = 0; i < 160; i++) {
+		const uint8_t *r = buf + START_LIST_VA - MISSION_ID_VA + 16 * i;
+		long p = le32(r + 4);
+		if (!le32(r)) break;
+		if (le32(r) == id && p >= 2 && p <= 8) { resources[p] = le32(r + 8); influence[p] = le32(r + 12); }
+	}
 	return 0;
 }

@@ -277,12 +277,46 @@ players have (Tha'Roon mission 3, "defeat all Shama' Li warriors": slot 2's enem
 scenario "defeat all Eaggra, Obblinox, and Shama' Li forces": slot 54 has exactly those three).
 Players numbered 90-97 on some maps own units of player 1's race; meaning open.
 
-Where a campaign mission's setup lives (opponents' AI, starting resources, victory rule) is still
-open: no WSC file exists for them. The objectives are not data either, as far as the files go:
-the map files hold the place a mission names (block 8) but nothing that counts homes, crates or
-resources, and WW.EXE's data section has no table matching the objectives' numbers (5 homes and
-1 each of three buildings, 7 homes, 10,000R searched as bytes, words and longs). So the checks are
-in the game's code; the engine gets its own table, written from the objective texts. The
+### Campaign objectives and setup (WW.EXE, found by reading the game's code)
+No WSC file exists for campaign maps; their setup and objectives are tables in WW.EXE's data
+section (GOG build; addresses are the data section's, file offset = address - 0x4b0000 +
+0x91000). Every map of a race has an index k: 0-6 the missions, 7-9 the built-in scenarios in
+slot order (the same order as the briefings).
+
+- 0x4b2774, 4 x 11 int32: the game's mission number, = LEVELS.DAT slot + 1 (Tha'Roon 1-7, 55,
+  61, 66, -1). Hard-coded rules test it (below).
+- 0x4b2824, 4 x 10 int32: player 1's starting resources (Tha'Roon 1: 0, as seen; Tha'Roon 2:
+  5000). 0x4b28c4, 4 x 10: player 1's influence, set only at the first mission of a campaign
+  (it carries on after that) and in other game modes.
+- 0x4b2964: records {mission number, player 2-5, resources, influence}, int32 each, ending at
+  mission number 0: the computer players' starting amounts (mostly 0).
+- 0x4b66f4, 4 x 10 records of 42 bytes: the objective. All fields that are set must hold at
+  once; the game tests them every 160 steps:
+
+| off | size | meaning |
+|---|---|---|
+| 0 | u32 | resources in the courthouse at least this (Eaggra 3: 10000; on hand, not gathered) |
+| 4 | 6 x u8 | finished buildings by role (Courthouse, Inn, Home, War college, Tech, Arcanery) |
+| 10 | 3 x u8 | races (0-3) with no unit left among players 1-8 other than the human; 255 none. Units inside vehicles count; heroes count as their race |
+| 13 | 10 x u8 | own units of each rank 1-10 of the leader's race (Obblinox 1: 2 Veterans, rank 7) |
+| 23 | 3 x (u8 class, u8 type) | objects that must be gone, whoever owns them (2, 22: the Obblinox leader); 255 none |
+| 29 | u8 | 1: the leader within 2 squares of the designated location (block 8) |
+| 30 | u8 | gather: kind of object (2 unit, 3 vehicle, 5 or 6 item), 255 none |
+| 31 | u8 | its type (unit 7 the Rubble Fiend, 64 Adonna, 65 the Druid; vehicle 4 the truck; items 7 tablets, 8 document or scroll, 10 bomb, 11 crates or supplies) |
+| 32, 34 | u8, u8 | near an object of this class and type (1, 25: the weapons depot), 255 none |
+| 36 | u8 | how many (Eaggra 2: 10 crates) |
+| 37 | u8 | 1: near the designated location instead |
+| 38 | u8 | within this many squares |
+| 39 | u8 | lost when more own units than this are lost (Obblinox 4: 3), 255 none |
+| 40 | u8 | race whose units must not leave over the map's edge (lost if one does), 255 none |
+| 41 | u8 | not 255: every enslaved unit (owner 9 or 10) freed |
+
+Hard-coded on top, by mission number: 1 (Tha'Roon 1) an Eaggra over the edge costs 200
+influence instead of the mission; 28 (Shama'Li 7) exactly nine Gurus (type 51) on squares
+x 62-70, y 29-37; 7 (Tha'Roon 7) two further checks not yet read. When a unit dies: the Rubble
+Fiend (type 7) in mission 4, the Druid (65) in 25, Adonna (64) in 24, 52 and 75, the Prime
+Minister (54) in 66, the truck in 19 lose the mission; the Prime Minister's death in 7 wins it.
+The end screen's font is RES.001 231 + 4 x race. The
 briefing (1179 + ...) uses 0x01 for a line break and %s for the clan name; its hints include
 "Protect your Clan Leader. If your Clan Leader dies, the game is over."
 
@@ -482,7 +516,7 @@ Watched with a Shaman (type 50) shooting a Slinck Weed six squares away, on open
   the clan counts the units the player has had. The engine counts the starting units and those
   hired, leaving creatures out; units destroyed counts the player's lost units the same way.
 - 1053-1057 "Return To Main Menu?", "Quit Game?", "Restart Scenario?", "Yes", "No" follow, for
-  what comes after (not seen yet). Whether other races use font 231 too is not checked.
+  what comes after (not seen yet). The font is 231 + 4 x race (read in WW.EXE: the race fonts, as in the hint line).
 
 ## In-mission interface (War Wind 1)
 

@@ -6,7 +6,7 @@
 #define SET_FRAME   193                /* + race: sidebar (frame 0), bottom bar (1), slots */
 #define SET_FACES   211                /* + race: portraits, frame = rank - 1 */
 #define FONT        233                /* + 4 * race */
-#define END_FONT    231                /* end screen (seen on the Tha'Roon victory; assumed for all races): */
+#define END_FONT    231                /* end screen: + 4 x race (WW.EXE; 231 seen on the Tha'Roon victory): */
 #define END_X_TITLE 320                /* the title centred here; the counts start at */
 #define END_X       144                /* END_X, one every END_DY below the title's line */
 #define END_Y       154
@@ -363,7 +363,7 @@ int uiEndOpen(Ui *ui, int won, uint8_t pal[768])
 void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6])
 {
 	Rect all = { 0, 0, out->w, out->h };
-	const D3gr *g = worldSet(w, 0, END_FONT);
+	const D3gr *g = worldSet(w, 0, END_FONT + 4 * ui->race);
 	char fmt[64], line[96]; int k;
 	memset(out->px, 0, (size_t)out->pitch * (size_t)out->h);
 	if (ui->endOk && ui->end.count && ui->end.frame[0].pixels) gfxBlit(out, all, &ui->end.frame[0], 0, 0, 0);

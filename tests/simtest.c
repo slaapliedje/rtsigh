@@ -6,6 +6,7 @@
 #include "../engine/ai.h"
 #include "../engine/scenario.h"
 #include "../engine/victory.h"
+#include "../engine/ww1exe.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -377,22 +378,30 @@ static void killRace(Sim *s, int r, int human)
 static int campaignTest(const char *dir)
 {
 	static World w; static Sim s; Victory v; char err[256], exe[1024];
+	static uint8_t obj[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (ww1ExeObjectives(exe, obj)) { printf("campaign: no objective table in WW.EXE, skipped\n"); return 0; }
+	{
+		long res[9], inf[9];
+		if (ww1ExeCampaignStart(exe, 0, 1, res, inf) || res[1] != 5000 || ww1ExeCampaignStart(exe, 0, 0, res, inf) || res[1] != 0) {
+			printf("campaign: wrong starting resources (Tha'Roon 1 and 2 start with 0 and 5000)\n"); return 1;
+		}
+	}
 	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:0", err, sizeof err) || simInit(&s, &w, exe)) { printf("campaign: no LEVELS.DAT, skipped\n"); return 0; }
-	victoryCampaign(&v, &s, 0, w.markX, w.markY);
+	victoryCampaign(&v, &s, 0, w.markX, w.markY, obj);
 	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("campaign: Tha'Roon 1 ended at once\n"); return 1; }
 	killRace(&s, 2, 1);
 	if (victoryStep(&v, &s, 1) != GAME_WON) { printf("campaign: Tha'Roon 1 not won with the Eaggra gone\n"); return 1; }
-	victoryCampaign(&v, &s, 0, w.markX, w.markY); kill(&s, 1, 1);
+	victoryCampaign(&v, &s, 0, w.markX, w.markY, obj); kill(&s, 1, 1);
 	if (victoryStep(&v, &s, 1) != GAME_LOST) { printf("campaign: not lost with the leader dead\n"); return 1; }
 	simFree(&s); worldFree(&w);
 	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:16", err, sizeof err) || simInit(&s, &w, exe)) exit(2);
-	victoryCampaign(&v, &s, 16, w.markX, w.markY);
-	s.gathered[1] = 9999;
+	victoryCampaign(&v, &s, 16, w.markX, w.markY, obj + (2 * 10 + 2) * WW1_OBJECTIVE_SIZE);
+	s.resources[1] = 9999;
 	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("campaign: Eaggra 3 won short of 10,000R\n"); return 1; }
-	s.gathered[1] = 10000;
+	s.resources[1] = 10000;
 	if (victoryStep(&v, &s, 1) != GAME_WON) { printf("campaign: Eaggra 3 not won at 10,000R\n"); return 1; }
-	printf("campaign: won Tha'Roon 1 with the Eaggra gone and Eaggra 3 at 10,000R brought in; lost with the leader dead\n");
+	printf("campaign: won Tha'Roon 1 with the Eaggra gone and Eaggra 3 with 10,000R in the courthouse (the game's own objective records); lost with the leader dead\n");
 	simFree(&s); worldFree(&w);
 	return 0;
 }

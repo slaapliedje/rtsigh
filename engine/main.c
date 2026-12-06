@@ -29,6 +29,7 @@
 #include "scenario.h"
 #include "ai.h"
 #include "victory.h"
+#include "ww1exe.h"
 #include "../platform/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -526,7 +527,15 @@ static int startMap(Game *g, char *err, int errlen)
 		}
 		if (g->noAi) memset(g->ai.on, 0, sizeof g->ai.on);
 		if (g->slot >= 0) {
-			victoryCampaign(&g->victory, &g->sim, g->slot, g->world.markX, g->world.markY);
+			static uint8_t objectives[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
+			long res[9], inf[9];
+			int race = g->slot / 7, ok = !ww1ExeObjectives(exe, objectives);
+			if (!ww1ExeCampaignStart(exe, race, g->slot % 7, res, inf)) {   /* the mission's starting resources */
+				for (i = 1; i <= 8; i++) g->sim.resources[i] = res[i];
+				if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
+			}
+			victoryCampaign(&g->victory, &g->sim, g->slot, g->world.markX, g->world.markY,
+			                ok ? objectives + (race * 10 + g->slot % 7) * WW1_OBJECTIVE_SIZE : NULL);
 			if (!g->victory.goals.playable) printf("mission %d: its goal can't be checked yet; it can only be lost\n", g->slot % 7 + 1);
 			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->slot / 7) + 2 * (g->slot % 7));
 			g->ui.msgTicks = OBJECTIVE_TICKS;

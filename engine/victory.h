@@ -13,16 +13,26 @@
 enum { VICTORY_LEADERS, VICTORY_ALLUNITS, VICTORY_HUNT, VICTORY_EXIT1, VICTORY_EXITANY };
 enum { GAME_ON, GAME_WON, GAME_LOST };
 
-/* A campaign mission's goals, our own reading of its objective text (RES.000; the game keeps
- * the checks in its code, docs/formats.md). All set goals must be met. */
+/* A campaign mission's goals: the game's own objective record (WW.EXE, ww1ExeObjectives;
+ * docs/formats.md "Campaign objectives"). All goals that are set must hold at once. */
 typedef struct {
-	int playable;                      /* 0: a goal the engine can't check yet (carrying, capturing, ...) */
-	uint8_t destroyRaces;              /* bit per race: every enemy unit of the race destroyed */
-	uint8_t leaderRaces;               /* bit per race: every enemy leader of the race destroyed */
+	int found;                         /* 0: no record (no WW.EXE table): the mission can only be lost */
+	int playable;                      /* 0: a goal the engine can't check yet (items, vehicles) */
+	int id;                            /* the game's mission number: LEVELS.DAT slot + 1 */
+	long resources;                    /* at least this much in the courthouse */
 	uint8_t build[6];                  /* finished buildings by role: Courthouse ... Arcanery */
-	uint8_t trainRank, trainCount;     /* this many units of the rank in play */
-	long collect;                      /* resources brought in */
-	int reach;                         /* any own unit at the map's designated location (block 8) */
+	int race[3];                       /* every enemy unit of the race destroyed, -1 none */
+	uint8_t rank[10];                  /* this many own units of each rank 1-10 */
+	int killClass[3], killType[3];     /* these objects gone, whoever owns them; class -1 none */
+	int reach;                         /* the leader within 2 squares of the designated location */
+	int gatherKind, gatherType;        /* gatherCount objects of the kind (2 unit, 3 vehicle, 5/6 item) ... */
+	int refClass, refType, useMark;    /* ... near an object of this class and type, or the location ... */
+	int gatherCount, radius;           /* ... within `radius` squares; kind -1 none */
+	int lossLimit;                     /* lost if more units than this are lost, -1 none */
+	int edgeRace;                      /* units of this race must not escape over the map's edge, -1 none */
+	int slaves;                        /* every enslaved unit (owner 9 or 10) freed */
+	int keyType, keyWins;              /* a unit type whose death ends the mission (lost, or won if keyWins), -1 none */
+	int keyPresent;                    /* how many of it there were at the start */
 } Goals;
 
 typedef struct {
@@ -39,10 +49,10 @@ typedef struct {
 
 /* alliances: the scenario's [Alliances] masks (NULL or 0: on its own side only). */
 void victoryInit(Victory *v, const Sim *s, int rule, const int *alliances);
-/* A campaign mission: slot 0-27 of LEVELS.DAT (race x 7 + mission). The human loses when its
- * leader dies (the briefings' hint) or it has no units. 0 if the slot's goals are known, also
- * when not all of them can be checked yet (goals.playable = 0). markX, markY: block 8. */
-int  victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY);
+/* A campaign mission: slot 0-27 of LEVELS.DAT (race x 7 + mission); record: its 42-byte
+ * objective record, or NULL. The human loses when its leader dies or it has no units. markX,
+ * markY: the designated location (block 8). */
+void victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY, const uint8_t *record);
 /* Once a second or so; returns the state. */
 void victoryWin(Victory *v, const Sim *s);   /* ends the game won (the original's campaign cheat) */
 int  victoryStep(Victory *v, const Sim *s, int human);

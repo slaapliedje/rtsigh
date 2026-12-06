@@ -1,6 +1,6 @@
 /* War Wind 1's data tables inside WW.EXE (docs/formats.md): plain data, found by searching the
- * data section for known prices and sprite numbers; no code is read. Only the GOG build's
- * layout is known. */
+ * data section for known prices and sprite numbers, and (the objectives) from reading the
+ * game's code. Only the GOG build's layout is known. */
 #ifndef WW1EXE_H
 #define WW1EXE_H
 #include <stdint.h>
@@ -17,4 +17,13 @@ int ww1ExeUnits(const char *path, uint8_t out[WW1_UNIT_TYPES * WW1_UNIT_SIZE]);
 /* The building table: +3 height, +4 width in squares, +6 sprite (RES.001), +10 u16 price, +12
  * build time (about 17 s each for one builder), +21 u16 hit points (probably). Same returns. */
 int ww1ExeBuildings(const char *path, uint8_t out[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE]);
+
+#define WW1_OBJECTIVES     40              /* 10 per race: missions 1-7, then the 3 built-in scenarios */
+#define WW1_OBJECTIVE_SIZE 42
+/* The campaign objectives (docs/formats.md "Campaign objectives"); same returns. */
+int ww1ExeObjectives(const char *path, uint8_t out[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE]);
+/* A campaign map's starting resources and influence: race 0-3, map 0-9 (missions 1-7, then the
+ * built-in scenarios). Player 1 from the per-race table, the computer players from the game's
+ * list by mission; others 0. Same returns. */
+int ww1ExeCampaignStart(const char *path, int race, int map, long resources[9], long influence[9]);
 #endif

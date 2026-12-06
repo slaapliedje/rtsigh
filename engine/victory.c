@@ -25,82 +25,135 @@ void victoryInit(Victory *v, const Sim *s, int rule, const int *alliances)
 	}
 }
 
-/* The 28 missions, race by race (Tha'Roon, Obblinox, Eaggra, Shama'Li), from their objectives. */
-enum { TH = 1, OB = 2, EA = 4, SH = 8 };
-#define B(ch, inn, home, war, tech, arc) .build = { ch, inn, home, war, tech, arc }
-#define OK .playable = 1
-static const Goals missions[28] = {
-	/* Tha'Roon */
-	{ OK, .destroyRaces = EA },                         /* slay all Eaggra (escapes cost prestige: not modelled) */
-	{ OK, B(1, 1, 5, 0, 1, 0) },                        /* 5 Manors, Citadel, Grande Parlour, Laboratory */
-	{ OK, .destroyRaces = SH },                         /* defeat all Shama'Li warriors */
-	{ .leaderRaces = OB },                              /* the Obblinox leader, and capture the Rubble Fiend */
-	{ OK, .destroyRaces = OB },                         /* defeat all Obblinox */
-	{ .reach = 1 },                                     /* plant the bomb, escape to the location */
-	{ OK, .destroyRaces = EA | SH },                    /* destroy all Eaggra and Shama'Li */
-	/* Obblinox */
-	{ OK, B(1, 1, 7, 1, 0, 0), .trainRank = 7, .trainCount = 2 },   /* 7 Dormitories, Stronghold, Mead Hall, Military Base; 2 Veterans */
-	{ OK, .destroyRaces = EA },                         /* stop the Eaggra escaping south: destroy them all */
-	{ OK, .destroyRaces = OB },                         /* all rebel Obblinox */
-	{ .destroyRaces = SH },                             /* Shama'Li and creatures; fetch the document, lose at most 3 */
-	{ .reach = 1 },                                     /* deliver supplies, assassinate the High Elder, escape */
-	{ OK, .destroyRaces = EA },                         /* defeat all Eaggra */
-	{ OK, .destroyRaces = TH },                         /* destroy all Tha'Roon */
-	/* Eaggra */
-	{ OK, .destroyRaces = OB | TH, B(1, 0, 5, 0, 1, 0) },   /* defeat Obblinox and Tha'Roon; 5 Greenhouses, Plant, Plantation */
-	{ .reach = 1 },                                     /* capture 10 weapon crates and bring them back */
-	{ OK, .collect = 10000 },                           /* collect 10,000R */
-	{ .destroyRaces = OB },                             /* defeat the Obblinox and free the enslaved Eaggra */
-	{ .reach = 1 },                                     /* the monument truck to the location */
-	{ OK, .leaderRaces = OB },                          /* the three Obblinox leaders */
-	{ OK, .destroyRaces = TH },                         /* destroy all Tha'Roon */
-	/* Shama'Li */
-	{ OK, .destroyRaces = TH },                         /* intercept and destroy the Tha'Roon */
-	{ OK, .destroyRaces = OB },                         /* destroy all Obblinox */
-	{ .reach = 1 },                                     /* escort Adonna to the location */
-	{ .reach = 1 },                                     /* escort the Druid to the Sanctuary */
-	{ OK, .reach = 1 },                                 /* find and enter the Dawning Place */
-	{ 0 },                                              /* find the Tablets of Unification */
-	{ .reach = 1 },                                     /* nine Gurus round the Place of the Dawn of Life */
-};
-
-static int raceOfType(int type) { return type >= 12 && type < 52 ? (type - 12) / 10 : -1; }
-
-int victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY)
+/* The race of a unit type, heroes included (as the game counts them), -1 for creatures. */
+static int raceOfType(int t)
 {
-	victoryInit(v, s, VICTORY_LEADERS, NULL);
-	if (slot < 0 || slot >= 28) return -1;
-	v->campaign = 1; v->goals = missions[slot];
-	v->markX = markX; v->markY = markY;
-	return 0;
+	static const int8_t hero[19] = { 0, 0, 0, 2, 2, 2, 3, 3, 3, 1, 1, 1, 1, 2, 0, 0, 1, 2, 3 };   /* 52-70 */
+	if (t >= 12 && t < 52) return (t - 12) / 10;
+	if (t >= 52 && t < 71) return hero[t - 52];
+	return -1;
 }
 
+static int byteOr(const uint8_t *r, int o) { return r[o] == 255 ? -1 : r[o]; }
+
+void victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY, const uint8_t *r)
+{
+	Goals *g = &v->goals; int i;
+	victoryInit(v, s, VICTORY_LEADERS, NULL);
+	v->campaign = 1; v->markX = markX; v->markY = markY;
+	memset(g, 0, sizeof *g);
+	g->id = slot + 1;
+	if (!r) return;
+	g->found = g->playable = 1;
+	g->resources = (long)(r[0] | r[1] << 8 | r[2] << 16 | (uint32_t)r[3] << 24);
+	memcpy(g->build, r + 4, 6);
+	for (i = 0; i < 3; i++) g->race[i] = byteOr(r, 10 + i);
+	memcpy(g->rank, r + 13, 10);
+	for (i = 0; i < 3; i++) { g->killClass[i] = byteOr(r, 23 + 2 * i); g->killType[i] = r[24 + 2 * i]; }
+	g->reach = r[29];
+	g->gatherKind = byteOr(r, 30); g->gatherType = r[31];
+	g->refClass = byteOr(r, 32); g->refType = r[34];
+	g->gatherCount = r[36]; g->useMark = r[37]; g->radius = r[38];
+	g->lossLimit = byteOr(r, 39); g->edgeRace = byteOr(r, 40); g->slaves = r[41] != 255;
+	/* the game's mission numbers whose key unit may not die (WW.EXE, on a unit's death) */
+	g->keyType = -1;
+	switch (g->id) {
+	case 4:  g->keyType = 7; break;                     /* Tha'Roon 4: the Rubble Fiend */
+	case 25: g->keyType = 65; break;                    /* Shama'Li 4: the Druid */
+	case 24: case 52: case 75: g->keyType = 64; break;  /* Adonna */
+	case 66: g->keyType = 54; break;                    /* escorting the Prime Minister */
+	case 7:  g->keyType = 54; g->keyWins = 1; break;    /* Tha'Roon 7: his death wins */
+	}
+	for (i = 0; i < s->nUnit; i++)
+		if (s->unit[i].state == UNIT_ALIVE && s->unit[i].type == g->keyType) g->keyPresent++;
+	for (i = 0; i < 3; i++) if (g->killClass[i] >= 0 && g->killClass[i] != 2) g->playable = 0;
+	if (g->gatherKind >= 0 && g->gatherKind != 2) g->playable = 0;   /* vehicles and items: not yet */
+	if (g->gatherKind >= 0 && !g->useMark && g->refClass != 1) g->playable = 0;
+}
+
+static int near(int x, int y, int cx, int cy, int r) { return abs(x - cx) <= r && abs(y - cy) <= r; }
+
+/* Whether the human has met every goal (the game checks every 160 steps; we check every second). */
 static int goalsMet(const Victory *v, const Sim *s, int human)
 {
 	const Goals *g = &v->goals;
-	int i, role, n[6] = { 0 }, rank = 0, reached = 0;
-	if (!g->playable) return 0;
+	int i, k, n[6] = { 0 }, rank[10] = { 0 }, got = 0, leaderRace = -1, reached = 0;
+	if (g->keyPresent && g->keyWins) {
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].state == UNIT_ALIVE && s->unit[i].type == g->keyType) break;
+		if (i == s->nUnit) return 1;
+	}
+	if (!g->found || !g->playable) return 0;
+	if (s->resources[human] < g->resources) return 0;
+	for (i = 0; i < s->nUnit; i++) {                    /* the leader's race counts the ranks */
+		const Unit *u = &s->unit[i];
+		if (u->owner == human && u->state == UNIT_ALIVE && !u->recruit && simRank(u->type) == 1) {
+			leaderRace = raceOfType(u->type);
+			if (v->markX >= 0 && near(u->sx, u->sy, v->markX, v->markY, 2)) reached = 1;
+		}
+	}
+	if (g->reach && !reached) return 0;
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		int r = raceOfType(u->type);
-		if (u->state != UNIT_ALIVE || u->recruit || r < 0) continue;
+		if (u->state != UNIT_ALIVE || u->recruit) continue;
+		for (k = 0; k < 3; k++) if (g->killClass[k] == 2 && u->type == g->killType[k]) return 0;
+		if (g->slaves && (u->owner == 9 || u->owner == 10)) return 0;
 		if (u->owner == human) {
-			if (g->trainRank && simRank(u->type) == g->trainRank) rank++;
-			if (g->reach && v->markX >= 0 && abs(u->sx - v->markX) <= 1 && abs(u->sy - v->markY) <= 1) reached = 1;
+			if (r == leaderRace && simRank(u->type) >= 1 && simRank(u->type) <= 10) rank[simRank(u->type) - 1]++;
 			continue;
 		}
-		if (g->destroyRaces >> r & 1) return 0;
-		if ((g->leaderRaces >> r & 1) && simRank(u->type) == 1) return 0;
+		if (u->owner >= 1 && u->owner <= 8 && r >= 0)
+			for (k = 0; k < 3; k++) if (g->race[k] == r) return 0;
 	}
+	for (k = 0; k < 10; k++) if (rank[k] < g->rank[k]) return 0;
 	for (i = 0; i < s->world->nThing; i++) {
 		const Thing *t = &s->world->thing[i];
 		if (t->owner == human && t->kind == THING_BUILDING && t->type < 24 && simFinished(s, i)) n[t->type % 6]++;
 	}
-	for (role = 0; role < 6; role++) if (n[role] < g->build[role]) return 0;
-	if (rank < g->trainCount) return 0;
-	if (s->gathered[human] < g->collect) return 0;
-	if (g->reach && !reached) return 0;
+	for (k = 0; k < 6; k++) if (n[k] < g->build[k]) return 0;
+	if (g->gatherKind == 2) {                           /* units of a type near the location or a building */
+		int cx = v->markX, cy = v->markY, j;
+		for (j = 0; !g->useMark && j < s->world->nThing; j++) {
+			const Thing *t = &s->world->thing[j];
+			if (t->kind == THING_BUILDING && t->type == g->refType) {
+				cx = t->x / WORLD_SQ + s->bstats[t->type & 31].w / 2; cy = t->y / WORLD_SQ + s->bstats[t->type & 31].h / 2; break;
+			}
+		}
+		if (cx < 0) return 0;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->state == UNIT_ALIVE && u->type == g->gatherType && near(u->sx, u->sy, cx, cy, g->radius)) got++;
+		}
+		if (got < g->gatherCount) return 0;
+	}
+	if (g->id == 28) {                                  /* Shama'Li 7: exactly nine Gurus round the place */
+		for (i = got = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->state == UNIT_ALIVE && u->type == 51 && u->sx >= 62 && u->sx <= 70 && u->sy >= 29 && u->sy <= 37) got++;
+		}
+		if (got != 9) return 0;
+	}
 	return 1;
+}
+
+/* Lost by the record: more units lost than allowed, or a unit of the race over the map's edge
+ * (Tha'Roon 1, the game's mission 1, only costs prestige there instead: not modelled). */
+static int goalsLost(const Victory *v, const Sim *s, int human)
+{
+	const Goals *g = &v->goals; int i;
+	if (!g->found) return 0;
+	if (g->lossLimit >= 0 && s->lost[human] > g->lossLimit) return 1;
+	if (g->keyPresent && !g->keyWins) {
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].state == UNIT_ALIVE && s->unit[i].type == g->keyType) break;
+		if (i == s->nUnit) return 1;
+	}
+	if (g->edgeRace >= 0 && g->id != 1)
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->state == UNIT_ALIVE && raceOfType(u->type) == g->edgeRace &&
+			    (u->sx == 0 || u->sy == 0 || u->sx == s->world->gw - 1 || u->sy == s->world->gh - 1)) return 1;
+		}
+	return 0;
 }
 
 void victoryWin(Victory *v, const Sim *s)
@@ -119,7 +172,7 @@ int victoryStep(Victory *v, const Sim *s, int human)
 			if (u->owner != human || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
 			units++; leaders += simRank(u->type) == 1;
 		}
-		if (!units || (v->leader[human] && !leaders)) v->state = GAME_LOST;
+		if (!units || (v->leader[human] && !leaders) || goalsLost(v, s, human)) v->state = GAME_LOST;
 		else if (goalsMet(v, s, human)) v->state = GAME_WON;
 		if (v->state != GAME_ON) v->endTick = s->tick;
 		return v->state;
