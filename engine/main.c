@@ -54,6 +54,11 @@ typedef struct {
 	int newPalette;                    /* the palette changed: the platform must be told */
 	uint8_t endPalette[768];
 	long endStat[6];
+	const char *dir; char map[64];     /* what is being played */
+	int fogMode, noAi;
+	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
+	char cheat[24];                    /* the last letters typed */
+	int next;                          /* set at the end screen: 1 next mission, 2 the same again, 3 quit */
 	Ghost *ghost;
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
@@ -316,7 +321,9 @@ static void swapGhosts(Game *g, int in)
 }
 
 /* Turns this step's input into scrolling, selection and orders, then advances the game. */
-#define END_DELAY (2 * SIM_HZ)          /* the end screen comes this long after the game ends (assumed) */
+#define END_DELAY (2 * SIM_HZ)
+#define CAMPAIGN_OBJECTIVES 1180     /* RES.000: + 20 x race + 2 x mission (docs/formats.md) */
+#define OBJECTIVE_TICKS (15 * SIM_HZ)   /* the objective stays up this long at the start (ours) */          /* the end screen comes this long after the game ends (assumed) */
 
 static void endScreen(Game *g, int state)
 {
@@ -338,7 +345,9 @@ static void step(Game *g, Input *in)
 	unsigned pressed = in->pressed, released = in->released;
 	in->pressed = in->released = 0;
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
-		if (pressed || in->ntyped || in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
+		if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
+		else if (pressed || in->ntyped)                 /* in a campaign: on to the next mission, or this one again */
+			g->next = g->slot < 0 ? 3 : g->ended == GAME_LOST ? 2 : g->slot % 7 < 6 ? 1 : 3;
 		in->ntyped = 0;
 		return;
 	}
@@ -353,6 +362,12 @@ static void step(Game *g, Input *in)
 	}
 	{                                                   /* typed command letters */
 		int k, u = firstSelected(g);
+		for (k = 0; k < in->ntyped; k++) {               /* the original's win cheat, letters only (testing) */
+			size_t n = strlen(g->cheat);
+			if (n == sizeof g->cheat - 1) memmove(g->cheat, g->cheat + 1, n--);
+			g->cheat[n] = in->typed[k]; g->cheat[n + 1] = 0;
+			if (strstr(g->cheat, "iamthebishopofbattle") && g->slot >= 0) victoryWin(&g->victory, &g->sim);
+		}
 		for (k = 0; k < in->ntyped && u >= 0; k++) {
 			int cmd = uiCommandKey(&g->ui, &g->sim, u, in->typed[k]);
 			if (cmd < 0 && in->typed[k] == 's') cmd = CMD_STOP;
@@ -478,14 +493,65 @@ static int writeShot(const char *path, const Surface *s, const uint8_t *pal)
 }
 #endif
 
+/* Loads g->map and sets everything up for playing it; 0 on success. */
+static int startMap(Game *g, char *err, int errlen)
+{
+	char exe[1024]; int i;
+	const char *dir = g->dir, *map = g->map;
+	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0;
+	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&g->sim, &g->world, exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
+	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
+	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
+	g->view.screen = (Rect){ 0, 0, UI_VIEW_W, UI_VIEW_H };
+	g->pending = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0;
+	g->okColour = nearestColour(g->world.palette, 0, 152, 0);
+	g->badColour = nearestColour(g->world.palette, 248, 0, 0);
+	if (fogInit(&g->fog, &g->world, PLAYER, g->fogMode) ||
+	    uiInit(&g->ui, dir, &g->world, &g->sim, PLAYER) ||
+	    minimapInit(&g->minimap, &g->world, UI_MINIMAP) ||
+	    !(g->ghost = calloc((size_t)g->sim.capUnit, sizeof *g->ghost))) {
+		snprintf(err, (size_t)errlen, "out of memory"); return -1;
+	}
+	{
+		Scenario sc;
+		int found = scenarioFind(dir, map, &sc);
+		if (found) for (i = 1; i <= 8; i++) g->sim.resources[i] = sc.resources[i];
+		if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
+		/* computer players: those the scenario marks computer or either (campaign maps: every
+		 * other player with units, active), unless --no-ai */
+		if (aiInit(&g->ai, &g->sim, g->noAi ? -1 : PLAYER, found ? sc.type : NULL, found ? sc.production : NULL, found ? sc.stance : NULL)) {
+			snprintf(err, (size_t)errlen, "out of memory"); return -1;
+		}
+		if (g->noAi) memset(g->ai.on, 0, sizeof g->ai.on);
+		if (g->slot >= 0) {
+			victoryCampaign(&g->victory, &g->sim, g->slot, g->world.markX, g->world.markY);
+			if (!g->victory.goals.playable) printf("mission %d: its goal can't be checked yet; it can only be lost\n", g->slot % 7 + 1);
+			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->slot / 7) + 2 * (g->slot % 7));
+			g->ui.msgTicks = OBJECTIVE_TICKS;
+		} else victoryInit(&g->victory, &g->sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);
+		for (i = 1; i <= 8; i++) if (g->ai.on[i]) printf("player %d: computer (race %d, stance %d, production %d)\n", i, g->ai.race[i], g->ai.stance[i], g->ai.production[i]);
+	}
+	fogUpdate(&g->fog, &g->sim); applySight(g);
+	centreOnPlayer(g);
+	return 0;
+}
+
+static void endMap(Game *g)
+{
+	aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL;
+	simFree(&g->sim); worldFree(&g->world);
+}
+
 int main(int argc, char **argv)
 {
-	static Game g; Surface screen; Input in; char err[256], exe[1024];
+	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
-	g.resources = -1;
+	g.resources = -1; g.slot = -1;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
@@ -493,6 +559,16 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
+		else if (!strcmp(argv[a], "--campaign") && a + 1 < argc) {   /* RACE[:MISSION], race by name or 0-3 */
+			static const char *races[4] = { "tharoon", "obblinox", "eaggra", "shamali" };
+			int r, m = 1; const char *c = strchr(argv[a + 1], ':');
+			for (r = 0; r < 4 && strncmp(argv[a + 1], races[r], strlen(races[r])); r++) {}
+			if (r == 4) r = atoi(argv[a + 1]) & 3;
+			if (c) m = atoi(c + 1);
+			if (m < 1 || m > 7) m = 1;
+			g.slot = r * 7 + m - 1;
+			a += 2;
+		}
 		else if (!strcmp(argv[a], "--end") && a + 1 < argc) {   /* shot of the end screen: won|lost[:6 counts] */
 			const char *c = strchr(argv[a + 1], ':');
 			endWant = !strncmp(argv[a + 1], "won", 3) ? GAME_WON : GAME_LOST;
@@ -510,41 +586,16 @@ int main(int argc, char **argv)
 		else break;
 	}
 	if (a >= argc || argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--no-ai] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
+		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
 		return 1;
 	}
 	dir = argv[a];
 	if (a + 1 < argc) map = argv[a + 1];
-	if (worldLoadWW1(&g.world, dir, map, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); return 1; }
-	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
-	if (simInit(&g.sim, &g.world, exe)) { fprintf(stderr, "rtsigh: out of memory\n"); return 1; }
+	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
+	if (g.slot >= 0) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
+	else snprintf(g.map, sizeof g.map, "%s", map);
 	if (gfxInit(&screen, SCREEN_W, SCREEN_H)) { fprintf(stderr, "rtsigh: out of memory\n"); return 1; }
-	g.selColour = nearestColour(g.world.palette, 0, 252, 0);
-	g.dragColour = nearestColour(g.world.palette, 252, 252, 252);
-	g.view.screen = (Rect){ 0, 0, UI_VIEW_W, UI_VIEW_H };
-	g.pending = -1; g.placing = -1;
-	g.okColour = nearestColour(g.world.palette, 0, 152, 0);
-	g.badColour = nearestColour(g.world.palette, 248, 0, 0);
-	if (fogInit(&g.fog, &g.world, PLAYER, fog) ||
-	    uiInit(&g.ui, dir, &g.world, &g.sim, PLAYER) ||
-	    minimapInit(&g.minimap, &g.world, UI_MINIMAP) ||
-	    !(g.ghost = calloc((size_t)g.sim.capUnit, sizeof *g.ghost))) {
-		fprintf(stderr, "rtsigh: out of memory\n"); return 1;
-	}
-	{
-		Scenario sc;
-		int found = scenarioFind(dir, map, &sc);
-		if (found) for (i = 1; i <= 8; i++) g.sim.resources[i] = sc.resources[i];
-		if (g.resources >= 0) g.sim.resources[PLAYER] = g.resources;
-		/* computer players: those the scenario marks computer or either (campaign maps: every
-		 * other player with units, active), unless --no-ai */
-		if (aiInit(&g.ai, &g.sim, noAi ? -1 : PLAYER, found ? sc.type : NULL, found ? sc.production : NULL, found ? sc.stance : NULL)) {
-			fprintf(stderr, "rtsigh: out of memory\n"); return 1;
-		}
-		if (noAi) memset(g.ai.on, 0, sizeof g.ai.on);
-		victoryInit(&g.victory, &g.sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);
-		for (i = 1; i <= 8; i++) if (g.ai.on[i]) printf("player %d: computer (race %d, stance %d, production %d)\n", i, g.ai.race[i], g.ai.stance[i], g.ai.production[i]);
-	}
+	if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); return 1; }
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
 	else centreOnPlayer(&g);
@@ -608,8 +659,7 @@ int main(int argc, char **argv)
 				printf("  %s unit type %d owner %d hp %d speed %d frame %d%s at square %d,%d (%d,%d px) path %d\n", u->state == UNIT_ALIVE ? "alive" : u->state == UNIT_DYING ? "fallen" : "gone", u->type, u->owner, u->hp,
 				       g.sim.stats[u->type].speed, g.world.thing[u->thing].frame, g.world.thing[u->thing].mirror ? "m" : "", (u->x >> 8) / WORLD_SQ, (u->y >> 8) / WORLD_SQ, u->x >> 8, u->y >> 8, u->npath);
 		}
-		fogFree(&g.fog); minimapFree(&g.minimap); uiFree(&g.ui); free(g.ghost);
-		simFree(&g.sim); gfxFree(&screen); worldFree(&g.world);
+		endMap(&g); gfxFree(&screen);
 		return 0;
 #else
 		fprintf(stderr, "rtsigh: built without --shot\n");
@@ -626,6 +676,13 @@ int main(int argc, char **argv)
 		platPoll(&in);
 		now = platMillis();
 		while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+		if (g.next == 3) g.quit = 1;
+		else if (g.next) {                              /* the next campaign mission, or this one again */
+			if (g.next == 1) g.slot++;
+			snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
+			endMap(&g);
+			if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
+		}
 		if (g.newPalette) { platPalette(g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
 		draw(&g, &screen, &in);
 		platPresent(&screen);
@@ -633,7 +690,6 @@ int main(int argc, char **argv)
 		if ((int32_t)(next - now) > 0) platSleep(next - now > 5 ? 5 : next - now);
 	}
 	platQuit();
-	fogFree(&g.fog); minimapFree(&g.minimap); uiFree(&g.ui); free(g.ghost);
-	simFree(&g.sim); gfxFree(&screen); worldFree(&g.world);
+	endMap(&g); gfxFree(&screen);
 	return 0;
 }

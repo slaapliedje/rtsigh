@@ -40,7 +40,7 @@ typedef struct {
 	UiBar bar;
 	int hint;                          /* command whose name the hint line shows, -1 none */
 	char hire[64];                     /* the Hire hint of the open bar's recruit: "Hire NAME (nR)" */
-	char msg[96]; int msgTicks;        /* a message at the top left of the view, and steps left */
+	char msg[256]; int msgTicks;        /* a message at the top left of the view, and steps left */
 } Ui;
 
 /* dir: the War Wind folder. The race is the one most of the player's units belong to. */

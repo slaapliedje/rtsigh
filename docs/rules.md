@@ -224,6 +224,16 @@ when every player not on its side that started with units is out, and loses when
 or, under any rule, has no units left. The end screen comes 2 s after (assumed). Campaign maps
 use Destroy all units until their objectives are read.
 
+Engine rules for campaign missions (ours, from the objective texts; engine/victory.c): the
+mission is lost when the leader dies (the briefings' hint) or no units are left, and won when
+all of the mission's goals hold: no enemy unit of the named races left (creatures not counted;
+"local creatures" in Obblinox 4 isn't modelled), no enemy leader of the named races, at least
+the named finished buildings by role, the named number of units of a rank in play, the named
+resources brought in by workers (Eaggra 3: 10,000R counted from the start, not on top of what
+was spent, an assumption), a unit within a square of the designated location (block 8).
+Missions with a goal the engine can't check yet can only be lost. Typing the letters of the
+original's cheat (iamthebishopofbattle) wins a campaign mission, for testing.
+
 Engine rules for the computer players (our own, not measured; engine/ai.c): they think once a
 second and use only the orders a human has, so they pay the same prices and meet the same
 building, unit and research requirements. Build order: Courthouse, Inn, home (again whenever

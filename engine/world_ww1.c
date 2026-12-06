@@ -117,6 +117,11 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	}
 	if (warmapParse(&m, md, msize)) return fail(err, errlen, "%s is not a War Wind 1 map", map);
 	snprintf(w->title, sizeof w->title, "%s", map);
+	w->markX = w->markY = -1;
+	if (m.block[8].data && m.block[8].size * m.block[8].count >= 4) {   /* 200, 200 = none */
+		int x = m.block[8].data[0] | m.block[8].data[1] << 8, y = m.block[8].data[2] | m.block[8].data[3] << 8;
+		if (x < 192 && y < 192) { w->markX = x; w->markY = y; }
+	}
 
 	w->cw = WARMAP_W; w->ch = WARMAP_H;
 	w->pw = w->cw * WORLD_TILE; w->ph = w->ch * WORLD_TILE;

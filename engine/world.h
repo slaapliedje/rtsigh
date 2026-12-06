@@ -46,6 +46,7 @@ typedef struct {
 	uint8_t *mapFile;                  /* when the map came from a file of its own */
 	Res mapArchive;                    /* when it came from a level archive */
 	char title[64];
+	int markX, markY;                  /* the mission's designated location (block 8), squares; -1 none */
 } World;
 
 /* dir: the War Wind folder (with Data/ and Editor/Data/). map: a path under Data/ such as

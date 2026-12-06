@@ -105,6 +105,7 @@ typedef struct {
 	/* per player, for the end screen: units that have joined (at the start and hired), lost,
 	 * destroyed of others', buildings finished */
 	long clan[9], lost[9], killed[9], built[9];
+	long gathered[9];                  /* resources brought in by its workers */
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;

@@ -846,7 +846,7 @@ static void work(Sim *s, Unit *u)
 			return;
 		}
 		if (!idle) return;
-		s->resources[u->owner] += u->carried;
+		s->resources[u->owner] += u->carried; s->gathered[u->owner] += u->carried;
 		u->carried = 0; u->loads = 0;
 		if (!simIsSource(s, u->srcx, u->srcy)) {
 			if (!nearestSource(s, u->srckind, u->srcx, u->srcy, &x, &y)) { u->job = JOB_NONE; u->entering = 0; return; }

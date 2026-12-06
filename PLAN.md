@@ -160,8 +160,18 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       losing by the scenario's Victory rule (Destroy leaders, Destroy all units) and alliances,
       then the end screen (Victory or Defeat over the race's picture, with the game's six
       counts; pixel-exact against the original's Tha'Roon victory). To do: hunt items, exiting
-      the map, the Rabbit time limit, the campaign missions' own objectives, what comes after
-      the end screen (the original: Hall of Heroes in campaigns, "Return To Main Menu?").
+      the map, the Rabbit time limit, what comes after the end screen in network games (the
+      original: "Return To Main Menu?").
+- [ ] Campaigns: `--campaign RACE[:MISSION]` plays mission to mission: the objective shown
+      at the start, a win goes on to the next mission, a loss replays it. Goals are our own table
+      (engine/victory.c) read from the objective texts, since the game keeps them in its code.
+      17 of 28 missions can be won now (destroy races, build counts, train, collect, reach the
+      designated location); 11 need carrying, capturing, escorting or vehicles first. To do: the
+      briefing screen (RES.004 0-3, the race's menu kit), the campaign map, the Hall of Heroes,
+      the missions' own starting conditions ("no Architects", "no arcanery"), escapes costing
+      prestige. If the objectives' finer rules turn out to matter (what counts as escaping, timers),
+      reading how WW.EXE checks them would need the user's go-ahead first: the ground rules allow
+      its data tables, not its code.
 - [ ] Computer player: build orders, scouting, attack waves, defence, per difficulty level.
       First version in (engine/ai.c, our own design, as the original's isn't known): players the
       scenario marks Computer or Either; it mines, builds its town in a fixed order by the human's

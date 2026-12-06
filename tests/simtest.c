@@ -357,6 +357,46 @@ static int victoryTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Kills every unit of race r (0-3) not owned by `human`. */
+static void killRace(Sim *s, int r, int human)
+{
+	int p, i;
+	for (p = 0; p <= 8; p++) {
+		if (p == human) continue;
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *u = &s->unit[i];
+			if (u->owner != p || u->state != UNIT_ALIVE || u->type < 12 || u->type >= 52 || (u->type - 12) / 10 != r) continue;
+			if (s->occ[u->sy * s->world->gw + u->sx] == i + 1) s->occ[u->sy * s->world->gw + u->sx] = 0;
+			if (u->nx >= 0 && s->occ[u->ny * s->world->gw + u->nx] == i + 1) s->occ[u->ny * s->world->gw + u->nx] = 0;
+			u->state = UNIT_DEAD; u->hp = 0; u->npath = 0; u->nx = -1;
+		}
+	}
+}
+
+/* Campaign goals: Tha'Roon 1 (all Eaggra), Eaggra 3 (collect 10,000R), and losing the leader. */
+static int campaignTest(const char *dir)
+{
+	static World w; static Sim s; Victory v; char err[256], exe[1024];
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:0", err, sizeof err) || simInit(&s, &w, exe)) { printf("campaign: no LEVELS.DAT, skipped\n"); return 0; }
+	victoryCampaign(&v, &s, 0, w.markX, w.markY);
+	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("campaign: Tha'Roon 1 ended at once\n"); return 1; }
+	killRace(&s, 2, 1);
+	if (victoryStep(&v, &s, 1) != GAME_WON) { printf("campaign: Tha'Roon 1 not won with the Eaggra gone\n"); return 1; }
+	victoryCampaign(&v, &s, 0, w.markX, w.markY); kill(&s, 1, 1);
+	if (victoryStep(&v, &s, 1) != GAME_LOST) { printf("campaign: not lost with the leader dead\n"); return 1; }
+	simFree(&s); worldFree(&w);
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:16", err, sizeof err) || simInit(&s, &w, exe)) exit(2);
+	victoryCampaign(&v, &s, 16, w.markX, w.markY);
+	s.gathered[1] = 9999;
+	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("campaign: Eaggra 3 won short of 10,000R\n"); return 1; }
+	s.gathered[1] = 10000;
+	if (victoryStep(&v, &s, 1) != GAME_WON) { printf("campaign: Eaggra 3 not won at 10,000R\n"); return 1; }
+	printf("campaign: won Tha'Roon 1 with the Eaggra gone and Eaggra 3 at 10,000R brought in; lost with the leader dead\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -365,6 +405,7 @@ int main(int argc, char **argv)
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
+	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && campaignTest(argv[1])) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");
 	return 0;

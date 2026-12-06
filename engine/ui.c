@@ -15,7 +15,10 @@
 #define ICON        24
 #define HINTS       2                  /* RES.000: command hints, 75 per race */
 #define HINT_AT     30, 460
-#define MSG_AT      30, 15             /* messages: the hint font, top left of the view (seen) */
+#define MSG_X 30                       /* messages: the hint font, top left of the view (seen) */
+#define MSG_Y 15
+#define MSG_LINE 12                    /* line spacing for wrapped messages (ours) */
+#define MSG_WIDTH (UI_VIEW_W - 2 * MSG_X)  /* longer ones wrap at word gaps (ours: the objectives) */
 #define MESSAGES    812                /* RES.000: + 28 x race, the race's messages */
 #define UNIT_NAMES  346                /* RES.000 string of unit type 0 */
 #define LEADER_AT   531, 27
@@ -295,7 +298,23 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 	if (i == CMD_HIRE) text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, ui->hire);
 	else if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))
 		text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, buf);
-	if (ui->msgTicks) text(worldSet(w, 0, FONT + 4 * ui->race), out, MSG_AT, ui->msg);
+	if (ui->msgTicks) {                                 /* wrapped at word gaps to the view's width */
+		const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race);
+		const char *p = ui->msg; char line[256]; int y = 0, n;
+		while (*p && f) {
+			int brk = 0;
+			for (n = 0; p[n] && n < 255; n++) {
+				memcpy(line, p, (size_t)n + 1); line[n + 1] = 0;
+				if (textWidth(f, line) > MSG_WIDTH && brk) break;
+				if (p[n] == ' ') brk = n;
+			}
+			if (p[n] && brk) n = brk;
+			memcpy(line, p, (size_t)n); line[n] = 0;
+			text(f, out, MSG_X, MSG_Y + y, line);
+			p += n; while (*p == ' ') p++;
+			y += MSG_LINE;
+		}
+	}
 }
 
 void uiMessageString(Ui *ui, int index)
