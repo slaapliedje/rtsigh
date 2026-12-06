@@ -402,10 +402,19 @@ A third table at 0x4b4808 holds the vehicles (sprite entries 168-172, one price 
 ## Unit animation (War Wind 1, seen in the game)
 Matched frame by frame against the Shama'Li Initiate (RES.001 entry 59) walking in all eight
 directions in the test scenario (exact pixel matches). The first 20 frames of a unit's sprite set
-are 5 directions x a 4-frame walk cycle: 0-3 north, 4-7 north-east, 8-11 east, 12-15 south-east,
+are 5 directions x 4 walk frames: 0-3 north, 4-7 north-east, 8-11 east, 12-15 south-east,
 16-19 south. South-west, west and north-west use the south-east, east and north-east frames
-mirrored. The cycle moves on about every 6 pixels walked (4 frames per square); a unit that stops
-keeps its last frame. Units start a mission facing east (frame 10). A mirrored frame is drawn at
-x = square + 31 - (frame x - 147 + width) (two samples gave 31, one 30). Frames 20-43 (attacks,
-dying) are not identified yet. Assumed, not yet checked, for the other races' units; creatures'
+mirrored. Within a direction the walk cycle goes 2, 3, 2, 1, 0, 1, moving on about every 4 pixels
+walked (one cycle per square), and frame 2 is the standing pose; a unit that stops keeps its last
+frame. Units start a mission facing east (frame 10). A mirrored frame is drawn at
+x = square + 31 - (frame x - 147 + width) (two samples gave 31, one 30).
+
+Frames 20-39 are the attack, 5 directions x 4 frames in the same order (20-23 north ... 36-39
+south), about 3 game steps (1/30 s) per frame; afterwards the unit shows its standing pose.
+Frames 40-43 are falling, about 10 steps per frame, and 43 is the body left on the ground. Seen
+with an Initiate attacking a Slinck Weed northwards at about 21 captures a second: attacks began
+1.23-1.45 s apart, i.e. the swing (about 0.36 s) plus the table's delay (30 steps = 1 s), and the
+first attack came as soon as the unit arrived. Which attack frame lands the blow is not known
+(the engine uses the third). The Cavalier's set adds frame 44, the rider alone. Assumed, not yet
+checked, for the other races' units and the other attack directions; creatures'
 sets (28-39, 48 frames) are laid out differently.

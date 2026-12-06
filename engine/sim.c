@@ -33,14 +33,30 @@ static int loadStats(Sim *s, const char *exe)
 	return 0;
 }
 
-#define WALK_STEP (6 << 8)             /* the walk cycle moves on a frame every 6 px (seen) */
+/* Seen in the game (docs/formats.md): the walk cycle goes 2, 3, 2, 1, 0, 1 within a direction's
+ * four frames, a frame every 4 px (one cycle per square), and frame 2 is the standing pose. After
+ * the 20 walk frames come 5 directions x 4 attack frames (20-39), about 3 steps each, then 4
+ * frames of falling (40-43), about 10 steps each, the last one the body left on the ground. */
+#define WALK_STEP     (4 << 8)
+#define ATTACK_FRAME  20
+#define DIE_FRAME     40
+#define SWING_STEP    3                /* steps per attack frame */
+#define SWING_HIT     (2 * SWING_STEP) /* the blow lands as the third frame shows (assumed) */
+#define DIE_STEP      10               /* steps per falling frame */
+#define BODY_STEPS    (60 * SIM_HZ)    /* how long the body stays before it is gone (not measured) */
 
 static void setFrame(Sim *s, Unit *u)
 {
-	static const uint8_t base[8] = { 0, 4, 8, 12, 16, 12, 8, 4 };
+	static const uint8_t base[8] = { 0, 4, 8, 12, 16, 12, 8, 4 }, cycle[6] = { 2, 3, 2, 1, 0, 1 };
 	Thing *t = &s->world->thing[u->thing];
 	if (!u->animates) return;
-	t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP) % 4);
+	if (u->state != UNIT_ALIVE) {
+		int k = u->dead / DIE_STEP;
+		t->frame = (uint16_t)(DIE_FRAME + (k > 3 ? 3 : k));
+	} else if (u->swing)
+		t->frame = (uint16_t)(ATTACK_FRAME + base[u->facing] + (u->swing - 1) / SWING_STEP % 4);
+	else
+		t->frame = (uint16_t)(base[u->facing] + cycle[(u->walked / WALK_STEP) % 6]);
 	t->mirror = u->facing > 4;
 }
 
@@ -79,6 +95,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
 	if (exe && loadStats(s, exe)) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
+	s->rng = 0x5eed1234u;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT) n++;
 	s->unit = calloc((size_t)(n ? n : 1), sizeof *s->unit);
 	s->occ = calloc((size_t)w->gw * w->gh, sizeof *s->occ);
@@ -97,7 +114,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		/* Unit sprite sets (not creatures): 5 directions x 4 walk frames, N, NE, E, SE, S; the
 		 * west side is the east side mirrored. Seen in the game: they start facing east. */
 		u->animates = s->stats[u->type].group != 11 && th->set && th->set->count >= 20;
-		u->facing = 2; u->walked = 2 * WALK_STEP;
+		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		setFrame(s, u);
 	}
 	return 0;
@@ -228,7 +245,8 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
-		if (!u->selected || u->owner != owner) continue;
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
+		u->target = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
 		for (k = next; k < MAXK && tries < 8; k++) {
@@ -300,12 +318,116 @@ static void moveUnit(Sim *s, Unit *u)
 	}
 }
 
+/* ---- combat ---- */
+
+static uint32_t rnd(Sim *s, uint32_t n)                 /* 0 .. n-1 */
+{
+	s->rng = s->rng * 1103515245u + 12345u;
+	return ((s->rng >> 16) & 0x7fff) % n;
+}
+
+int simHostile(const Sim *s, const Unit *a, const Unit *b)
+{
+	(void)s;
+	return a != b && a->owner != b->owner && b->state == UNIT_ALIVE;
+}
+
+void simOrderAttack(Sim *s, int owner, int target)
+{
+	int i;
+	if (target < 0 || target >= s->nUnit) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
+		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
+		u->target = (uint16_t)(target + 1);
+		u->tgx = u->tgy = -1; u->repath = 0;
+	}
+}
+
+static int squaresApart(const Unit *a, const Unit *b)   /* Chebyshev distance between held squares */
+{
+	int dx = abs(a->sx - b->sx), dy = abs(a->sy - b->sy);
+	return dx > dy ? dx : dy;
+}
+
+static void release(Sim *s, Unit *u)
+{
+	const World *w = s->world;
+	uint16_t me = (uint16_t)(u - s->unit + 1);
+	if (s->occ[u->sy * w->gw + u->sx] == me) s->occ[u->sy * w->gw + u->sx] = 0;
+	if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] == me) s->occ[u->ny * w->gw + u->nx] = 0;
+}
+
+static void strike(Sim *s, Unit *u, Unit *v)
+{
+	/* The help: a 70 % chance to hit, 10 % less against a moving target; damage at random up to
+	 * the attack's maximum, less the target's armour, at least 1. Melee next to the target,
+	 * the ranged attack farther out. */
+	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
+	int chance = 70 - (v->npath ? 10 : 0), max, dmg;
+	max = squaresApart(u, v) <= 1 && a->melee ? a->melee : a->ranged ? a->ranged : a->melee;
+	if ((int)rnd(s, 100) >= chance || !max) { s->misses++; return; }
+	dmg = 1 + (int)rnd(s, (uint32_t)max) - d->armour;
+	if (dmg < 1) dmg = 1;
+	s->hits++;
+	if (v->hp > dmg) {
+		v->hp = (uint16_t)(v->hp - dmg);
+		if (!v->target && !v->npath && (s->stats[v->type].melee || s->stats[v->type].ranged))
+			{ v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }   /* hits back */
+		return;
+	}
+	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
+	release(s, v);
+	s->deaths++;
+}
+
+static void fight(Sim *s, Unit *u)
+{
+	Unit *v;
+	const UnitStats *a = &s->stats[u->type];
+	int range;
+	if (u->cool) u->cool--;
+	if (u->swing) {                                     /* an attack under way plays out */
+		v = u->target ? &s->unit[u->target - 1] : NULL;
+		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) strike(s, u, v);
+		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; }
+		return;
+	}
+	if (!u->target) return;
+	v = &s->unit[u->target - 1];
+	if (v->state != UNIT_ALIVE) { u->target = 0; return; }
+	if (u->nx >= 0) return;                             /* finish the step first */
+	range = a->range ? a->range : 1;
+	if (squaresApart(u, v) <= range) {
+		u->npath = 0;
+		u->facing = (uint8_t)facingOf(v->sx - u->sx, v->sy - u->sy);
+		if (!u->cool) { u->swing = 1; u->walked = 0; }   /* the delay counts from the end of the swing (seen) */
+		return;
+	}
+	if (u->repath) { u->repath--; return; }
+	if (u->npath && v->sx == u->tgx && v->sy == u->tgy) return;
+	/* walk towards it, round units standing still, to the nearest square it can reach; it stops
+	 * as soon as the target is in reach */
+	findPath(s, u, u->sx, u->sy, v->sx, v->sy, 1);
+	if (u->npath && u->path[0][0] == v->sx && u->path[0][1] == v->sy) u->npath--, memmove(u->path, u->path + 1, sizeof u->path[0] * (size_t)u->npath);
+	if (!u->npath) { u->target = 0; s->stops++; return; }   /* no way to get closer: give up */
+	u->tgx = v->sx; u->tgy = v->sy; u->repath = SIM_HZ / 2;
+}
+
 void simStep(Sim *s)
 {
 	int i;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
+		if (u->state == UNIT_DEAD) continue;
+		if (u->state == UNIT_DYING) {
+			if (!u->animates || ++u->dead >= BODY_STEPS) { u->state = UNIT_DEAD; t->hidden = 1; continue; }
+			setFrame(s, u);
+			continue;
+		}
+		fight(s, u);
 		moveUnit(s, u);
 		t->x = u->x >> 8; t->y = u->y >> 8;
 		setFrame(s, u);

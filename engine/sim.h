@@ -31,7 +31,16 @@ typedef struct {
 	uint8_t facing;                    /* 0 N, 1 NE ... 7 NW */
 	uint8_t animates;                  /* its sprite set has the walk layout below */
 	int32_t walked;                    /* map pixels << 8 walked, for the walk cycle */
+	uint8_t state;                     /* UNIT_ALIVE, UNIT_DYING, UNIT_DEAD */
+	uint16_t target;                   /* 1 + the unit it attacks, 0 = none */
+	int16_t tgx, tgy;                  /* the target's square when the path to it was made */
+	uint16_t cool;                     /* steps until it may strike again */
+	uint8_t swing;                     /* steps into the attack it is making, 0 = none */
+	uint8_t repath;                    /* steps until it may look for a way to its target again */
+	uint16_t dead;                     /* steps since it fell */
 } Unit;
+
+enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
 
 typedef struct {
 	World *world;
@@ -39,7 +48,9 @@ typedef struct {
 	Unit *unit; int nUnit;
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint32_t tick;
+	uint32_t rng;                      /* the game's own random numbers: same seed, same game */
 	uint32_t waits, detours, stops;    /* counts, for tests */
+	uint32_t hits, misses, deaths;
 } Sim;
 
 /* Builds the units from the world's things and the passability grid. exe: the game's WW.EXE,
@@ -49,5 +60,8 @@ void simFree(Sim *s);
 void simStep(Sim *s);
 /* Orders: move the selected units of player `owner` to square (sx, sy). */
 void simOrderMove(Sim *s, int owner, int sx, int sy);
+/* Orders: the selected units of player `owner` attack unit `target` (an index into unit[]). */
+void simOrderAttack(Sim *s, int owner, int target);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
+int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 #endif

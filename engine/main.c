@@ -75,7 +75,8 @@ static void centreOnPlayer(Game *g)
 static Unit *unitOfThing(Game *g, int thing)
 {
 	int i;
-	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].thing == thing) return &g->sim.unit[i];
+	for (i = 0; i < g->sim.nUnit; i++)
+		if (g->sim.unit[i].thing == thing) return g->sim.unit[i].state == UNIT_ALIVE ? &g->sim.unit[i] : NULL;
 	return NULL;
 }
 
@@ -94,7 +95,7 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1)
 		Unit *u = &g->sim.unit[i];
 		Rect r = viewThingRect(&g->view, &g->world, u->thing);
 		int cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
-		if (u->owner == PLAYER && g->sim.stats[u->type].group != 11 && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) u->selected = 1;
+		if (u->owner == PLAYER && u->state == UNIT_ALIVE && g->sim.stats[u->type].group != 11 && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) u->selected = 1;
 	}
 }
 
@@ -103,6 +104,11 @@ static void orderAt(Game *g, int x, int y)
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
 	if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) {}          /* a point on the minimap */
 	else if (x >= g->view.screen.x1) return;                              /* elsewhere on the sidebar */
+	else {                                                                /* on another side's unit: attack it */
+		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
+		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
+		if (v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); return; }
+	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
 }
 
@@ -121,6 +127,7 @@ static void applySight(Game *g)
 		Unit *u = &g->sim.unit[i];
 		Thing *t = &g->world.thing[u->thing];
 		Ghost *gh = &g->ghost[i];
+		if (u->state == UNIT_DEAD) { t->hidden = 1; gh->seen = 0; u->selected = 0; continue; }
 		if (u->owner == PLAYER || fogSees(&g->fog, u->sx, u->sy)) {
 			gh->seen = 1; gh->x = t->x; gh->y = t->y; gh->frame = t->frame; gh->mirror = t->mirror;
 			t->hidden = 0;
@@ -209,6 +216,15 @@ static void draw(Game *g, Surface *s, const Input *in)
 		if (!u->selected || g->world.thing[u->thing].hidden) continue;
 		r = viewThingRect(&g->view, &g->world, u->thing);
 		gfxRect(s, g->view.screen, r.x0 - 2, r.y0 - 2, r.x1 + 1, r.y1 + 1, g->selColour);
+		{                                               /* health under the box, as the original */
+			int w = r.x1 - r.x0 + 3, full = g->sim.stats[u->type].hp ? g->sim.stats[u->type].hp : 1;
+			int fill = w * u->hp / full;
+			Rect bar = { r.x0 - 2, r.y1 + 3, r.x0 - 2 + w, r.y1 + 6 };
+			Rect lit = bar; lit.x1 = bar.x0 + fill;
+			bar.x0 = lit.x1;
+			gfxFillClip(s, g->view.screen, lit, g->selColour);
+			gfxFillClip(s, g->view.screen, bar, g->fog.black);
+		}
 	}
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
 		gfxRect(s, g->view.screen, g->dx0 < in->mx ? g->dx0 : in->mx, g->dy0 < in->my ? g->dy0 : in->my,
@@ -234,12 +250,13 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256], exe[1024];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
-	int ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1;
+	int ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0;
 	uint32_t next;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
 		else if (!strcmp(argv[a], "--move") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &mvx, &mvy) == 2) a += 2;
+		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
 		else if (!strcmp(argv[a], "--fog") && a + 1 < argc) {
 			fog = !strcmp(argv[a + 1], "classic") ? FOG_CLASSIC : !strcmp(argv[a + 1], "off") ? FOG_OFF : FOG_SMOOTH;
@@ -249,7 +266,7 @@ int main(int argc, char **argv)
 		else break;
 	}
 	if (a >= argc || argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--shot F.png [--move SX,SY] [--ticks N]] WARWIND_DIR [MAP]\n");
+		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
 		return 1;
 	}
 	dir = argv[a];
@@ -279,6 +296,21 @@ int main(int argc, char **argv)
 			for (i = 0; i < g.sim.nUnit; i++) g.sim.unit[i].selected = g.sim.unit[i].owner == PLAYER;
 			simOrderMove(&g.sim, PLAYER, mvx, mvy);
 		}
+		if (attack) {                                   /* every own unit attacks the nearest other one */
+			int best = -1; long bd = 0, cx = 0, cy = 0, n = 0;
+			for (i = 0; i < g.sim.nUnit; i++)
+				if (g.sim.unit[i].owner == PLAYER) { g.sim.unit[i].selected = 1; cx += g.sim.unit[i].sx; cy += g.sim.unit[i].sy; n++; }
+			for (i = 0; n && i < g.sim.nUnit; i++) {
+				const Unit *u = &g.sim.unit[i];
+				long d = (u->sx - cx / n) * (u->sx - cx / n) + (u->sy - cy / n) * (u->sy - cy / n);
+				if (u->owner != PLAYER && (best < 0 || d < bd)) { best = i; bd = d; }
+			}
+			if (best >= 0) {
+				simOrderAttack(&g.sim, PLAYER, best);
+				printf("attack: unit type %d (owner %d, hp %d) at square %d,%d\n", g.sim.unit[best].type,
+				       g.sim.unit[best].owner, g.sim.unit[best].hp, g.sim.unit[best].sx, g.sim.unit[best].sy);
+			}
+		}
 		for (i = 0; i < ticks; i++) {
 			simStep(&g.sim);
 			if (g.sim.tick % FOG_EVERY == 0) { fogUpdate(&g.fog, &g.sim); applySight(&g); }
@@ -291,11 +323,12 @@ int main(int argc, char **argv)
 			for (i = 0; i < g.sim.nUnit; i++) hid += g.world.thing[g.sim.unit[i].thing].hidden;
 			printf("%s: %s, view at %d,%d, %d things, %d units (%d out of sight), tick %u\n", shot, g.world.title,
 			       g.view.x, g.view.y, g.world.nThing, g.sim.nUnit, hid, g.sim.tick);
+			printf("combat: %u hits, %u misses, %u deaths\n", g.sim.hits, g.sim.misses, g.sim.deaths);
 		}
 		for (i = 0; i < g.sim.nUnit; i++) {
 			const Unit *u = &g.sim.unit[i];
-			if (u->owner == PLAYER)
-				printf("  unit type %d hp %d speed %d frame %d%s at square %d,%d (%d,%d px) path %d\n", u->type, u->hp,
+			if (u->owner == PLAYER || u->state != UNIT_ALIVE || u->hp < g.sim.stats[u->type].hp)
+				printf("  %s unit type %d owner %d hp %d speed %d frame %d%s at square %d,%d (%d,%d px) path %d\n", u->state == UNIT_ALIVE ? "alive" : u->state == UNIT_DYING ? "fallen" : "gone", u->type, u->owner, u->hp,
 				       g.sim.stats[u->type].speed, g.world.thing[u->thing].frame, g.world.thing[u->thing].mirror ? "m" : "", (u->x >> 8) / WORLD_SQ, (u->y >> 8) / WORLD_SQ, u->x >> 8, u->y >> 8, u->npath);
 		}
 		fogFree(&g.fog); minimapFree(&g.minimap); free(g.ghost);

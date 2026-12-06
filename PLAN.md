@@ -99,8 +99,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       in the game (docs/formats.md). Units hold their square (and the next while stepping), wait
       0.5 s for a walking unit, then go round; forest -1 speed (not Eaggra), roads +1/+2 as the
       help says (which map road type is rock and which paved is a guess); water creatures swim.
-      `make test` plays 10 minutes of random orders on two maps and checks no square is shared.
-      To do: creature animation, attack and death frames.
+      `make test` plays 10 minutes of random move and attack orders on two maps, checks no square
+      is shared, and that the same orders replay to the same game. To do: creature animation.
 - [ ] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
 - [ ] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
       network play), integer maths only.
@@ -110,7 +110,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Unit state machine: idle, move, attack, gather, build, repair, die.
 - [ ] Pathfinding: tile A* with path smoothing and group movement; terrain costs; buildings
       blocking.
-- [ ] Combat: ranges, damage, armour, projectiles, splash.
+- [ ] Combat: started. Right-click on another side's unit attacks: walk into reach (melee next to
+      it, ranged units from their range), 70 % to hit (60 % against a moving target), damage
+      1..max less armour (at least 1), the table's delay after each swing; a unit that is hit with
+      no orders hits back; a target no path gets closer to is given up. Attack and fall frames
+      and timing as seen in the game; bodies stay 60 s (not measured); health bar under selected
+      units. Deterministic random numbers. To do: the help's other hit modifiers, projectiles for
+      ranged attacks, creatures attacking on their own, spells, the stance settings.
 - [ ] Resources and economy as War Wind does it (gathering, storage, upkeep).
 - [ ] Buildings: construction, production queues, research, the dependency tree.
 - [ ] Veterancy and unit skills, spells/special abilities per race.

@@ -27,6 +27,15 @@ void gfxFill(Surface *s, Rect r, uint8_t c)
 	for (y = r.y0; y < r.y1; y++) memset(s->px + y * s->pitch + r.x0, c, (size_t)(r.x1 - r.x0 > 0 ? r.x1 - r.x0 : 0));
 }
 
+void gfxFillClip(Surface *s, Rect clip, Rect r, uint8_t c)
+{
+	if (r.x0 < clip.x0) r.x0 = clip.x0;
+	if (r.y0 < clip.y0) r.y0 = clip.y0;
+	if (r.x1 > clip.x1) r.x1 = clip.x1;
+	if (r.y1 > clip.y1) r.y1 = clip.y1;
+	if (r.x1 > r.x0 && r.y1 > r.y0) gfxFill(s, r, c);
+}
+
 void gfxBlit(Surface *s, Rect r, const D3grFrame *f, int x, int y, int opaque)
 {
 	int sx0 = 0, sy0 = 0, sx1, sy1, j;

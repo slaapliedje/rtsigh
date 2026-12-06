@@ -11,6 +11,7 @@ typedef struct { int x0, y0, x1, y1; } Rect;   /* x1, y1 exclusive */
 int  gfxInit(Surface *s, int w, int h);           /* 0 on success */
 void gfxFree(Surface *s);
 void gfxFill(Surface *s, Rect r, uint8_t c);
+void gfxFillClip(Surface *s, Rect clip, Rect r, uint8_t c);         /* r cut to clip as well */
 /* Draw frame f with its top-left at (x, y), clipped to r. Colour 0 is transparent unless opaque.
  * The frame's own x, y offsets are not applied: callers add them. */
 void gfxBlit(Surface *s, Rect r, const D3grFrame *f, int x, int y, int opaque);
