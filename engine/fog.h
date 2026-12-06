@@ -1,7 +1,7 @@
 /* What one player can see: squares in sight now, squares ever seen, and drawing the fog over the
  * map view. The rules follow the original (sight circles round your units, terrain always shown,
  * other players' units hidden out of sight, remembered where last seen); the look is ours: a
- * smooth darkening with soft edges, or the original's checkerboard with FOG_CLASSIC. */
+ * see-through dark layer with soft edges, or the original's checkerboard with FOG_CLASSIC. */
 #ifndef FOG_H
 #define FOG_H
 #include <stdint.h>
@@ -10,7 +10,8 @@
 #include "sim.h"
 
 enum { FOG_SMOOTH, FOG_CLASSIC, FOG_OFF };
-#define FOG_SHADES 5                   /* 0 = full light ... 4 = darkest */
+#define FOG_SHADES 9                   /* 0 = full light ... 8 = darkest */
+#define FOG_DARK 35                    /* brightness out of sight, percent */
 
 typedef struct {
 	int player, style;

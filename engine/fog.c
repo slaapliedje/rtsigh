@@ -21,9 +21,9 @@ int fogInit(Fog *f, const World *w, int player, int style)
 	f->explored = calloc((size_t)f->gw * f->gh, 1);
 	f->light = calloc((size_t)(f->gw + 1) * (f->gh + 1), 1);
 	if (!f->visible || !f->explored || !f->light) return -1;
-	for (k = 0; k < FOG_SHADES; k++)                   /* 100 % down to 45 % brightness */
+	for (k = 0; k < FOG_SHADES; k++)                   /* 100 % down to FOG_DARK % brightness */
 		for (c = 0; c < 256; c++) {
-			int pct = 100 - k * 55 / (FOG_SHADES - 1);
+			int pct = 100 - k * (100 - FOG_DARK) / (FOG_SHADES - 1);
 			const uint8_t *p = w->palette + 3 * c;
 			f->shade[k][c] = k ? nearest(w->palette, p[0] * pct / 100, p[1] * pct / 100, p[2] * pct / 100) : (uint8_t)c;
 		}

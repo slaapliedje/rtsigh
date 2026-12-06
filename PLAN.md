@@ -89,7 +89,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       WW1 map with everything on it (identical to maprender's output, which was checked against
       the game) and scrolls; fixed 30 steps a second. Fog of war: sight circles of about the
       unit's sight value in squares (rough measurement), terrain always shown, other players' units
-      hidden out of sight and remembered where last seen; drawn as a smooth darkening (ours) or
+      hidden out of sight and remembered where last seen; drawn as a see-through dark layer at 35 % (ours) or
       the original's checkerboard (--fog classic). Minimap in a sidebar: black where never seen;
       left click moves the view, right click sends units. To do: forest hides units and cuts
       sight, the original's exact sight radius.
