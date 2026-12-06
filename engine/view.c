@@ -35,10 +35,35 @@ void viewDraw(const View *v, const World *w, Surface *s)
 			}
 		}
 	for (i = 0; i < w->nThing; i++) {              /* sorted back to front */
-		const Thing *t = &w->thing[i];
+		const Thing *t = &w->thing[w->order[i]];
 		const D3grFrame *f;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
 		f = &t->set->frame[t->frame];
 		gfxBlit(s, v->screen, f, ox + t->x + f->x - WORLD_ANCHOR_X, oy + t->y + f->y - WORLD_ANCHOR_Y, 0);
 	}
+}
+
+Rect viewThingRect(const View *v, const World *w, int i)
+{
+	const Thing *t = &w->thing[i];
+	const D3grFrame *f = &t->set->frame[t->frame];
+	int x = v->screen.x0 - v->x + t->x + f->x - WORLD_ANCHOR_X, y = v->screen.y0 - v->y + t->y + f->y - WORLD_ANCHOR_Y;
+	return (Rect){ x, y, x + f->w, y + f->h };
+}
+
+int viewThingAt(const View *v, const World *w, int x, int y, int kind)
+{
+	int i;
+	for (i = w->nThing - 1; i >= 0; i--) {             /* front to back */
+		int k = w->order[i];
+		const Thing *t = &w->thing[k];
+		const D3grFrame *f;
+		Rect r;
+		if (t->kind != kind) continue;
+		r = viewThingRect(v, w, k);
+		if (x < r.x0 || y < r.y0 || x >= r.x1 || y >= r.y1) continue;
+		f = &t->set->frame[t->frame];
+		if (f->pixels && f->pixels[(y - r.y0) * f->w + (x - r.x0)]) return k;
+	}
+	return -1;
 }

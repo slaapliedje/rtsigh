@@ -149,13 +149,41 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 		default: break;                                           /* class 0: invisible markers */
 		}
 	}
+	w->gw = WARMAP_GW; w->gh = WARMAP_GH;
+	if (!(w->blocked = calloc((size_t)w->gw * w->gh, 1))) return fail(err, errlen, "%s", "out of memory");
 	for (y = 0; y < WARMAP_GH; y++)
 		for (x = 0; x < WARMAP_GW; x++) {
-			unsigned t = WARMAP_SQTYPE(warmapSquare(&m, x, y));
+			uint16_t v = warmapSquare(&m, x, y);
+			unsigned t = WARMAP_SQTYPE(v), on = WARMAP_SQOBJ(v);
+			uint8_t *b = &w->blocked[y * w->gw + x];
+			WarmapObject o;
 			if (t < WARMAP_PLANTS) addThing(w, x, y, THING_PLANT, t, 0, worldSet(w, 0, PLANTSET), t);
+			if (t == WARMAP_WATER) *b = 1;
+			if (on && warmapObject(&m, on, &o)) {
+				if (o.cls == 1) *b = 1;                                   /* building */
+				else if (o.cls == 5 && o.type != 3 && o.type != 4) *b = 1; /* wall (3, 4 are roads) */
+				else if (o.cls == 4) *b = 0;                              /* bridge over water */
+			}
 		}
 	qsort(w->thing, (size_t)w->nThing, sizeof *w->thing, byDepth);
+	if (!(w->order = malloc(sizeof *w->order * (size_t)(w->nThing ? w->nThing : 1)))) return fail(err, errlen, "%s", "out of memory");
+	for (i = 0; i < (uint32_t)w->nThing; i++) w->order[i] = (int)i;
 	return 0;
+}
+
+static int before(const Thing *p, const Thing *q)
+{
+	return p->y != q->y ? p->y < q->y : p->x < q->x;
+}
+
+void worldSortDepth(World *w)
+{
+	int i, j;
+	for (i = 1; i < w->nThing; i++) {                  /* insertion sort: nearly sorted already */
+		int k = w->order[i];
+		for (j = i; j > 0 && before(&w->thing[k], &w->thing[w->order[j - 1]]); j--) w->order[j] = w->order[j - 1];
+		w->order[j] = k;
+	}
 }
 
 void worldFree(World *w)
@@ -167,6 +195,6 @@ void worldFree(World *w)
 		if (w->res[a].data) resClose(&w->res[a]);
 	}
 	if (w->mapArchive.data) resClose(&w->mapArchive);
-	free(w->mapFile); free(w->cell); free(w->thing);
+	free(w->mapFile); free(w->cell); free(w->thing); free(w->blocked); free(w->order);
 	memset(w, 0, sizeof *w);
 }

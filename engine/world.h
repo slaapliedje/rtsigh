@@ -25,10 +25,13 @@ typedef struct {
 
 typedef struct {
 	int cw, ch;                        /* size in cells */
+	int gw, gh;                        /* size in squares */
+	uint8_t *blocked;                  /* gw x gh: 1 where no unit may stand (water, buildings, walls) */
 	int pw, ph;                        /* size in pixels */
 	WorldCell *cell;
-	Thing *thing;                      /* sorted back to front */
+	Thing *thing;                      /* fixed order: indexes into it stay valid */
 	int nThing;
+	int *order;                        /* thing indexes back to front (worldSortDepth) */
 	uint8_t palette[768];              /* 8-bit RGB */
 	Res res[2];                        /* the game's RES.001, the editor's RES.005 */
 	D3gr *set[2];                      /* parsed on first use, one per archive entry */
@@ -44,4 +47,5 @@ typedef struct {
 int  worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errlen);
 void worldFree(World *w);
 const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game, 1 editor */
+void worldSortDepth(World *w);         /* re-sorts order after things moved; cheap when few did */
 #endif

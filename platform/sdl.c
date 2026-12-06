@@ -67,7 +67,9 @@ void platPoll(Input *in)
 		case SDL_MOUSEMOTION: in->mx = e.motion.x; in->my = e.motion.y; in->mouseIn = 1; break;
 		case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
 			unsigned bit = e.button.button == SDL_BUTTON_LEFT ? 1u : e.button.button == SDL_BUTTON_RIGHT ? 2u : 0u;
-			if (e.type == SDL_MOUSEBUTTONDOWN) in->buttons |= bit; else in->buttons &= ~bit;
+			in->mx = e.button.x; in->my = e.button.y;
+			if (e.type == SDL_MOUSEBUTTONDOWN) { in->buttons |= bit; in->pressed |= bit; in->pmx = in->mx; in->pmy = in->my; }
+			else { in->buttons &= ~bit; in->released |= bit; in->rmx = in->mx; in->rmy = in->my; }
 			break;
 		}
 		case SDL_WINDOWEVENT:

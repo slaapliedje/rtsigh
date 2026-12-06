@@ -12,7 +12,9 @@ typedef struct {
 	int quit;                          /* the window was closed */
 	int mx, my;                        /* mouse, in surface pixels */
 	int mouseIn;                       /* the mouse is over the window */
-	unsigned buttons;                  /* bit 0 left, bit 1 right */
+	unsigned buttons;                  /* bit 0 left, bit 1 right: held now */
+	unsigned pressed, released;        /* went down / up since the engine last cleared them */
+	int pmx, pmy, rmx, rmy;            /* where the last press and release happened */
 	uint8_t key[KEY_COUNT];            /* held down */
 } Input;
 

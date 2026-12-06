@@ -28,5 +28,7 @@ Needs a C compiler, SDL2 and zlib. `make` builds `build/rtsigh` and the tools.
 
 WARWIND_DIR is your War Wind folder (the one with `Data/`). MAP is a map under `Data/`, by default
 `NETWORK/LEVEL50.LVL`; campaign maps are `SCENARIO/LEVELS.DAT:0` to `:27`. So far it shows the map
-with everything placed on it, and scrolls with the arrow keys or the mouse at the window edge;
-Escape quits. `--shot OUT.png` draws one frame to a PNG without a window.
+with everything placed on it. Left click or drag selects units, right click sends your units
+there (they find a way round water, buildings and walls). Arrow keys or the mouse at the window
+edge scroll; Escape quits. Unit stats come from your WW.EXE. `--shot OUT.png` draws one frame to
+a PNG without a window (see `engine/main.c` for the test options).

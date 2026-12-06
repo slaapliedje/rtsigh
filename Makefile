@@ -7,9 +7,9 @@ TOOLS = $(B)/reslist $(B)/d3grdump $(B)/maprender $(B)/map2render
 
 SDL_CFLAGS := $(shell pkg-config --cflags sdl2)
 SDL_LIBS   := $(shell pkg-config --libs sdl2)
-ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c platform/sdl.c \
+ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/sim.c platform/sdl.c \
              src/warmap.c src/d3gr.c src/res.c tools/png.c
-ENGINE_HDR = engine/gfx.h engine/view.h engine/world.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
+ENGINE_HDR = engine/gfx.h engine/view.h engine/world.h engine/sim.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
 
 all: $(B)/rtsigh $(TOOLS)
 

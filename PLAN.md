@@ -88,6 +88,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Map view: tile renderer, scrolling, fog of war, minimap. Started: `build/rtsigh` draws a
       WW1 map with everything on it (identical to maprender's output, which was checked against
       the game) and scrolls; fixed 30 steps a second. Fog and minimap to do.
+- [ ] Units: started. Stats from WW.EXE; select (click, drag), move orders with A* over the
+      24-px squares (water, buildings, walls block), one unit per end square, measured walking
+      speeds (speed 7 = 49 px/s, 9 and over = 74 px/s, provisional). To do: animation and facing
+      (frame layout to be checked in-game), units blocking each other, forest slowdown.
 - [ ] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
 - [ ] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
       network play), integer maths only.

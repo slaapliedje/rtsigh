@@ -1,0 +1,44 @@
+/* The game simulation: units with stats, orders and movement on the 24-pixel square grid. Integer
+ * arithmetic only, advanced in fixed steps (SIM_HZ a second), so the same orders give the same
+ * game on every machine: needed for replays and network play. */
+#ifndef SIM_H
+#define SIM_H
+#include <stdint.h>
+#include "world.h"
+
+#define SIM_HZ 30
+#define SIM_MAXPATH 512
+
+typedef struct {
+	uint16_t hp;
+	uint8_t group;                     /* 1-10 place in its race's block, 11 creature, 12 hero, 13 summoned */
+	uint8_t speed, armour, melee, ranged, delay, range, sight;
+	uint16_t price;
+	uint8_t known;                     /* 1 when read from the game's tables */
+} UnitStats;
+
+typedef struct {
+	int thing;                         /* its entry in World.thing (for drawing) */
+	uint8_t type, owner, selected;
+	uint16_t hp;
+	int32_t x, y;                      /* top-left of its square, map pixels << 8 */
+	int16_t path[SIM_MAXPATH][2];      /* squares still to walk, last one first */
+	int npath;
+} Unit;
+
+typedef struct {
+	World *world;
+	UnitStats stats[256];
+	Unit *unit; int nUnit;
+	uint32_t tick;
+} Sim;
+
+/* Builds the units from the world's things and the passability grid. exe: the game's WW.EXE,
+ * for the unit tables (may be NULL: then every unit gets placeholder stats). */
+int  simInit(Sim *s, World *w, const char *exe);
+void simFree(Sim *s);
+void simStep(Sim *s);
+/* Orders: move the selected units of player `owner` to square (sx, sy). */
+void simOrderMove(Sim *s, int owner, int sx, int sy);
+int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
+#endif

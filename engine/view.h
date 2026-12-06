@@ -11,4 +11,8 @@ typedef struct {
 
 void viewScroll(View *v, const World *w, int dx, int dy);   /* moves and keeps inside the map */
 void viewDraw(const View *v, const World *w, Surface *s);
+/* Screen rectangle of thing i's current frame (x1, y1 exclusive). */
+Rect viewThingRect(const View *v, const World *w, int i);
+/* The topmost thing of the given kind with a visible pixel at screen (x, y), or -1. */
+int  viewThingAt(const View *v, const World *w, int x, int y, int kind);
 #endif
