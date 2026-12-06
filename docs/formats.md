@@ -459,6 +459,25 @@ Watched with a Shaman (type 50) shooting a Slinck Weed six squares away, on open
   five squares away and turned to it without any bolt showing; why is open (the help gives
   forest only a -10 % to hit).
 
+## End screen (War Wind 1, seen on the Tha'Roon victory)
+
+- RES.004 19 + race: the victory picture (640x480, one frame at 0,0, stored raw), drawn with its
+  own palette RES.004 15 + race (a 32-byte header, then 256 x 6-bit RGB; shown x 4). Matched:
+  the Tha'Roon victory screen, 99.8 % of the picture (the rest is a twinkling star). RES.004
+  27 + race with palette 23 + race are, from what they show, the defeat pictures (not seen in
+  the game yet). All eight pictures: Tha'Roon, Obblinox, Eaggra, Shama'Li in race order.
+- Text in RES.001 font 231 (a green font with lower case, not the race's font): RES.000 1045
+  "Victory" (1046 "Defeat") centred on x = 320 with its top line at y = 154, then six counts at
+  x = 144, one every 20 px below it: 1047 "Resources In Courthouse: %d", 1048 "Total Units In
+  Your Clan: %d", 1049 "Total Units You Have Remaining: %d", 1050 "Number Of Your Units
+  Destroyed: %d", 1051 "Total Buildings Created: %d", 1052 "Total Units You Destroyed: %d".
+  The engine's screen with the same counts is identical to the original's, every pixel.
+- Seen counts: 8 in the clan, 7 remaining, 1 destroyed on a mission that started with 8, so
+  the clan counts the units the player has had. The engine counts the starting units and those
+  hired, leaving creatures out; units destroyed counts the player's lost units the same way.
+- 1053-1057 "Return To Main Menu?", "Quit Game?", "Restart Scenario?", "Yes", "No" follow, for
+  what comes after (not seen yet). Whether other races use font 231 too is not checked.
+
 ## In-mission interface (War Wind 1)
 
 Drawn from RES.001, not RES.004 (RES.004 holds the menus' widgets, full-screen pictures and the

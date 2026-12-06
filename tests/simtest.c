@@ -5,6 +5,7 @@
 #include "../engine/sim.h"
 #include "../engine/ai.h"
 #include "../engine/scenario.h"
+#include "../engine/victory.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -313,6 +314,49 @@ static uint32_t aiRun(const char *dir, const char *map, int report)
 	return hash;
 }
 
+/* Kills every unit of player p (rank 1 only: its leaders), as if in battle. */
+static void kill(Sim *s, int p, int leadersOnly)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != p || u->state != UNIT_ALIVE || (leadersOnly && simRank(u->type) != 1)) continue;
+		if (s->occ[u->sy * s->world->gw + u->sx] == i + 1) s->occ[u->sy * s->world->gw + u->sx] = 0;
+		if (u->nx >= 0 && s->occ[u->ny * s->world->gw + u->nx] == i + 1) s->occ[u->ny * s->world->gw + u->nx] = 0;
+		u->state = UNIT_DEAD; u->hp = 0; u->npath = 0; u->nx = -1;
+	}
+}
+
+/* The victory rules on a scenario map (Confluence: three players, Destroy leaders). */
+static int victoryTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; Victory v; char err[256], exe[1024]; Scenario sc; int side[9] = { 0 };
+	if (!scenarioFind(dir, map, &sc)) { printf("victory: no scenario for %s, skipped\n", map); return 0; }
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	victoryInit(&v, &s, sc.victory, sc.alliance);
+	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("victory: the game ended at once\n"); return 1; }
+	kill(&s, 2, 1);
+	if (victoryStep(&v, &s, 1) != GAME_ON || (sc.victory == VICTORY_LEADERS && !v.out[2])) { printf("victory: wrong after player 2's leader fell\n"); return 1; }
+	kill(&s, 3, 1);
+	if (sc.victory == VICTORY_LEADERS && victoryStep(&v, &s, 1) != GAME_WON) { printf("victory: not won with every other leader fallen\n"); return 1; }
+	victoryInit(&v, &s, VICTORY_LEADERS, NULL); kill(&s, 1, 1);
+	if (victoryStep(&v, &s, 1) != GAME_LOST) { printf("victory: not lost with our leader fallen\n"); return 1; }
+	simFree(&s); worldFree(&w);
+	/* Destroy all units, players 1 and 2 on one side: won once player 3 has nothing left */
+	if (worldLoadWW1(&w, dir, map, err, sizeof err) || simInit(&s, &w, exe)) exit(2);
+	side[1] = side[2] = 3; side[3] = 4;
+	victoryInit(&v, &s, VICTORY_ALLUNITS, side);
+	kill(&s, 3, 1);
+	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("victory: won with player 3's units still standing\n"); return 1; }
+	kill(&s, 3, 0);
+	if (victoryStep(&v, &s, 1) != GAME_WON) { printf("victory: not won with the only enemy wiped out\n"); return 1; }
+	printf("victory: rule %d: won when the other leaders fell, lost when ours did; allied, won when the one enemy had no units left\n", sc.victory);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -320,7 +364,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");
 	return 0;

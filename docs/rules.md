@@ -216,6 +216,14 @@ Combat [seen], against a Slinck Weed (a creature that stays where it is placed),
 The scenario's [AI] stance does not keep a computer player at home: in "AAB Combat Test" with
 Stance8=0 (Passive) and its base kept, its units still came and fought within a minute.
 
+Engine rules for winning and losing (engine/victory.c; the rules' names are the scenario
+editor's, how the original applies them is not measured): a player is out when its leader is
+dead (Destroy leaders; a player that starts without a leader is out when all its units are) or
+when all its units are (Destroy all units). Recruits and creatures don't count. The human wins
+when every player not on its side that started with units is out, and loses when it is out
+or, under any rule, has no units left. The end screen comes 2 s after (assumed). Campaign maps
+use Destroy all units until their objectives are read.
+
 Engine rules for the computer players (our own, not measured; engine/ai.c): they think once a
 second and use only the orders a human has, so they pay the same prices and meet the same
 building, unit and research requirements. Build order: Courthouse, Inn, home (again whenever

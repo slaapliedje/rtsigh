@@ -28,6 +28,7 @@
 #include "ui.h"
 #include "scenario.h"
 #include "ai.h"
+#include "victory.h"
 #include "../platform/plat.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,7 +49,11 @@
 typedef struct { uint8_t seen, mirror; uint16_t frame; int32_t x, y; } Ghost;   /* where a unit was last seen */
 
 typedef struct {
-	World world; View view; Sim sim; Fog fog; Minimap minimap; Ui ui; Ai ai; int quit;
+	World world; View view; Sim sim; Fog fog; Minimap minimap; Ui ui; Ai ai; Victory victory; int quit;
+	int ended;                         /* the end screen is up: GAME_WON or GAME_LOST, 0 = playing */
+	int newPalette;                    /* the palette changed: the platform must be told */
+	uint8_t endPalette[768];
+	long endStat[6];
 	Ghost *ghost;
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
@@ -311,11 +316,34 @@ static void swapGhosts(Game *g, int in)
 }
 
 /* Turns this step's input into scrolling, selection and orders, then advances the game. */
+#define END_DELAY (2 * SIM_HZ)          /* the end screen comes this long after the game ends (assumed) */
+
+static void endScreen(Game *g, int state)
+{
+	int i; long left = 0;
+	for (i = 0; i < g->sim.nUnit; i++) {
+		const Unit *u = &g->sim.unit[i];
+		left += u->owner == PLAYER && u->state == UNIT_ALIVE && !u->recruit && g->sim.stats[u->type].group != 11;
+	}
+	g->endStat[0] = g->sim.resources[PLAYER]; g->endStat[1] = g->sim.clan[PLAYER]; g->endStat[2] = left;
+	g->endStat[3] = g->sim.lost[PLAYER]; g->endStat[4] = g->sim.built[PLAYER]; g->endStat[5] = g->sim.killed[PLAYER];
+	if (uiEndOpen(&g->ui, state == GAME_WON, g->endPalette)) memcpy(g->endPalette, g->world.palette, sizeof g->endPalette);
+	g->ended = state; g->newPalette = 1;
+	g->ui.bar.open = 0; g->placing = -1; g->pending = -1; g->dragging = 0;
+}
+
 static void step(Game *g, Input *in)
 {
 	int dx = 0, dy = 0;
 	unsigned pressed = in->pressed, released = in->released;
 	in->pressed = in->released = 0;
+	if (g->ended) {                                     /* the end screen: a click or a key ends it */
+		if (pressed || in->ntyped || in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
+		in->ntyped = 0;
+		return;
+	}
+	if (g->victory.state == GAME_ON && g->sim.tick % SIM_HZ == 0) victoryStep(&g->victory, &g->sim, PLAYER);
+	if (g->victory.state != GAME_ON && g->sim.tick - g->victory.endTick >= END_DELAY) { endScreen(g, g->victory.state); return; }
 	if (!g->dragging) {
 		if (in->key[KEY_LEFT]  || (in->mouseIn && in->mx < EDGE)) dx -= SCROLL;
 		if (in->key[KEY_RIGHT] || (in->mouseIn && in->mx >= SCREEN_W - EDGE)) dx += SCROLL;
@@ -391,6 +419,7 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 static void draw(Game *g, Surface *s, const Input *in)
 {
 	int i;
+	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return; }
 	swapGhosts(g, 1);
 	worldSortDepth(&g->world);
 	viewDraw(&g->view, &g->world, s);
@@ -453,7 +482,8 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256], exe[1024];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, noAi = 0;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, noAi = 0, endWant = 0;
+	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
@@ -463,6 +493,12 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
+		else if (!strcmp(argv[a], "--end") && a + 1 < argc) {   /* shot of the end screen: won|lost[:6 counts] */
+			const char *c = strchr(argv[a + 1], ':');
+			endWant = !strncmp(argv[a + 1], "won", 3) ? GAME_WON : GAME_LOST;
+			if (c) sscanf(c + 1, "%ld,%ld,%ld,%ld,%ld,%ld", &endStats[0], &endStats[1], &endStats[2], &endStats[3], &endStats[4], &endStats[5]);
+			a += 2;
+		}
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--select") && a + 1 < argc) pick = atoi(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
@@ -506,6 +542,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "rtsigh: out of memory\n"); return 1;
 		}
 		if (noAi) memset(g.ai.on, 0, sizeof g.ai.on);
+		victoryInit(&g.victory, &g.sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);
 		for (i = 1; i <= 8; i++) if (g.ai.on[i]) printf("player %d: computer (race %d, stance %d, production %d)\n", i, g.ai.race[i], g.ai.stance[i], g.ai.production[i]);
 	}
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
@@ -535,7 +572,13 @@ int main(int argc, char **argv)
 		}
 		if (pick >= 0)
 			for (i = 0; i < g.sim.nUnit; i++) g.sim.unit[i].selected = g.sim.unit[i].owner == PLAYER && g.sim.unit[i].type == pick;
-		for (i = 0; i < ticks; i++) {
+		for (i = 0; i < ticks && !g.ended; i++) {
+			if (g.victory.state == GAME_ON && g.sim.tick % SIM_HZ == 0) victoryStep(&g.victory, &g.sim, PLAYER);
+			if (g.victory.state != GAME_ON && g.sim.tick - g.victory.endTick >= END_DELAY) {
+				endScreen(&g, g.victory.state);
+				printf("game %s at tick %u (%.1f min)\n", g.ended == GAME_WON ? "won" : "lost", g.victory.endTick, g.victory.endTick / (60.0 * SIM_HZ));
+				break;
+			}
 			aiStep(&g.ai, &g.sim);
 			simStep(&g.sim);
 			if (g.sim.tick % FOG_EVERY == 0) { fogUpdate(&g.fog, &g.sim); applySight(&g); }
@@ -546,8 +589,12 @@ int main(int argc, char **argv)
 			uiBarOpen(&g.ui, &g.sim, i, g.view.screen.x0 - g.view.x + th->x, g.view.screen.y0 - g.view.y + th->y, g.view.screen);
 			g.ui.hint = CMD_MOVE;
 		}
+		if (endWant) {
+			endScreen(&g, endWant);
+			if (endStats[0] >= 0) memcpy(g.endStat, endStats, sizeof g.endStat);
+		}
 		draw(&g, &screen, NULL);
-		if (writeShot(shot, &screen, g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
+		if (writeShot(shot, &screen, g.ended ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		{
 			int hid = 0;
 			for (i = 0; i < g.sim.nUnit; i++) hid += g.world.thing[g.sim.unit[i].thing].hidden;
@@ -579,6 +626,7 @@ int main(int argc, char **argv)
 		platPoll(&in);
 		now = platMillis();
 		while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+		if (g.newPalette) { platPalette(g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
 		draw(&g, &screen, &in);
 		platPresent(&screen);
 		now = platMillis();

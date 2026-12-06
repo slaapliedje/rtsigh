@@ -34,6 +34,8 @@ typedef struct {                       /* a unit's command bar, open beside it o
 typedef struct {
 	int race;                          /* 0 Tha'Roon, 1 Obblinox, 2 Eaggra, 3 Shama'Li */
 	Res text;                          /* RES.000: the game's strings (unit names) */
+	Res menus;                         /* RES.004: full-screen pictures (the end screens) */
+	D3gr end; int endOk;               /* the end screen's picture, when loaded */
 	uint8_t health, mana;              /* colours of the health and mana bars */
 	UiBar bar;
 	int hint;                          /* command whose name the hint line shows, -1 none */
@@ -71,4 +73,11 @@ int  uiBarAt(const Ui *ui, int x, int y);
 void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my);
 /* The command a key letter (a-z) gives the unit's bar, or -1. */
 int  uiCommandKey(Ui *ui, const Sim *s, int u, char key);
+/* The end of a game (seen on the Tha'Roon victory): the race's picture, RES.004 19 + race for a
+ * victory and 27 + race for a defeat (assumed from the pictures), with its own palette (15 + race,
+ * 23 + race; 8-bit RGB into pal), "Victory" or "Defeat" and six counts in the race's font. 0 if
+ * the picture was found. stat: resources, units in the clan, remaining, lost, buildings
+ * finished, units destroyed. */
+int  uiEndOpen(Ui *ui, int won, uint8_t pal[768]);
+void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6]);
 #endif

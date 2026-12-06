@@ -11,6 +11,9 @@ typedef struct {
 	int type[9];                       /* 0 closed, 1 human, 2 computer, 3 either */
 	int production[9];                 /* 0 balanced, 1 warriors, 2 stealth, 3 magic */
 	int stance[9];                     /* 0 passive, 1 defensive, 2 active, 3 aggressive */
+	int alliance[9];                   /* bit p-1: player p on this one's side */
+	int victory;                       /* 0 destroy leaders, 1 all units, 2 hunt items, 3 player 1 exits, 4 anyone exits */
+	int duration;                      /* minutes, 0 none */
 } Scenario;
 
 /* dir: the War Wind folder; map: as given to worldLoadWW1. 1 if a scenario was found. */

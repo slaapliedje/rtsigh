@@ -1,3 +1,4 @@
+#include <stdlib.h>
 #include "ui.h"
 #include <stdio.h>
 #include <string.h>
@@ -5,6 +6,11 @@
 #define SET_FRAME   193                /* + race: sidebar (frame 0), bottom bar (1), slots */
 #define SET_FACES   211                /* + race: portraits, frame = rank - 1 */
 #define FONT        233                /* + 4 * race */
+#define END_FONT    231                /* end screen (seen on the Tha'Roon victory; assumed for all races): */
+#define END_X_TITLE 320                /* the title centred here; the counts start at */
+#define END_X       144                /* END_X, one every END_DY below the title's line */
+#define END_Y       154
+#define END_DY      20
 #define SET_ICONS   202                /* command icons, 24x24: even gold, odd (+1) highlighted */
 #define ICON        24
 #define HINTS       2                  /* RES.000: command hints, 75 per race */
@@ -48,13 +54,20 @@ int uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player)
 	for (i = 0; i < 4; i++) if (n[i] > n[ui->race]) ui->race = i;
 	snprintf(path, sizeof path, "%s/Data/RES.000", dir);
 	if (resOpen(&ui->text, path)) memset(&ui->text, 0, sizeof ui->text);   /* names are optional */
+	snprintf(path, sizeof path, "%s/Data/RES.004", dir);
+	if (resOpen(&ui->menus, path)) memset(&ui->menus, 0, sizeof ui->menus);
 	ui->health = nearest(w->palette, 0, 128, 248);
 	ui->mana = nearest(w->palette, 232, 248, 0);
 	ui->hint = -1;
 	return 0;
 }
 
-void uiFree(Ui *ui) { if (ui->text.data) resClose(&ui->text); }
+void uiFree(Ui *ui)
+{
+	if (ui->endOk) d3grFree(&ui->end);
+	if (ui->text.data) resClose(&ui->text);
+	if (ui->menus.data) resClose(&ui->menus);
+}
 
 static const D3grFrame *frameOf(World *w, unsigned set, int f)
 {
@@ -304,4 +317,41 @@ int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 		if (string(ui, HINTS + 75 * ui->race + cmd[i], buf, sizeof buf) && (p = strchr(buf, '<')) &&
 		    (p[1] | 32) == key) return cmd[i];
 	return -1;
+}
+
+/* ---- the end screen ---- */
+
+#define END_PICTURE_WON  19            /* + race, RES.004 */
+#define END_PICTURE_LOST 27
+#define END_PALETTE_WON  15            /* + race: 32 bytes, then 256 x 6-bit RGB */
+#define END_PALETTE_LOST 23
+#define END_STRINGS      1045          /* "Victory", "Defeat", then the six counts' "...: %d" */
+
+int uiEndOpen(Ui *ui, int won, uint8_t pal[768])
+{
+	uint32_t n; const uint8_t *p; int i;
+	if (!ui->menus.data) return -1;
+	if (ui->endOk) { d3grFree(&ui->end); ui->endOk = 0; }
+	p = resEntry(&ui->menus, (uint32_t)((won ? END_PICTURE_WON : END_PICTURE_LOST) + ui->race), &n);
+	if (!p || d3grParse(&ui->end, p, n)) return -1;
+	ui->endOk = 1;
+	p = resEntry(&ui->menus, (uint32_t)((won ? END_PALETTE_WON : END_PALETTE_LOST) + ui->race), &n);
+	if (!p || n < 32 + 768) return -1;
+	for (i = 0; i < 768; i++) pal[i] = (uint8_t)(p[32 + i] << 2);   /* the game shows 6-bit values x 4 */
+	return 0;
+}
+
+void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6])
+{
+	Rect all = { 0, 0, out->w, out->h };
+	const D3gr *g = worldSet(w, 0, END_FONT);
+	char fmt[64], line[96]; int k;
+	memset(out->px, 0, (size_t)out->pitch * (size_t)out->h);
+	if (ui->endOk && ui->end.count && ui->end.frame[0].pixels) gfxBlit(out, all, &ui->end.frame[0], 0, 0, 0);
+	if (string(ui, END_STRINGS + (won ? 0 : 1), line, sizeof line)) text(g, out, END_X_TITLE - (textWidth(g, line) + 1) / 2, END_Y, line);
+	for (k = 0; k < 6; k++)
+		if (string(ui, END_STRINGS + 2 + (unsigned)k, fmt, sizeof fmt)) {
+			snprintf(line, sizeof line, fmt, (int)stat[k]);
+			text(g, out, END_X, END_Y + END_DY * (k + 1), line);
+		}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE [ranged | T1,T2,T3]]
+"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE [ranged | T1,T2,T3] | victory]
 
 Makes a quiet War Wind 1 test scenario for measuring prices and times, inside a COPY of the
 game folder (never the original: the game lists scenarios only from its own Data/NETWORK).
@@ -24,6 +24,10 @@ Initiates become a Shaman (type 50) and a Disciple (type 46), for watching range
 three unit types instead (e.g. 16,26,36), player 1's two Initiates and Cavalier become those
 types, whatever their race; the leader (the Shadow Dancer, type 42) stays, as the game crashes
 without one.
+
+With "victory" it keeps the computer's unit nearest player 1 instead of the farthest, makes the
+computer passive and the victory rule "Destroy all units", and writes LEVEL94.LVL with TAG94.WSC
+("AAD Victory Test"), for seeing the end of a game.
 """
 import struct
 import sys
@@ -43,6 +47,9 @@ def main():
     if len(sys.argv) not in (2, 3, 4):
         sys.exit(__doc__)
     arg = sys.argv[2] if len(sys.argv) >= 3 else None
+    victory = arg == 'victory'
+    if victory:
+        arg = None
     ranged = len(sys.argv) == 4 and sys.argv[3] == 'ranged'
     types = ([int(t) for t in sys.argv[3].split(',')] if len(sys.argv) == 4 and not ranged
              else None)
@@ -50,7 +57,7 @@ def main():
         sys.exit(__doc__)
     creature = int(arg[1:]) if arg and arg.startswith('c') else None
     enemy = int(arg) if arg and creature is None else None
-    num, title = (('98', 'AAB Combat Test') if enemy is not None else
+    num, title = (('94', 'AAD Victory Test') if victory else ('98', 'AAB Combat Test') if enemy is not None else
                   ('97', 'AAC Creature Test') if creature is not None else ('99', 'AAA Rules Test'))
     net = Path(sys.argv[1]) / 'Data' / 'NETWORK'
     lv = bytearray((net / 'LEVEL95.LVL').read_bytes())
@@ -64,7 +71,7 @@ def main():
     py = sum(xy(i)[1] for i in mine) / len(mine)
     others = [i for i in used if rec(i)[1] in (1, 2) and rec(i)[24] != 1]
     computer = [i for i in others if rec(i)[24] == 12 and rec(i)[1] == 2]
-    keep = max(computer, key=lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2)
+    keep = (min if victory else max)(computer, key=lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2)
     keepset = {keep}
     dist2 = lambda i: (xy(i)[0] - px) ** 2 + (xy(i)[1] - py) ** 2
     if creature is not None:                   # the nearest computer unit becomes a creature
@@ -115,6 +122,8 @@ def main():
                      ('[Influences]\r\nPlayer1=0', '[Influences]\r\nPlayer1=5000')):
         assert old in w, old
         w = w.replace(old, new)
+    if victory:                                # destroy all units; the computer passive
+        w = w.replace('Victory=3', 'Victory=1').replace('Stance8=3', 'Stance8=0')
     if enemy is not None:                      # the computer (player 8) passive: 0 Passive ... 3 Aggressive
         assert 'Stance8=3' in w and 'Stance1=1' in w
         w = w.replace('Stance8=3', 'Stance8=0').replace('Stance1=1', 'Stance1=0')

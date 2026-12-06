@@ -168,6 +168,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->dormant = u->animates && th->set->count >= 48 && s->stats[u->type].group == 11;
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		setFrame(s, u);
+		if (u->owner >= 1 && u->owner <= 8 && s->stats[u->type].group != 11) s->clan[u->owner]++;   /* creatures aside */
 	}
 	return 0;
 }
@@ -498,6 +499,8 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
 	release(s, v);
 	s->deaths++;
+	if (v->owner >= 1 && v->owner <= 8 && s->stats[v->type].group != 11) s->lost[v->owner]++;   /* creatures aside, as in clan */
+	if (u->owner <= 8 && v->owner != u->owner) s->killed[u->owner]++;
 }
 
 static void shoot(Sim *s, Unit *u, Unit *v)
@@ -746,7 +749,7 @@ static void buildSites(Sim *s)
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
 		if (++t->work >= b->need) {                             /* done: the builder walks out below it (assumed) */
-			t->state = SITE_DONE; u->site = 0;
+			t->state = SITE_DONE; u->site = 0; s->built[t->owner]++;
 			walkOut(s, u);
 		}
 		else w->thing[t->thing].frame = t->work * 2 >= b->need ? 0 : 2;
@@ -1015,7 +1018,7 @@ int simHire(Sim *s, int owner, int r)
 	price = simHirePrice(s, r);
 	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
 	s->resources[owner] -= price;                           /* at the click (seen) */
-	u->recruit = 0;
+	u->recruit = 0; s->clan[owner]++;
 	walkOut(s, u);                                          /* walks out at once (seen) */
 	return 0;
 }

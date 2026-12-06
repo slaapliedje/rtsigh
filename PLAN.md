@@ -149,11 +149,19 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       frames seen in the original. Starting resources come from the map's scenario (.WSC).
 - [ ] Visual improvements as options, the original look always available: the smooth fog
       (done, `--fog classic` gives the original's), vsync, higher resolutions, and the like.
+- [ ] Tactical pause for single-player games (the user's wish, 2026-12): pause the game and
+      still select units, open their bars and give orders, which start when play resumes.
+      Off in network games. The original has no such pause.
 - [ ] Selection (click, drag box, groups), orders (right-click context, hotkeys).
 - [ ] Load/save (engine format), options.
 
 ### 6. Scenarios, AI and campaigns
-- [ ] Scenario loader: start conditions, triggers, victory/defeat, messages.
+- [ ] Scenario loader: start conditions, triggers, victory/defeat, messages. Done: winning and
+      losing by the scenario's Victory rule (Destroy leaders, Destroy all units) and alliances,
+      then the end screen (Victory or Defeat over the race's picture, with the game's six
+      counts; pixel-exact against the original's Tha'Roon victory). To do: hunt items, exiting
+      the map, the Rabbit time limit, the campaign missions' own objectives, what comes after
+      the end screen (the original: Hall of Heroes in campaigns, "Return To Main Menu?").
 - [ ] Computer player: build orders, scouting, attack waves, defence, per difficulty level.
       First version in (engine/ai.c, our own design, as the original's isn't known): players the
       scenario marks Computer or Either; it mines, builds its town in a fixed order by the human's

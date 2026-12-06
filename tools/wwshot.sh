@@ -10,7 +10,8 @@
 #                                      shamali), capture mission 1's opening view, leave it running
 #   tools/wwshot.sh test OUT.png       start "AAA Rules Test" (made by tools/ww1testmap.py in
 #                                      WW_DIR, a copy of the game), capture, leave it running
-#                                      (TEST_PRESSES=2 "AAB Combat Test", 3 "AAC Creature Test")
+#                                      (TEST_PRESSES=2 "AAB Combat Test", 3 "AAC Creature Test",
+#                                      4 "AAD Victory Test")
 #   tools/wwshot.sh load NAME OUT.png  start the test as above, then load the game saved as NAME
 #                                      (WW_DIR/Saves/NAME.nsv) from the in-game menu, capture
 #   tools/wwshot.sh start | stop       leave the game running for xdotool scripts, or stop it
@@ -149,7 +150,7 @@ test)
 	# The scenario list: "AAA Rules Test" is the fourth title starting with A.
 	xdotool mousemove 166 47 click 1; sleep 1
 	# The list opens on "A Gentleman's Rumble"; each A moves to the next entry starting with A:
-	# "AAA Rules Test", "AAB Combat Test", "AAC Creature Test", "Archipelago", then round again
+	# "AAA Rules Test", "AAB Combat Test", "AAC Creature Test", "AAD Victory Test", "Archipelago", ...
 	for k in $(seq 1 "${TEST_PRESSES:-1}"); do xdotool key a; sleep 0.5; done
 	xdotool key Return; sleep 2
 	# Slot 1 the player (third item), slots 2-7 Closed (first item), Computer = Computer.
