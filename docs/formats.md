@@ -104,8 +104,8 @@ then size x count bytes. In WW1 every map is 170998 bytes:
 | 4 | 32 x 2048 | placed objects (below) |
 | 5 | 40 x 255 | per-unit extra data: +0 object slot of the unit, +16 a value (90 in LEVEL50: hit points?) |
 | 6 | 6 x 50 | per-building extra data: u16 object slot, u16 value (150, 50: hit points or stock?) |
-| 7 | 27 x 100 | open |
-| 8 | 4 x 1 | two u16; 200, 200 on most maps. Other values only on maps whose objective names a place, so probably an end marker square (x, y in 24-pixel squares; 200 = none). Not yet checked in-game |
+| 7 | 27 x 100 | per-vehicle extra data: +0 u16 object slot of a class-3 object (a vehicle), rest mostly zero (+21 = 1 on some: cargo?). Checked on all 28 campaign maps: every record points at a vehicle, e.g. the truck of Eaggra mission 5 ("get the truck bearing the monument ..."). Not objectives |
+| 8 | 4 x 1 | the mission's designated location, x, y in 24-pixel squares; 200, 200 = none. Set exactly on the campaign maps whose objective names a place (Tha'Roon 4 and 6, Obblinox 4 and 7, Eaggra 2, 5 and 7, Shama'Li 3-7; the escort scenarios too). Not yet checked in-game |
 
 Cell (u16): bits 15-12 = transition index into block 1 (15 = no transition), bits 11-6 = frame in
 that transition set, bits 5-0 = base tile b: set block0[b >> 2], frame b & 3 (the four frames are
@@ -278,7 +278,13 @@ scenario "defeat all Eaggra, Obblinox, and Shama' Li forces": slot 54 has exactl
 Players numbered 90-97 on some maps own units of player 1's race; meaning open.
 
 Where a campaign mission's setup lives (opponents' AI, starting resources, victory rule) is still
-open: no WSC file exists for them.
+open: no WSC file exists for them. The objectives are not data either, as far as the files go:
+the map files hold the place a mission names (block 8) but nothing that counts homes, crates or
+resources, and WW.EXE's data section has no table matching the objectives' numbers (5 homes and
+1 each of three buildings, 7 homes, 10,000R searched as bytes, words and longs). So the checks are
+in the game's code; the engine gets its own table, written from the objective texts. The
+briefing (1179 + ...) uses 0x01 for a line break and %s for the clan name; its hints include
+"Protect your Clan Leader. If your Clan Leader dies, the game is over."
 
 ## War Wind II levels
 Also `WARMAP`, u32 version 1, but laid out differently (the version does not tell the games
