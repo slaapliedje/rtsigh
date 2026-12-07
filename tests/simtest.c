@@ -460,13 +460,54 @@ static uint32_t aiRun(const char *dir, const char *map, int report)
 			units++; fighters += s.stats[s.unit[i].type].group >= 4 && s.stats[s.unit[i].type].group <= 10;
 		}
 		for (i = 0; i < w.nThing; i++) buildings += w.thing[i].owner == p && w.thing[i].kind == THING_BUILDING && simFinished(&s, i);
-		if (report) printf("ai: player %d (race %d): %d buildings ordered, %d finished; %d hires, %d trainings, %d researches, %d waves; %d units (%d fighters), %ld resources\n",
-		                   p, ai.race[p], ai.builds[p], buildings, ai.hires[p], ai.trains[p], ai.researches[p], ai.waves[p], units, fighters, (long)s.resources[p]);
+		if (report) printf("ai: player %d (race %d): %d buildings ordered, %d finished; %d hires, %d trainings, %d researches, %d waves, %d upgrades, %d repairs, %d spells learnt, %d cast; %d units (%d fighters), %ld resources\n",
+		                   p, ai.race[p], ai.builds[p], buildings, ai.hires[p], ai.trains[p], ai.researches[p], ai.waves[p], ai.upgrades[p], ai.repairs[p], ai.learns[p], ai.casts[p], units, fighters, (long)s.resources[p]);
 		hash = (hash ^ (uint32_t)units ^ (uint32_t)buildings << 8 ^ (uint32_t)s.resources[p] << 12) * 16777619u;
 	}
 	for (i = 0; i < s.nUnit; i++) hash = (hash ^ (uint32_t)(s.unit[i].sx | s.unit[i].sy << 8 | s.unit[i].hp << 16)) * 16777619u;
 	aiFree(&ai); simFree(&s); worldFree(&w);
 	return hash;
+}
+
+/* A computer player repairs a damaged building of its own. */
+static int aiRepairTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; static Ai ai; char err[256], exe[1024];
+	int p, i, k = -1, before; uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (p = 1; p <= 8; p++) s.resources[p] = 4000;
+	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) exit(2);
+	for (t = 0; t < SIM_HZ * 30; t++) { aiStep(&ai, &s); simStep(&s); }
+	for (i = 0; i < w.nThing && k < 0; i++) if (w.thing[i].owner >= 2 && ai.on[w.thing[i].owner] && w.thing[i].kind == THING_BUILDING && simFinished(&s, i)) k = i;
+	if (k < 0) { printf("ai repair: no computer building on %s, skipped\n", map); aiFree(&ai); simFree(&s); worldFree(&w); return 0; }
+	p = w.thing[k].owner;
+	s.bhp[k] = (uint16_t)(s.bstats[w.thing[k].type].hp / 2); before = s.bhp[k];
+	s.resources[p] = 4000;
+	for (t = 0; t < SIM_HZ * 90; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) exit(1); }
+	if (!ai.repairs[p] || s.bhp[k] <= before) { printf("ai repair: player %d left its building at %d (from %d), %d repairs ordered\n", p, s.bhp[k], before, ai.repairs[p]); return 1; }
+	printf("ai repair on %s: player %d repaired its building from %d to %d in 90 s\n", map, p, before, s.bhp[k]);
+	{	/* a mage of its that knows Healing heals a hurt unit of its side near it */
+		int m = -1, v = -1, hp0;
+		for (i = 0; i < s.nUnit && m < 0; i++) if (s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && s.stats[s.unit[i].type].group >= 5) m = i;
+		if (m < 0) for (i = 0; i < s.nUnit && m < 0; i++) if (s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && s.stats[s.unit[i].type].group == 2) m = i;
+		for (i = 0; i < s.nUnit && v < 0; i++) if (i != m && s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && abs(s.unit[i].sx - s.unit[m].sx) + abs(s.unit[i].sy - s.unit[m].sy) <= 8) v = i;
+		if (m < 0 || v < 0) { printf("ai spells: no mage and patient, skipped\n"); }
+		else {
+			int q;
+			s.unit[m].type = 50; w.thing[s.unit[m].thing].type = s.unit[m].type;   /* a Shaman: Healing is the Shama'Li's */
+			s.unit[m].job = JOB_NONE; s.unit[m].spells = 0;
+			for (q = 0; q < 6; q++) if (s.learn[3][q].spell == SPELL_HEALING) s.unit[m].spells = s.learn[3][q].bit;
+			s.unit[m].mana = s.stats[s.unit[m].type].mana;
+			s.unit[v].hp = (int16_t)(s.stats[s.unit[v].type].hp / 4); hp0 = s.unit[v].hp;
+			for (t = 0; t < SIM_HZ * 15 && s.unit[v].hp == hp0; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) exit(1); }
+			if (!ai.casts[p] || s.unit[v].hp <= hp0) { printf("ai spells: the mage did not heal (%d casts, hp %d)\n", ai.casts[p], s.unit[v].hp); return 1; }
+			printf("ai spells: its mage healed a hurt unit from %d to %d\n", hp0, s.unit[v].hp);
+		}
+	}
+	aiFree(&ai); simFree(&s); worldFree(&w);
+	return 0;
 }
 
 /* Kills every unit of player p (rank 1 only: its leaders), as if in battle. */
@@ -965,7 +1006,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

@@ -252,6 +252,98 @@ static void research(Ai *ai, Sim *s, int p)
 	}
 }
 
+/* Bio-upgrades (WW.EXE's computer, 0x499838: it buys them in the order Resilience, Stealth,
+ * Vision, Speed, Strength, each it can afford). Ours: one fighter at a time is sent into the
+ * technical facility and given what it may have while money is left over. */
+static void upgrade(Ai *ai, Sim *s, int p, int reserve)
+{
+	static const int order[5] = { 4, 1, 2, 3, 0 };
+	const World *w = s->world;
+	int i, k, r = ai->upgrader[p] - 1;
+	if (r >= 0) {
+		const Unit *u = &s->unit[r];
+		int m;
+		if (u->state != UNIT_ALIVE || u->owner != p) { ai->upgrader[p] = 0; return; }
+		if (u->job == JOB_UPGRADE) return;
+		if ((m = simUpgrades(s, r))) {
+			for (k = 0; k < 5; k++)
+				if (m >> order[k] & 1 && s->resources[p] >= reserve + simUpgradePrice(s, r, order[k]) + 500) {
+					if (simOrderUpgrade(s, p, r, order[k]) == 0) { ai->upgrades[p]++; return; }
+				}
+			ai->upgrader[p] = 0;                            /* nothing more it can have now */
+		} else if (!u->npath && u->nx < 0 && !u->entering) ai->upgrader[p] = 0;
+		return;
+	}
+	if (s->resources[p] < reserve + 1500) return;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		int j;
+		if (t->owner != p || t->type >= 24 || t->type % 6 != 4 || !simFinished(s, i)) continue;
+		for (j = 0; j < s->nUnit; j++) {
+			const Unit *u = &s->unit[j];
+			if (u->owner == p && idle(u) && fighter(s, u) && simRank(u->type) >= 5 && u->bio != 0x1f && !ai->wave[j] &&
+			    simUnitEnter(s, j, t->x / WORLD_SQ + 1, t->y / WORLD_SQ + 1)) { ai->upgrader[p] = j + 1; return; }
+		}
+	}
+}
+
+/* Its workers repair its damaged buildings, one at each (ours). */
+static void repair(Ai *ai, Sim *s, int p, int hx, int hy, int reserve)
+{
+	const World *w = s->world;
+	int i, j;
+	(void)reserve;
+	if (s->resources[p] < 200) return;                      /* before anything else (ours) */
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		int busy = 0, wk;
+		if (t->owner != p || t->type >= 24 || !simFinished(s, i) || s->bhp[i] * 4 >= s->bstats[t->type].hp * 3) continue;
+		for (j = 0; j < s->nUnit && !busy; j++) busy = s->unit[j].owner == p && s->unit[j].job == JOB_REPAIR && s->unit[j].repairB == i + 1;
+		if (busy) continue;
+		if ((wk = nearestWorker(s, p, t->x / WORLD_SQ, t->y / WORLD_SQ, 0, -1)) < 0) continue;
+		(void)hx; (void)hy;
+		if (simOrderRepair(s, p, wk, i) == 0) ai->repairs[p]++;
+	}
+}
+
+/* Mages learn the spells the engine has, then heal the hurt and blast enemies near them (ours). */
+static int enemyNear(const Sim *s, int p, int x, int y, int reach, int creatures);
+static void cast(Ai *ai, Sim *s, int p, int reserve)
+{
+	int i, j;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		int g = s->stats[u->type].group, target;
+		uint32_t known;
+		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit || (g != 9 && g != 10) || u->cast || u->job != JOB_NONE) continue;
+		known = simKnownSpells(s, i);
+		if (known >> SPELL_HEALING & 1 && u->mana >= s->spell[SPELL_HEALING].cost) {
+			int best = -1, bd = 0;
+			for (j = 0; j < s->nUnit; j++) {
+				const Unit *v = &s->unit[j];
+				int d = abs(v->sx - u->sx) + abs(v->sy - u->sy);
+				if (v->owner != p || v->state != UNIT_ALIVE || v->recruit || d > 8 || v->hp * 5 >= s->stats[v->type].hp * 3) continue;
+				if (best < 0 || d < bd) { best = j; bd = d; }
+			}
+			if (best >= 0 && simOrderCast(s, p, i, SPELL_HEALING, best, -1, -1) == 0) { ai->casts[p]++; continue; }
+		}
+		if ((target = enemyNear(s, p, u->sx, u->sy, 8, 0)) < 0) {
+			if (idle(u) && s->resources[p] >= reserve + LEARN_PRICE + 1000) {   /* learn one it may */
+				uint32_t m = simLearnable(s, i); int k;
+				for (k = 0; k < SIM_SPELLS; k++) if (m >> k & 1 && simSpellTarget(k) >= 0 && k != SPELL_CRUMBLING) break;
+				if (k < SIM_SPELLS && simOrderLearn(s, p, i, k) == 0) ai->learns[p]++;
+			}
+			continue;
+		}
+		if (known >> SPELL_FIERY_BOLT & 1 && u->mana >= s->spell[SPELL_FIERY_BOLT].cost) {   /* not where it would burn its own */
+			const Unit *v = &s->unit[target]; int own = 0;
+			for (j = 0; j < s->nUnit && !own; j++) own = s->unit[j].owner == p && s->unit[j].state == UNIT_ALIVE && abs(s->unit[j].sx - v->sx) <= 2 && abs(s->unit[j].sy - v->sy) <= 2;
+			if (!own && simOrderCast(s, p, i, SPELL_FIERY_BOLT, -1, v->sx, v->sy) == 0) { ai->casts[p]++; continue; }
+		}
+		if (known >> SPELL_MENTAL_BLAST & 1 && u->mana >= s->spell[SPELL_MENTAL_BLAST].cost && simOrderCast(s, p, i, SPELL_MENTAL_BLAST, target, -1, -1) == 0) ai->casts[p]++;
+	}
+}
+
 /* The enemy unit nearest (x, y) within `reach` squares: another player's, or with creatures
  * a creature that is up; -1 none. */
 static int enemyNear(const Sim *s, int p, int x, int y, int reach, int creatures)
@@ -321,6 +413,9 @@ void aiStep(Ai *ai, Sim *s)
 		hire(ai, s, p, reserve);
 		train(ai, s, p, reserve, wantAdv);
 		research(ai, s, p);
+		upgrade(ai, s, p, reserve);
+		repair(ai, s, p, hx, hy, reserve);
+		cast(ai, s, p, reserve);
 		fight(ai, s, p, hx, hy);
 	}
 }

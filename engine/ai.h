@@ -1,7 +1,9 @@
 /* The computer players. Our own design (the original's is not known): each one gathers, builds
  * its town in a fixed order by the same rules as a human player, hires, trains, researches,
  * defends its buildings and, if its stance is Active or Aggressive, sends waves at the nearest
- * enemy. It orders its units only through the simulation's single-unit orders, so the human's
+ * enemy. It repairs its damaged buildings first, buys bio-upgrades in WW.EXE's order
+ * (Resilience, Stealth, Vision, Speed, Strength; 0x499838), and its mages learn spells, heal the
+ * hurt and blast enemies near them (not with Fiery Bolt where its own would burn). It orders its units only through the simulation's single-unit orders, so the human's
  * selection is never touched, and it is deterministic: the same game gives the same orders. */
 #ifndef AI_H
 #define AI_H
@@ -18,10 +20,11 @@ typedef struct {
 	int researcher[9];                 /* 1 + the unit sent in to research, 0 none */
 	uint8_t barren[9];                 /* per player: bit per role where the last unit found nothing to research */
 	uint32_t barrenTick[9];
+	int upgrader[9];                   /* 1 + the unit sent into the technical facility for bio-upgrades, 0 none */
 	uint8_t *wave;                     /* per unit: 1 = out attacking */
 	int capUnit;
 	/* counts for tests and reports */
-	int builds[9], hires[9], trains[9], researches[9], waves[9];
+	int builds[9], hires[9], trains[9], researches[9], waves[9], upgrades[9], repairs[9], casts[9], learns[9];
 } Ai;
 
 /* Which players the computer runs: type[] from the scenario (2 computer, 3 either), or NULL for
