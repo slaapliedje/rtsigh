@@ -15,11 +15,13 @@ typedef struct {
 	int x;                             /* the panel's left edge (328 over the menu, 144 in play); top 59 */
 	const D3gr *tiles, *kit, *font;    /* box pieces (RES.001 201, or 197 + race), kit (RES.004 14, or 10 + race), labels */
 	char label[7][40], off[8], on[8];  /* RES.000 strings (optPanelLabel, 643, 644) */
+	int sound;                         /* the sound panel instead: */
+	char volume[2][24], track[10][32]; /* RES.000 641-642, 645-654 */
 	int open, held, repeat;
 } OptPanel;
 
 extern const unsigned short optPanelLabel[7];
-void optPanelOpen(OptPanel *p);
+void optPanelOpen(OptPanel *p);       /* set sound (and its strings) first for the sound panel */
 int  optPanelStep(OptPanel *p, Input *in);   /* 1 when it took the input (clicks inside it, keys) */
 void optPanelDraw(const OptPanel *p, Surface *out, const Input *in);
 /* The seeded box every WW.EXE box is built of (16 x 16 pieces around bw x bh inner pieces). */

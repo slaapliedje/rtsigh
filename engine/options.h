@@ -7,8 +7,9 @@
 
 enum { OPT_SPEED, OPT_DIFFICULTY, OPT_SCROLL,      /* sliders, 0-5 */
        OPT_SUBTITLES, OPT_HEALTH, OPT_TIPS, OPT_CINEMA,   /* off/on, in the original's panel order */
+       OPT_SFX,                                     /* effects on/off */
        OPT_SFXVOL, OPT_MUSICVOL,                    /* 0-64 */
-       OPT_MUSIC, OPT_TRACK,                        /* music on/off; the track played in play (0-11) */
+       OPT_MUSIC, OPT_TRACK,                        /* music on/off; the track played in play (0-9) */
        OPT_MIDI,                                    /* ours: the MIDI files to a MIDI port instead of the recordings */
        OPT_SMOOTHFOG,                               /* ours: the smooth fog (off: the original's) */
        OPT_COUNT };

@@ -141,7 +141,7 @@ static int mainAt(int x, int y)
 static int raceAt(const Menu *m, int x, int y)
 {
 	int k;
-	for (k = m->optOpen ? R_BEGIN : 0; k < R_COUNT; k++) {   /* the panel covers the rows */
+	for (k = m->optOpen ? (m->panel.sound ? R_COUNT : R_BEGIN) : 0; k < R_COUNT; k++) {   /* the panel covers the rows */
 		const short *b = raceButton[k];
 		int x1 = b[0] + b[2];
 		if (k < R_BEGIN) {                             /* a row: its button and its label */
@@ -212,7 +212,8 @@ int menuStep(Menu *m, Input *in)
 		} else if (m->screen == MENU_RACE) {
 			if (here == R_BEGIN) r = MENU_CAMPAIGN;
 			else if (here == R_LOAD) r = MENU_LOAD;
-			else if (here == R_OPTIONS) menuOptionsOpen(m);
+			else if (here == R_OPTIONS) menuOptionsOpen(m, 0);
+			else if (here == R_SOUND) menuOptionsOpen(m, 1);
 			else if (here == R_QUIT) r = MENU_QUIT;
 			else if (here == R_BACK) { m->optOpen = 0; m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
 			else if (here == R_LEADER) m->editing = 1;
@@ -247,6 +248,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 		for (k = m->optOpen ? R_BEGIN : 0; k < R_COUNT; k++) {
 			const short *b = raceButton[k];
 			int hi = k == here || (k == R_LEADER && m->editing == 1) || (k == R_CLAN && m->editing == 2);
+			if (m->optOpen && m->panel.sound) continue;      /* WW.EXE: the sound panel hides the rest */
 			if (b[4] >= 0 && m->kitOk && b[4] + 1 < m->kit.count)
 				gfxBlit(out, all, &m->kit.frame[b[4] + (k == here && held)], b[0], b[1], 0);
 			string(m, (unsigned)b[5], s, sizeof s);
@@ -283,7 +285,7 @@ void menuShowScreen(Menu *m)
 }
 
 /* The options panel over the race menu: the menu's box pieces and kit, at 328. */
-void menuOptionsOpen(Menu *m)
+void menuOptionsOpen(Menu *m, int sound)
 {
 	int k;
 	OptPanel *p = &m->panel;
@@ -292,6 +294,9 @@ void menuOptionsOpen(Menu *m)
 	p->tiles = m->tilesOk ? &m->tiles : NULL; p->kit = m->kitOk ? &m->kit : NULL; p->font = &m->font;
 	for (k = 0; k < 7; k++) string(m, optPanelLabel[k], p->label[k], sizeof p->label[k]);
 	string(m, 643, p->off, sizeof p->off); string(m, 644, p->on, sizeof p->on);
+	p->sound = sound;
+	for (k = 0; k < 2; k++) string(m, 641 + k, p->volume[k], sizeof p->volume[k]);
+	for (k = 0; k < 10; k++) string(m, 645 + k, p->track[k], sizeof p->track[k]);
 	optPanelOpen(p);
 	m->optOpen = 1;
 }

@@ -7,9 +7,17 @@
  * (frame 1) at x+193 + (value x 57 + 2) / 5, values 0-5; four off/on pairs at x+223 and x+257,
  * y 187 + 32k (frame 2 lit, 3 not), the first three with OFF and ON centred in 24 from x+219 and
  * x+253 at pen y 205 + 32k. Held arrows show frames 12 and 13 over the bar; a pressed Accept or
- * Back the strip's frames 7 and 8. */
+ * Back the strip's frames 7 and 8.
+ * The sound panel (same code, its fourth screen): a box of 17 x 25 inner pieces at x,25; the
+ * strip at x+24,358; "SFX VOLUME" and "MUSIC VOLUME" from pen x+31,60 and x+31,91; for each an
+ * off/on pair at x+126 and x+160 (OFF and ON centred in 23 from x+121 and x+155 at pen y 74
+ * under the first) and a slider at x+192 with its thumb at x+208 + (volume x 57 + 32) / 64,
+ * rows y 58 + 32k; ten tracks with a box at x+32, 114 + 25k (kit frame 4 ticked, 5 not, drawn
+ * 2 left and 4 up) and the name from pen x+64, 116 + 25k. Volumes 0-64: an arrow held steps one
+ * a frame, the bar takes ((mouse - (x+208)) x 64 + 28) / 57. */
 #define Y0 59
-enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON = 13, OC_ACCEPT = 17, OC_BACK };
+#define SY0 25
+enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON = 13, OC_ACCEPT = 17, OC_BACK, OC_TRACK };
 const unsigned short optPanelLabel[7] = { 655, 656, 657, 658, 659, 1070, 1071 };
 
 static int advance(const D3gr *g, uint8_t c)
@@ -68,9 +76,34 @@ void optPanelBox(const D3gr *t, Surface *out, int x0, int y0, int bw, int bh)
 #undef RND
 }
 
+static int soundAt(const OptPanel *p, int x, int y)
+{
+	int k;
+	x -= p->x; y -= SY0;
+	for (k = 0; k < 2; k++) {
+		int by = 33 + 32 * k;
+		if (y < by || y >= by + 16) continue;
+		if (x >= 126 && x < 142) return OC_OFF + k;
+		if (x >= 160 && x < 176) return OC_ON + k;
+		if (x >= 192 && x < 208) return OC_LEFT + k;
+		if (x >= 272 && x < 288) return OC_RIGHT + k;
+		if (x >= 208 && x < 272) return OC_DRAG + k;
+	}
+	for (k = 0; k < 10; k++) {                         /* ours: the box or its name */
+		int by = 89 + 25 * k;
+		if (y >= by - 4 && y < by + 21 && x >= 30 && x < 270) return OC_TRACK + k;
+	}
+	if (y >= 338 && y < 393) {
+		if (x >= 36 && x < 91) return OC_ACCEPT;
+		if (x >= 213 && x < 268) return OC_BACK;
+	}
+	return OC_NONE;
+}
+
 static int at(const OptPanel *p, int x, int y)
 {
 	int k;
+	if (p->sound) return soundAt(p, x, y);
 	x -= p->x - 328;                                   /* the menu's coordinates */
 	for (k = 0; k < 3; k++) {
 		int by = Y0 + 32 + 32 * k;
@@ -112,6 +145,31 @@ int optPanelStep(OptPanel *p, Input *in)
 	v = p->opt->v;
 	if (in->hit[KEY_ESCAPE] || in->key[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = in->key[KEY_ESCAPE] = 0; close(p, 0); return 1; }
 	if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; close(p, 1); return 1; }
+	if (p->sound) {
+		if (in->pressed & 1) {
+			p->held = here;
+			if (here >= OC_OFF && here < OC_OFF + 2) v[here == OC_OFF ? OPT_SFX : OPT_MUSIC] = 0;
+			else if (here >= OC_ON && here < OC_ON + 2) v[here == OC_ON ? OPT_SFX : OPT_MUSIC] = 1;
+			else if (here >= OC_TRACK) v[OPT_TRACK] = here - OC_TRACK;
+		}
+		if ((in->buttons & 1) && p->held >= 0 && p->held < OC_OFF && p->held % 3 < 2) {
+			int *s = &v[p->held % 3 ? OPT_MUSICVOL : OPT_SFXVOL];
+			if (p->held >= OC_DRAG) {
+				int x = in->mx - p->x;
+				*s = x < 208 ? 0 : x > 265 ? 64 : ((x - 208) * 64 + 28) / 57;   /* WW.EXE */
+			} else if (here == p->held) {
+				if (p->held < OC_RIGHT) { if (*s > 0) (*s)--; }
+				else if (*s < 64) (*s)++;
+			}
+		}
+		if (in->released & 1) {
+			int held = p->held;
+			p->held = OC_NONE;
+			if (held == here && held == OC_ACCEPT) { close(p, 1); return 1; }
+			if (held == here && held == OC_BACK) { close(p, 0); return 1; }
+		}
+		return in->mx >= p->x && in->mx < p->x + 16 * 19 && in->my >= SY0 && in->my < SY0 + 16 * 27 && (in->pressed | in->released | in->buttons);
+	}
 	if (in->pressed & 1) {
 		p->held = here; p->repeat = 0;
 		if (here >= OC_OFF && here < OC_ON) v[OPT_SUBTITLES + here - OC_OFF] = 0;
@@ -142,6 +200,28 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 	const int *v = p->opt ? p->opt->v : NULL;
 	int k, held = in && (in->buttons & 1) ? p->held : OC_NONE, here = in ? at(p, in->mx, in->my) : OC_NONE, dx = p->x - 328;
 	if (!v || !p->open) return;
+	if (p->sound) {
+		int X = p->x, Y = SY0;
+		optPanelBox(p->tiles, out, X, Y, 17, 25);
+		put(p->kit, out, held == OC_ACCEPT && here == OC_ACCEPT ? 7 : held == OC_BACK && here == OC_BACK ? 8 : 6, X + 24, Y + 333);
+		for (k = 0; k < 2; k++) {
+			int y = Y + 33 + 32 * k, on = v[k ? OPT_MUSIC : OPT_SFX];
+			text(p->font, out, X + 31, Y + 35 + 31 * k, p->volume[k]);
+			put(p->kit, out, 2 + on, X + 126, y); put(p->kit, out, 2 + !on, X + 160, y);
+			put(p->kit, out, 0, X + 192, y);
+			if (held == OC_LEFT + k && here == held) put(p->kit, out, 12, X + 192, y);
+			if (held == OC_RIGHT + k && here == held) put(p->kit, out, 13, X + 192, y);
+			put(p->kit, out, 1, X + 208 + (v[k ? OPT_MUSICVOL : OPT_SFXVOL] * 57 + 32) / 64, y);
+		}
+		text(p->font, out, X + 121 + (23 - textWidth(p->font, p->off)) / 2, Y + 49, p->off);
+		text(p->font, out, X + 155 + (23 - textWidth(p->font, p->on)) / 2, Y + 49, p->on);
+		for (k = 0; k < 10; k++) {
+			int bx = X + 32, by = Y + 89 + 25 * k;
+			put(p->kit, out, v[OPT_TRACK] == k ? 4 : 5, bx - 2, by - 4);
+			text(p->font, out, bx + 32, by + 2, p->track[k]);
+		}
+		return;
+	}
 	optPanelBox(p->tiles, out, p->x, Y0, 18, 20);
 	put(p->kit, out, held == OC_ACCEPT && here == OC_ACCEPT ? 7 : held == OC_BACK && here == OC_BACK ? 8 : 6, p->x + 33, Y0 + 271);
 	for (k = 0; k < 7; k++) text(p->font, out, p->x + 31, Y0 + 34 + 32 * k, p->label[k]);

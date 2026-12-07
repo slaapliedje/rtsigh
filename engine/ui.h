@@ -106,7 +106,7 @@ enum { GM_SAVE, GM_LOAD, GM_SOUND, GM_OPTIONS, GM_RESTART, GM_GOAL, GM_MAINMENU,
        GM_YES = 100, GM_NO };
 /* ask: 0 the menu, else the question's string (RES.000 1053 main menu, 1054 quit, 1055 restart) */
 /* Change game options from the game menu: the options panel at 144 with the race's art. */
-void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path);
+void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path, int sound);   /* sound: the sound panel */
 void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my);
 int  uiGameMenuAt(const Ui *ui, int ask, int x, int y);   /* a line, GM_YES, GM_NO or -1 */
 int  uiHallAt(int pick, int x, int y);              /* HALL_SLOT0 + k for slot k */

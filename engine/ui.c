@@ -757,7 +757,7 @@ void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my)
 	}
 }
 
-void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path)
+void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path, int sound)
 {
 	OptPanel *p = &ui->opt;
 	int k;
@@ -771,5 +771,8 @@ void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path)
 	p->font = worldSet(w, 0, FONT + 4 * ui->race);
 	for (k = 0; k < 7; k++) string(ui, optPanelLabel[k], p->label[k], sizeof p->label[k]);
 	string(ui, 643, p->off, sizeof p->off); string(ui, 644, p->on, sizeof p->on);
+	p->sound = sound;
+	for (k = 0; k < 2; k++) string(ui, 641 + k, p->volume[k], sizeof p->volume[k]);
+	for (k = 0; k < 10; k++) string(ui, 645 + k, p->track[k], sizeof p->track[k]);
 	optPanelOpen(p);
 }

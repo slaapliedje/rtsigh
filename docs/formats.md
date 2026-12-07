@@ -881,3 +881,14 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   14-19 tracks of General MIDI channel messages with tempo changes and no SysEx. WW.EXE's name
   table is 12 pointers at 0x4ba3ec to lower-case names ("callgm.mid"); the files on disk are
   upper case.
+- Sound options panel (WW.EXE's menu screen 4, drawn by the options code at 0x46d014): a box of
+  17 x 25 inner pieces at x,25 (x 328 over the race menu, which then shows none of its buttons,
+  labels or names); the button strip (kit frame 6) at x+24,358; "SFX VOLUME" / "MUSIC VOLUME"
+  (641-642) from pen x+31,60 and x+31,91; per row an off/on pair at x+126 and x+160 (frame 2 +
+  the setting for OFF, 2 + its opposite for ON; OFF and ON centred in 23 from x+121 and x+155 at
+  pen y 74) and a slider at x+192 (thumb at x+208 + (v x 57 + 32) / 64), rows at y 58 and 90;
+  ten tracks (645-654: the Music Selection 0-9) with a box at x+32, 114 + 25k (frame 4 ticked, 5
+  not, drawn 2 left, 4 up) and the name from pen x+64, 116 + 25k. Held arrows step a volume by 1
+  a frame; the bar sets ((mouse - (x+208)) x 64 + 28) / 57, 0 left of x+208, 64 right of x+265.
+  While the effects slider moves the game plays effect 486 at the new volume. Settings: "Sound FX
+  Status", "Music Status" (on/off), "Sound FX Volume", "Music Volume", "Music Selection".

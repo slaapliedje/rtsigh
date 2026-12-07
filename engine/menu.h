@@ -41,7 +41,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in);
 void menuShowScreen(Menu *m);
 /* The options panel (seen on the race menu): open, then step and draw it; menuOptionsStep returns
  * 1 when it closes. Also used over a game, with the menu's palette. */
-void menuOptionsOpen(Menu *m);
+void menuOptionsOpen(Menu *m, int sound);   /* sound: the sound panel */
 int  menuOptionsStep(Menu *m, Input *in);
 void menuOptionsDraw(Menu *m, Surface *out, const Input *in);              /* loads the picture of m->screen (after changing it from outside) */
 #endif

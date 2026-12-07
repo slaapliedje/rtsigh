@@ -213,9 +213,14 @@ static void soundFollow(Game *g, int inMenu)
 		else fprintf(stderr, "rtsigh: MIDI music to %s\n", platMidiName());
 	}
 	if (!v[OPT_MIDI] && g->midi.open) { midiClose(&g->midi); g->midiTrack = -1; g->midiWanted = 0; }
-	if (v[OPT_SFXVOL] != lastFx || v[OPT_MUSICVOL] != lastMusic) {
-		soundVolume(g->snd, v[OPT_SFXVOL], v[OPT_MUSICVOL]); midiVolume(&g->midi, v[OPT_MUSICVOL]);
-		lastFx = v[OPT_SFXVOL]; lastMusic = v[OPT_MUSICVOL];
+	{
+		int fx = v[OPT_SFX] ? v[OPT_SFXVOL] : 0;     /* WW.EXE: effects off play at -100 dB */
+		static uint32_t lastPreview;
+		if (fx != lastFx && lastFx >= 0 && platMillis() - lastPreview > 600) { soundVolume(g->snd, fx, v[OPT_MUSICVOL]); soundPlay(g->snd, 486); lastPreview = platMillis(); }   /* WW.EXE: a sample while the slider moves */
+		if (fx != lastFx || v[OPT_MUSICVOL] != lastMusic) {
+			soundVolume(g->snd, fx, v[OPT_MUSICVOL]); midiVolume(&g->midi, v[OPT_MUSICVOL]);
+			lastFx = fx; lastMusic = v[OPT_MUSICVOL];
+		}
 	}
 	if (g->midi.open && track >= 0 && !midiFile(g, track, path, sizeof path)) {
 		soundMusic(g->snd, -1);
@@ -708,8 +713,9 @@ static void step(Game *g, Input *in)
 			g->gmenu = 0;
 			if (g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->slot, g->clan, g->briefPalette) == 0) { g->briefing = g->reviewing = 1; g->newPalette = 1; }
 			break;
-		case GM_OPTIONS: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath); break;
-		default: break;                                    /* sound options: not yet */
+		case GM_OPTIONS: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 0); break;
+		case GM_SOUND: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 1); break;
+		default: break;
 		}
 		return;
 	}
@@ -1047,7 +1053,8 @@ int main(int argc, char **argv)
 	if (shot && menuShot) {
 		Input mi; memset(&mi, 0, sizeof mi); mi.mx = shotMx; mi.my = shotMy;
 		if (!strncmp(menuShot, "race", 4)) { menu.race = (menuShot[4] == ':' ? atoi(menuShot + 5) : 0) & 3; menu.screen = MENU_RACE; }
-		else if (!strncmp(menuShot, "options", 7)) { menu.race = (menuShot[7] == ':' ? atoi(menuShot + 8) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu); }
+		else if (!strncmp(menuShot, "options", 7)) { menu.race = (menuShot[7] == ':' ? atoi(menuShot + 8) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu, 0); }
+		else if (!strncmp(menuShot, "sound", 5)) { menu.race = (menuShot[5] == ':' ? atoi(menuShot + 6) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu, 1); }
 		else if (!strcmp(menuShot, "list")) menu.screen = MENU_SCENARIOS;
 		if (gfxInit(&screen, SCREEN_W, SCREEN_H)) return 1;
 		menuShowScreen(&menu);
@@ -1128,7 +1135,8 @@ int main(int argc, char **argv)
 		}
 		if (!briefShot) g.briefing = 0;
 		if (gmenuShot >= 0) { g.briefing = 0; g.gmenu = 1; g.gask = gmenuShot; }
-		if (gmenuShot == 1) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL); }   /* 1: the options panel */
+		if (gmenuShot == 1) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL, 0); }   /* 1: the options panel */
+		if (gmenuShot == 2) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL, 1); }   /* 2: the sound panel */
 		if (endWant) {
 			endScreen(&g, endWant);
 			if (endStats[0] >= 0) memcpy(g.endStat, endStats, sizeof g.endStat);
