@@ -887,7 +887,7 @@ static void fight(Sim *s, Unit *u)
 	int range;
 	if (u->cool) u->cool--;
 	if (u->waking) { if (++u->waking > 3 * WAKE_STEP) u->waking = 0; return; }
-	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (s->stats[u->type].group == 11 && !u->target && !u->npath)) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
+	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (s->stats[u->type].group == 11 && !u->target && !u->npath)) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
 		/* creatures go for another side's unit that comes next to them */
 		int j;
 		for (j = 0; j < s->nUnit; j++) {

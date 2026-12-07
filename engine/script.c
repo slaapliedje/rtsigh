@@ -7,6 +7,8 @@
 #define CODE_FILE   0x400
 #define CODE_ADDR   0x410000
 #define CODE_SIZE   0x90c00
+#define ROUTINE     0x46060c   /* the setup routine */
+#define COMMON_END  0x460688   /* the end of its common start */
 #define ROUTINE_END 0x4682d3    /* the routine's common exit: a mission's part ends with a jump there */
 #define CASE_TABLE  0x4604e0    /* the routine's jump table, one entry per mission number - 1 */
 #define CASES       0x4b
@@ -20,7 +22,7 @@
 #define CALL_ALLOC  0x41056c
 #define CALL_AT     0x423e58    /* the object of a class on a square */
 #define CALL_ADD    0x45ea50    /* adds an object to the list kept at an address */
-#define STACK_SLOTS 64
+#define STACK_SLOTS 256
 #define SIDE_LEADER 0x544091    /* + 0x101 * side: the side's leader (a word) */
 #define OBJ_X_DWORD 0x5044a2    /* + 0x7c * object: its x in the high word */
 #define OBJ_Y_DWORD 0x5044a4
@@ -266,7 +268,7 @@ static void run(Run *r, uint32_t pc, uint32_t stop)
 			else if (p[0] >= 0x58 && p[0] <= 0x5f) { r->esp += 4; }
 			else if (p[0] >= 0x40 && p[0] <= 0x4f) { r->r[p[0] & 7] = V(SV_UNKNOWN, 0); }
 			else if (p[0] == 0x90) {}
-			else return;                                  /* something this reader does not know: stop there */
+			else { if (getenv("SCRIPT_DEBUG")) fprintf(stderr, "script: stops at %#x (%02x %02x)\n", pc, p[0], p[1]); return; }   /* something this reader does not know: stop there */
 		}
 		pc += (uint32_t)n;
 	}
@@ -290,6 +292,8 @@ int ww1ScriptRead(const char *exePath, int mission, MissionScript *out)
 	if (start == ROUTINE_END || start < CODE_ADDR || start >= CODE_ADDR + CODE_SIZE) { free(code); free(r); return -1; }
 	for (i = 0; i < CASES; i++) if (table[i] > start && table[i] < stop) stop = table[i];
 	r->code = code; r->s = out;
+	run(r, ROUTINE, COMMON_END);                        /* what every mission starts with */
+	memset(r, 0, sizeof *r); r->code = code; r->s = out;
 	run(r, start, stop);
 	free(code); free(r);
 	return out->nOp || out->nSide ? 0 : -1;

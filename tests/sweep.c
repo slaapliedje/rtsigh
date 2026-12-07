@@ -11,6 +11,7 @@
 #include "../engine/scenario.h"
 #include "../engine/ww1exe.h"
 #include "../engine/victory.h"
+#include "plan.h"
 #include "check.h"
 #include <dirent.h>
 #include <signal.h>
@@ -79,7 +80,9 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	for (i = 0; i < s.capUnit; i++) { sx[i] = -1; sy[i] = -1; moved[i] = 0; }
 	if (check(&s, 0)) { printf("%-26s broken at the start (above); every unit on a blocked square:\n", map); startReport(&s, map); return 1; }
 	for (t = 0; t < steps; t++) {
-		aiStep(&ai, &s); simStep(&s);
+		aiStep(&ai, &s);
+		if (campaign && !getenv("SWEEP_NO_PLAN")) planStep(&s, &v, 1);   /* the human's side plays the goals */
+		simStep(&s);
 		if (getenv("SWEEP_TRACE")) {                   /* each fallen unit of player 1: who stood nearest */
 			static uint8_t was[4096];
 			for (i = 0; i < s.nUnit && i < 4096; i++) {
@@ -116,6 +119,17 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		for (i = 0; i < s.nUnit; i++) { units += s.unit[i].state == UNIT_ALIVE; fallen += s.unit[i].state == UNIT_DEAD; }
 		for (i = 0; i < w.nThing; i++) buildings += w.thing[i].kind == THING_BUILDING && simFinished(&s, i);
 		printf("%-26s ok: %d min, %d units up, %d fallen, %d buildings, %d hits\n", map, minutes, units, fallen, buildings, (int)s.hits);
+		if (campaign && v.state == GAME_ON) {             /* how far it got */
+			int nf = 0, left = 0, fx = -1, fy = -1, own = 0, ld = -1;
+			for (i = 0; i < s.nUnit; i++) {
+				const Unit *u = &s.unit[i];
+				if (!simAlive(u) || u->recruit) continue;
+				if (u->owner == 1) { own++; nf += planFighter(&s, u); if (!simIsVehicle(u->type) && s.stats[u->type].group == 1) ld = i; }
+				else if (u->owner >= 1 && u->owner <= 8 && planHuntable(&s, &v, u)) { if (!left++) { fx = u->sx; fy = u->sy; } }
+			}
+			printf("%-26s   open: player 1 has %d units (%d fighters), %ld resources, leader at %d,%d (mark %d,%d); %d targets left (one at %d,%d)\n", map, own, nf, (long)s.resources[1],
+			       ld >= 0 ? s.unit[ld].sx : -1, ld >= 0 ? s.unit[ld].sy : -1, v.markX, v.markY, left, fx, fy);
+		}
 		if (campaign && v.state == GAME_LOST) {           /* why */
 			int mine = 0, leaders = 0, key = 0, edge = 0;
 			for (i = 0; i < s.nUnit; i++) {

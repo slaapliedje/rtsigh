@@ -24,7 +24,7 @@ SIM_SRC = engine/script.c engine/sim.c engine/ai.c engine/victory.c engine/hall.
 $(B)/simtest: tests/simtest.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/simtest.c $(SIM_SRC)
 
-$(B)/sweep: tests/sweep.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
+$(B)/sweep: tests/sweep.c tests/check.h tests/plan.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/sweep.c $(SIM_SRC)
 
 # make sweep WW="..." [MINUTES=10]: every campaign mission and scenario, the computer on every side
@@ -33,7 +33,7 @@ sweep: $(B)/sweep
 
 # make campaign-check: every campaign mission with its goals, the computer on every side (yours too), up to MINUTES
 campaign-check: $(B)/sweep
-	$(B)/sweep "$(WW)" $(or $(MINUTES),60) $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27,SCENARIO/LEVELS.DAT:$(i)) | grep -E 'mission|lost:|broken|stuck|failed'
+	$(B)/sweep "$(WW)" $(or $(MINUTES),60) $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27,SCENARIO/LEVELS.DAT:$(i)) | grep -E 'mission|lost:|open:|broken|stuck|failed'
 
 # make test WW="path to your War Wind folder"
 WW ?= data-gog/War Wind

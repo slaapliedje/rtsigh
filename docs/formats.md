@@ -484,8 +484,8 @@ same way as the tool). Sides it sets up in modes 0-3 get no computer player of o
 follow the script: passive, aggressive and hunting bits, squads, and the triggers, tested every
 step. Not modelled yet: conditions 4 (in no script) and 8 (unit flag 0x800 unknown), the order lists
 beyond their first square, flag 0x200, the side flag byte, the hunt's chosen target (our hunters
-go for the nearest enemy), and the routine's common start (it makes one creature type passive on
-every map). Assumed: a woken unit hunts the nearest enemy; an order "toward a place" attacks an
+go for the nearest enemy), the routine's common start is read too (it makes every
+ownerless Ionic Brakus passive on every map). Assumed: a woken unit hunts the nearest enemy; an order "toward a place" attacks an
 enemy within 3 squares of it, else walks there.
 
 **Eaggra 1 as an example:** every Obblinox unit is made passive. They wake and hunt when one of
