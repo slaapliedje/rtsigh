@@ -63,6 +63,7 @@ typedef struct {
 	int briefing;                      /* the briefing is up before a campaign mission */
 	uint8_t briefPalette[768];
 	const char *clan;                  /* the clan's name in the briefings */
+	long carried;                      /* influence at the end of the last campaign mission, -1 none */
 	Ghost *ghost;
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
@@ -188,6 +189,8 @@ static void report(Game *g, int r)
 	static const int8_t byRank[11] = { -1, -1, 0, 1, -1, 2, 3, 4, 5, 6, 7 };   /* rank -> place in the unit lists */
 	int k;
 	if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
+	else if (r == SIM_NEED_INFLUENCE) uiMessageString(&g->ui, 985);          /* RES.000: "Your Influence is too low." */
+	else if (r == SIM_NOTHING_TO_RESEARCH) uiMessageString(&g->ui, 992);     /* "Unable to perform Research." */
 	else if (r <= SIM_NEED_RESEARCH && r > SIM_NEED_RESEARCH - 6) uiMessage(&g->ui, SIM_NEED_RESEARCH - r == 5 ? UI_MSG_RESEARCH_ARCANERY : UI_MSG_RESEARCH_TECH);
 	else if (r <= SIM_NEED_BUILDER && r > SIM_NEED_BUILDER - 11 && (k = byRank[SIM_NEED_BUILDER - r]) >= 0) uiMessage(&g->ui, UI_MSG_BUILDER + k);
 	else if (r <= SIM_NEED_UNIT && r > SIM_NEED_UNIT - 11 && (k = byRank[SIM_NEED_UNIT - r]) >= 0) uiMessage(&g->ui, UI_MSG_UNIT + k);
@@ -367,6 +370,10 @@ static void step(Game *g, Input *in)
 	}
 	if (g->victory.state == GAME_ON && g->sim.tick % SIM_HZ == 0) victoryStep(&g->victory, &g->sim, PLAYER);
 	if (g->victory.state != GAME_ON && g->sim.tick - g->victory.endTick >= END_DELAY) { endScreen(g, g->victory.state); return; }
+	if (g->sim.news[PLAYER] > 0) {                     /* "<discovery> Researched": RES.000 674 + 18 x race + discovery */
+		uiMessageString(&g->ui, 674 + 18 * g->ui.race + g->sim.news[PLAYER] - 1);
+		g->sim.news[PLAYER] = 0;
+	} else if (g->sim.news[PLAYER] < 0) { uiMessageString(&g->ui, 992); g->sim.news[PLAYER] = 0; }
 	if (!g->dragging) {
 		if (in->key[KEY_LEFT]  || (in->mouseIn && in->mx < EDGE)) dx -= SCROLL;
 		if (in->key[KEY_RIGHT] || (in->mouseIn && in->mx >= SCREEN_W - EDGE)) dx += SCROLL;
@@ -532,7 +539,7 @@ static int startMap(Game *g, char *err, int errlen)
 	{
 		Scenario sc;
 		int found = scenarioFind(dir, map, &sc);
-		if (found) for (i = 1; i <= 8; i++) g->sim.resources[i] = sc.resources[i];
+		if (found) for (i = 1; i <= 8; i++) { g->sim.resources[i] = sc.resources[i]; g->sim.influence[i] = sc.influence[i]; }
 		if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
 		/* computer players: those the scenario marks computer or either (campaign maps: every
 		 * other player with units, active), unless --no-ai */
@@ -546,7 +553,8 @@ static int startMap(Game *g, char *err, int errlen)
 			int race = g->slot / 7, ok = !ww1ExeObjectives(exe, objectives);
 			g->sim.mission = g->slot % 7;                 /* its restrictions (the human's race: that of the slot) */
 			if (!ww1ExeCampaignStart(exe, race, g->slot % 7, res, inf)) {   /* the mission's starting resources */
-				for (i = 1; i <= 8; i++) g->sim.resources[i] = res[i];
+				for (i = 1; i <= 8; i++) { g->sim.resources[i] = res[i]; g->sim.influence[i] = inf[i]; }
+				if (g->slot % 7 && g->carried >= 0) g->sim.influence[PLAYER] = g->carried;   /* set at mission 1, then carried over (WW.EXE) */
 				if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
 			}
 			victoryCampaign(&g->victory, &g->sim, g->slot, g->world.markX, g->world.markY,
@@ -577,7 +585,7 @@ int main(int argc, char **argv)
 	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
-	g.resources = -1; g.slot = -1; g.clan = "House Rtsigh";
+	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh";
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
@@ -709,7 +717,7 @@ int main(int argc, char **argv)
 		while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
 		if (g.next == 3) g.quit = 1;
 		else if (g.next) {                              /* the next campaign mission, or this one again */
-			if (g.next == 1) g.slot++;
+			if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; }
 			snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
 			endMap(&g);
 			if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }

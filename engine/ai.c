@@ -227,15 +227,21 @@ static void research(Ai *ai, Sim *s, int p)
 		const Unit *u = &s->unit[r];
 		if (u->state != UNIT_ALIVE || u->owner != p) { ai->researcher[p] = 0; return; }
 		if (u->job == JOB_RESEARCH) return;
-		if (simResearchRole(s, r) >= 0) { if (simOrderResearch(s, p, r) == 0) ai->researches[p]++; ai->researcher[p] = 0; }
+		if (simResearchRole(s, r) >= 0) {
+			int role = simResearchRole(s, r);
+			if (simOrderResearch(s, p, r) == 0) ai->researches[p]++;
+			else if (!simResearchOpen(s, r)) { ai->barren[p] |= (uint8_t)(1u << role); ai->barrenTick[p] = s->tick; }
+			ai->researcher[p] = 0;
+		}
 		else if (!u->npath && u->nx < 0 && !u->entering) ai->researcher[p] = 0;   /* didn't get in */
 		return;
 	}
-	if (s->resources[p] < 3000) return;
+	if (s->resources[p] < 3000 || s->influence[p] < RESEARCH_INFLUENCE) return;
+	if (ai->barren[p] && s->tick - ai->barrenTick[p] > 180 * SIM_HZ) ai->barren[p] = 0;   /* try again later (ours) */
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		int role = t->type % 6, j;
-		if (t->owner != p || t->type >= 24 || role < 3 || (s->researched[p] >> role & 1) || !simFinished(s, i)) continue;
+		if (t->owner != p || t->type >= 24 || role < 3 || (ai->barren[p] >> role & 1) || !simFinished(s, i)) continue;
 		for (j = 0; j < s->nUnit; j++) {
 			const Unit *u = &s->unit[j];
 			if (u->owner == p && idle(u) && simRank(u->type) >= 2 && simUnitEnter(s, j, t->x / WORLD_SQ + 1, t->y / WORLD_SQ + 1)) {

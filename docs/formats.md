@@ -318,6 +318,31 @@ Fiend (type 7) in mission 4, the Druid (65) in 25, Adonna (64) in 24, 52 and 75,
 Minister (54) in 66, the truck in 19 lose the mission; the Prime Minister's death in 7 wins it.
 The end screen's font is RES.001 231 + 4 x race.
 
+Research (code at 0x4500b0, 0x4506a0, 0x4305d0): each clan has 18 discoveries, a bit each
+(player record +0x90); their names are RES.000 674 + 18 x race + bit ("Assassin Researched"...).
+Tha'Roon: 0 Assassin, 1 Destroyer, 2 Psionic, 3 Mine, 4 Barge, 5 Cruiser, 6-10 spells
+(Clairvoyance, Mental Blast, Compulsive Fear, Mind Shield, Command Voice), 11-15 bio-upgrades
+(Resilience, Stealth, Vision, Strength, Speed), 16 Jump Troop, 17 Drones. Obblinox: 0 Arcanery
+(lets the Cathedral be built), 1 Spy, 2 Warlock, 3 Barge, 4 Cruiser, 5-8 spells, 9-13
+bio-upgrades, 14 Colossus, 15 Drones. Eaggra: 0 Knight, 1 Arch Druid, 2 Cruiser, 3-8 spells,
+9-13 bio-upgrades, 14 Grenadier, 15 Drones. Shama'Li: 0 Grand Master, 1 Defender, 2 Templar, 3
+Mine, 4 Barge, 5 Cruiser, 6 Bridge, 7 Vision Quest, 8 Summon, 9-13 bio-upgrades, 14 Elemental,
+15 Drones. Which are open depends on race, the building's role (3 war college, 4 technical
+facility, 5 arcanery), the researching unit's rank (byte 0 of its unit record, 1-10), what is
+already found, which research buildings the clan has (player +0x3f/+0x40/+0x41) and, in a
+campaign, the mission (mission 1 shuts several; Shama'Li 2 has no bio-upgrades); the engine's
+sim.c has the full rules. A research needs 2500 influence and costs it plus a price by building
+role and race (0x4b61ac: war college 1000/2000/1500/2000, technical 1000/1500/2000/1500,
+arcanery 1500/2000/1500/1000 for Tha'Roon/Obblinox/Eaggra/Shama'Li); one open discovery is held
+back per research already under way. When it finishes, the 32 bit numbers are shuffled with
+rand() and the first open one is found; if none is open by then, the influence (capped at 5000)
+and the price are paid back.
+
+Influence (player +0x34, 0-5000): a kill gives the killer's clan 7 x the victim's full life and
+takes 5 x from the victim's clan (not below 0); buildings likewise with theirs. The leader turns
+1000 resources into 1000. Campaigns set it at mission 1 (0x4b28c4) and carry it on; scenarios
+give it in [Influences]. The leader's flag is the gauge: drawn at y = 70 - influence / 113.
+
 Briefing screen (code at 0x46acd4 and the button table at 0x4b6f78, checked pixel for pixel
 against Tha'Roon 1 and Obblinox 1): palette RES.004 entry 24 (the same for every race); the
 race's kit RES.004 entry = race, frames 0 (the frame), 17 (the plain lower panel) and 41 (a plate

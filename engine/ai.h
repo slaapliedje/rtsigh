@@ -16,6 +16,8 @@ typedef struct {
 	uint32_t lastWave[9];
 	int trained[9];                    /* trainings ordered, for balanced production */
 	int researcher[9];                 /* 1 + the unit sent in to research, 0 none */
+	uint8_t barren[9];                 /* per player: bit per role where the last unit found nothing to research */
+	uint32_t barrenTick[9];
 	uint8_t *wave;                     /* per unit: 1 = out attacking */
 	int capUnit;
 	/* counts for tests and reports */

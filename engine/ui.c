@@ -28,7 +28,8 @@
 #define NAME_Y      284
 #define COUNT_Y     116
 #define SET_FLAG    203                /* + race: the race's flag beside the leader */
-#define FLAG_AT     588, 26
+#define FLAG_X      588
+#define FLAG_Y_EMPTY 70                /* at 0 influence; 26 at 5000 */
 #define LEADER_BAR  ((Rect){ 531, 103, 626, 107 })   /* the leader's health, as measured */
 #define BAR         ((Rect){ 531, 378, 626, 382 })   /* the selected unit's: same size, in its slot (531,378 96x5) */
 #define MANA_BAR    ((Rect){ 531, 388, 626, 392 })   /* its mana, in yellow */
@@ -51,6 +52,7 @@ int uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player)
 {
 	char path[1024]; int n[4] = { 0 }, i;
 	memset(ui, 0, sizeof *ui);
+	ui->player = player;
 	for (i = 0; i < s->nUnit; i++)
 		if (s->unit[i].owner == player && s->unit[i].type >= 12 && s->unit[i].type < 52) n[(s->unit[i].type - 12) / 10]++;
 	ui->race = 3;
@@ -137,7 +139,11 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *ou
 	draw(w, out, SET_FRAME + ui->race, 0, -1, 0);
 	draw(w, out, SET_FRAME + ui->race, 1, -1, 0);
 	draw(w, out, SET_FACES + ui->race, 0, LEADER_AT);
-	draw(w, out, SET_FLAG + ui->race, 0, FLAG_AT);
+	{	/* the flag is the influence gauge: it climbs its pole, y = 70 - influence / 113 (WW.EXE), at the top at 5000 */
+		long inf = s ? s->influence[ui->player] : INFLUENCE_MAX;
+		if (inf < 0) inf = 0;
+		draw(w, out, SET_FLAG + ui->race, 0, FLAG_X, (int)(FLAG_Y_EMPTY - inf / 113));
+	}
 	gfxFill(out, LEADER_BAR, ui->health);           /* full until the leader is tracked */
 	snprintf(buf, sizeof buf, "%ld", resources);
 	uiTextCentred(ui, w, out, COUNT_X, COUNT_Y, buf);
@@ -219,7 +225,7 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 	{
 		int kinds[4];
 		if (simTrainKinds(s, (int)(u - s->unit), kinds)) cmd[n++] = CMD_TRAIN;   /* seen last on the Initiate's bar */
-		if (simResearchRole(s, (int)(u - s->unit)) >= 0) cmd[n++] = CMD_RESEARCH;  /* where: assumed */
+		if (simResearchOpen(s, (int)(u - s->unit))) cmd[n++] = CMD_RESEARCH;    /* only while something is left to find (the icon went away in the original) */
 	}
 	return n;
 }
@@ -402,7 +408,7 @@ int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768
 	}
 	out = ui->brief; src = raw; len = 0;
 	{
-		char line[512]; int gapN = 1; line[0] = 0;
+		char line[768]; int gapN = 1; line[0] = 0;
 		while (1) {
 			int wl = 0;
 			if (!line[0]) {                    /* a line's leading spaces stay (the clan's name is indented) */

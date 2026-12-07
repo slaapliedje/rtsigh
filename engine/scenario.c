@@ -27,6 +27,8 @@ static int parse(FILE *f, const char *want, Scenario *sc)
 		else if (!strncasecmp(line, "Title=", 6)) snprintf(sc->title, sizeof sc->title, "%.63s", line + 6);
 		else if (sscanf(line, "Player%d=", &n) == 1 && n >= 1 && n <= 8 && !strcasecmp(section, "[Resources]"))
 			sc->resources[n] = atol(strchr(line, '=') + 1);
+		else if (sscanf(line, "Player%d=", &n) == 1 && n >= 1 && n <= 8 && !strcasecmp(section, "[Influences]"))
+			sc->influence[n] = atol(strchr(line, '=') + 1);
 		else if (sscanf(line, "Player%d=", &n) == 1 && n >= 1 && n <= 8 && !strcasecmp(section, "[Alliances]"))
 			sc->alliance[n] = atoi(strchr(line, '=') + 1);
 		else if (!strncasecmp(line, "Victory=", 8)) sc->victory = atoi(line + 8);

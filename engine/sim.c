@@ -502,6 +502,11 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	s->deaths++;
 	if (v->owner >= 1 && v->owner <= 8 && s->stats[v->type].group != 11) s->lost[v->owner]++;   /* creatures aside, as in clan */
 	if (u->owner <= 8 && v->owner != u->owner) s->killed[u->owner]++;
+	if (v->owner != u->owner) {                             /* influence (WW.EXE): +7 x the victim's life, -5 x for its owner */
+		long life = s->stats[v->type].hp;
+		if (u->owner >= 1 && u->owner <= 8) { s->influence[u->owner] += 7 * life; if (s->influence[u->owner] > INFLUENCE_MAX) s->influence[u->owner] = INFLUENCE_MAX; }
+		if (v->owner >= 1 && v->owner <= 8) { s->influence[v->owner] -= 5 * life; if (s->influence[v->owner] < 0) s->influence[v->owner] = 0; }
+	}
 }
 
 static void shoot(Sim *s, Unit *u, Unit *v)
@@ -1045,7 +1050,6 @@ int simSendAway(Sim *s, int owner, int r)
  * 3 s, every research 1000 and 50 s; a unit sent to train from outside walks in first. */
 #define TRAIN_STEPS    (3 * SIM_HZ)
 #define RESEARCH_STEPS (50 * SIM_HZ)
-#define RESEARCH_PRICE 1000
 #define NONE 255
 typedef struct { uint8_t from, kind, to, role, need, research, reqRole, reqRank; } Training;
 static const Training trainings[4][7] = {
@@ -1054,32 +1058,32 @@ static const Training trainings[4][7] = {
 		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 0 },    /* Rogue */
 		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, NONE, 0 },     /* Psychic at the University */
 		{ 2, TRAIN_ADVWORKER, 3, 4, 5, NONE, NONE, 0 },/* Architect: 5 Servants, Laboratory */
-		{ 7, TRAIN_WARRIOR, 8, 3, 3, 3, NONE, 0 },     /* Destroyer: 3 Executioners, research at the Academy */
-		{ 5, TRAIN_SCOUT, 6, 3, 4, 3, NONE, 0 },       /* Assassin: 4 Rogues, research at the Academy */
-		{ 9, TRAIN_MAGE, 10, 5, 4, 5, NONE, 0 },       /* Psionic: 4 Psychics, research at the University */
+		{ 7, TRAIN_WARRIOR, 8, 3, 3, 1, NONE, 0 },     /* Destroyer: 3 Executioners, discovery 1 */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, 0, NONE, 0 },       /* Assassin: 4 Rogues, discovery 0 */
+		{ 9, TRAIN_MAGE, 10, 5, 4, 2, NONE, 0 },       /* Psionic: 4 Psychics, discovery 2 */
 	}, {	/* Obblinox */
 		{ 2, TRAIN_WARRIOR, 7, 3, 0, NONE, NONE, 0 },  /* Veteran at the Military Base */
 		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 8 },    /* Agent: needs a Captain */
 		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, 3, 0 },        /* Sorcerer at a Cathedral: needs a Military Base */
 		{ 2, TRAIN_ADVWORKER, 3, 4, 4, NONE, NONE, 0 },/* Engineer: 4 Workers, Garage */
 		{ 7, TRAIN_WARRIOR, 8, 3, 3, NONE, 4, 0 },     /* Captain: 3 Veterans, a Garage */
-		{ 5, TRAIN_SCOUT, 6, 3, 4, 3, 4, 0 },          /* Spy: 4 Agents, Garage, research at the Military Base */
-		{ 9, TRAIN_MAGE, 10, 5, 5, 5, NONE, 0 },       /* Warlock: 5 Sorcerers, research at the Cathedral */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, 1, 4, 0 },          /* Spy: 4 Agents, Garage, discovery 1 */
+		{ 9, TRAIN_MAGE, 10, 5, 5, 2, NONE, 0 },       /* Warlock: 5 Sorcerers, discovery 2 */
 	}, {	/* Eaggra */
 		{ 2, TRAIN_WARRIOR, 7, 3, 0, NONE, 0, 0 },     /* Squire at a Garrison: needs a Plantation */
 		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 0 },    /* Scout */
 		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, NONE, 0 },     /* Druid at a Conservatory */
 		{ 2, TRAIN_ADVWORKER, 3, 4, 3, NONE, NONE, 0 },/* Artisan: 3 Scrubs, Plant */
-		{ 7, TRAIN_WARRIOR, 8, 3, 5, 3, NONE, 0 },     /* Knight: 5 Squires, research at the Garrison */
+		{ 7, TRAIN_WARRIOR, 8, 3, 5, 0, NONE, 0 },     /* Knight: 5 Squires, discovery 0 */
 		{ 5, TRAIN_SCOUT, 6, 3, 4, NONE, NONE, 0 },    /* Ranger: 4 Scouts */
-		{ 9, TRAIN_MAGE, 10, 5, 4, 5, NONE, 0 },       /* Arch Druid: 4 Druids, research at the Conservatory */
+		{ 9, TRAIN_MAGE, 10, 5, 4, 1, NONE, 0 },       /* Arch Druid: 4 Druids, discovery 1 */
 	}, {	/* Shama'Li */
-		{ 2, TRAIN_WARRIOR, 7, 3, 0, 5, NONE, 0 },     /* Defender at an Outpost: research at a Temple */
+		{ 2, TRAIN_WARRIOR, 7, 3, 0, 1, NONE, 0 },     /* Defender at an Outpost: discovery 1 (at a Temple) */
 		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 0 },    /* Disciple at an Outpost */
 		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, NONE, 0 },     /* Shaman at the Temple */
 		{ 2, TRAIN_ADVWORKER, 3, 4, 4, NONE, NONE, 0 },/* Designer: 4 Initiates, Guild House */
-		{ 7, TRAIN_WARRIOR, 8, 3, 4, 3, NONE, 0 },     /* Templar: 4 Defenders, research at the Outpost */
-		{ 5, TRAIN_SCOUT, 6, 3, 4, 3, NONE, 0 },       /* Grand Master: 4 Disciples, research at the Outpost */
+		{ 7, TRAIN_WARRIOR, 8, 3, 4, 2, NONE, 0 },     /* Templar: 4 Defenders, discovery 2 */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, 0, NONE, 0 },       /* Grand Master: 4 Disciples, discovery 0 */
 		{ 9, TRAIN_MAGE, 10, 5, 4, NONE, NONE, 0 },    /* Guru: 4 Shamans at the Temple */
 	}
 };
@@ -1116,7 +1120,7 @@ int simTrainKinds(const Sim *s, int u, int kinds[4])
 	for (k = TRAIN_WARRIOR; k <= TRAIN_ADVWORKER; k++) {
 		const Training *t = training(un, k);
 		if (!t || !hasRole(s, un->owner, t->role)) continue;
-		if (t->research != NONE && !(s->researched[un->owner] & (1u << t->research))) continue;
+		if (t->research != NONE && !(s->discovered[un->owner] >> t->research & 1)) continue;
 		if (simForbiddenUnit(s, raceOf(un), 12 + raceOf(un) * 10 + t->to - 1)) continue;
 		kinds[n++] = k;
 	}
@@ -1201,34 +1205,156 @@ int simOrderTrain(Sim *s, int owner, int ui, int kind)
 	return 0;
 }
 
-int simResearchRole(const Sim *s, int ui)
+/* Research, as WW.EXE decides it (docs/formats.md): what a unit can find depends on its race,
+ * the building's role (3 war college, 4 technical facility, 5 arcanery), its rank (1-10) and what
+ * the clan has found and built. It costs 2500 influence (and needs that much) and the price of
+ * the race and building, at the click; when done, the open discoveries are shuffled and the first
+ * is made; if none is left by then, both are paid back. Kept from our measurements: 50 s. */
+static const uint16_t researchPrice[3][4] = {            /* WW.EXE 0x4b61ac: role 3, 4, 5 x race */
+	{ 1000, 2000, 1500, 2000 }, { 1000, 1500, 2000, 1500 }, { 1500, 2000, 1500, 1000 } };
+
+long simResearchPrice(int race, int role)
 {
-	const Unit *u = &s->unit[ui];
-	const World *w = s->world;
-	int i, j;
-	if (u->state != UNIT_ALIVE || u->recruit || raceOf(u) < 0 || u->job == JOB_RESEARCH) return -1;
+	return race >= 0 && race < 4 && role >= 3 && role <= 5 ? researchPrice[role - 3][race] : 0;
+}
+
+static uint32_t openDiscoveries(const Sim *s, int owner, int race, int role, int rank)
+{
+	uint32_t had = s->discovered[owner], o = 0;
+	int net = s->mission < 0, m = s->mission;            /* outside a campaign every mission gate is open */
+	int war = hasRole(s, owner, 3), tech = hasRole(s, owner, 4), arc = hasRole(s, owner, 5);
+#define H(b) (had >> (b) & 1)
+	switch (race) {
+	case 0:                                               /* Tha'Roon */
+		if (role == 3) { if (rank == 5 && !H(0)) o |= 1u << 0; if (rank == 7 && !H(1)) o |= 1u << 1; }
+		else if (role == 4) {
+			if (rank == 3) {
+				if (!H(3) && war) o |= 1u << 3;
+				if (!H(4)) o |= 1u << 4;
+				if (!H(5) && H(4) && arc) o |= 1u << 5;
+				if (net || m != 0) { if (!H(16) && H(4) && arc) o |= 1u << 16; if (!H(17) && H(4) && arc) o |= 1u << 17; }
+			}
+			o |= ~had & 0xf800;
+		} else if (role == 5) {
+			if (rank == 9) { o = ~had & 0x3c0; if (!H(2)) o |= 1u << 2; }
+			else if (rank == 10) o = ~had & 0x7c0;
+		}
+		break;
+	case 1:                                               /* Obblinox */
+		if (role == 3) { if (rank == 5 && !H(1)) o |= 1u << 1; }
+		else if (role == 4) {
+			if (rank == 3) {
+				if (!H(3)) o |= 1u << 3;
+				if (!H(4) && H(3) && tech) o |= 1u << 4;
+				if ((net || m != 2) && !H(0)) o |= 1u << 0;
+				if (net || m != 0) { if (!H(14) && H(3)) o |= 1u << 14; if (!H(15) && H(3)) o |= 1u << 15; }
+			}
+			o |= ~had & 0x3800;
+		} else if (role == 5) {
+			if (rank == 9) { if (!H(2)) o |= 1u << 2; o |= ~had & 0x60; }
+			else if (rank == 10) o = ~had & 0x1e0;
+		}
+		break;
+	case 2:                                               /* Eaggra */
+		if (role == 3) { if (rank == 7 && !H(0)) o |= 1u << 0; }
+		else if (role == 4) {
+			if (rank == 3) {
+				if (!H(2)) o |= 1u << 2;
+				if (net || m != 0) { if (!H(14)) o |= 1u << 14; if (!H(15)) o |= 1u << 15; }
+			}
+			o |= ~had & 0xe00;
+		} else if (role == 5) {
+			if (rank == 9) { o = ~had & 0x78; if (!H(1)) o |= 1u << 1; }
+			else if (rank == 10) o = ~had & 0x1f8;
+		}
+		break;
+	case 3:                                               /* Shama'Li */
+		if (role == 3) {
+			if (rank == 5 && !H(0)) o |= 1u << 0;
+			else if (rank == 7 && !H(2)) o |= 1u << 2;
+			else if (rank == 3 && !H(3)) o |= 1u << 3;
+		} else if (role == 4) {
+			if (rank == 3 && !H(4)) o |= 1u << 4;
+			if (!H(6)) o |= 1u << 6;
+			if (net || m != 1) o |= ~had & 0x3e00;        /* Shama'Li 2: no bio-upgrades */
+			else o &= ~had;
+		} else if (role == 5) {
+			if ((rank == 2 || rank == 3) && !H(1)) o |= 1u << 1;
+			else if (rank == 9 && !H(7)) o |= 1u << 7;
+			else if (rank == 10 && !H(8)) o |= 1u << 8;
+		}
+		break;
+	}
+#undef H
+	(void)tech;
+	return o & 0x3ffff;
+}
+
+/* The building role unit u stands in, if it is a finished research building of its owner; -1. */
+static int researchBuilding(const Sim *s, const Unit *u)
+{
+	const World *w = s->world; int i;
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		int role = t->type % 6;
-		if (t->owner != u->owner || role < 3 || !finished(s, i) || !insideThing(s, u, i)) continue;
-		if (s->researched[u->owner] & (1u << role)) return -1;
-		for (j = 0; j < s->nUnit; j++)                      /* one research of a kind at a time */
-			if (s->unit[j].job == JOB_RESEARCH && s->unit[j].owner == u->owner && s->unit[j].researchRole == role) return -1;
-		return role;
+		if (t->owner == u->owner && t->type < 24 && role >= 3 && finished(s, i) && insideThing(s, u, i)) return role;
 	}
 	return -1;
 }
 
+int simResearchRole(const Sim *s, int ui)
+{
+	const Unit *u = &s->unit[ui];
+	if (u->state != UNIT_ALIVE || u->recruit || raceOf(u) < 0 || u->job == JOB_RESEARCH) return -1;
+	return researchBuilding(s, u);
+}
+
+uint32_t simResearchOpen(const Sim *s, int ui)
+{
+	const Unit *u = &s->unit[ui];
+	int role = simResearchRole(s, ui), j;
+	uint32_t o;
+	if (role < 0) return 0;
+	o = openDiscoveries(s, u->owner, raceOf(u), role, simRank(u->type));
+	for (j = 0; j < s->nUnit && o; j++) {                 /* the game holds one back per research under way */
+		const Unit *v = &s->unit[j];
+		if (v->job == JOB_RESEARCH && v->owner == u->owner && raceOf(v) == raceOf(u)) {
+			int b;
+			for (b = 0; b < 32; b++) if (o >> b & 1) { o &= ~(1u << b); break; }
+		}
+	}
+	return o;
+}
+
 int simOrderResearch(Sim *s, int owner, int ui)
 {
-	Unit *u; int role;
+	Unit *u; int role; long price;
 	if (ui < 0 || ui >= s->nUnit || s->unit[ui].owner != owner || (role = simResearchRole(s, ui)) < 0) return -1;
-	if (s->resources[owner] < RESEARCH_PRICE) return SIM_NEED_RESOURCES;
-	s->resources[owner] -= RESEARCH_PRICE;                  /* at the click (seen) */
+	if (!simResearchOpen(s, ui)) return SIM_NOTHING_TO_RESEARCH;
+	if (s->influence[owner] < RESEARCH_INFLUENCE) return SIM_NEED_INFLUENCE;
+	price = simResearchPrice(raceOf(&s->unit[ui]), role);
+	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
+	s->resources[owner] -= price;                          /* at the click (seen) */
+	s->influence[owner] -= RESEARCH_INFLUENCE;
 	u = &s->unit[ui];
 	u->target = 0; u->site = 0; u->npath = 0;
 	u->job = JOB_RESEARCH; u->researchRole = (uint8_t)role; u->jobt = 0;
 	return 0;
+}
+
+static void discover(Sim *s, Unit *u)
+{
+	int race = raceOf(u), k, owner = u->owner;
+	uint32_t o = openDiscoveries(s, owner, race, u->researchRole, simRank(u->type));
+	uint8_t order[32];
+	for (k = 0; k < 32; k++) order[k] = (uint8_t)k;
+	for (k = 0; k < 32; k++) { int r = (int)rnd(s, 32); uint8_t t = order[k]; order[k] = order[r]; order[r] = t; }   /* as the game shuffles */
+	for (k = 0; k < 32; k++)
+		if (o >> order[k] & 1) { s->discovered[owner] |= 1u << order[k]; s->news[owner] = 1 + order[k]; return; }
+	s->influence[owner] += RESEARCH_INFLUENCE;            /* nothing left: paid back */
+	if (s->influence[owner] > INFLUENCE_MAX) s->influence[owner] = INFLUENCE_MAX;
+	s->resources[owner] += simResearchPrice(race, u->researchRole);
+	s->news[owner] = -1;
 }
 
 static void becomes(Sim *s, Unit *u, int type)            /* trained: the same unit, a new type */
@@ -1248,7 +1374,7 @@ static void study(Sim *s, Unit *u)
 {
 	int idle = !u->npath && u->nx < 0;
 	if (u->job == JOB_RESEARCH) {
-		if (++u->jobt >= RESEARCH_STEPS) { s->researched[u->owner] |= (uint8_t)(1u << u->researchRole); u->job = JOB_NONE; }
+		if (++u->jobt >= RESEARCH_STEPS) { u->job = JOB_NONE; discover(s, u); }
 		return;
 	}
 	if (!u->in[2] || u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3]) {
@@ -1271,7 +1397,7 @@ static const BuildRule buildRules[4][6] = {
 	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Citadel, Grande Parlour, Manor: a Servant */
 	  { 3, 1 << 0, 0, NONE }, { 2, 1 << 1, 0, NONE }, { 3, 1 << 0, 0, NONE } },   /* Academy: Architect, Citadel; Laboratory: Grande Parlour; University: Architect, Citadel */
 	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Stronghold, Mead Hall, Dormitory: a Worker */
-	  { 2, 1 << 0 | 1 << 1, 0, NONE }, { 2, 1 << 1, 0, NONE }, { 3, 1 << 0, 0, 4 } },  /* Military Base: Mead Hall, Stronghold; Garage: Mead Hall; Cathedral: Engineer, Stronghold, research at the Garage */
+	  { 2, 1 << 0 | 1 << 1, 0, NONE }, { 2, 1 << 1, 0, NONE }, { 3, 1 << 0, 0, 0 } },  /* Military Base: Mead Hall, Stronghold; Garage: Mead Hall; Cathedral: Engineer, Stronghold, discovery 0 ("Arcanery", at the Garage) */
 	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Plantation, Watering Hole, Greenhouse: a Scrub */
 	  { 3, 0, 0, NONE }, { 2, 0, 0, NONE }, { 3, 1 << 0, 0, NONE } },   /* Garrison: Artisan; Plant: Scrub; Conservatory: Artisan, Plantation */
 	{ { 2, 0, 0, NONE }, { 2, 0, 0, NONE }, { 2, 0, 0, NONE },          /* Sanctuary, Hostel, Shelter: an Initiate */
@@ -1312,7 +1438,7 @@ int simMayBuild(const Sim *s, int bi, int type)
 	for (role = 0; role < 6; role++)
 		if ((r->roles >> role & 1) && !hasRole(s, u->owner, role)) return SIM_NEED_BUILDING - role;
 	if (r->rank && !countRank(s, u->owner, race, r->rank)) return SIM_NEED_UNIT - r->rank;
-	if (r->research != NONE && !(s->researched[u->owner] & (1u << r->research))) return SIM_NEED_RESEARCH - r->research;
+	if (r->research != NONE && !(s->discovered[u->owner] >> r->research & 1)) return SIM_NEED_RESEARCH - 4;   /* all such: the technical facility */
 	if (s->resources[u->owner] < s->bstats[type].price) return SIM_NEED_RESOURCES;
 	return 0;
 }

@@ -32,7 +32,7 @@ typedef struct {                       /* a unit's command bar, open beside it o
 } UiBar;
 
 typedef struct {
-	int race;                          /* 0 Tha'Roon, 1 Obblinox, 2 Eaggra, 3 Shama'Li */
+	int race, player;                          /* 0 Tha'Roon, 1 Obblinox, 2 Eaggra, 3 Shama'Li */
 	Res text;                          /* RES.000: the game's strings (unit names) */
 	Res menus;                         /* RES.004: full-screen pictures (the end screens) */
 	D3gr end; int endOk;               /* the end screen's picture, when loaded */

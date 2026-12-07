@@ -101,7 +101,9 @@ typedef struct {
 	Site site[SIM_MAXSITES];
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
-	uint8_t researched[9];             /* per player: bit per building role whose research is done */
+	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
+	long influence[9];                 /* per player, 0-5000 */
+	int news[9];                       /* per player: 1 + the discovery just made, or -1 nothing found; 0 none */
 	/* per player, for the end screen: units that have joined (at the start and hired), lost,
 	 * destroyed of others', buildings finished */
 	long clan[9], lost[9], killed[9], built[9];
@@ -181,6 +183,13 @@ int  simOrderTrain(Sim *s, int owner, int u, int kind);
 /* Research: a unit standing in a finished war college, technical facility or arcanery whose
  * research the player hasn't done can conduct it. simResearchRole: that role, or -1. */
 int  simResearchRole(const Sim *s, int u);
+/* The discoveries a research by unit u (inside the building) could make now, as the game decides
+ * them by race, building and the unit's rank; 0 = nothing to research there. */
+uint32_t simResearchOpen(const Sim *s, int u);
+long simResearchPrice(int race, int role);   /* resources; it also costs RESEARCH_INFLUENCE */
+#define RESEARCH_INFLUENCE 2500
+#define INFLUENCE_MAX 5000
+enum { SIM_NEED_INFLUENCE = -600, SIM_NOTHING_TO_RESEARCH = -601 };
 int  simOrderResearch(Sim *s, int owner, int u);
 /* Orders: the selected units of `owner` go into the owner's finished building covering square
  * (sx, sy) (seen: a click on a building sends units in). 1 if there is such a building. */

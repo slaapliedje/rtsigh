@@ -169,8 +169,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       reading its code, 2026-12-06); 21 of 28 missions can be won now, 7 need items or vehicles.
       Done: the briefing screen before each campaign mission (pixel-exact but for the game's own
       cursor; --clan sets the clan's name). To do: the campaign map, the Hall
-      of Heroes, the research restriction of Shama'Li 2 (the building and training ones
-      are done), heroes by mission (table found), influence, Tha'Roon 7's two extra checks.
+      of Heroes, heroes by mission (table found); research and influence done (spells, vehicles and
+      bio-upgrades they unlock still to come), Tha'Roon 7's two extra checks.
 - [ ] Computer player: build orders, scouting, attack waves, defence, per difficulty level.
       First version in (engine/ai.c, our own design, as the original's isn't known): players the
       scenario marks Computer or Either; it mines, builds its town in a fixed order by the human's

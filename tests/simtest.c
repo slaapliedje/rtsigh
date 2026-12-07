@@ -251,10 +251,10 @@ static int trainTest(const char *dir, const char *map)
 		if (builder < 0) { printf("train: no second worker, skipped\n"); simFree(&s); worldFree(&w); return 0; }
 		if (race != 3 && (r2 = simMayBuild(&s, builder, race * 6 + 5)) != SIM_NEED_BUILDER - 3) { printf("train: a worker may build the arcanery (%d)\n", r2); return 1; }
 		s.unit[builder].type = (uint8_t)(s.unit[builder].type + 1); w.thing[s.unit[builder].thing].type = s.unit[builder].type;
-		s.researched[1] = 0xff;
+		s.discovered[1] = 0x3ffff;
 		if (buildNear(&s, builder, race * 6 + 0) < 0 && race == 2) { printf("train: could not build the courthouse\n"); return 1; }
 		if (buildNear(&s, builder, race * 6 + 5) < 0) { printf("train: could not build the arcanery (%d)\n", simMayBuild(&s, builder, race * 6 + 5)); return 1; }
-		s.researched[1] = 0;
+		s.discovered[1] = 0;
 	}
 	n = simTrainKinds(&s, worker, kinds);
 	if (n != 1 || kinds[0] != TRAIN_MAGE) { printf("train: offered %d kinds, not just Mage\n", n); return 1; }
@@ -270,9 +270,14 @@ static int trainTest(const char *dir, const char *map)
 	if (!simOrderEnter(&s, 1, s.site[i].sx + 1, s.site[i].sy + 1)) { printf("no building to enter\n"); return 1; }
 	run_for(&s, 20);
 	if (simResearchRole(&s, worker) != 5) { printf("research not offered inside (role %d)\n", simResearchRole(&s, worker)); return 1; }
+	s.influence[1] = 0;
+	if (simOrderResearch(&s, 1, worker) != SIM_NEED_INFLUENCE) { printf("research not refused without influence\n"); return 1; }
+	s.influence[1] = 5000; res = (int)s.resources[1];
 	if (simOrderResearch(&s, 1, worker) != 0) { printf("research refused\n"); return 1; }
+	if (s.influence[1] != 5000 - RESEARCH_INFLUENCE || s.resources[1] != res - simResearchPrice(race, 5)) { printf("research: price not taken\n"); return 1; }
 	run_for(&s, 55);
-	if (!(s.researched[1] & (1 << 5))) { printf("research not done after 55 s\n"); return 1; }
+	if (!s.discovered[1] || s.news[1] < 1) { printf("research not done after 55 s\n"); return 1; }
+	printf("discovery %d (2500 influence and %ld); ", s.news[1] - 1, simResearchPrice(race, 5));
 	r = simOrderTrain(&s, 1, worker, TRAIN_MAGE);
 	if (race != 3 && r != SIM_NEED_UNIT - 9) { printf("advanced mage not refused for want of mages (%d)\n", r); return 1; }
 	printf("researched; advanced mage refused as it needs more mages\n");
@@ -291,7 +296,7 @@ static uint32_t aiRun(const char *dir, const char *map, int report)
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (simInit(&s, &w, exe)) exit(2);
 	found = scenarioFind(dir, map, &sc);
-	if (found) for (p = 1; p <= 8; p++) s.resources[p] = sc.resources[p];
+	if (found) for (p = 1; p <= 8; p++) { s.resources[p] = sc.resources[p]; s.influence[p] = sc.influence[p]; }
 	else for (p = 1; p <= 8; p++) s.resources[p] = 4000;
 	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) exit(2);
 	for (t = 0; t < SIM_HZ * 60 * 20; t++) {
