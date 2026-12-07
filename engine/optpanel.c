@@ -1,0 +1,163 @@
+#include <string.h>
+#include "optpanel.h"
+
+/* The options panel (WW.EXE's code, checked against the Tha'Roon race menu and the game menu):
+ * a box of 18 x 20 inner pieces at x,59, the button strip (kit frame 6) at x+33,330, the labels
+ * from pen x+31,93, 32 apart; three sliders (kit frame 0) at x+177, 91 + 32k with the thumb
+ * (frame 1) at x+193 + (value x 57 + 2) / 5, values 0-5; four off/on pairs at x+223 and x+257,
+ * y 187 + 32k (frame 2 lit, 3 not), the first three with OFF and ON centred in 24 from x+219 and
+ * x+253 at pen y 205 + 32k. Held arrows show frames 12 and 13 over the bar; a pressed Accept or
+ * Back the strip's frames 7 and 8. */
+#define Y0 59
+enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON = 13, OC_ACCEPT = 17, OC_BACK };
+const unsigned short optPanelLabel[7] = { 655, 656, 657, 658, 659, 1070, 1071 };
+
+static int advance(const D3gr *g, uint8_t c)
+{
+	const D3grFrame *f = g && c < g->count ? &g->frame[c] : NULL;
+	if (!f || !f->w) return 4;
+	return f->x + f->w - (g->font ? 1 : 0);
+}
+
+static int textWidth(const D3gr *g, const char *s)
+{
+	int x = 0;
+	for (; *s; s++) x += advance(g, (uint8_t)*s);
+	return x;
+}
+
+static void text(const D3gr *g, Surface *out, int x, int y, const char *s)
+{
+	Rect all = { 0, 0, out->w, out->h };
+	for (; g && *s; s++) {
+		uint8_t c = (uint8_t)*s;
+		const D3grFrame *f = c < g->count ? &g->frame[c] : NULL;
+		if (f && f->pixels && c != ' ') gfxBlit(out, all, f, x + f->x, y + f->y, 0);
+		x += advance(g, c);
+	}
+}
+
+static void put(const D3gr *set, Surface *out, int f, int x, int y)
+{
+	Rect all = { 0, 0, out->w, out->h };
+	if (set && f >= 0 && f < set->count && set->frame[f].pixels) gfxBlit(out, all, &set->frame[f], x + set->frame[f].x, y + set->frame[f].y, 0);
+}
+
+/* WW.EXE's boxes: the C library's generator seeded with 0x8000 for each box; top 0, 1, bw - 2 of
+ * 4-7, 2, 3; the first inner row 8, bw of 9/10/17/18, 11; then bh - 2 rows of 12-15, bw inner,
+ * 20-23; the last 16, bw inner, 19; the bottom 24, 25, bw - 2 of 28-31, 26, 27. */
+void optPanelBox(const D3gr *t, Surface *out, int x0, int y0, int bw, int bh)
+{
+	static const uint8_t inner[4] = { 9, 10, 17, 18 };
+	uint32_t seed = 0x8000; int r, c, x, y = y0;
+#define RND() (seed = seed * 0x41c64e6du + 0x3039u, (int)((seed >> 16) & 0x7fff))
+	if (!t) return;
+	put(t, out, 0, x0, y); put(t, out, 1, x0 + 16, y);
+	for (c = 0; c < bw - 2; c++) put(t, out, RND() % 4 + 4, x0 + 32 + 16 * c, y);
+	put(t, out, 2, x0 + 32 + 16 * (bw - 2), y); put(t, out, 3, x0 + 48 + 16 * (bw - 2), y);
+	for (r = 0; r < bh; r++) {
+		y += 16;
+		put(t, out, r == 0 ? 8 : r == bh - 1 ? 16 : RND() % 4 + 12, x0, y);
+		for (c = 0, x = x0 + 16; c < bw; c++, x += 16) put(t, out, inner[RND() % 4], x, y);
+		put(t, out, r == 0 ? 11 : r == bh - 1 ? 19 : RND() % 4 + 20, x, y);
+	}
+	y += 16;
+	put(t, out, 24, x0, y); put(t, out, 25, x0 + 16, y);
+	for (c = 0; c < bw - 2; c++) put(t, out, RND() % 4 + 28, x0 + 32 + 16 * c, y);
+	put(t, out, 26, x0 + 32 + 16 * (bw - 2), y); put(t, out, 27, x0 + 48 + 16 * (bw - 2), y);
+#undef RND
+}
+
+static int at(const OptPanel *p, int x, int y)
+{
+	int k;
+	x -= p->x - 328;                                   /* the menu's coordinates */
+	for (k = 0; k < 3; k++) {
+		int by = Y0 + 32 + 32 * k;
+		if (y < by || y >= by + 16) continue;
+		if (x >= 505 && x < 521) return OC_LEFT + k;
+		if (x >= 585 && x < 601) return OC_RIGHT + k;
+		if (x >= 521 && x < 585) return OC_DRAG + k;
+	}
+	for (k = 0; k < 4; k++) {
+		int by = 187 + 32 * k;
+		if (y < by || y >= by + 16) continue;
+		if (x >= 551 && x < 567) return OC_OFF + k;
+		if (x >= 585 && x < 601) return OC_ON + k;
+	}
+	if (y >= 335 && y < 390) {
+		if (x >= 373 && x < 428) return OC_ACCEPT;
+		if (x >= 550 && x < 605) return OC_BACK;
+	}
+	return OC_NONE;
+}
+
+void optPanelOpen(OptPanel *p)
+{
+	if (!p->opt) return;
+	p->was = *p->opt; p->open = 1; p->held = OC_NONE; p->repeat = 0;
+}
+
+static void close(OptPanel *p, int keep)
+{
+	if (keep) { if (p->path && p->path[0]) optionsSave(p->opt, p->path); }
+	else *p->opt = p->was;
+	p->open = 0; p->held = OC_NONE;
+}
+
+int optPanelStep(OptPanel *p, Input *in)
+{
+	int here = at(p, in->mx, in->my), *v;
+	if (!p->open || !p->opt) return 0;
+	v = p->opt->v;
+	if (in->hit[KEY_ESCAPE] || in->key[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = in->key[KEY_ESCAPE] = 0; close(p, 0); return 1; }
+	if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; close(p, 1); return 1; }
+	if (in->pressed & 1) {
+		p->held = here; p->repeat = 0;
+		if (here >= OC_OFF && here < OC_ON) v[OPT_SUBTITLES + here - OC_OFF] = 0;
+		else if (here >= OC_ON && here < OC_ACCEPT) v[OPT_SUBTITLES + here - OC_ON] = 1;
+	}
+	if ((in->buttons & 1) && p->held >= 0 && p->held < OC_OFF) {   /* the arrows step, repeating; the bar drags */
+		int k = p->held % 3, *s = &v[OPT_SPEED + k];
+		if (p->held >= OC_DRAG) {
+			int x = in->mx - (p->x - 328);
+			*s = x < 521 ? 0 : x > 578 ? 5 : ((x - 521) * 5 + 28) / 57;   /* WW.EXE */
+		} else if (here == p->held && p->repeat-- <= 0) {
+			if (p->held < OC_RIGHT) { if (*s > 0) (*s)--; }
+			else if (*s < 5) (*s)++;
+			p->repeat = 8;                         /* ours: about 4 steps a second while held */
+		}
+	}
+	if (in->released & 1) {
+		int held = p->held;
+		p->held = OC_NONE;
+		if (held == here && held == OC_ACCEPT) { close(p, 1); return 1; }
+		if (held == here && held == OC_BACK) { close(p, 0); return 1; }
+	}
+	return in->mx >= p->x && in->mx < p->x + 16 * 20 && in->my >= Y0 && in->my < Y0 + 16 * 22 && (in->pressed | in->released | in->buttons);
+}
+
+void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
+{
+	const int *v = p->opt ? p->opt->v : NULL;
+	int k, held = in && (in->buttons & 1) ? p->held : OC_NONE, here = in ? at(p, in->mx, in->my) : OC_NONE, dx = p->x - 328;
+	if (!v || !p->open) return;
+	optPanelBox(p->tiles, out, p->x, Y0, 18, 20);
+	put(p->kit, out, held == OC_ACCEPT && here == OC_ACCEPT ? 7 : held == OC_BACK && here == OC_BACK ? 8 : 6, p->x + 33, Y0 + 271);
+	for (k = 0; k < 7; k++) text(p->font, out, p->x + 31, Y0 + 34 + 32 * k, p->label[k]);
+	for (k = 0; k < 3; k++) {
+		int y = Y0 + 32 + 32 * k;
+		put(p->kit, out, 0, 505 + dx, y);
+		if (held == OC_LEFT + k && here == held) put(p->kit, out, 12, 505 + dx, y);
+		if (held == OC_RIGHT + k && here == held) put(p->kit, out, 13, 505 + dx, y);
+		put(p->kit, out, 1, 521 + dx + (v[OPT_SPEED + k] * 57 + 2) / 5, y);
+	}
+	for (k = 0; k < 4; k++) {
+		int y = 187 + 32 * k, on = v[OPT_SUBTITLES + k];
+		put(p->kit, out, on ? 3 : 2, 551 + dx, y); put(p->kit, out, on ? 2 : 3, 585 + dx, y);
+		if (k < 3) {
+			text(p->font, out, 547 + dx + (24 - textWidth(p->font, p->off)) / 2, 205 + 32 * k, p->off);
+			text(p->font, out, 581 + dx + (24 - textWidth(p->font, p->on)) / 2, 205 + 32 * k, p->on);
+		}
+	}
+}

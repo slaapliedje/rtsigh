@@ -1,0 +1,51 @@
+#include <stdio.h>
+#include <string.h>
+#include "options.h"
+
+/* The names WW.EXE stores them under; ours after them. */
+static const char *const name[OPT_COUNT] = {
+	"Game Speed", "Opponent Difficulty", "Screen Scroll Speed", "Cinematic Subtitles",
+	"Enemy Health Bars", "Show Tips", "Full Screen Cinematics", "Smooth Fog",
+};
+/* WW.EXE's defaults (the tips' default is assumed); smooth fog on, as before the option existed. */
+static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 1 };
+
+void optionsDefault(Options *o) { memcpy(o->v, deflt, sizeof o->v); }
+int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : 1; }
+
+int optionsLoad(Options *o, const char *path)
+{
+	char line[128];
+	FILE *f;
+	optionsDefault(o);
+	if (!path || !(f = fopen(path, "r"))) return -1;
+	while (fgets(line, sizeof line, f)) {
+		char *eq = strchr(line, '=');
+		int k, v;
+		if (!eq) continue;
+		*eq = 0;
+		if (sscanf(eq + 1, "%d", &v) != 1) continue;
+		for (k = 0; k < OPT_COUNT; k++)
+			if (!strcmp(line, name[k]) && v >= 0 && v <= optionsMax(k)) o->v[k] = v;
+	}
+	fclose(f);
+	return 0;
+}
+
+int optionsSave(const Options *o, const char *path)
+{
+	FILE *f;
+	int k;
+	if (!path || !(f = fopen(path, "w"))) return -1;
+	for (k = 0; k < OPT_COUNT; k++) fprintf(f, "%s=%d\n", name[k], o->v[k]);
+	return fclose(f) ? -1 : 0;
+}
+
+/* WW.EXE's hit chance before modifiers: the human's units and everyone else's get their own
+ * table, by Opponent Difficulty 0-5; the default (2) gives both the help's 70 %. */
+int optionsHitChance(const Options *o, int human)
+{
+	static const int mine[6] = { 90, 80, 70, 70, 60, 55 }, theirs[6] = { 55, 65, 70, 70, 80, 90 };
+	int d = o ? o->v[OPT_DIFFICULTY] : 2;
+	return human ? mine[d] : theirs[d];
+}

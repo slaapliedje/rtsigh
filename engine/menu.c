@@ -141,7 +141,7 @@ static int mainAt(int x, int y)
 static int raceAt(const Menu *m, int x, int y)
 {
 	int k;
-	for (k = 0; k < R_COUNT; k++) {
+	for (k = m->optOpen ? R_BEGIN : 0; k < R_COUNT; k++) {   /* the panel covers the rows */
 		const short *b = raceButton[k];
 		int x1 = b[0] + b[2];
 		if (k < R_BEGIN) {                             /* a row: its button and its label */
@@ -188,6 +188,7 @@ int menuStep(Menu *m, Input *in)
 	}
 	in->ntyped = in->ntext = 0;
 	if (in->quit) return MENU_QUIT;
+	if (m->optOpen && menuOptionsStep(m, in)) return MENU_STAY;   /* it took the input */
 	if (in->hit[KEY_ESCAPE]) {
 		in->hit[KEY_ESCAPE] = 0;
 		if (m->screen == MENU_MAIN) return MENU_QUIT;
@@ -211,8 +212,9 @@ int menuStep(Menu *m, Input *in)
 		} else if (m->screen == MENU_RACE) {
 			if (here == R_BEGIN) r = MENU_CAMPAIGN;
 			else if (here == R_LOAD) r = MENU_LOAD;
+			else if (here == R_OPTIONS) menuOptionsOpen(m);
 			else if (here == R_QUIT) r = MENU_QUIT;
-			else if (here == R_BACK) { m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
+			else if (here == R_BACK) { m->optOpen = 0; m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
 			else if (here == R_LEADER) m->editing = 1;
 			else if (here == R_CLAN) m->editing = 2;
 		} else {
@@ -242,7 +244,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 			text(&m->font, out, 320 - textWidth(&m->font, s) / 2, 465, s);
 		}
 	} else if (m->screen == MENU_RACE) {
-		for (k = 0; k < R_COUNT; k++) {
+		for (k = m->optOpen ? R_BEGIN : 0; k < R_COUNT; k++) {
 			const short *b = raceButton[k];
 			int hi = k == here || (k == R_LEADER && m->editing == 1) || (k == R_CLAN && m->editing == 2);
 			if (b[4] >= 0 && m->kitOk && b[4] + 1 < m->kit.count)
@@ -264,6 +266,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 				text(hi ? &m->fontHi : &m->font, out, cx - (textWidth(&m->font, s) + 1) / 2, 32, s);
 			}
 		}
+		if (m->optOpen) menuOptionsDraw(m, out, in);
 	} else {
 		for (k = 0; k < LIST_LINES && m->scenTop + k < m->nscen; k++) {
 			int i = m->scenTop + k;
@@ -278,3 +281,28 @@ void menuShowScreen(Menu *m)
 	picture(m, m->screen == MENU_MAIN ? MAIN_PICTURE : m->screen == MENU_RACE ? RACE_PICTURE + m->race : LIST_PICTURE);
 	if (m->screen == MENU_RACE) names(m);
 }
+
+/* The options panel over the race menu: the menu's box pieces and kit, at 328. */
+void menuOptionsOpen(Menu *m)
+{
+	int k;
+	OptPanel *p = &m->panel;
+	if (!m->opt) return;
+	p->opt = m->opt; p->x = 328; p->path = m->optPath;
+	p->tiles = m->tilesOk ? &m->tiles : NULL; p->kit = m->kitOk ? &m->kit : NULL; p->font = &m->font;
+	for (k = 0; k < 7; k++) string(m, optPanelLabel[k], p->label[k], sizeof p->label[k]);
+	string(m, 643, p->off, sizeof p->off); string(m, 644, p->on, sizeof p->on);
+	optPanelOpen(p);
+	m->optOpen = 1;
+}
+
+int menuOptionsStep(Menu *m, Input *in)
+{
+	int r;
+	if (!m->optOpen) return 0;
+	r = optPanelStep(&m->panel, in);
+	if (!m->panel.open) m->optOpen = 0;
+	return r;
+}
+
+void menuOptionsDraw(Menu *m, Surface *out, const Input *in) { if (m->optOpen) optPanelDraw(&m->panel, out, in); }

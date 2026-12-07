@@ -12,6 +12,8 @@ enum { MENU_MAIN, MENU_RACE, MENU_SCENARIOS };
 enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO };   /* menuStep's answer */
 #define MENU_MAX_SCENARIOS 64
 
+#include "optpanel.h"
+
 typedef struct {
 	Res r1, r4, text;
 	D3gr pic; int picOk, picEntry;     /* the screen's picture (RES.004) */
@@ -26,11 +28,20 @@ typedef struct {
 	char scenTitle[MENU_MAX_SCENARIOS][64], scenMap[MENU_MAX_SCENARIOS][32];
 	int pressed;                       /* the button the left button went down on, -1 none */
 	char map[64];                      /* MENU_SCENARIO: the map to play */
+	Options *opt;                      /* the settings the options panel changes (set by the caller) */
+	char optPath[1024];                /* where Accept saves them; empty: not saved */
+	int optOpen;                       /* the options panel is open over the race menu */
+	OptPanel panel;
 } Menu;
 
 int  menuOpen(Menu *m, const char *dir);  /* 0 on success */
 void menuFree(Menu *m);
 int  menuStep(Menu *m, Input *in);         /* once a frame; MENU_STAY or what to do */
 void menuDraw(Menu *m, Surface *out, const Input *in);
-void menuShowScreen(Menu *m);              /* loads the picture of m->screen (after changing it from outside) */
+void menuShowScreen(Menu *m);
+/* The options panel (seen on the race menu): open, then step and draw it; menuOptionsStep returns
+ * 1 when it closes. Also used over a game, with the menu's palette. */
+void menuOptionsOpen(Menu *m);
+int  menuOptionsStep(Menu *m, Input *in);
+void menuOptionsDraw(Menu *m, Surface *out, const Input *in);              /* loads the picture of m->screen (after changing it from outside) */
 #endif

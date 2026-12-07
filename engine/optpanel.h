@@ -1,0 +1,27 @@
+/* The game options panel, WW.EXE's layout: over the race menu (with the menu's art) and over a
+ * game (with the race's art). The caller loads the art and the strings, then opens, steps and
+ * draws it. */
+#ifndef OPTPANEL_H
+#define OPTPANEL_H
+#include "gfx.h"
+#include "options.h"
+#include "../platform/plat.h"
+#include "../src/d3gr.h"
+
+typedef struct {
+	Options *opt;                      /* what it changes */
+	Options was;                       /* as it was when opened: Back restores it */
+	const char *path;                  /* where Accept saves them; NULL or empty: not saved */
+	int x;                             /* the panel's left edge (328 over the menu, 144 in play); top 59 */
+	const D3gr *tiles, *kit, *font;    /* box pieces (RES.001 201, or 197 + race), kit (RES.004 14, or 10 + race), labels */
+	char label[7][40], off[8], on[8];  /* RES.000 strings (optPanelLabel, 643, 644) */
+	int open, held, repeat;
+} OptPanel;
+
+extern const unsigned short optPanelLabel[7];
+void optPanelOpen(OptPanel *p);
+int  optPanelStep(OptPanel *p, Input *in);   /* 1 when it took the input (clicks inside it, keys) */
+void optPanelDraw(const OptPanel *p, Surface *out, const Input *in);
+/* The seeded box every WW.EXE box is built of (16 x 16 pieces around bw x bh inner pieces). */
+void optPanelBox(const D3gr *tiles, Surface *out, int x0, int y0, int bw, int bh);
+#endif

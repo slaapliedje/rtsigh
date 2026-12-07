@@ -82,6 +82,7 @@ void uiFree(Ui *ui)
 	if (ui->endOk) d3grFree(&ui->end);
 	if (ui->text.data) resClose(&ui->text);
 	if (ui->menus.data) resClose(&ui->menus);
+	if (ui->optKitOk) d3grFree(&ui->optKit);
 }
 
 static const D3grFrame *frameOf(World *w, unsigned set, int f)
@@ -754,4 +755,21 @@ void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my)
 		if (string(ui, 1056, s, sizeof s)) text(at == GM_YES ? hi : f, out, ASK_X0 + 30, ASK_Y0 + 50, s);
 		if (string(ui, 1057, s, sizeof s)) text(at == GM_NO ? hi : f, out, ASK_X0 + 116, ASK_Y0 + 50, s);
 	}
+}
+
+void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path)
+{
+	OptPanel *p = &ui->opt;
+	int k;
+	if (!ui->optKitOk && ui->menus.data) {
+		uint32_t n; const uint8_t *d = resEntry(&ui->menus, 10 + (unsigned)ui->race, &n);
+		ui->optKitOk = d && !d3grParse(&ui->optKit, d, n);
+	}
+	p->opt = o; p->path = path; p->x = 144;
+	p->tiles = worldSet(w, 0, BRIEF_TILES + (unsigned)ui->race);
+	p->kit = ui->optKitOk ? &ui->optKit : NULL;
+	p->font = worldSet(w, 0, FONT + 4 * ui->race);
+	for (k = 0; k < 7; k++) string(ui, optPanelLabel[k], p->label[k], sizeof p->label[k]);
+	string(ui, 643, p->off, sizeof p->off); string(ui, 644, p->on, sizeof p->on);
+	optPanelOpen(p);
 }

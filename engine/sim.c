@@ -192,6 +192,7 @@ int simInit(Sim *s, World *w, const char *exe)
 {
 	int i, n = 0, t;
 	memset(s, 0, sizeof *s);
+	memset(s->hitChance, 70, sizeof s->hitChance);
 	s->mission = -1;
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
@@ -593,11 +594,12 @@ static void strikeBuilding(Sim *s, Unit *u, int k, int ranged);
 
 static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 {
-	/* The help: a 70 % chance to hit, 10 % less against a moving target; damage at random up to
+	/* The help: a 70 % chance to hit (WW.EXE: by the difficulty option, s->hitChance), 10 % less
+	 * against a moving target; damage at random up to
 	 * the attack's maximum, less the target's armour, at least 1. Melee next to the target,
 	 * the ranged attack farther out. */
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
-	int chance = 70 - (v->npath ? 10 : 0), max, dmg;
+	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) - (v->npath ? 10 : 0), max, dmg;
 	max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
 	if (v->dormant) {                                   /* any attack wakes a creature lying low (seen) */
 		v->dormant = 0; v->waking = 1;

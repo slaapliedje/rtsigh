@@ -169,6 +169,7 @@ typedef struct {
 	uint32_t hits, misses, deaths, shots;
 	Shot shot[SIM_MAXSHOTS];
 	Puff puff[SIM_MAXPUFFS];
+	uint8_t hitChance[9];              /* per player: the base chance to hit, % (70; the options' difficulty changes it) */
 } Sim;
 
 #define SIM_PUFF_STEP 3                /* steps per spark frame (1, 2, 3), then it is gone */

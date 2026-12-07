@@ -846,3 +846,21 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   row 8, w pieces of 9/10/17/18, 11; h - 2 rows of 12-15, w inner, 20-23; the last 16, w inner,
   19; the bottom 24, 25, w - 2 of 28-31, 26, 27 (each random piece the generator's next value
   modulo 4). Both boxes above came out pixel for pixel.
+- Options panel (WW.EXE; seen on the race menu at x 328 and from the game menu at x 144, top 59
+  both): a box of 18 x 20 inner pieces (RES.001 201 on the menu, 197 + race in play), the kit
+  (RES.004 14 on the menu, 10 + race in play: the same frame numbers) with the button strip (frame
+  6; 7 and 8 with Accept or Back pressed) at x+33,330; labels RES.000 655-659, 1070, 1071 from pen
+  x+31,93, 32 apart (font 247 on the menu, the race's hint font in play); three sliders (frame 0)
+  at x+177, 91 + 32k with the thumb (frame 1) at x+193 + (value x 57 + 2) / 5, values 0-5, held
+  arrows frames 12 and 13 over the bar, dragging sets ((mx - (x+193)) x 5 + 28) / 57; four off/on
+  pairs (frame 2 lit, 3 not) at x+223 and x+257, y 187 + 32k, the first three with OFF and ON (643,
+  644) centred in 24 from x+219 and x+253 at pen y 205 + 32k. Both came out pixel for pixel.
+- Settings (WW.EXE keeps them in the registry): "Game Speed" 0-5 (default 3), "Opponent
+  Difficulty" 0-5 (2), "Screen Scroll Speed" 0-5 (1), "Cinematic Subtitles", "Enemy Health Bars",
+  "Full Screen Cinematics" (0/1; defaults 0, 0, 1), the startup tips elsewhere. Game speed: the
+  game divides its delay tables by setting + 1 (one by setting + 1, one by (setting + 2) / 2; our
+  measurements were all at the default). Difficulty: the base chance to hit, 55, 65, 70, 70, 80,
+  90 for the computer's units and 90, 80, 70, 70, 60, 55 for the human's by level (so 70 % both at
+  the default); then -10 against a moving target, -10 beyond 4 squares, +30 against a target in
+  one state not yet identified. Scroll speed: the scrolling speeds up by setting + 1 a frame.
+  Health bars: every unit in sight gets one.

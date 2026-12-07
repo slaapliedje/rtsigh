@@ -8,6 +8,7 @@
 #include "gfx.h"
 #include "world.h"
 #include "sim.h"
+#include "optpanel.h"
 
 #define UI_VIEW_W 518                  /* the map view: the sidebar starts here */
 #define UI_VIEW_H 453                  /* and the bottom bar here */
@@ -37,6 +38,8 @@ typedef struct {
 	int race, player;                          /* 0 Tha'Roon, 1 Obblinox, 2 Eaggra, 3 Shama'Li */
 	Res text;                          /* RES.000: the game's strings (unit names) */
 	Res menus;                         /* RES.004: full-screen pictures (the end screens) */
+	D3gr optKit; int optKitOk;         /* RES.004 10 + race: the options panel's buttons in play */
+	OptPanel opt;                      /* the options panel over the game */
 	D3gr end; int endOk;               /* the end screen's picture, when loaded */
 	D3gr kit; int kitOk;               /* the campaign screens: the race's menu kit (RES.004 entry = race) */
 	D3gr buttons; int buttonsOk;       /* and their shared buttons (RES.004 entry 4) */
@@ -102,6 +105,8 @@ enum { HALL_NONE, HALL_PREV, HALL_NEXT, HALL_ADD, HALL_ACCEPT, HALL_BACK, HALL_L
 enum { GM_SAVE, GM_LOAD, GM_SOUND, GM_OPTIONS, GM_RESTART, GM_GOAL, GM_MAINMENU, GM_RESUME, GM_QUIT, GM_LINES,
        GM_YES = 100, GM_NO };
 /* ask: 0 the menu, else the question's string (RES.000 1053 main menu, 1054 quit, 1055 restart) */
+/* Change game options from the game menu: the options panel at 144 with the race's art. */
+void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path);
 void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my);
 int  uiGameMenuAt(const Ui *ui, int ask, int x, int y);   /* a line, GM_YES, GM_NO or -1 */
 int  uiHallAt(int pick, int x, int y);              /* HALL_SLOT0 + k for slot k */

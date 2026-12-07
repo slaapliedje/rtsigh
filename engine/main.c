@@ -24,6 +24,7 @@
 #include "view.h"
 #include "sim.h"
 #include "fog.h"
+#include "options.h"
 #include "minimap.h"
 #include "ui.h"
 #include "scenario.h"
@@ -62,6 +63,10 @@ typedef struct {
 	long endStat[6];
 	const char *dir; char map[64];     /* what is being played */
 	int fogMode, noAi;
+	Options opt;                       /* the player's settings (options.cfg in the user's data folder) */
+	int fogForced;                     /* --fog given: it wins over the setting */
+	int speedAcc;                      /* game speed: simulation steps owed, in quarters */
+	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	char cheat[24];                    /* the last letters typed */
 	int next;                          /* set at the end screen: 1 next mission, 2 the same again, 3 quit */
@@ -569,6 +574,14 @@ static void step(Game *g, Input *in)
 		if (in->quit) g->quit = g->exitAll = 1;
 		return;
 	}
+	if (g->ui.opt.open) {                               /* the options panel: the game waits */
+		if (in->quit) { g->quit = g->exitAll = 1; return; }
+		in->pressed = pressed; in->released = released;   /* step() took them above */
+		optPanelStep(&g->ui.opt, in);
+		in->pressed = in->released = 0;
+		in->ntyped = 0;
+		return;
+	}
 	if (g->gmenu) {                                     /* the game menu: the game waits */
 		int at = (pressed & 1) ? uiGameMenuAt(&g->ui, g->gask, in->pmx, in->pmy) : -1;
 		in->ntyped = 0;
@@ -594,7 +607,8 @@ static void step(Game *g, Input *in)
 			g->gmenu = 0;
 			if (g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->slot, g->clan, g->briefPalette) == 0) { g->briefing = g->reviewing = 1; g->newPalette = 1; }
 			break;
-		default: break;                                    /* sound and game options: not yet */
+		case GM_OPTIONS: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath); break;
+		default: break;                                    /* sound options: not yet */
 		}
 		return;
 	}
@@ -627,10 +641,11 @@ static void step(Game *g, Input *in)
 		g->sim.news[PLAYER] = 0;
 	} else if (g->sim.news[PLAYER] < 0) { uiMessageString(&g->ui, 992); g->sim.news[PLAYER] = 0; }
 	if (!g->dragging) {
-		if (in->key[KEY_LEFT]  || (in->mouseIn && in->mx < EDGE)) dx -= SCROLL;
-		if (in->key[KEY_RIGHT] || (in->mouseIn && in->mx >= SCREEN_W - EDGE)) dx += SCROLL;
-		if (in->key[KEY_UP]    || (in->mouseIn && in->my < EDGE)) dy -= SCROLL;
-		if (in->key[KEY_DOWN]  || (in->mouseIn && in->my >= SCREEN_H - EDGE)) dy += SCROLL;
+		int sc = SCROLL * (g->opt.v[OPT_SCROLL] + 1) / 2;   /* Screen Scroll Speed: the default (1) 12 px a step */
+		if (in->key[KEY_LEFT]  || (in->mouseIn && in->mx < EDGE)) dx -= sc;
+		if (in->key[KEY_RIGHT] || (in->mouseIn && in->mx >= SCREEN_W - EDGE)) dx += sc;
+		if (in->key[KEY_UP]    || (in->mouseIn && in->my < EDGE)) dy -= sc;
+		if (in->key[KEY_DOWN]  || (in->mouseIn && in->my >= SCREEN_H - EDGE)) dy += sc;
 		viewScroll(&g->view, &g->world, dx, dy);
 	}
 	{                                                   /* typed command letters */
@@ -684,10 +699,20 @@ static void step(Game *g, Input *in)
 		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, y);
 	}
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
-	aiStep(&g->ai, &g->sim);
-	simStep(&g->sim);
+	{
+		/* Game Speed (WW.EXE divides its delays by setting + 1; we measured at the default, 4):
+		 * setting + 1 quarter-steps a frame, so 7.5 to 45 simulation steps a second */
+		int p;
+		for (p = 0; p < 9; p++) g->sim.hitChance[p] = (uint8_t)optionsHitChance(&g->opt, p == PLAYER);
+		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
+		while (g->speedAcc >= 4 && !g->ended) {
+			g->speedAcc -= 4;
+			aiStep(&g->ai, &g->sim);
+			simStep(&g->sim);
+			if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
+		}
+	}
 	if (g->ui.msgTicks) g->ui.msgTicks--;
-	if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
 	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0)) {   /* Escape cancels first */
 		g->ui.bar.open = 0; g->pending = -1; g->placing = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
 	}
@@ -734,9 +759,10 @@ static void draw(Game *g, Surface *s, const Input *in)
 	for (i = 0; i < g->sim.nUnit; i++) {
 		const Unit *u = &g->sim.unit[i];
 		Rect r;
-		if (!u->selected || g->world.thing[u->thing].hidden) continue;
+		int bars = g->opt.v[OPT_HEALTH] && u->state == UNIT_ALIVE && (u->owner == PLAYER || fogSees(&g->fog, u->sx, u->sy));   /* Enemy Health Bars: every unit in sight (WW.EXE) */
+		if ((!u->selected && !bars) || g->world.thing[u->thing].hidden) continue;
 		r = viewThingRect(&g->view, &g->world, u->thing);
-		gfxRect(s, g->view.screen, r.x0 - 2, r.y0 - 2, r.x1 + 1, r.y1 + 1, g->selColour);
+		if (u->selected) gfxRect(s, g->view.screen, r.x0 - 2, r.y0 - 2, r.x1 + 1, r.y1 + 1, g->selColour);
 		{                                               /* health under the box, as the original */
 			int w = r.x1 - r.x0 + 3, full = g->sim.stats[u->type].hp ? g->sim.stats[u->type].hp : 1;
 			int fill = w * u->hp / full;
@@ -755,6 +781,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 	}
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, s, g->gask, in ? in->mx : -1, in ? in->my : -1);
+	if (g->ui.opt.open) optPanelDraw(&g->ui.opt, s, in);
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
 		gfxRect(s, g->view.screen, g->dx0 < in->mx ? g->dx0 : in->mx, g->dy0 < in->my ? g->dy0 : in->my,
 		        g->dx0 > in->mx ? g->dx0 : in->mx, g->dy0 > in->my ? g->dy0 : in->my, g->dragColour);
@@ -790,6 +817,7 @@ static int startMap(Game *g, char *err, int errlen)
 	g->pending = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0; g->selB = -1;
 	g->okColour = nearestColour(g->world.palette, 0, 152, 0);
 	g->badColour = nearestColour(g->world.palette, 248, 0, 0);
+	if (!g->fogForced) g->fogMode = g->opt.v[OPT_SMOOTHFOG] ? FOG_SMOOTH : FOG_CLASSIC;
 	if (fogInit(&g->fog, &g->world, PLAYER, g->fogMode) ||
 	    uiInit(&g->ui, dir, &g->world, &g->sim, PLAYER) ||
 	    minimapInit(&g->minimap, &g->world, UI_MINIMAP) ||
@@ -887,6 +915,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--select-building") && a + 1 < argc) pickB = atoi(argv[a + 1]), a += 2;   /* type: the player's first */
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
 		else if (!strcmp(argv[a], "--fog") && a + 1 < argc) {
+			g.fogForced = 1;
 			fog = !strcmp(argv[a + 1], "classic") ? FOG_CLASSIC : !strcmp(argv[a + 1], "off") ? FOG_OFF : FOG_SMOOTH;
 			a += 2;
 		}
@@ -901,11 +930,19 @@ int main(int argc, char **argv)
 	if (a + 1 < argc) map = argv[a + 1];
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
-	if (fromMenu && menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+	menu.opt = &g.opt; g.menu = &menu;
+	if (!shot) {                                       /* shots use the defaults and save nothing */
+		char od[400];
+		platSaveDir(od, sizeof od);
+		snprintf(menu.optPath, sizeof menu.optPath, "%soptions.cfg", od);
+		optionsLoad(&g.opt, menu.optPath);
+	} else optionsDefault(&g.opt);
 #ifdef RTSIGH_SHOT
 	if (shot && menuShot) {
 		Input mi; memset(&mi, 0, sizeof mi); mi.mx = shotMx; mi.my = shotMy;
 		if (!strncmp(menuShot, "race", 4)) { menu.race = (menuShot[4] == ':' ? atoi(menuShot + 5) : 0) & 3; menu.screen = MENU_RACE; }
+		else if (!strncmp(menuShot, "options", 7)) { menu.race = (menuShot[7] == ':' ? atoi(menuShot + 8) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu); }
 		else if (!strcmp(menuShot, "list")) menu.screen = MENU_SCENARIOS;
 		if (gfxInit(&screen, SCREEN_W, SCREEN_H)) return 1;
 		menuShowScreen(&menu);
@@ -986,6 +1023,7 @@ int main(int argc, char **argv)
 		}
 		if (!briefShot) g.briefing = 0;
 		if (gmenuShot >= 0) { g.briefing = 0; g.gmenu = 1; g.gask = gmenuShot; }
+		if (gmenuShot == 1) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL); }   /* 1: the options panel */
 		if (endWant) {
 			endScreen(&g, endWant);
 			if (endStats[0] >= 0) memcpy(g.endStat, endStats, sizeof g.endStat);
