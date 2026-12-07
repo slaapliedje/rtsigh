@@ -73,6 +73,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		goalText(&v.goals, goal, sizeof goal);
 	}
 	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-26s computer players would not start\n", map); return 1; }
+	if (campaign && !getenv("SWEEP_NO_SCRIPT") && !simScriptStart(&s, exe, slot + 1))   /* the computer sides as WW.EXE's mission script runs them */
+		for (p = 1; p <= 8; p++) if (s.scripted[p] == 1) ai.on[p] = 0;
 	if (s.capUnit > (int)(sizeof moved / sizeof *moved)) { printf("%-26s too many units for the sweep\n", map); return 1; }
 	for (i = 0; i < s.capUnit; i++) { sx[i] = -1; sy[i] = -1; moved[i] = 0; }
 	if (check(&s, 0)) { printf("%-26s broken at the start (above); every unit on a blocked square:\n", map); startReport(&s, map); return 1; }

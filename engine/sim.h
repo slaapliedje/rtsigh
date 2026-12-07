@@ -109,7 +109,27 @@ typedef struct {
 	uint16_t cargo[SIM_CARGO];         /* a vehicle: 1 + the units aboard, 0 none */
 	uint16_t aboard;                   /* UNIT_ABOARD: 1 + the vehicle; JOB_BOARD: 1 + the vehicle it walks to */
 	uint8_t hall;                      /* brought from the Hall of Heroes: 1 + its slot there, 0 not */
+	uint8_t sflags;                    /* a mission script's behaviour bits: SF_PASSIVE, SF_AGGRESSIVE, SF_HUNT */
+	uint8_t squad;                     /* 1 + its squad (a mission script's), 0 none */
+	uint16_t hitBy;                    /* 1 + the unit that last hurt it, 0 none */
+	uint64_t trigs;                    /* the mission script's triggers whose group it is in (bit per trigger) */
 } Unit;
+
+/* A mission script's unit behaviour (WW.EXE's unit flags 0x100, 0x400, 0x2000: docs/formats.md) */
+enum { SF_PASSIVE = 1, SF_AGGRESSIVE = 2, SF_HUNT = 4 };
+
+#define SIM_TRIGGERS 64
+typedef struct {                       /* a mission script's trigger, made at the start (docs/formats.md) */
+	uint8_t cond, act, cmd, once, done;
+	uint8_t cls, side, type;           /* condition 1: the class, side and type (255 any); 7, 11: the side */
+	int16_t count, reload;             /* condition 1: how many; 5: the countdown and its reload */
+	int16_t ox, oy, oatk; uint8_t opoint;   /* order 2 (or 1 with a place given): the square, attack (1) or go (0) */
+	int16_t num[2];                    /* order 4: numbers for the action (9: the unit flags, 1 set or 2 clear) */
+	int16_t pts[4][2]; uint8_t npts;   /* condition 7: the squares */
+	int16_t rect[4][7]; uint8_t nrect; /* condition 3: the objects listed (owner, class, type, x0, y0, x1, y1) */
+	uint16_t item[8]; uint8_t nitem;   /* condition 6: the items listed (World.thing) */
+	int32_t startRes;                  /* condition 11: the side's resources at the start */
+} SimTrigger;
 
 enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_HIT, SIM_EV_RAZED, SIM_EV_WALL_BROKEN };
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
@@ -167,7 +187,10 @@ typedef struct {
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
 	long influence[9];                 /* per player, 0-5000 */
 	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
-	uint8_t ally[9];                   /* per player: bit q-1 = player q on its side (the scenario's Alliances; 0 none) */
+	uint8_t ally[9];
+	uint8_t scripted[13];              /* a mission script runs the side: 1 with no plan of its own (modes 0-3), 2 with one */
+	int nTrig, nSquad;
+	SimTrigger trig[SIM_TRIGGERS];                   /* per player: bit q-1 = player q on its side (the scenario's Alliances; 0 none) */
 	int news[9];                       /* per player: 1 + the discovery just made, or -1 nothing found; 0 none */
 	/* per player, for the end screen: units that have joined (at the start and hired), lost,
 	 * destroyed of others', buildings finished */
@@ -291,6 +314,9 @@ int  simHasRole(const Sim *s, int owner, int role);
 int  simCountRank(const Sim *s, int owner, int race, int rank);
 /* Orders for one unit, leaving everyone's selection alone (for the computer players). */
 void simUnitMove(Sim *s, int unit, int sx, int sy);
+/* The mission script (engine/script.h) of the game's mission number `mission`, read from WW.EXE
+ * and set going: which sides it runs, unit flags, squads and triggers. 0 done, -1 none. */
+int  simScriptStart(Sim *s, const char *exePath, int mission);
 void simUnitAttack(Sim *s, int unit, int target);
 /* Attacking buildings (WW.EXE: hit points 1000 Courthouse, 750 Inn, 400 Home, 550 the others):
  * the selected units, or one unit, attack building `thing` of another player. A building that

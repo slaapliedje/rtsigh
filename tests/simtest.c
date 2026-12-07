@@ -766,6 +766,30 @@ static int allyTest(const char *dir, const char *map)
 
 /* Sides 9-12 won over (WW.EXE): on Eaggra 4 a unit of player 1 walks up to a slave (side 10),
  * which becomes player 1's; nobody can attack it before that. */
+/* WW.EXE's mission script for Eaggra 1: every Obblinox unit (side 3) starts passive, so with the
+ * human idle nobody is attacked for a minute; once the human spends, they wake and hunt. */
+static int scriptTest(const char *dir)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, passive = 0, hunting = 0; uint32_t t;
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:14", err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	s.human = 1;
+	if (simScriptStart(&s, exe, 15)) { printf("FAIL: no mission script for Eaggra 1\n"); return 1; }
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 3 && simAlive(&s.unit[i]) && (s.unit[i].sflags & SF_PASSIVE)) passive++;
+	if (!passive || s.scripted[3] != 1 || s.nTrig < 2) { printf("FAIL: Eaggra 1's script: %d passive Obblinox, side 3 run %d, %d triggers\n", passive, s.scripted[3], s.nTrig); return 1; }
+	for (t = 0; t < 60 * SIM_HZ; t++) simStep(&s);
+	if (s.lost[1]) { printf("FAIL: player 1 lost %ld units in a minute with the Obblinox passive\n", (long)s.lost[1]); return 1; }
+	s.resources[1] -= 100;                              /* the human starts spending */
+	for (t = 0; t < 2 * SIM_HZ; t++) simStep(&s);
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 3 && simAlive(&s.unit[i]) && (s.unit[i].sflags & SF_HUNT) && !(s.unit[i].sflags & SF_PASSIVE)) hunting++;
+	if (hunting < passive / 2) { printf("FAIL: after the human spent, %d of %d Obblinox hunt\n", hunting, passive); return 1; }
+	printf("mission script: Eaggra 1's %d Obblinox stay passive while the human is idle, and %d hunt once it spends\n", passive, hunting);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int winOverTest(const char *dir)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -1043,7 +1067,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && winOverTest(argv[1])) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

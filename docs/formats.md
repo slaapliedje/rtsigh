@@ -478,6 +478,16 @@ and a few others.
 list (unit object field 0x2d). 3 clears it; 1, 2 and 4-8 set lists built from the place found and
 the record's arguments; the details are still open.
 
+**In the engine** (engine/script.c, sim.c): each campaign mission's script is read out of WW.EXE
+as the map loads, by stepping through that mission's part of the routine and noting its calls (the
+same way as the tool). Sides it sets up in modes 0-3 get no computer player of ours; their units
+follow the script: passive, aggressive and hunting bits, squads, and the triggers, tested every
+step. Not modelled yet: conditions 4 (in no script) and 8 (unit flag 0x800 unknown), the order lists
+beyond their first square, flag 0x200, the side flag byte, the hunt's chosen target (our hunters
+go for the nearest enemy), and the routine's common start (it makes one creature type passive on
+every map). Assumed: a woken unit hunts the nearest enemy; an order "toward a place" attacks an
+enemy within 3 squares of it, else walks there.
+
 **Eaggra 1 as an example:** every Obblinox unit is made passive. They wake and hunt when one of
 them is attacked, when one of their buildings or one of the map's walls is damaged (condition 3),
 or when the human's resources change (condition 11), that is once the player starts working. So

@@ -1129,6 +1129,8 @@ static int startMap(Game *g, char *err, int errlen)
 			victoryCampaign(&g->victory, &g->sim, g->slot, g->world.markX, g->world.markY,
 			                ok ? objectives + (race * 10 + g->slot % 7) * WW1_OBJECTIVE_SIZE : NULL);
 			if (!g->victory.goals.playable) printf("mission %d: its goal can't be checked yet; it can only be lost\n", g->slot % 7 + 1);
+			if (!simScriptStart(&g->sim, exe, g->slot + 1))           /* the computer sides as WW.EXE's mission script runs them */
+				for (i = 1; i <= 8; i++) if (g->sim.scripted[i] == 1) g->ai.on[i] = 0;
 			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->slot / 7) + 2 * (g->slot % 7));
 			g->ui.msgTicks = OBJECTIVE_TICKS;
 		} else victoryInit(&g->victory, &g->sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);

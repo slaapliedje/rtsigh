@@ -1,5 +1,6 @@
 #include "sim.h"
 #include "ww1exe.h"
+#include "script.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -639,6 +640,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		v->dormant = 0; v->waking = 1;
 		if (u) { v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }
 	}
+	if (u) v->hitBy = (uint16_t)(u - s->unit + 1);
 	if (v->hp > dmg) {
 		v->hp = (uint16_t)(v->hp - dmg);
 		if (u && !v->target && !v->npath && (s->stats[v->type].melee || s->stats[v->type].ranged))
@@ -2471,11 +2473,275 @@ static void winOver(Sim *s)
 	}
 }
 
+/* ---- Mission scripts (WW.EXE's per-mission setup: docs/formats.md) ---- */
+
+static int sideOf(const Sim *s, ScriptVal v) { return v.t == SV_HUMAN ? s->human : v.t == SV_INT ? v.v : -1; }
+
+/* A side's leader's square at the start (-1 none). */
+static int leaderSquare(const Sim *s, int side, int *x, int *y)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner == side && simAlive(u) && !u->recruit && !simIsVehicle(u->type) && s->stats[u->type].group == 1) { *x = u->sx; *y = u->sy; return 0; }
+	}
+	return -1;
+}
+
+static int ownerMatch(const Sim *s, int want, int owner) { return want == -1 || (want == -2 ? owner == s->human : owner == want); }
+
+/* Whether thing k (a World.thing) is in a script group (one rectangle; class, owner, type). */
+static int thingIn(const Sim *s, const ScriptGroup *g, int k)
+{
+	const Thing *t = &s->world->thing[k];
+	int x, y, w = 1, h = 1;
+	static const uint8_t kindOf[7] = { 255, THING_BUILDING, THING_UNIT, THING_VEHICLE, THING_BRIDGE, THING_WALL, THING_FEATURE };
+	if (g->cls < 1 || g->cls > 6 || t->kind != kindOf[g->cls] || !ownerMatch(s, g->owner, t->owner)) return 0;
+	if (g->type >= 0 && g->type != 255 && t->type != g->type) return 0;
+	x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
+	if (t->kind == THING_BUILDING && t->type < 32) { w = s->bstats[t->type].w; h = s->bstats[t->type].h; }
+	return x <= g->x1 && x + w - 1 >= g->x0 && y <= g->y1 && y + h - 1 >= g->y0;
+}
+
+/* Whether unit i is in a script group (any rectangle of the chain). */
+static int unitIn(const Sim *s, const MissionScript *ms, int g, int i)
+{
+	const Unit *u = &s->unit[i];
+	int n = 0;
+	for (; g >= 0 && n < SCRIPT_GROUPS; g = ms->group[g].next, n++) {
+		const ScriptGroup *q = &ms->group[g];
+		int veh = simIsVehicle(u->type), type = veh ? u->type - SIM_VEHICLE : u->type;
+		if (!((q->cls == 2 && !veh) || (q->cls == 3 && veh))) continue;
+		if (!ownerMatch(s, q->owner, u->owner) || (q->type >= 0 && q->type != 255 && type != q->type)) continue;
+		if (u->sx >= q->x0 && u->sx <= q->x1 && u->sy >= q->y0 && u->sy <= q->y1) return 1;
+	}
+	return 0;
+}
+
+static void applyFlag(Unit *u, int bit, int op, int action)
+{
+	int f = bit == 0x100 ? SF_PASSIVE : bit == 0x400 ? SF_AGGRESSIVE : bit == 0x2000 ? SF_HUNT : 0;
+	if (op == 1) u->sflags |= (uint8_t)f;
+	else if (op == 2) { u->sflags &= (uint8_t)~f; if (action && bit == 0x100) u->sflags |= SF_AGGRESSIVE | SF_HUNT; }   /* woken by action 9: hunts (WW.EXE) */
+}
+
+static void makeTrigger(Sim *s, const MissionScript *ms, const ScriptOp *op)
+{
+	SimTrigger *t;
+	ScriptVal a[16]; int kind[16], n = 0, k, c, i, cmdAt = -1;
+	if (s->nTrig >= SIM_TRIGGERS) return;
+	for (k = op->c; k >= 0 && n < 16; k = ms->node[k].next) { a[n] = ms->node[k].val; kind[n] = ms->node[k].kind; n++; }
+	for (k = 0; k < n; k++) if (kind[k] == 2) { cmdAt = k; break; }
+	t = &s->trig[s->nTrig];
+	memset(t, 0, sizeof *t);
+	t->cond = (uint8_t)op->a; t->act = (uint8_t)op->b; t->once = op->e != 0;
+	t->cmd = cmdAt >= 0 && a[cmdAt].t == SV_INT ? (uint8_t)a[cmdAt].v : 0;
+	switch (t->cond) {
+	case 1: if (n >= 4) { t->cls = (uint8_t)a[0].v; t->side = (uint8_t)sideOf(s, a[1]); t->count = (int16_t)a[2].v; t->type = (uint8_t)a[3].v; } break;
+	case 3: case 6:
+		if (n && a[0].t == SV_GROUP)
+			for (c = a[0].v; c >= 0 && t->nrect < 4; c = ms->group[c].next) {
+				const ScriptGroup *q = &ms->group[c];
+				int16_t *r = t->rect[t->nrect++];
+				r[0] = (int16_t)q->owner; r[1] = (int16_t)q->cls; r[2] = (int16_t)q->type; r[3] = (int16_t)q->x0; r[4] = (int16_t)q->y0; r[5] = (int16_t)q->x1; r[6] = (int16_t)q->y1;
+				if (t->cond == 6)                       /* the items in it now */
+					for (i = 0; i < s->world->nThing && t->nitem < 8; i++) if (thingIn(s, q, i)) t->item[t->nitem++] = (uint16_t)i;
+			}
+		break;
+	case 5: if (n >= 2) { t->count = (int16_t)a[0].v; t->reload = (int16_t)a[1].v; } break;
+	case 7: if (n) t->side = (uint8_t)sideOf(s, a[0]);
+		for (k = 1; k < n && t->npts < 4; k++) if (a[k].t == SV_POINT) { t->pts[t->npts][0] = ms->point[a[k].v].x; t->pts[t->npts][1] = ms->point[a[k].v].y; t->npts++; }
+		break;
+	case 11: if (n) { t->side = (uint8_t)sideOf(s, a[0]); if (t->side <= 12) t->startRes = s->resources[t->side <= 8 ? t->side : 0]; } break;
+	}
+	if (cmdAt >= 0) {                                   /* what comes after the order */
+		int v[4], nv = 0, lx, ly;
+		for (k = cmdAt + 1; k < n && nv < 4; k++) {
+			if (a[k].t == SV_LEADER_X || a[k].t == SV_LEADER_Y) {
+				if (!leaderSquare(s, a[k].v, &lx, &ly)) { t->ox = (int16_t)lx; t->oy = (int16_t)ly; t->oatk = 1; t->opoint = 1; }
+				nv = 4; break;
+			}
+			if (a[k].t == SV_POINT) { v[nv++] = ms->point[a[k].v].x; if (nv < 4) v[nv++] = ms->point[a[k].v].y; continue; }
+			v[nv++] = a[k].t == SV_INT ? a[k].v : 0;
+		}
+		if (!t->opoint && t->cmd == 2 && nv >= 2) { t->ox = (int16_t)v[0]; t->oy = (int16_t)v[1]; t->oatk = (int16_t)(nv >= 3 ? v[2] != 0 : 0); t->opoint = 1; }
+		if (t->cmd == 4 && nv >= 2) { t->num[0] = (int16_t)v[0]; t->num[1] = (int16_t)v[1]; }
+	}
+	for (i = 0; i < s->nUnit; i++) if (op->d >= 0 && unitIn(s, ms, op->d, i)) s->unit[i].trigs |= 1ull << s->nTrig;
+	s->nTrig++;
+}
+
+int simScriptStart(Sim *s, const char *exePath, int mission)
+{
+	static MissionScript ms;                            /* large: kept out of the stack */
+	int i, k, squads = 0;
+	if (ww1ScriptRead(exePath, mission, &ms)) return -1;
+	for (i = 0; i < ms.nSide; i++) {
+		int side = ms.side[i].side;
+		if (side >= 1 && side <= 12 && side != s->human) s->scripted[side] = ms.side[i].mode <= 3 ? 1 : 2;
+	}
+	for (k = 0; k < ms.nOp; k++) {
+		const ScriptOp *op = &ms.op[k];
+		if (op->op == SOP_TRIGGER) makeTrigger(s, &ms, op);
+		else if (op->op == SOP_SQUAD) {
+			if (squads >= 254) continue;
+			squads++;
+			for (i = 0; i < s->nUnit; i++) if (unitIn(s, &ms, op->a, i)) s->unit[i].squad = (uint8_t)squads;
+		} else if (op->op == SOP_FLAG && op->a >= 0)
+			for (i = 0; i < s->nUnit; i++) if (unitIn(s, &ms, op->a, i)) applyFlag(&s->unit[i], op->b, op->c, 0);
+	}
+	s->nSquad = squads;
+	return 0;
+}
+
+static int busy(const Unit *u) { return u->target || u->targetB || u->npath || u->nx >= 0 || u->job || u->cast || u->site; }
+static int cheb(int ax, int ay, int bx, int by) { int dx = abs(ax - bx), dy = abs(ay - by); return dx > dy ? dx : dy; }
+
+/* The nearest unit hostile to u within r squares (r < 0: anywhere), -1 none. */
+static int foeNear(const Sim *s, const Unit *u, int x, int y, int r)
+{
+	int i, best = -1, bd = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		int d;
+		if (!simHostile(s, u, v) || v->recruit || simSeenAs(s, u->owner, v) >= 4) continue;
+		d = cheb(x, y, v->sx, v->sy);
+		if ((r < 0 || d <= r) && (best < 0 || d < bd)) { best = i; bd = d; }
+	}
+	return best;
+}
+
+/* An order from a trigger: attack whoever stands at (or near) the square, or go there. */
+static void scriptOrder(Sim *s, int i, int x, int y, int attack)
+{
+	Unit *u = &s->unit[i];
+	int e = attack ? foeNear(s, u, x, y, 3) : -1;
+	u->sflags &= (uint8_t)~SF_PASSIVE;
+	if (e >= 0) simUnitAttack(s, i, e);
+	else simUnitMove(s, i, x, y);
+}
+
+/* Whether trigger t's condition holds now, and the place it found. */
+static int trigHolds(Sim *s, SimTrigger *t, int idx, int *px, int *py)
+{
+	World *w = s->world;
+	int i, k, n = 0;
+	*px = *py = -1;
+	switch (t->cond) {
+	case 1:                                             /* a side has so many objects of a class (and type) */
+		if (t->cls == 2 || t->cls == 3) {
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *u = &s->unit[i];
+				int veh = simIsVehicle(u->type);
+				if (u->owner != t->side || !simAlive(u) || u->recruit || veh != (t->cls == 3)) continue;
+				if (t->type != 255 && (veh ? u->type - SIM_VEHICLE : u->type) != t->type) continue;
+				if (++n >= t->count) { *px = u->sx; *py = u->sy; return 1; }
+			}
+		} else if (t->cls == 1)
+			for (i = 0; i < w->nThing; i++) {
+				const Thing *b = &w->thing[i];
+				if (b->kind != THING_BUILDING || b->owner != t->side || (t->type != 255 && b->type != t->type) || !simFinished(s, i)) continue;
+				if (++n >= t->count) { *px = b->x / WORLD_SQ; *py = b->y / WORLD_SQ; return 1; }
+			}
+		return 0;
+	case 2: case 3: case 4:
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (!(u->trigs >> idx & 1) || !simAlive(u)) continue;
+			if (t->cond == 4) return u->hp <= s->stats[u->type].hp / 2;   /* the group's first unit */
+			if (t->cond == 2 && !u->target && (k = foeNear(s, u, u->sx, u->sy, simSight(s, u) + 5)) >= 0) { *px = s->unit[k].sx; *py = s->unit[k].sy; return 1; }
+			if (t->cond == 3 && u->hitBy && simAlive(&s->unit[u->hitBy - 1])) { *px = s->unit[u->hitBy - 1].sx; *py = s->unit[u->hitBy - 1].sy; return 1; }
+		}
+		if (t->cond == 3)                               /* or a listed building or wall damaged */
+			for (k = 0; k < t->nrect; k++) {
+				ScriptGroup g; const int16_t *r = t->rect[k];
+				g.owner = r[0]; g.cls = r[1]; g.type = r[2]; g.x0 = r[3]; g.y0 = r[4]; g.x1 = r[5]; g.y1 = r[6]; g.next = -1;
+				if (g.cls != 1 && g.cls != 5) continue;
+				for (i = 0; i < w->nThing; i++) {
+					const Thing *b = &w->thing[i];
+					int full = g.cls == 5 ? WALL_HP : b->type < 32 ? s->bstats[b->type].hp : 0;
+					if (!thingIn(s, &g, i) || (g.cls == 1 && !simFinished(s, i))) continue;
+					if (s->bhp[i] < full) { *px = b->x / WORLD_SQ; *py = b->y / WORLD_SQ; return 1; }
+				}
+			}
+		return 0;
+	case 5:                                             /* a countdown, reloaded each time it runs out */
+		if (t->count > 0) { t->count--; return 0; }
+		t->count = t->reload;
+		return 1;
+	case 6:                                             /* a listed item carried off */
+		for (k = 0; k < t->nitem; k++)
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *u = &s->unit[i];
+				if (simAlive(u) && (u->item[0] == t->item[k] + 1 || u->item[1] == t->item[k] + 1)) { *px = u->sx; *py = u->sy; return 1; }
+			}
+		return 0;
+	case 7:                                             /* a unit of the side on one of the squares */
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner != t->side || !simAlive(u)) continue;
+			for (k = 0; k < t->npts; k++) if (u->sx == t->pts[k][0] && u->sy == t->pts[k][1]) { *px = u->sx; *py = u->sy; return 1; }
+		}
+		return 0;
+	case 11:                                            /* the side has spent or earned something */
+		return t->side >= 1 && t->side <= 8 && s->resources[t->side] != t->startRes;
+	}
+	return 0;
+}
+
+static void runTriggers(Sim *s)
+{
+	int k, i;
+	for (k = 0; k < s->nTrig; k++) {
+		SimTrigger *t = &s->trig[k];
+		int px, py, x, y, attack;
+		if (t->done || !trigHolds(s, t, k, &px, &py)) continue;
+		x = t->opoint ? t->ox : px; y = t->opoint ? t->oy : py;
+		attack = t->opoint ? t->oatk : t->cmd == 1;
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *u = &s->unit[i];
+			if (!(u->trigs >> k & 1) || !simAlive(u) || u->recruit) continue;
+			if (t->act == 2 && x >= 0 && t->cmd != 3) scriptOrder(s, i, x, y, attack);
+			else if (t->act == 4) { u->sflags |= SF_AGGRESSIVE; if (!u->squad && s->nSquad < 254) u->squad = (uint8_t)++s->nSquad; }
+			else if (t->act == 9) applyFlag(u, t->num[0], t->num[1], 1);
+		}
+		if (t->once) t->done = 1;
+	}
+}
+
+/* Units of the sides a script runs, each half second (WW.EXE 0x4771f4): an idle unit that is not
+ * passive attacks an enemy within its sight + 3 squares, and the idle members of its squad join
+ * it (those near enough, or all if it is aggressive); an idle unit that hunts goes for the
+ * nearest enemy anywhere. */
+static void scriptUnits(Sim *s)
+{
+	int i, j;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		int e;
+		if ((s->tick + (uint32_t)i) % (SIM_HZ / 2) || u->owner > 12 || !s->scripted[u->owner] || u->owner == s->human) continue;
+		if (!simAlive(u) || u->recruit || u->dormant || busy(u) || !(s->stats[u->type].melee || s->stats[u->type].ranged)) continue;
+		e = -1;
+		if (!(u->sflags & SF_PASSIVE)) e = foeNear(s, u, u->sx, u->sy, simSight(s, u) + 3);
+		if (e < 0 && (u->sflags & SF_AGGRESSIVE) && (u->sflags & SF_HUNT)) e = foeNear(s, u, u->sx, u->sy, -1);
+		if (e < 0) continue;
+		simUnitAttack(s, i, e);
+		if (u->squad)
+			for (j = 0; j < s->nUnit; j++) {
+				Unit *v = &s->unit[j];
+				if (j == i || v->squad != u->squad || v->owner != u->owner || !simAlive(v) || v->recruit || busy(v)) continue;
+				if ((u->sflags & SF_AGGRESSIVE) || cheb(v->sx, v->sy, s->unit[e].sx, s->unit[e].sy) <= simSight(s, v) + 3) simUnitAttack(s, j, e);
+			}
+	}
+}
+
 void simStep(Sim *s)
 {
 	int i;
 	findStealth(s);
 	winOver(s);
+	if (s->nTrig) runTriggers(s);
+	scriptUnits(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
