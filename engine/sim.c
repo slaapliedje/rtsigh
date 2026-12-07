@@ -37,7 +37,8 @@ static int loadStats(Sim *s, const char *exe)
 		UnitStats *u = &s->stats[t];
 		u->group = r[0];
 		u->hp = (uint16_t)(r[1] | r[2] << 8);
-		u->speed = r[3]; u->armour = r[4]; u->melee = r[5]; u->ranged = r[8];
+		u->speed = r[3]; u->armour = r[16]; u->melee = r[5]; u->ranged = r[8];   /* armour: +16, copied to each unit as it is made */
+		u->meleeMin = r[4]; u->meleeAdd = r[6]; u->rangedMin = r[7]; u->rangedAdd = r[9]; u->aimMelee = r[11]; u->aimRanged = r[12];
 		u->delay = r[10]; u->range = r[13]; u->stealth = r[14]; u->sight = r[15]; u->mana = r[18];
 		u->price = (uint16_t)(r[23] | r[24] << 8);
 		u->known = 1;
@@ -61,7 +62,8 @@ static int loadStats(Sim *s, const char *exe)
 				UnitStats *st = &s->stats[SIM_VEHICLE + k];
 				st->group = SIM_VEHICLE_GROUP; st->hp = (uint16_t)(e[0] | e[1] << 8);
 				st->sight = e[3]; st->speed = e[16]; st->melee = e[18]; st->ranged = e[21]; st->delay = e[23];
-				st->range = e[26]; st->armour = e[27]; st->known = 1;
+				st->range = e[26]; st->armour = 0; st->known = 1;   /* the hit takes armour off units only (WW.EXE 0x45c3cc) */
+				st->meleeMin = e[17]; st->meleeAdd = e[19]; st->rangedMin = e[20]; st->rangedAdd = e[22];
 				s->vehicleSprite[k] = (uint16_t)(e[4] | e[5] << 8);
 				for (q = 0; q < 4; q++) s->vehiclePrice[k][q] = (uint16_t)(e[8 + 2 * q] | e[9 + 2 * q] << 8);
 				st->price = s->vehiclePrice[k][0];
@@ -613,21 +615,28 @@ static void strikeBuilding(Sim *s, Unit *u, int k, int ranged);
 
 static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 {
-	/* The help: a 70 % chance to hit (WW.EXE: by the difficulty option, s->hitChance), 10 % less
-	 * against a moving target; damage at random up to
-	 * the attack's maximum, less the target's armour, at least 1. Melee next to the target,
-	 * the ranged attack farther out. */
+	/* WW.EXE 0x45c3cc: the chance to hit is 70 % (by the difficulty option, s->hitChance), 10 more
+	 * in melee, 10 less beyond 4 squares, plus the attacker's melee aim or less its ranged aim, 10
+	 * less against a moving target; a hit rolls low + 1 .. high plus the bonus (0x429a28), less
+	 * the target's armour. Not modelled: 10 less for a kind of ground under the target (0x424e4c),
+	 * the side and object flags it tests. Melee next to the target, the ranged attack farther out. */
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
-	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) - (v->npath ? 10 : 0), max, dmg;
-	max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
+	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) - (v->npath ? 10 : 0), max, lo, add, dmg, far;
+	int useRanged = ranged || !a->melee;
+	max = useRanged ? a->ranged : a->melee;
+	lo = useRanged ? a->rangedMin : a->meleeMin;
+	add = useRanged ? a->rangedAdd : a->meleeAdd;
+	far = squaresApart(u, v) > 4;
+	chance += (useRanged ? -a->aimRanged : 10 + a->aimMelee) - (far ? 10 : 0);
 	u->struck = s->tick ? s->tick : 1;                  /* stealth off for a while (help) */
 	if (v->dormant) {                                   /* any attack wakes a creature lying low (seen) */
 		v->dormant = 0; v->waking = 1;
 		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
 	}
 	if ((int)rnd(s, 100) >= chance || !max) { s->misses++; return; }
-	dmg = 1 + (int)rnd(s, (uint32_t)max) + (u->bio & SIM_BIO_STRENGTH ? 3 : 0) - d->armour - !!(v->bio & SIM_BIO_RESILIENCE);   /* help: Strength +3 damage, Resilience +1 armour */
-	if (dmg < 1) dmg = 1;
+	dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) + add + (u->bio & SIM_BIO_STRENGTH ? 3 : 0) - d->armour - !!(v->bio & SIM_BIO_RESILIENCE);   /* help: Strength +3 damage, Resilience +1 armour */
+	if (dmg < 0) dmg = 0;
+	if (!dmg) { s->misses++; return; }
 	s->hits++;
 	hurt(s, u, v, dmg);
 }
@@ -818,16 +827,21 @@ static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
 	event(s, SIM_EV_RAZED, k, ex, ey);
 }
 
-/* A blow or bolt at a building: the help's 70 %, damage at random up to the attack's maximum
- * (no armour known for buildings). */
+/* A blow or bolt at a building or wall (WW.EXE 0x45c3cc): the chance to hit as for a unit, 10
+ * higher, without the moving-target and distance terms worked out per square; the same roll; no
+ * armour; a worker's blow counts double ("workers damage buildings quickly", help). */
 static void strikeBuilding(Sim *s, Unit *u, int k, int ranged)
 {
 	const UnitStats *a = &s->stats[u->type];
-	int max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
+	int useRanged = ranged || !a->melee, max = useRanged ? a->ranged : a->melee;
+	int lo = useRanged ? a->rangedMin : a->meleeMin, add = useRanged ? a->rangedAdd : a->meleeAdd, dmg;
+	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) + 10 + (useRanged ? -a->aimRanged : 10 + a->aimMelee);
 	u->struck = s->tick ? s->tick : 1;
-	if ((int)rnd(s, 100) >= 70 || !max) { s->misses++; return; }
+	if ((int)rnd(s, 100) >= chance || !max) { s->misses++; return; }
 	s->hits++;
-	hurtBuilding(s, u, k, 1 + (int)rnd(s, (uint32_t)max) + (u->bio & SIM_BIO_STRENGTH ? 3 : 0));
+	dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) + add + (u->bio & SIM_BIO_STRENGTH ? 3 : 0);
+	if (a->group == 2) dmg *= 2;
+	hurtBuilding(s, u, k, dmg);
 }
 
 static void shootBuilding(Sim *s, Unit *u, int k)

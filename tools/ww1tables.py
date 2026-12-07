@@ -42,13 +42,14 @@ def main():
     out = []
     out.append('# War Wind 1 unit table (WW.EXE)\n')
     out.append('Fields as in docs/formats.md; "?" columns are not yet identified.\n')
-    out.append('| type | name | group | hp | speed? | armour? | melee max | ranged dmg? | delay? | range | sight? | mana? | sprite | price | from? |')
-    out.append('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|')
+    out.append('Melee and ranged: a hit rolls low + 1 .. high, plus the bonus (WW.EXE 0x429a28); aim: added to the chance to hit in melee / taken off it at range; armour: taken off each hit on the unit.\n')
+    out.append('| type | name | group | hp | speed? | melee low-high+bonus | ranged low-high+bonus | aim melee/ranged | delay? | range | stealth | sight? | armour | mana? | sprite | price | from? |')
+    out.append('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|')
     for t in range(UNIT_COUNT):
         r = exe[at(UNITS_VA + UNIT_SIZE * t):][:UNIT_SIZE]
-        out.append('| %d | %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |' % (
-            t, names[UNIT_NAMES + t], r[0], struct.unpack_from('<H', r, 1)[0], r[3], r[4], r[5],
-            r[8], r[10], r[13], r[15], r[18], r[19], struct.unpack_from('<H', r, 23)[0], r[25]))
+        out.append('| %d | %s | %d | %d | %d | %d-%d+%d | %d-%d+%d | %d/%d | %d | %d | %d | %d | %d | %d | %d | %d | %d |' % (
+            t, names[UNIT_NAMES + t], r[0], struct.unpack_from('<H', r, 1)[0], r[3], r[4], r[5], r[6], r[7], r[8], r[9],
+            r[11], r[12], r[10], r[13], r[14], r[15], r[16], r[18], r[19], struct.unpack_from('<H', r, 23)[0], r[25]))
     out.append('\n# War Wind 1 building table (WW.EXE)\n')
     out.append('| # | race | role | sprite | footprint? | price | build | hp |')
     out.append('|---|---|---|---|---|---|---|---|')

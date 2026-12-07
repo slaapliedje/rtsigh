@@ -13,7 +13,9 @@ typedef struct {
 	uint16_t hp;
 	uint8_t group;                     /* 1-10 place in its race's block, 11 creature, 12 hero, 13 summoned */
 	uint8_t stealth;                   /* WW.EXE unit table +14: 0 Normal, 1 Masked, 2 Disguised, 3 Hidden, 4 Invisible */
-	uint8_t speed, armour, melee, ranged, delay, range, sight, mana;
+	uint8_t speed, armour, melee, ranged, delay, range, sight, mana;   /* melee, ranged: the attack's highest roll */
+	uint8_t meleeMin, meleeAdd, rangedMin, rangedAdd;  /* WW.EXE: a hit is low + 1 .. high, plus the bonus */
+	uint8_t aimMelee, aimRanged;       /* WW.EXE unit table +11, +12: added to the chance to hit in melee, taken off it at range */
 	uint16_t price;
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;

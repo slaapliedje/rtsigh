@@ -439,6 +439,17 @@ Other unit facts [help]:
 - Modifiers: target moving -10 %, target stealthed -10 %, target is a building +10 %, attacker
   in a forest -10 %, range 4 or more -10 %, close combat +10 %.
 - Damage per hit is reduced by the target's armour, but never below 1.
+  WW.EXE's hit routine (0x45c3cc) says more:
+  - **Chance to hit:** starts at 70 % (by the difficulty option), +10 in melee, -10 beyond 4
+    squares, plus the attacker's melee aim or less its ranged aim, -10 against a moving unit, -10
+    for one kind of ground under the target (not yet matched to ours), +10 against a building.
+  - **Damage:** a roll of low + 1 .. high plus the bonus, from the attack's own three numbers in
+    the unit table; +5 for a unit field not yet known, +7 when carrying a Weapons Box (item 9).
+    The target's armour comes off for units only, not vehicles or buildings. Nothing keeps it
+    at 1 or more (the engine treats 0 or less as no damage).
+  - **Workers' blows count double against buildings and walls.**
+  - **Difficulty:** two percentage tables, one for the human's attacks and one for everyone
+    else's; both are 0 at the default difficulty.
 - Units cannot fire through walls or buildings; they path around to attack.
 - Workers damage buildings and walls quickly.
 - Offensive walls damage units that pass through them.

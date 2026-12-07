@@ -595,9 +595,11 @@ is the name. Offsets in the record:
 | +0 | u8 | group: 1-10 position in the race's block (1 leader, 2 worker ...), 11 creature, 12 hero, 13 summoned | cycles 1-10 per race |
 | +1 | u16 | hit points | Initiate 40, Cavalier 55, Slinck Weed 60; matches the share of the bar one weed hit took [seen] |
 | +3 | u8 | probably speed level (6-10) | Initiate 7, Cavalier 10, Shaman and Shadow Dancer 9; how it maps to px/s is open |
-| +4 | u8 | probably armour | |
-| +5 | u8 | melee damage, maximum | weed 20: its hits on the Initiate fit random 1-20 [seen] |
-| +8 | u8 | ranged damage (0 for melee units) | |
+| +4, +5, +6 | u8 | melee attack: low, high, bonus. A hit rolls low + 1 .. high, plus the bonus | dice routine 0x429a28 called with them (0x45b938) |
+| +7, +8, +9 | u8 | ranged attack: low, high, bonus (0 for melee units) | the same, for a ranged attack |
+| +11 | u8 | melee aim: added to the chance to hit in melee | hit routine 0x45c3cc |
+| +12 | u8 | ranged aim: taken off the chance to hit at range | the same |
+| +16 | u8 | armour: copied to each unit as it is made (unit data +0x1b), taken off each hit on it | object set-up 0x447c69; hit routine |
 | +10 | u8 | probably delay between attacks, in 1/30 s | 20-30; hits came every 1-1.4 s [seen] |
 | +13 | u8 | attack range in squares (1 = melee) | mages 6-8 |
 | +15 | u8 | probably sight | |
