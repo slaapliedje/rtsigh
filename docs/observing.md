@@ -195,3 +195,8 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
 - Shama'Li 2: nothing grows near the start; the nearest crystals are 160 squares east (150-174,
   110-120). Every Obblinox unit is on land with no walk from there: the mission needs barges (the
   briefing allows only barge and bridge research). Bridges are not in the engine yet.
+  Won in our engine in 53 minutes: base by the eastern crystals; creatures killed for the 2500
+  influence; a Designer (only rank 3 can find the barge in the Guild House, anyone finds the
+  bridge) researches it; three barges sail full and together down the east sea to the Obblinox
+  shore at about 156,170 (the land just over the narrow channel is shut off from them by forest);
+  whoever has landed holds the landing until the crossing is done, then all hunt.

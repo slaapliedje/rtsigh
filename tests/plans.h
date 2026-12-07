@@ -360,6 +360,21 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 	case 6: {                                           /* across: four a trip, from 154,121 down the east sea to 157,170 */
 		int left = 0, k;
 		mpLeaderHome(s, m, HX, HY);
+		{                                               /* those landed hold together at the landing, fighting what comes near */
+			int e = -1, ed = 0;
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *o = &s->unit[i];
+				int d = planDist(o->sx, o->sy, 154, 170);
+				if (!simAlive(o) || o->owner == p || !o->owner || o->owner > 8 || d > 12) continue;
+				if (e < 0 || d < ed) { e = i; ed = d; }
+			}
+			for (i = 0; i < s->nUnit; i++) {
+				Unit *u = &s->unit[i];
+				if (u->owner != p || u->state != UNIT_ALIVE || !mpUnit(s, u) || u->sy < 140 || u->job) continue;
+				if (e >= 0) { if (!u->target || !simAlive(&s->unit[u->target - 1])) simUnitAttack(s, i, e); }
+				else if (planIdle(u) && planDist(u->sx, u->sy, 153, 170) > 3) simUnitMove(s, i, 153, 170);
+			}
+		}
 		for (i = 0; i < s->nUnit; i++) {
 			Unit *b = &s->unit[i];
 			int cargo = 0;
