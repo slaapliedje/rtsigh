@@ -66,7 +66,7 @@ int saveWrite(const char *path, const SaveInfo *info, const Hall *hall, const Wo
 		ok |= put(f, TAG('T','H','N','G'), t, (size_t)w->nThing * sizeof *t);
 		free(t);
 		copy.world = NULL; copy.left = NULL; copy.btimer = NULL; copy.bhp = NULL; copy.item = NULL;
-		copy.itemAmt = NULL; copy.unit = NULL; copy.occ = NULL;
+		copy.itemAmt = NULL; copy.unit = NULL; copy.occ = NULL; copy.detect = NULL;
 		ok |= put(f, TAG('S','I','M',' '), &copy, sizeof copy);
 		ok |= put(f, TAG('U','N','I','T'), s->unit, (size_t)s->nUnit * sizeof *s->unit);
 		ok |= put(f, TAG('O','C','C',' '), s->occ, sq * sizeof *s->occ);
@@ -133,7 +133,7 @@ int saveReadState(const char *path, World *w, Sim *s, Fog *fg, Ai *ai, Victory *
 	keep = *s;
 	if (get(f, TAG('S','I','M',' '), s, sizeof *s)) { *s = keep; goto out; }
 	s->world = keep.world; s->left = keep.left; s->btimer = keep.btimer; s->bhp = keep.bhp; s->item = keep.item;
-	s->itemAmt = keep.itemAmt; s->unit = keep.unit; s->occ = keep.occ; s->capUnit = keep.capUnit;
+	s->itemAmt = keep.itemAmt; s->unit = keep.unit; s->occ = keep.occ; s->detect = keep.detect; s->capUnit = keep.capUnit;
 	if (s->nUnit != dims[3]) goto out;
 	if (get(f, TAG('U','N','I','T'), s->unit, (size_t)s->nUnit * sizeof *s->unit) ||
 	    get(f, TAG('O','C','C',' '), s->occ, sq * sizeof *s->occ) ||

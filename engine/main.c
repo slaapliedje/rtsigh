@@ -93,6 +93,7 @@ typedef struct {
 	const char *clan;                  /* the clan's name in the briefings */
 	long carried;                      /* influence at the end of the last campaign mission, -1 none */
 	Ghost *ghost;
+	const D3gr **realSet;              /* per unit: its own sprite set while it is drawn disguised */
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
 	int pending;                       /* command waiting for a left click on the map, -1 none */
@@ -585,10 +586,13 @@ static void applySight(Game *g)
 		Thing *t = &g->world.thing[u->thing];
 		Ghost *gh = &g->ghost[i];
 		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD) { t->hidden = 1; gh->seen = 0; u->selected = 0; continue; }
-		if (u->owner == PLAYER || fogSees(&g->fog, u->sx, u->sy)) {
+		t->faint = 0;
+		if (u->owner == PLAYER || (fogSees(&g->fog, u->sx, u->sy) && simSeenAs(&g->sim, PLAYER, u) < 4)) {
+			t->faint = simSeenAs(&g->sim, PLAYER, u) == 3;     /* Hidden: see-through (help) */
 			gh->seen = 1; gh->x = t->x; gh->y = t->y; gh->frame = t->frame; gh->mirror = t->mirror;
 			t->hidden = 0;
 		} else {
+			if (fogSees(&g->fog, u->sx, u->sy)) gh->seen = 0;   /* Invisible in plain sight: no memory of it there either */
 			t->hidden = 1;
 			u->selected = 0;
 		}
@@ -598,7 +602,20 @@ static void applySight(Game *g)
 /* Draw the remembered ghosts in place of hidden units, then put the real state back. */
 static void swapGhosts(Game *g, int in)
 {
-	int i;
+	int i, race = -1;
+	for (i = 0; i < g->sim.nUnit && race < 0; i++) if (g->sim.unit[i].owner == PLAYER && g->sim.unit[i].type >= 12 && g->sim.unit[i].type < 52) race = (g->sim.unit[i].type - 12) / 10;
+	for (i = 0; i < g->sim.nUnit && g->realSet; i++) {      /* Disguised: drawn as the player's own unit of its rank (help) */
+		Unit *u = &g->sim.unit[i];
+		Thing *t = &g->world.thing[u->thing];
+		if (in) {
+			const D3gr *d;
+			g->realSet[i] = NULL;
+			if (t->hidden || race < 0 || simRank(u->type) < 1 || simSeenAs(&g->sim, PLAYER, u) != 2) continue;
+			d = worldUnitSet(&g->world, (unsigned)(12 + race * 10 + simRank(u->type) - 1));
+			if (!d || d->count <= t->frame) continue;
+			g->realSet[i] = t->set; t->set = d;
+		} else if (g->realSet[i]) { t->set = g->realSet[i]; g->realSet[i] = NULL; }
+	}
 	for (i = 0; i < g->sim.nUnit; i++) {
 		Thing *t = &g->world.thing[g->sim.unit[i].thing];
 		Ghost *gh = &g->ghost[i];
@@ -983,7 +1000,7 @@ static int startMap(Game *g, char *err, int errlen)
 	if (fogInit(&g->fog, &g->world, PLAYER, g->fogMode) ||
 	    uiInit(&g->ui, dir, &g->world, &g->sim, PLAYER) ||
 	    minimapInit(&g->minimap, &g->world, UI_MINIMAP) ||
-	    !(g->ghost = calloc((size_t)g->sim.capUnit, sizeof *g->ghost))) {
+	    !(g->ghost = calloc((size_t)g->sim.capUnit, sizeof *g->ghost)) || !(g->realSet = calloc((size_t)g->sim.capUnit, sizeof *g->realSet))) {
 		snprintf(err, (size_t)errlen, "out of memory"); return -1;
 	}
 	{
@@ -1026,7 +1043,7 @@ static void endMap(Game *g)
 {
 	if (!g->mapOn) return;                              /* nothing loaded, or already freed */
 	g->mapOn = 0;
-	aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL;
+	aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
 	simFree(&g->sim); worldFree(&g->world);
 }
 

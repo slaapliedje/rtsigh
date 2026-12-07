@@ -56,6 +56,7 @@ void minimapDraw(const Minimap *m, const World *w, const Sim *s, const Fog *f, c
 		int px, py;
 		uint8_t c;
 		if (u->owner != f->player && !fogSees(f, u->sx, u->sy)) continue;
+		{ int l = simSeenAs(s, f->player, u); if (l == 1 || l >= 3) continue; }   /* Masked, Hidden, Invisible: off the minimap (help) */
 		c = u->owner == f->player ? m->own : u->owner ? m->other : m->wild;
 		px = m->area.x0 + (u->x >> 8) * aw / w->pw; py = m->area.y0 + (u->y >> 8) * ah / w->ph;
 		gfxFill(out, (Rect){ px, py, px + 2, py + 2 }, c);

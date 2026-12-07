@@ -776,6 +776,20 @@ nearest free squares within two that they can stand on, and those with no room s
 get Move, Attack (if armed), Stop and Unload (icon 10, as 2 x the command for every icon seen).
 Passengers go down with their vehicle.
 
+Stealth (WW.EXE: a unit's level is unit table +14, copied to the unit at 0x4ea7be when it is made;
+the Stealth upgrade adds 1; levels above 4 count as 4). Types with a level: Rogue, Agent, Scout,
+Disciple 2; Assassin, Spy, Grand Master, Shadow Dancer 3; Ranger 4; Minister, Psionic, Captain,
+Weed 1; the creatures Dinge Vermin 3, Rubble Fiend, Ruin Smoke, Retch Cloud, Slinck Weed 1; heroes
+Ptasha Selver, Jynni Creeper, Grandmaster 'Ieo 4, Prime Minister, Tywald 1. Every step (0x4293ec)
+each unit paints its own level over its sight into its player's maps (five bit maps a player,
+read at 0x42aa9c); a leader paints 4, and Vision adds 1; 0x423830 gives the level a unit shows,
+0 where the looking player's maps reach it. The help: 1 Masked (off the enemy minimap), 2
+Disguised (looks like the enemy's own unit), 3 Hidden (see-through, off the minimap), 4 Invisible;
+Normal for some time after attacking. Engine: the same rule, plus Clairvoyance and Seer find every
+level; Normal for 5 s after an attack, a bolt or a spell (assumed); Hidden drawn as every other
+pixel (ours); Disguised drawn with the player's own race's unit of the same rank; computer players
+and creatures leave Invisible units they have not found alone.
+
 Bio-upgrades and treatment (WW.EXE: which ones at 0x450ea4 and 0x450f48, buying at 0x48b29b).
 Prices at 0x4b61ca, five words a kind (four races, then the time-table entry, 3 for all): Strength
 75/125/150/150, Stealth 100/150/200/75, Vision 75/150/150/125, Speed 100/200/200/200, Resilience
@@ -788,7 +802,7 @@ Shama'Li by discoveries 9-13 and only with an Outpost. Stealth is not offered to
 stealth level 4. Paid at the order; done after time-table entry 3 (240; the engine takes it as
 steps, 8 s, assumed). Effects from the help: Strength +3 damage and two items carried (others
 carry one), Vision +1 sight, Speed +1, Resilience +1 armour, -1 speed and heals a point every 20
-steps; Stealth is stored but stealth is not in the engine yet. Treatment in the engine: a point
+steps; Stealth adds a stealth level. Treatment in the engine: a point
 every 10 steps (assumed), paid a point at a time, not for mercenaries. Heroes keep their
 upgrades. The computer players buy them (0x499838) but ours do not yet.
 

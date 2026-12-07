@@ -74,6 +74,22 @@ void gfxRect(Surface *s, Rect clip, int x0, int y0, int x1, int y1, uint8_t c)
 	}
 }
 
+void gfxBlitFaint(Surface *s, Rect r, const D3grFrame *f, int x, int y, int mirror)
+{
+	int i, j;
+	if (!f || !f->pixels) return;
+	r = clipTo(s, r);
+	for (j = 0; j < f->h; j++) {
+		const uint8_t *src = f->pixels + j * f->w;
+		int yy = y + j;
+		if (yy < r.y0 || yy >= r.y1) continue;
+		for (i = 0; i < f->w; i++) {
+			int xx = mirror ? x + f->w - 1 - i : x + i;
+			if (((xx + yy) & 1) && xx >= r.x0 && xx < r.x1 && src[i]) s->px[yy * s->pitch + xx] = src[i];
+		}
+	}
+}
+
 void gfxBlitMirror(Surface *s, Rect r, const D3grFrame *f, int x, int y)
 {
 	int i, j;

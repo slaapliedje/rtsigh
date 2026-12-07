@@ -37,7 +37,7 @@ static int loadStats(Sim *s, const char *exe)
 		u->group = r[0];
 		u->hp = (uint16_t)(r[1] | r[2] << 8);
 		u->speed = r[3]; u->armour = r[4]; u->melee = r[5]; u->ranged = r[8];
-		u->delay = r[10]; u->range = r[13]; u->sight = r[15]; u->mana = r[18];
+		u->delay = r[10]; u->range = r[13]; u->stealth = r[14]; u->sight = r[15]; u->mana = r[18];
 		u->price = (uint16_t)(r[23] | r[24] << 8);
 		u->known = 1;
 	}
@@ -214,7 +214,8 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (i = 0; i < SIM_HERO_PLACES; i++) s->heroX[i] = s->heroY[i] = -1;
 	s->occ = calloc((size_t)w->gw * w->gh, sizeof *s->occ);
 	s->left = calloc((size_t)w->gw * w->gh, 1);
-	if (!s->unit || !s->occ || !s->left || !s->btimer || !s->bhp || !s->item || !s->itemAmt) return -1;
+	s->detect = calloc((size_t)9 * w->gw * w->gh, 1);
+	if (!s->unit || !s->occ || !s->detect || !s->left || !s->btimer || !s->bhp || !s->item || !s->itemAmt) return -1;
 	for (i = 0; i < w->nThing; i++) {                     /* items lying on the map (WW.EXE's loader) */
 		Thing *t = &w->thing[i];
 		if (t->kind != THING_FEATURE || t->type > 8) continue;
@@ -294,7 +295,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	return 0;
 }
 
-void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); free(s->btimer); free(s->bhp); free(s->item); free(s->itemAmt); memset(s, 0, sizeof *s); }
+void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->detect); free(s->left); free(s->btimer); free(s->bhp); free(s->item); free(s->itemAmt); memset(s, 0, sizeof *s); }
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
@@ -608,6 +609,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
 	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) - (v->npath ? 10 : 0), max, dmg;
 	max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
+	u->struck = s->tick ? s->tick : 1;                  /* stealth off for a while (help) */
 	if (v->dormant) {                                   /* any attack wakes a creature lying low (seen) */
 		v->dormant = 0; v->waking = 1;
 		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
@@ -668,6 +670,7 @@ static void shoot(Sim *s, Unit *u, Unit *v)
 {
 	int i;
 	int32_t dx = v->x - u->x, dy = v->y - u->y, d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
+	u->struck = s->tick ? s->tick : 1;                  /* firing shows it too */
 	for (i = 0; i < SIM_MAXSHOTS && s->shot[i].to; i++) ;
 	if (i == SIM_MAXSHOTS) { strike(s, u, v, 1); return; }   /* no room: lands at once */
 	s->shot[i].x = u->x + CENTRE + (d ? (int32_t)((int64_t)dx * SHOT_START / d) : 0);
@@ -809,6 +812,7 @@ static void strikeBuilding(Sim *s, Unit *u, int k, int ranged)
 {
 	const UnitStats *a = &s->stats[u->type];
 	int max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
+	u->struck = s->tick ? s->tick : 1;
 	if ((int)rnd(s, 100) >= 70 || !max) { s->misses++; return; }
 	s->hits++;
 	hurtBuilding(s, u, k, 1 + (int)rnd(s, (uint32_t)max) + (u->bio & SIM_BIO_STRENGTH ? 3 : 0));
@@ -876,7 +880,7 @@ static void fight(Sim *s, Unit *u)
 		int j;
 		for (j = 0; j < s->nUnit; j++) {
 			Unit *o = &s->unit[j];
-			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || squaresApart(u, o) > 1) continue;
+			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || squaresApart(u, o) > 1 || simStealth(s, o) == 4) continue;   /* not the Invisible */
 			u->target = (uint16_t)(j + 1); u->tgx = u->tgy = -1; u->repath = 0;
 			break;
 		}
@@ -1282,6 +1286,7 @@ int simHirePrice(const Sim *s, int unit) { return s->stats[s->unit[unit].type].p
 static int raceOf(const Unit *u);
 static void makeVehicle(Sim *s, Unit *u);
 static void bioWork(Sim *s, Unit *u);
+static void findStealth(Sim *s);
 static uint32_t rnd(Sim *s, uint32_t n);
 /* A unit made: half its full mana (WW.EXE); an advanced mage knows two of its race's spells,
  * picked at random from the first five (Tha'Roon, Shama'Li), four (Obblinox) or six (Eaggra). */
@@ -1792,6 +1797,60 @@ int simOrderTreat(Sim *s, int owner, int ui)
 
 int simSight(const Sim *s, const Unit *u) { return s->stats[u->type].sight + !!(u->bio & SIM_BIO_VISION); }
 
+#define STEALTH_OFF (5 * SIM_HZ)       /* after an attack a unit is Normal this long (help: "some time"; assumed) */
+
+static int stealthOf(const Sim *s, const Unit *u)
+{
+	int l = s->stats[u->type].stealth + !!(u->bio & SIM_BIO_STEALTH);
+	return l > 4 ? 4 : l;
+}
+
+int simStealth(const Sim *s, const Unit *u)
+{
+	if (u->struck && s->tick - u->struck < STEALTH_OFF) return 0;
+	return stealthOf(s, u);
+}
+
+/* Each player's units paint the levels they find over their sight (WW.EXE keeps five bit maps a
+ * player); remade every step from the units, so it holds no state of its own. */
+static void findStealth(Sim *s)
+{
+	const World *w = s->world;
+	size_t sq = (size_t)w->gw * w->gh;
+	int i, x, y;
+	memset(s->detect, 0, 9 * sq);
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int lvl, r, p = u->owner;
+		uint8_t *d;
+		if (u->state != UNIT_ALIVE || p < 1 || p > 8 || u->recruit) continue;
+		lvl = stealthOf(s, u);
+		if (s->stats[u->type].group == 1 || (u->bio & SIM_BIO_VISION)) lvl = 4;   /* leaders and Vision: every level */
+		if (!lvl) continue;
+		r = simSight(s, u); d = s->detect + (size_t)p * sq;
+		for (y = u->sy - r; y <= u->sy + r; y++)
+			for (x = u->sx - r; x <= u->sx + r; x++)
+				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy) <= r * r && d[y * w->gw + x] < lvl)
+					d[y * w->gw + x] = (uint8_t)lvl;
+	}
+	for (i = 0; i < SIM_MAXEYES; i++) {                     /* Clairvoyance and Seer find them too */
+		const Eye *e = &s->eye[i];
+		if (!e->until || s->tick >= e->until || e->owner < 1 || e->owner > 8) continue;
+		for (y = e->y0; y <= e->y1; y++)
+			for (x = e->x0; x <= e->x1; x++)
+				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh) s->detect[(size_t)e->owner * sq + y * w->gw + x] = 4;
+	}
+}
+
+int simSeenAs(const Sim *s, int p, const Unit *u)
+{
+	int l;
+	if (u->owner == p || p < 1 || p > 8) return 0;
+	l = simStealth(s, u);
+	if (!l || s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] >= l) return 0;
+	return l;
+}
+
 static void bioWork(Sim *s, Unit *u)
 {
 	static const uint8_t bit[5] = { SIM_BIO_STRENGTH, SIM_BIO_STEALTH, SIM_BIO_VISION, SIM_BIO_SPEED, SIM_BIO_RESILIENCE };
@@ -1984,6 +2043,7 @@ static void castStep(Sim *s, Unit *u)
 			u->mana = (uint8_t)(u->mana - s->spell[spell].cost);
 			u->swing = 1; u->walked = 0;
 			event(s, SIM_EV_SPELL, spell, u->x, u->y);
+			u->struck = s->tick ? s->tick : 1;
 		}
 		u->cast = 0;
 		return;
@@ -2368,6 +2428,7 @@ int simMayBuild(const Sim *s, int bi, int type)
 void simStep(Sim *s)
 {
 	int i;
+	findStealth(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];

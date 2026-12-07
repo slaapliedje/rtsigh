@@ -16,5 +16,6 @@ void gfxFillClip(Surface *s, Rect clip, Rect r, uint8_t c);         /* r cut to 
  * The frame's own x, y offsets are not applied: callers add them. */
 void gfxBlit(Surface *s, Rect r, const D3grFrame *f, int x, int y, int opaque);
 void gfxBlitMirror(Surface *s, Rect r, const D3grFrame *f, int x, int y);   /* left-right flipped, colour 0 transparent */
+void gfxBlitFaint(Surface *s, Rect r, const D3grFrame *f, int x, int y, int mirror);   /* every other pixel, as a checkerboard */
 void gfxRect(Surface *s, Rect clip, int x0, int y0, int x1, int y1, uint8_t c);   /* outline */
 #endif

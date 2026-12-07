@@ -711,6 +711,57 @@ static int bioTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Stealth: a Ranger (Invisible) far from the other side is not seen by it, but by its own side;
+ * an eye of the other side finds it; after it attacks it is plain for a while; the Stealth
+ * upgrade adds a level; a leader finds every level near it. */
+static int stealthTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, u = -1, foe = -1, leader = -1, best = -1, x, y;
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *v = &s.unit[i];
+		if (v->state != UNIT_ALIVE) continue;
+		if (v->owner == 1 && u < 0 && s.stats[v->type].group != 1) u = i;
+		if (v->owner == 2 && s.stats[v->type].group == 1) leader = i;
+	}
+	if (u < 0 || leader < 0) { printf("stealth: no units for it on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	for (i = 0; i < s.nUnit; i++) {                             /* the player 2 unit farthest from u */
+		const Unit *v = &s.unit[i];
+		int d = abs(v->sx - s.unit[u].sx) + abs(v->sy - s.unit[u].sy);
+		if (v->owner == 2 && v->state == UNIT_ALIVE && d > best) { best = d; foe = i; }
+	}
+	(void)foe;
+	s.unit[u].type = 37;                                        /* a Ranger: Invisible */
+	simStep(&s);
+	if (simStealth(&s, &s.unit[u]) != 4 || simSeenAs(&s, 2, &s.unit[u]) != 4 || simSeenAs(&s, 1, &s.unit[u]) != 0) { printf("stealth: the Ranger is level %d, seen by player 2 as %d\n", simStealth(&s, &s.unit[u]), simSeenAs(&s, 2, &s.unit[u])); return 1; }
+	for (i = 0; i < SIM_MAXEYES && s.eye[i].until; i++) ;
+	x = s.unit[u].sx; y = s.unit[u].sy;
+	s.eye[i].owner = 2; s.eye[i].x0 = (int16_t)(x - 3); s.eye[i].y0 = (int16_t)(y - 3); s.eye[i].x1 = (int16_t)(x + 3); s.eye[i].y1 = (int16_t)(y + 3); s.eye[i].until = s.tick + 10;
+	simStep(&s);
+	if (simSeenAs(&s, 2, &s.unit[u])) { printf("stealth: an eye did not find the Ranger\n"); return 1; }
+	for (t = 0; t < 12; t++) simStep(&s);
+	if (simSeenAs(&s, 2, &s.unit[u]) != 4) { printf("stealth: still found after the eye\n"); return 1; }
+	s.unit[u].struck = s.tick;
+	simStep(&s);
+	if (simSeenAs(&s, 2, &s.unit[u])) { printf("stealth: hidden right after attacking\n"); return 1; }
+	for (t = 0; t < 6 * SIM_HZ; t++) simStep(&s);
+	if (simSeenAs(&s, 2, &s.unit[u]) != 4) { printf("stealth: plain for good after attacking\n"); return 1; }
+	s.unit[u].type = 16; s.unit[u].bio = SIM_BIO_STEALTH;      /* a Rogue (Disguised) with Stealth: Hidden */
+	if (simStealth(&s, &s.unit[u]) != 3) { printf("stealth: the upgrade gave level %d, not 3\n", simStealth(&s, &s.unit[u])); return 1; }
+	x = s.unit[leader].sx; y = s.unit[leader].sy;               /* the other side's leader finds it near */
+	s.unit[u].sx = (int16_t)x; s.unit[u].sy = (int16_t)y;
+	simStep(&s);
+	s.unit[u].sx = (int16_t)x; s.unit[u].sy = (int16_t)y;
+	if (simSeenAs(&s, 2, &s.unit[u])) { printf("stealth: the leader did not find it\n"); return 1; }
+	printf("stealth on %s: a Ranger unseen by the other side, found by its eye, plain for 5 s after attacking; Rogue + upgrade Hidden; a leader finds it\n", map);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* The Hall of Heroes: after Tha'Roon 1 two of its units go in; the next mission allows three;
  * both come in on Tha'Roon 2's first hero places at full health; one falls and leaves the Hall. */
 static int hallTest(const char *dir)
@@ -914,7 +965,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

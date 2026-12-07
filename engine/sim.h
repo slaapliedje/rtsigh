@@ -12,6 +12,7 @@
 typedef struct {
 	uint16_t hp;
 	uint8_t group;                     /* 1-10 place in its race's block, 11 creature, 12 hero, 13 summoned */
+	uint8_t stealth;                   /* WW.EXE unit table +14: 0 Normal, 1 Masked, 2 Disguised, 3 Hidden, 4 Invisible */
 	uint8_t speed, armour, melee, ranged, delay, range, sight, mana;
 	uint16_t price;
 	uint8_t known;                     /* 1 when read from the game's tables */
@@ -96,6 +97,7 @@ typedef struct {
 	int16_t castX, castY;
 	uint16_t repairB;                  /* JOB_REPAIR: 1 + the building */
 	uint8_t layKind, layLeft;          /* JOB_LAY: the piece (PIECE_*), pieces still to lay */
+	uint32_t struck;                   /* step of its last attack: stealth is off for a while after (help) */
 	uint8_t bio;                       /* bio-upgrades had, WW.EXE's bits: 1 Strength, 2 Stealth, 4 Vision, 8 Resilience, 16 Speed */
 	uint8_t upKind;                    /* JOB_UPGRADE: the upgrade being given, 0-4 (Strength, Stealth, Vision, Speed, Resilience) */
 	uint8_t vehType, amphib;           /* JOB_VEHICLE: the vehicle being made (0 Truck, 1 Barge, 2 Cruiser); goes on land and water (the Cruiser) */
@@ -172,6 +174,7 @@ typedef struct {
 	int mission;                       /* a campaign mission 0-6 (the human's race's), -1 none: its restrictions apply */                  /* resources brought in by its workers */
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
+	uint8_t *detect;                   /* 9 x gw x gh: per player, the highest stealth level found on each square (remade every step) */
 	uint32_t tick;
 	uint32_t rng;                      /* the game's own random numbers: same seed, same game */
 	uint32_t waits, detours, stops, swaps;   /* counts, for tests */
@@ -334,6 +337,14 @@ int  simOrderUpgrade(Sim *s, int owner, int unit, int kind);
 int  simCanTreat(const Sim *s, int unit);
 int  simOrderTreat(Sim *s, int owner, int unit);
 int  simSight(const Sim *s, const Unit *u);       /* sight with Vision */
+/* Stealth (help; WW.EXE 0x4293ec, 0x423830, 0x42aa9c): a unit's level 0-4 (its type's, +1 with the
+ * Stealth upgrade, none for a while after it attacks). Each unit of a player finds stealthed units
+ * up to its own level within its sight; leaders and units with Vision find every level, and so do
+ * Clairvoyance and Seer. simSeenAs: the level at which player p sees unit u, 0 if p sees it as it
+ * is (its own, or found): 1 not on p's minimap, 2 looks like one of p's own, 3 see-through and not
+ * on the minimap, 4 not seen at all. */
+int  simStealth(const Sim *s, const Unit *u);
+int  simSeenAs(const Sim *s, int p, const Unit *u);
 int  simCanPlaceVehicle(const Sim *s, int kind, int sx, int sy);
 int  simOrderVehicle(Sim *s, int owner, int worker, int kind, int sx, int sy);
 int  simOrderLay(Sim *s, int owner, int worker, int kind, int sx, int sy);
