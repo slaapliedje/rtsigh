@@ -163,6 +163,11 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   start; `TEST_PRESSES=3 tools/wwshot.sh test` starts it. Keeping a computer unit instead
   ("AAB Combat Test") crashed the game when its base was removed, and brought its army when the
   base was kept.
+- Eaggra 1, checked against the engine (2026-12-07): after 10 idle minutes every unit is alive
+  and the Obblinox stand still. Selecting everything on screen, A, then a click on the Obblinox
+  nearest the leader: the others come one or two at a time from different sides, some shooting;
+  about a minute later no Obblinox is left and 9 of the 13-14 Eaggra stand. The engine, given the
+  same orders (`PLAN_EXPERIMENT=1` in the campaign check), ends with 9 units and no Obblinox.
 - Keys: the letter in brackets in a command hint is its key: with a unit selected, A then a
   click on the target attacks, even when the unit is out of view.
 - Health: the selected unit's sidebar bar (row y=380, x 531-625, colour 0,128,248) can be logged

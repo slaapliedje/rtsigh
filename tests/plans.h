@@ -104,7 +104,7 @@ static int mpWinOver(Sim *s, MPlan *m, int p, int unit)
 }
 
 /* The army gathers within r of (x, y), quietly. 1 when four in five are there (or after 2 minutes). */
-static int mpGather(Sim *s, MPlan *m, int p, int x, int y, int r)
+static inline int mpGather(Sim *s, MPlan *m, int p, int x, int y, int r)
 {
 	int i, in = 0;
 	for (i = 0; i < s->nUnit; i++) {
@@ -153,17 +153,49 @@ static int mpTharoon1(Sim *s, MPlan *m, const Victory *v, int p)
  * then build up. ---- */
 static int mpEaggra1(Sim *s, MPlan *m, const Victory *v, int p)
 {
-	static const int near[] = { 25, 28, 16, 37 };
+	static int e = -1;
+	int i;
 	switch (m->step) {
-	case 0: m->noEconomy = 1; return mpWinOver(s, m, p, near[0]) && mpWinOver(s, m, p, near[1]);
-	case 1: return mpWinOver(s, m, p, near[2]);
-	case 2: return mpWinOver(s, m, p, near[3]);
-	case 3: m->allIn = 1; return mpGather(s, m, p, s->unit[33].sx, s->unit[33].sy, 3);   /* round the loneliest Veteran */
-	case 4: if (simAlive(&s->unit[33])) { mpFocus(s, p, 33); return 0; } return 1;
-	case 5: return mpHunt(s, m, p, v, mpObblinox);
-	case 6: return mpHunt(s, m, p, v, mpTharoonRace);                      /* the two pairs, one at a time, before they're sent */
-	case 7: m->allIn = 0; m->noEconomy = 0; planStep(s, v, p); return 0;
+	case 0: m->noEconomy = 1; m->allIn = 1; return s->tick - m->since > 10u * SIM_HZ;   /* the two neutrals by the leader join */
+	case 1:                                             /* everyone on the Obblinox nearest the leader */
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner == 3 && simAlive(u) && m->leader >= 0 && (e < 0 || planDist(u->sx, u->sy, s->unit[m->leader].sx, s->unit[m->leader].sy) < planDist(s->unit[e].sx, s->unit[e].sy, s->unit[m->leader].sx, s->unit[m->leader].sy))) e = i;
+		}
+		mpFocus(s, p, e);
+		return 1;
+	case 2: return mpHunt(s, m, p, v, mpObblinox);     /* and whoever comes */
+	case 3: m->allIn = 0; return mpWinOver(s, m, p, 16) && mpWinOver(s, m, p, 37);
+	case 4: m->noEconomy = 0; planStep(s, v, p); return 0;   /* build up; the pairs come when the third building stands */
 	}
+	return 0;
+}
+
+/* The experiment done in the original (docs/observing.md): wait, then everyone attacks the
+ * Obblinox nearest the leader, and fights whoever comes. */
+static int mpEaggra1Test(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	static int e = -1;
+	int i;
+	m->noEconomy = 1; m->allIn = 1;
+	switch (m->step) {
+	case 0: return s->tick - m->since > 10u * SIM_HZ;
+	case 1:
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner == 3 && simAlive(u) && m->leader >= 0 && (e < 0 || planDist(u->sx, u->sy, s->unit[m->leader].sx, s->unit[m->leader].sy) < planDist(s->unit[e].sx, s->unit[e].sy, s->unit[m->leader].sx, s->unit[m->leader].sy))) e = i;
+		}
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && simAlive(&s->unit[i]) && !s->unit[i].recruit) simUnitAttack(s, i, e);
+		return 1;
+	case 2: mpDefend(s, m, p, 12);
+		if (s->tick - m->since == 90u * SIM_HZ) {
+			int mine = 0, ob = 0;
+			for (i = 0; i < s->nUnit; i++) { mine += s->unit[i].owner == p && simAlive(&s->unit[i]); ob += s->unit[i].owner == 3 && simAlive(&s->unit[i]); }
+			printf("  experiment: 90 s after the attack, player 1 has %d units, the Obblinox %d\n", mine, ob);
+		}
+		return 0;
+	}
+	(void)v;
 	return 0;
 }
 
@@ -173,7 +205,7 @@ static MissionPlan mpFor(int slot)
 {
 	switch (slot) {
 	case 0: return mpTharoon1;
-	case 14: return mpEaggra1;
+	case 14: return getenv("PLAN_EXPERIMENT") ? mpEaggra1Test : mpEaggra1;
 	}
 	return NULL;
 }
