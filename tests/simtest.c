@@ -7,6 +7,7 @@
 #include "../engine/scenario.h"
 #include "../engine/victory.h"
 #include "../engine/ww1exe.h"
+#include "../engine/hall.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -612,6 +613,43 @@ static int vehicleTest(const char *dir)
 	return 0;
 }
 
+/* The Hall of Heroes: after Tha'Roon 1 two of its units go in; the next mission allows three;
+ * both come in on Tha'Roon 2's first hero places at full health; one falls and leaves the Hall. */
+static int hallTest(const char *dir)
+{
+	static World w; static Sim s; static Hall h; char err[256], exe[1024];
+	SimHero in[HALL_SLOTS]; uint8_t slot[HALL_SLOTS];
+	int i, n, came, found = 0, mayNot = 0;
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	hallInit(&h, exe);
+	if (h.limit[0][1] != 3) { printf("hall: Tha'Roon 2 allows %d heroes, not 3\n", h.limit[0][1]); return 1; }
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:0", err, sizeof err) || simInit(&s, &w, exe)) { printf("hall: no Tha'Roon 1, skipped\n"); return 0; }
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && !simHallMay(&s, 1, i)) mayNot++;
+	hallAfterWin(&h, &s, 1);
+	if (h.ncand < 2 || mayNot < 1) { printf("hall: %d units may go in, %d may not (the leader)\n", h.ncand, mayNot); return 1; }
+	if (hallAdd(&h) || hallAdd(&h) || hallCount(&h) != 2) { printf("hall: adding two units failed\n"); return 1; }
+	simFree(&s); worldFree(&w);
+	if (hallChoose(&h, 0, h.limit[0][1]) || hallChoose(&h, 1, h.limit[0][1]) || hallChoose(&h, 2, h.limit[0][1]) == 0) { printf("hall: choosing failed\n"); return 1; }
+	n = hallChosen(&h, in, slot);
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:1", err, sizeof err) || simInit(&s, &w, exe)) { printf("hall: no Tha'Roon 2\n"); return 1; }
+	came = simPlaceHeroes(&s, 1, in, slot, n);
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *u = &s.unit[i];
+		if (!u->hall) continue;
+		if (u->hp != s.stats[u->type].hp || u->owner != 1) { printf("hall: a hero came in hurt or not ours\n"); return 1; }
+		if (u->hall == 1 && (u->sx != s.heroX[0] || u->sy != s.heroY[0])) { printf("hall: the first hero is not on the first place\n"); return 1; }
+		found++;
+	}
+	if (came != 2 || found != 2) { printf("hall: %d heroes came in, %d found\n", came, found); return 1; }
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].hall == 2) { s.unit[i].hp = 0; s.unit[i].state = UNIT_DEAD; }
+	hallAfterWin(&h, &s, 1);
+	if (!h.used[0] || h.used[1]) { printf("hall: after the mission the living hero should stay and the fallen one go\n"); return 1; }
+	printf("hall: Tha'Roon 1's units may go in but its leader; two went in; Tha'Roon 2 (3 allowed) put them on its hero places at %d,%d and %d,%d at full health; the one that fell left the Hall\n",
+	       s.heroX[0], s.heroY[0], s.heroX[1], s.heroY[1]);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int campaignTest(const char *dir)
 {
 	static World w; static Sim s; Victory v; char err[256], exe[1024];
@@ -737,7 +775,7 @@ int main(int argc, char **argv)
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
-	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]))) return 1;
+	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");
 	return 0;

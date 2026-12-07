@@ -1,5 +1,7 @@
 #include <stdlib.h>
 #include "ui.h"
+#include "hall.h"
+#include "ww1exe.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -64,6 +66,8 @@ int uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player)
 	if (resOpen(&ui->text, path)) memset(&ui->text, 0, sizeof ui->text);   /* names are optional */
 	snprintf(path, sizeof path, "%s/Data/RES.004", dir);
 	if (resOpen(&ui->menus, path)) memset(&ui->menus, 0, sizeof ui->menus);
+	snprintf(path, sizeof path, "%s/WW.EXE", dir);
+	ui->labelsOk = !ww1ExeMapLabels(path, ui->labelX, ui->labelY);
 	ui->health = nearest(w->palette, 0, 128, 248);
 	ui->mana = nearest(w->palette, 232, 248, 0);
 	ui->hint = -1;
@@ -410,6 +414,7 @@ int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 static void briefFree(Ui *ui)
 {
 	if (ui->kitOk) { d3grFree(&ui->kit); ui->kitOk = 0; }
+	if (ui->buttonsOk) { d3grFree(&ui->buttons); ui->buttonsOk = 0; }
 	free(ui->brief); ui->brief = NULL; ui->briefLines = ui->briefTop = 0;
 }
 
@@ -423,6 +428,8 @@ int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768
 	p = resEntry(&ui->menus, (uint32_t)race, &n);
 	if (!p || d3grParse(&ui->kit, p, n)) return -1;
 	ui->kitOk = 1;
+	p = resEntry(&ui->menus, 4, &n);
+	ui->buttonsOk = p && !d3grParse(&ui->buttons, p, n);
 	p = resEntry(&ui->menus, BRIEF_PALETTE, &n);
 	if (!p || n < 32 + 768) return -1;
 	for (i = 0; i < 768; i++) pal[i] = (uint8_t)(p[32 + i] << 2);
@@ -432,6 +439,7 @@ int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768
 			int d = abs(pal[3*i] - 20) + abs(pal[3*i+1] - 12) + abs(pal[3*i+2] - 12);
 			if (d < best) { best = d; ui->briefFill = (uint8_t)i; }
 		}
+		ui->hallBar = nearest(pal, 248, 132, 132); ui->hallPick = nearest(pal, 0, 152, 0); ui->hallEdge = nearest(pal, 88, 0, 0);   /* seen on the Hall */
 	}
 	/* the text: 0x01 breaks a line, %s is the clan's name; wrapped at word gaps */
 	if (!(raw = malloc(8192)) || !(ui->brief = malloc(8192))) { free(raw); return -1; }
@@ -569,4 +577,102 @@ void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6])
 			snprintf(line, sizeof line, fmt, (int)stat[k]);
 			text(g, out, END_X, END_Y + END_DY * (k + 1), line);
 		}
+}
+
+/* ---- The Hall of Heroes. Layout from the game's button table (records 0-14) and the running
+ * game after Tha'Roon 1: kit frame 0, the campaign map of the next mission (kit frame = its
+ * number), the + button (RES.004 entry 4, frame 4); while adding, the plate over Back (kit 40),
+ * the unit shown on its plate (kit 10: its map picture, frame 12), its type and a health bar;
+ * while choosing, the plate over Load/Save (kit 41). Slots: the unit's portrait at 22 + 59 x
+ * slot, 389, framed in green when chosen. ---- */
+
+#define HALL_LABELS 1259
+#define HALL_LABEL_FONT 249
+#define HALL_SLOT_X 22
+#define HALL_SLOT_DX 59
+#define HALL_SLOT_Y 389
+#define HALL_SPRITE_X (-114)            /* the shown unit's picture: frame 12 at its offset from here */
+#define HALL_SPRITE_Y 266
+#define HALL_TYPE_X 74                  /* its type (RES.000 346 + type) and health bar, 104 px full */
+#define HALL_TYPE_Y 353
+#define HALL_NAME_Y 337
+#define HALL_BAR_X 75
+#define HALL_BAR_Y 373
+#define HALL_HINT_ADD 1101              /* "Click on + button to add units to the Hall of Heroes." */
+#define HALL_HINT_PICK 1102             /* "Left-Click on portraits to select some units from hall for next scenario" */
+
+static const struct { int x0, y0, x1, y1, id, adding, picking; } hallButton[] = {
+	{ 446, 342, 480, 357, HALL_PREV, 1, 0 }, { 446, 358, 480, 376, HALL_NEXT, 1, 0 },
+	{ 509, 345, 555, 391, HALL_ADD, 1, 0 }, { 561, 345, 607, 391, HALL_LOADSAVE, 1, 0 },
+	{ 509, 402, 555, 448, HALL_ACCEPT, 1, 1 }, { 561, 402, 607, 448, HALL_BACK, 0, 1 },
+};
+
+int uiHallAt(int pick, int x, int y)
+{
+	unsigned k;
+	for (k = 0; k < sizeof hallButton / sizeof hallButton[0]; k++)
+		if ((pick ? hallButton[k].picking : hallButton[k].adding) &&
+		    x >= hallButton[k].x0 && x <= hallButton[k].x1 && y >= hallButton[k].y0 && y <= hallButton[k].y1) return hallButton[k].id;
+	for (k = 0; k < HALL_SLOTS; k++)
+		if (x >= HALL_SLOT_X + HALL_SLOT_DX * (int)k && x <= HALL_SLOT_X + HALL_SLOT_DX * (int)k + 52 && y >= HALL_SLOT_Y && y <= HALL_SLOT_Y + 68) return HALL_SLOT0 + (int)k;
+	return HALL_NONE;
+}
+
+static void kitDraw(Surface *out, const D3gr *g, int f)
+{
+	Rect all = { 0, 0, out->w, out->h };
+	if (f >= 0 && f < g->count && g->frame[f].pixels) gfxBlit(out, all, &g->frame[f], g->frame[f].x, g->frame[f].y, 0);
+}
+
+void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int pick, int mission, int mx, int my, int held)
+{
+	const D3gr *hint = worldSet(w, 0, FONT + 4 * ui->race);
+	Rect all = { 0, 0, out->w, out->h };
+	int at = uiHallAt(pick, mx, my), k;
+	char buf[160];
+	(void)s;
+	memset(out->px, 0, (size_t)out->pitch * (size_t)out->h);
+	if (!ui->kitOk) return;
+	kitDraw(out, &ui->kit, 0);
+	kitDraw(out, &ui->kit, mission >= 1 && mission <= 7 ? mission : 1);
+	if (mission >= 1 && mission <= 7 && ui->labelsOk) {   /* its three place names (WW.EXE: RES.000 1259 + 21 x race + 3 x mission, font 249) */
+		const D3gr *lf = worldSet(w, 0, HALL_LABEL_FONT);
+		for (k = 0; k < 3; k++) {
+			int i = 21 * ui->race + 3 * (mission - 1) + k;
+			if (lf && string(ui, HALL_LABELS + (unsigned)i, buf, sizeof buf)) text(lf, out, ui->labelX[i], ui->labelY[i], buf);
+		}
+	}
+	kitDraw(out, &ui->kit, pick ? 41 : 40);
+	if (ui->buttonsOk) kitDraw(out, &ui->buttons, held && at == HALL_ADD ? 5 : 4);
+	if (held) kitDraw(out, &ui->kit, at == HALL_ACCEPT ? 15 : at == HALL_BACK ? 16 : at == HALL_PREV ? 12 : at == HALL_NEXT ? 13 : -1);
+	if (!pick && h->cur >= 0 && h->cur < h->ncand) {       /* the unit shown */
+		const SimHero *c = &h->cand[h->cur];
+		const D3gr *set = worldUnitSet(w, c->type);
+		kitDraw(out, &ui->kit, 10);
+		if (set && set->count > 12 && set->frame[12].pixels) gfxBlit(out, all, &set->frame[12], HALL_SPRITE_X + set->frame[12].x, HALL_SPRITE_Y + set->frame[12].y, 0);
+		text(hint, out, HALL_TYPE_X, HALL_NAME_Y, "_");     /* its name: none entered */
+		if (string(ui, UNIT_NAMES + c->type, buf, sizeof buf)) text(hint, out, HALL_TYPE_X, HALL_TYPE_Y, buf);
+		gfxRect(out, all, HALL_BAR_X - 1, HALL_BAR_Y - 1, HALL_BAR_X + 104, HALL_BAR_Y + 6, ui->hallEdge);
+		if (h->candHp[h->cur]) gfxFill(out, (Rect){ HALL_BAR_X, HALL_BAR_Y, HALL_BAR_X + h->candHp[h->cur], HALL_BAR_Y + 6 }, ui->hallBar);
+	}
+	for (k = 0; k < HALL_SLOTS; k++) {
+		int x = HALL_SLOT_X + HALL_SLOT_DX * k, t = h->hero[k].type;
+		if (!h->used[k]) continue;
+		if (t >= 12 && t < 52) draw(w, out, SET_FACES + (unsigned)(t - 12) / 10, (t - 12) % 10, x, HALL_SLOT_Y);
+		if (pick ? h->chosen[k] : h->sel == k) gfxRect(out, all, x, HALL_SLOT_Y, x + 52, HALL_SLOT_Y + 72, ui->hallPick);   /* seen: 81-133 x 389-461 on slot 2 */
+	}
+	{	/* the hint: the thing under the mouse (RES.000 504 + its number in the button table), else the screen's own */
+		int id = -1;
+		if (at == HALL_PREV) id = 504; else if (at == HALL_NEXT) id = 505; else if (at == HALL_ACCEPT) id = pick ? 525 : 506;
+		else if (at == HALL_ADD) id = 507; else if (at == HALL_LOADSAVE) id = 508; else if (at == HALL_BACK) id = 524;
+		if (at >= HALL_SLOT0) {
+			char fmt[128]; int sl = at - HALL_SLOT0;
+			id = !h->used[sl] ? 511 : pick && h->chosen[sl] ? 523 : 521;
+			if (string(ui, (unsigned)id, fmt, sizeof fmt)) { snprintf(buf, sizeof buf, fmt, sl + 1); text(hint, out, BRIEF_HINT_X, BRIEF_HINT_Y, buf); }
+			return;
+		}
+		if (id < 0) id = !pick ? HALL_HINT_ADD : !h->told ? HALL_HINT_PICK : -1;   /* choosing: the original shows this in a box until the first click */
+		if (id < 0) return;
+		if (string(ui, (unsigned)id, buf, sizeof buf)) text(hint, out, BRIEF_HINT_X, BRIEF_HINT_Y, buf);
+	}
 }

@@ -39,7 +39,9 @@ typedef struct {
 	Res menus;                         /* RES.004: full-screen pictures (the end screens) */
 	D3gr end; int endOk;               /* the end screen's picture, when loaded */
 	D3gr kit; int kitOk;               /* the campaign screens: the race's menu kit (RES.004 entry = race) */
-	char *brief; int briefLines, briefTop; uint8_t briefFill;   /* the briefing text, wrapped (lines split by 0), and the first line shown */
+	D3gr buttons; int buttonsOk;       /* and their shared buttons (RES.004 entry 4) */
+	char *brief; int briefLines, briefTop; uint8_t briefFill, hallBar, hallPick, hallEdge;
+	int16_t labelX[84], labelY[84]; int labelsOk;   /* the campaign maps' place names, 3 per mission (WW.EXE) */   /* the briefing text, wrapped (lines split by 0), and the first line shown */
 	uint8_t health, mana;              /* colours of the health and mana bars */
 	UiBar bar;
 	int hint;                          /* command whose name the hint line shows, -1 none */
@@ -92,4 +94,10 @@ enum { BRIEF_NONE, BRIEF_ACCEPT, BRIEF_BACK, BRIEF_UP, BRIEF_DOWN };
 int  uiBriefingAt(const Ui *ui, int x, int y);      /* which button is at x, y */
 void uiBriefingScroll(Ui *ui, int lines);
 void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6]);
+/* The Hall of Heroes (seen after Tha'Roon 1; the briefing must be open, for the kit and palette):
+ * pick == 0 adding units, 1 choosing them for the next mission (mission: its number 1-7). */
+struct Hall;
+enum { HALL_NONE, HALL_PREV, HALL_NEXT, HALL_ADD, HALL_ACCEPT, HALL_BACK, HALL_LOADSAVE, HALL_SLOT0 };
+int  uiHallAt(int pick, int x, int y);              /* HALL_SLOT0 + k for slot k */
+void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const struct Hall *h, int pick, int mission, int mx, int my, int held);
 #endif

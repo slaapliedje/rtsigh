@@ -135,3 +135,23 @@ int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE
 	fclose(f);
 	return out[4] == 168 && out[WW1_VEHICLE_SIZE + 4] == 169 ? 0 : -2;   /* the Truck's and the Barge's sprites */
 }
+
+int ww1ExeHeroLimits(const char *path, int out[4][8])
+{
+	uint8_t b[128]; FILE *f; int r, m;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b74d0 - DATA_VA), SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b) { fclose(f); return -1; }
+	fclose(f);
+	for (r = 0; r < 4; r++) for (m = 0; m < 8; m++) out[r][m] = b[32 * r + 4 * m] | b[32 * r + 4 * m + 1] << 8;
+	return out[0][0] == 0 && out[0][6] == 8 && out[2][1] == 2 ? 0 : -2;   /* no heroes into mission 1; 8 into the last */
+}
+
+int ww1ExeMapLabels(const char *path, int16_t x[84], int16_t y[84])
+{
+	uint8_t b[4 * 84 + 4]; FILE *f; int i;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b755e - DATA_VA), SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b) { fclose(f); return -1; }
+	fclose(f);
+	for (i = 0; i < 84; i++) { x[i] = (int16_t)(b[4 * i] | b[4 * i + 1] << 8); y[i] = (int16_t)(b[4 * i + 2] | b[4 * i + 3] << 8); }
+	return x[3] == 258 && y[3] == 234 ? 0 : -2;   /* Tha'Roon 2's first: Wild Lands */
+}

@@ -33,6 +33,11 @@ int ww1ExeItemIcons(const char *path, uint8_t icon[16]);
  * 2 Cruiser, 3 Ferry, 4 the monument Truck, 5 Mondra Harth): +0 u16 hit points, +3 sight?,
  * +4 u16 RES.001 sprite, +8 4 x u16 price by race, +16 speed, +18 melee, +21 ranged, +23 delay,
  * +26 range?, +27 armour (docs/formats.md). */
+/* 0x4b74d0: int32 [race 0-3][mission 0-7], heroes the Hall may send into each campaign mission. */
+int ww1ExeHeroLimits(const char *path, int out[4][8]);
+/* 0x4b755e: the campaign maps' place names, 3 per race x mission (21 per race): x, y as two
+ * 4-byte steps apart (x at +4 i, y at +4 i + 2). */
+int ww1ExeMapLabels(const char *path, int16_t x[84], int16_t y[84]);
 #define WW1_VEHICLES 6
 #define WW1_VEHICLE_SIZE 28
 int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE]);

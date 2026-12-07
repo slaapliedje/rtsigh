@@ -29,6 +29,7 @@
 #include "scenario.h"
 #include "ai.h"
 #include "victory.h"
+#include "hall.h"
 #include "ww1exe.h"
 #include "../platform/plat.h"
 #include <stdio.h>
@@ -63,6 +64,8 @@ typedef struct {
 	char cheat[24];                    /* the last letters typed */
 	int next;                          /* set at the end screen: 1 next mission, 2 the same again, 3 quit */
 	int briefing;                      /* the briefing is up before a campaign mission */
+	Hall hall; int hallState;          /* the Hall of Heroes between missions: -1 not up, 0 adding units, 1 choosing them */
+	int heroesIn;                      /* the chosen heroes are on the map */
 	uint8_t briefPalette[768];
 	const char *clan;                  /* the clan's name in the briefings */
 	long carried;                      /* influence at the end of the last campaign mission, -1 none */
@@ -461,6 +464,41 @@ static void endScreen(Game *g, int state)
 	g->ui.bar.open = 0; g->placing = -1; g->pending = -1; g->dragging = 0;
 }
 
+/* The chosen heroes come in on the map's hero places, once, when the briefing is accepted. */
+static void heroesIn(Game *g)
+{
+	SimHero h[HALL_SLOTS]; uint8_t slot[HALL_SLOTS]; int n;
+	if (g->heroesIn || g->slot < 0) return;
+	g->heroesIn = 1;
+	if ((n = hallChosen(&g->hall, h, slot)) > 0) {
+		printf("%d heroes from the Hall came in\n", simPlaceHeroes(&g->sim, PLAYER, h, slot, n));
+		fogUpdate(&g->fog, &g->sim); applySight(g);
+	}
+}
+
+/* The Hall of Heroes: adding (0) then choosing (1); Accept while choosing opens the briefing. */
+static void hallStep(Game *g, Input *in, unsigned pressed)
+{
+	int at = (pressed & 1) ? uiHallAt(g->hallState, in->pmx, in->pmy) : HALL_NONE, k;
+	int race = g->slot / 7, mission = g->slot % 7, limit = race >= 0 && race < 4 ? g->hall.limit[race][mission] : 0;
+	for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r') at = HALL_ACCEPT;
+	in->ntyped = 0;
+	if (in->quit) { g->quit = 1; return; }
+	if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; at = g->hallState ? HALL_BACK : HALL_NONE; }
+	if (g->hallState == 0) {
+		if (at == HALL_PREV) hallNext(&g->hall, -1);
+		else if (at == HALL_NEXT) hallNext(&g->hall, 1);
+		else if (at == HALL_ADD) hallAdd(&g->hall);
+		else if (at == HALL_ACCEPT) { g->hallState = 1; g->hall.told = 0; }
+		else if (at >= HALL_SLOT0) g->hall.sel = g->hall.sel == at - HALL_SLOT0 ? -1 : at - HALL_SLOT0;
+	} else {
+		if (pressed & 1) g->hall.told = 1;
+		if (at == HALL_BACK) g->hallState = 0;
+		else if (at == HALL_ACCEPT) g->hallState = -1;  /* on to the briefing */
+		else if (at >= HALL_SLOT0) hallChoose(&g->hall, at - HALL_SLOT0, limit);
+	}
+}
+
 static void step(Game *g, Input *in)
 {
 	int dx = 0, dy = 0;
@@ -468,12 +506,14 @@ static void step(Game *g, Input *in)
 	in->pressed = in->released = 0;
 	if (g->briefing) {                                  /* Accept (or Enter) starts, Back (or Escape) quits */
 		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE, k;
+		if (g->hallState < 0 && g->slot % 7 && (at == BRIEF_BACK || in->key[KEY_ESCAPE]) && !in->quit) { g->hallState = 1; in->key[KEY_ESCAPE] = 0; return; }   /* back to choosing heroes */
+		if (g->hallState >= 0) { hallStep(g, in, pressed); return; }
 		if (in->quit || in->key[KEY_ESCAPE] || at == BRIEF_BACK) { g->quit = 1; return; }
 		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r' || in->typed[k] == ' ') at = BRIEF_ACCEPT;
 		in->ntyped = 0;
 		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
 		if (at == BRIEF_DOWN || in->key[KEY_DOWN]) uiBriefingScroll(&g->ui, 1);
-		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; }
+		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; heroesIn(g); }
 		return;
 	}
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
@@ -571,6 +611,7 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 static void draw(Game *g, Surface *s, const Input *in)
 {
 	int i;
+	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->slot % 7 + 1, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->briefing) { uiBriefingDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return; }
 	swapGhosts(g, 1);
@@ -640,7 +681,7 @@ static int startMap(Game *g, char *err, int errlen)
 {
 	char exe[1024]; int i;
 	const char *dir = g->dir, *map = g->map;
-	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0;
+	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (simInit(&g->sim, &g->world, exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
@@ -701,11 +742,11 @@ int main(int argc, char **argv)
 {
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
-	int briefShot = 0, shotMx = -1, shotMy = -1;
+	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
 	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
-	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh";
+	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
@@ -732,6 +773,7 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
+		else if (!strcmp(argv[a], "--hall") && a + 1 < argc) { briefShot = 1; hallShot = atoi(argv[a + 1]); if (strchr(argv[a + 1], ':')) hallAdds = atoi(strchr(argv[a + 1], ':') + 1); a += 2; }   /* STATE[:ADDED]: the Hall before a campaign mission, from the last one's units */
 		else if (!strcmp(argv[a], "--mouse") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &shotMx, &shotMy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--select") && a + 1 < argc) pick = atoi(argv[a + 1]), a += 2;
@@ -754,7 +796,22 @@ int main(int argc, char **argv)
 	if (g.slot >= 0) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
 	else snprintf(g.map, sizeof g.map, "%s", map);
 	if (gfxInit(&screen, SCREEN_W, SCREEN_H)) { fprintf(stderr, "rtsigh: out of memory\n"); return 1; }
+	if (g.slot >= 0) {
+		char exe[1024];
+		snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+		hallInit(&g.hall, exe);
+		if (hallShot >= 0 && g.slot % 7) {             /* the last mission's units as they started, for the Hall */
+			static World pw; static Sim ps; char pm[64];
+			snprintf(pm, sizeof pm, "SCENARIO/LEVELS.DAT:%d", g.slot - 1);
+			if (!worldLoadWW1(&pw, dir, pm, err, sizeof err) && !simInit(&ps, &pw, exe)) {
+				hallAfterWin(&g.hall, &ps, PLAYER);
+				for (i = 0; i < hallAdds; i++) { hallAdd(&g.hall); if (hallShot) hallChoose(&g.hall, i, 8); }
+				simFree(&ps); worldFree(&pw);
+			}
+		}
+	}
 	if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); return 1; }
+	if (hallShot >= 0 && g.briefing && g.slot % 7) g.hallState = hallShot;
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
 	else centreOnPlayer(&g);
@@ -843,10 +900,11 @@ int main(int argc, char **argv)
 		while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
 		if (g.next == 3) g.quit = 1;
 		else if (g.next) {                              /* the next campaign mission, or this one again */
-			if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; }
+			if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }
 			snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
 			endMap(&g);
 			if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
+			if (g.briefing && g.slot % 7) g.hallState = 0;   /* the Hall comes before the briefing */
 		}
 		if (g.newPalette) { platPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
 		draw(&g, &screen, &in);

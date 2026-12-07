@@ -205,6 +205,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->bhp = calloc((size_t)w->capThing, sizeof *s->bhp);
 	s->item = calloc((size_t)w->capThing, 1);
 	s->itemAmt = calloc((size_t)w->capThing, sizeof *s->itemAmt);
+	for (i = 0; i < SIM_HERO_PLACES; i++) s->heroX[i] = s->heroY[i] = -1;
 	s->occ = calloc((size_t)w->gw * w->gh, sizeof *s->occ);
 	s->left = calloc((size_t)w->gw * w->gh, 1);
 	if (!s->unit || !s->occ || !s->left || !s->btimer || !s->bhp || !s->item || !s->itemAmt) return -1;
@@ -238,7 +239,10 @@ int simInit(Sim *s, World *w, const char *exe)
 			if (set) { th->set = set; th->frame = 0; }
 			th->kind = THING_UNIT; th->type = (uint8_t)(SIM_VEHICLE + th->type);
 		}
-		if (th->kind == THING_UNIT && th->owner >= 90) { th->kind = THING_GONE; continue; }   /* owner 90+: places kept for heroes from the Hall (none drawn in the game without them) */
+		if (th->kind == THING_UNIT && th->owner >= 90) {    /* owner 90+k: place k for a hero from the Hall (WW.EXE fills them in order and deletes the rest) */
+			if (th->owner - 90 < SIM_HERO_PLACES) { s->heroX[th->owner - 90] = (int16_t)(th->x / WORLD_SQ); s->heroY[th->owner - 90] = (int16_t)(th->y / WORLD_SQ); }
+			th->kind = THING_GONE; continue;
+		}
 		if (th->kind != THING_UNIT) continue;
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
@@ -2463,4 +2467,54 @@ int simOrderUnload(Sim *s, int owner, int vi)
 		out++;
 	}
 	return out ? 0 : -1;
+}
+
+/* ---- The Hall of Heroes (WW.EXE: who may go in, what comes back) ---- */
+
+static const uint8_t keptItem[16] = { 0, 1, 1, 1, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0 };   /* 0x4b6f64: the tablet, scroll, explosives and weapons box stay behind */
+
+int simHallMay(const Sim *s, int owner, int ui)
+{
+	const Unit *u; int g;
+	if (ui < 0 || ui >= s->nUnit) return 0;
+	u = &s->unit[ui]; g = s->stats[u->type].group;
+	return u->owner == owner && simAlive(u) && !u->recruit && !simIsVehicle(u->type) && g != 1 && g != 4 && g != 11 && g != 12 && g != 13 && g != 0;
+}
+
+void simHeroOf(const Sim *s, int ui, SimHero *h)
+{
+	const Unit *u = &s->unit[ui]; int j;
+	memset(h, 0, sizeof *h);
+	h->type = u->type; h->spells = u->spells;
+	for (j = 0; j < 2; j++)
+		if (u->item[j]) { int k = s->item[u->item[j] - 1]; if (k < 16 && keptItem[k]) { h->item[j] = (uint8_t)k; h->amt[j] = s->itemAmt[u->item[j] - 1]; } }
+}
+
+int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int n)
+{
+	World *w = s->world; int k, came = 0;
+	for (k = 0; k < n && k < SIM_HERO_PLACES; k++) {
+		int x = s->heroX[k], y = s->heroY[k], r, ui, j, cx, cy, found;
+		Unit *u;
+		if (x < 0) break;                                   /* no more places: the rest stay home */
+		for (r = 0, found = 0; r <= 3 && !found; r++)       /* the place, or the nearest free square to it */
+			for (cy = y - r; cy <= y + r && !found; cy++)
+				for (cx = x - r; cx <= x + r && !found; cx++)
+					if (cx >= 0 && cy >= 0 && cx < w->gw && cy < w->gh && !w->blocked[cy * w->gw + cx] && !s->occ[cy * w->gw + cx]) { x = cx; y = cy; found = 1; }
+		if (!found || (ui = addUnit(s, h[k].type, owner, x, y)) < 0) continue;
+		u = &s->unit[ui];
+		u->mana = s->stats[u->type].mana;                    /* full hit points (addUnit) and mana */
+		u->spells = h[k].spells;
+		u->hall = (uint8_t)(slot ? slot[k] + 1 : k + 1);
+		for (j = 0; j < 2; j++)
+			if (h[k].item[j]) {
+				int t = worldAddThing(w, x, y, THING_GONE, h[k].item[j] - 3, 0, worldSet(w, 1, 207), h[k].item[j] >= 3 ? h[k].item[j] - 3 : 0);   /* as the map draws items */
+				if (t < 0) continue;
+				w->thing[t].hidden = 1;
+				s->item[t] = h[k].item[j]; s->itemAmt[t] = h[k].amt[j];
+				u->item[j] = (uint16_t)(t + 1);
+			}
+		came++;
+	}
+	return came;
 }

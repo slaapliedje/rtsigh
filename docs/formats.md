@@ -768,12 +768,44 @@ Read in WW.EXE's code and tables; getting in and out was not found and is assume
   full when all four are set. The race-wipe and gather goals count units inside vehicles. When a
   vehicle is lost the game runs its death routine for every passenger.
 - Units placed on a vehicle's square start in it (Eaggra 2: two Barges with 2 and 4 units).
-- Map units of owner 90 and up (Eaggra 2 has two Eaggra workers, owners 90 and 91, by the barges)
-  are not players': places kept for heroes brought from the Hall of Heroes, presumably. Nothing is
-  drawn there in the game when no hero is brought.
+- Map units of owner 90 and up are the hero places: see Hall of Heroes (WW1).
 
 Engine, assumed: a unit walks up to an own vehicle, or one nobody owns (which becomes its side's),
 and gets in from next to it, from two squares off a boat in water; Unload puts everyone on the
 nearest free squares within two that they can stand on, and those with no room stay in. Vehicles
 get Move, Attack (if armed), Stop and Unload (icon 10, as 2 x the command for every icon seen).
 Passengers go down with their vehicle. Building vehicles at the technical facility is not done yet.
+
+## Hall of Heroes (WW1)
+Read in WW.EXE's code, checked in the running game after Tha'Roon 1 (Hall, choosing, and the hero
+coming in on Tha'Roon 2).
+- Eight slots, empty at the start of a campaign; each keeps a whole unit (its object and unit
+  records). The campaign screens have three states: 0 adding (after a won mission; before mission
+  1 the same state is the race's start screen with Load, Save, Back), 1 choosing, 2 the briefing.
+- Adding: Previous/Next step through the clan's surviving units, except the leader (group 1),
+  mercenaries (4), creatures (11), heroes (12) and summoned units (13). + puts the one shown into
+  the picked slot, or the first free one; a picked slot in use swaps the two.
+- Choosing: a click on a slot's portrait toggles it, up to the next mission's number: int32 at
+  0x4b74d0 + 32 x race + 4 x mission (Tha'Roon 0 3 1 5 2 2 8, Obblinox 0 3 2 3 4 6 8, Eaggra 0 2 4 4
+  6 8 8, Shama'Li 0 4 2 3 3 7 8). Each campaign map has exactly that many hero places: units of
+  owner 90 + k (their type is a placeholder). Hero k chosen (in slot order) takes place k; places
+  left over are deleted. The hero keeps its type, spells and upgrades, comes back at full hit points
+  and mana, and keeps the items whose kind is marked at 0x4b6f64 (all but the Tablet, Scroll,
+  Explosives and Weapons Box).
+- After a won mission, units brought from the Hall (unit record +0x53 = slot + 1) are copied back
+  into their slots as they are; the slots of those that fell are emptied. Slots not chosen keep
+  their units. The leader is kept too (its items, at 0x5e0bb0), not yet in the engine.
+- Screen (kit = RES.004 entry race, palette 24): kit frame 0; the campaign map of the next mission,
+  kit frame = its number 1-7, with three place names, RES.000 1259 + 21 x race + 3 x (mission - 1),
+  font RES.001 249, x, y at 0x4b755e + 4 i and 0x4b7560 + 4 i; the + button RES.004 entry 4 frame 4
+  (5 pressed). Adding: kit 40 covers Back; the unit shown on kit 10 at 20,334, its map picture
+  frame 12 at (-114, 266) + the frame's offset, "_" for its name at 74,337, its type at 74,353 in
+  the race's hint font, a health bar 75-178 x 373-378 (248,132,132) in a (88,0,0) outline.
+  Choosing: kit 41 covers Load/Save; chosen slots framed (0,152,0) at x .. x + 52, 389 .. 461.
+  Slot k: the unit's sidebar portrait (RES.001 211 + race, rank - 1) at 22 + 59 k, 389. Click
+  areas from the button table at 0x4b6f78 (records 0-14; per record six u16 visibility flags,
+  three states x before/after mission 1). Hints: RES.000 504 + the record's number (slots: 511,
+  521, 522, 523 with the slot number); 1101 while adding, 1102 in a box when choosing begins.
+- Not yet in the engine: the box with 1102 (the engine shows it in the hint line until the first
+  click), a marker on the campaign map (RES.001 185), "Did you select units?" before the briefing,
+  Load and Save, names, the right-click info panel.

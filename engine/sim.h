@@ -27,6 +27,10 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
 #define SIM_VEHICLE 80
 #define SIM_VEHICLE_GROUP 14
 #define SIM_CARGO 4
+/* A unit kept in the Hall of Heroes between campaign missions (WW.EXE): what it brings to the next
+ * mission. It comes back at full hit points and mana; of its items only the kinds the game keeps. */
+typedef struct { uint8_t type, spells, item[2]; uint16_t amt[2]; } SimHero;
+#define SIM_HERO_PLACES 11             /* map units of owner 90-100 mark where heroes come in */
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
 typedef struct {
@@ -98,6 +102,7 @@ typedef struct {
 	uint16_t takeT;                    /* JOB_TAKE: 1 + the item it walks to */
 	uint16_t cargo[SIM_CARGO];         /* a vehicle: 1 + the units aboard, 0 none */
 	uint16_t aboard;                   /* UNIT_ABOARD: 1 + the vehicle; JOB_BOARD: 1 + the vehicle it walks to */
+	uint8_t hall;                      /* brought from the Hall of Heroes: 1 + its slot there, 0 not */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD };   /* ABOARD: a passenger in a vehicle, off the map */
@@ -143,6 +148,7 @@ typedef struct {
 	uint16_t *bhp;                     /* per World.thing: a building's hit points */
 	uint8_t *item;                     /* per World.thing: an item's kind (ITEM_*), 0 not an item; carried items are THING_GONE */
 	uint16_t vehicleSprite[6], vehiclePrice[6][4];   /* from WW.EXE */
+	int16_t heroX[SIM_HERO_PLACES], heroY[SIM_HERO_PLACES];   /* the map's hero places, -1 none */
 	uint8_t itemIcon[16];              /* per kind: 1 + its slot picture (RES.001 225), from WW.EXE */
 	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
 	long razed[9];
@@ -214,6 +220,12 @@ int  simOrderTake(Sim *s, int owner, int unit, int thing);
 int  simOrderDrop(Sim *s, int owner, int unit);
 /* Vehicles: a unit walks up to an own vehicle with room and gets in; a vehicle lets everyone out
  * on the free squares round it (land for land units). A passenger counts as alive. */
+/* The Hall of Heroes: may unit u go into it (the owner's living units but the leader, its
+ * mercenaries, heroes, creatures, summoned ones and vehicles); what it would keep; and putting
+ * heroes on the map's places in order (place k gets hero k; returns how many came in). */
+int  simHallMay(const Sim *s, int owner, int unit);
+void simHeroOf(const Sim *s, int unit, SimHero *out);
+int  simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int n);
 int  simIsVehicle(int type);
 int  simAlive(const Unit *u);
 int  simPassengers(const Unit *v);
