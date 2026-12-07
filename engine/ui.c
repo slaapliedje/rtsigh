@@ -290,6 +290,8 @@ void uiSubRow(Ui *ui, int from, const int *cmds, int n)
 	b->nsub = n; b->from = from;
 	for (i = 0; i < n; i++) b->subcmd[b->left ? n - 1 - i : i] = cmds[i];
 	b->subx = b->left ? ix + 63 - n * ICON : ix + ICON - 63;
+	if (b->subx + n * ICON > b->viewRight) b->subx = b->viewRight - n * ICON;   /* kept in the view (the bot found one at x -8) */
+	if (b->subx < b->viewLeft) b->subx = b->viewLeft;
 	b->suby = b->y + 2 * ICON <= b->viewBottom ? b->y + ICON : b->y - ICON;   /* above when it won't fit (assumed) */
 	b->sub = 1;
 }
@@ -313,7 +315,7 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	const Unit *un = &s->unit[u];
 	int right = un->facing >= 1 && un->facing <= 3;          /* opens on the side it faces (seen) */
 	b->n = commands(s, un, b->cmd);
-	b->open = b->n > 0; b->unit = u; b->sub = 0; b->viewBottom = view.y1;
+	b->open = b->n > 0; b->unit = u; b->sub = 0; b->viewBottom = view.y1; b->viewLeft = view.x0; b->viewRight = view.x1;
 	{                                                        /* seen: "Hire Initiate (900R)" */
 		char name[32];
 		if (!string(ui, UNIT_NAMES + un->type, name, sizeof name)) name[0] = 0;
@@ -324,6 +326,8 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	if (!right && sqx - b->n * ICON < view.x0) right = 1;
 	b->x = right ? sqx + WORLD_SQ : sqx - b->n * ICON;
 	b->y = sqy; b->left = !right;
+	if (b->y + ICON > view.y1) b->y = view.y1 - ICON;     /* a unit at the view's edge: the bar stays in it (the bot found one at y -3) */
+	if (b->y < view.y0) b->y = view.y0;
 	if (!right) {                                            /* Move stays next to the unit */
 		int i, t;
 		for (i = 0; i < b->n / 2; i++) { t = b->cmd[i]; b->cmd[i] = b->cmd[b->n - 1 - i]; b->cmd[b->n - 1 - i] = t; }

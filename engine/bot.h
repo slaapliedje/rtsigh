@@ -1,0 +1,39 @@
+/* Bot mode (--bot): the engine reads its input from commands instead of the mouse and keys, runs
+ * one frame per step of a command with no clock (lock-step: the same commands give the same
+ * game), and after each command writes one report line, so a program can play it and check what
+ * it sees. Commands, one a line:
+ *   move X Y            the mouse to X, Y (one frame)
+ *   click X Y [L|R]     move there, press, release (two frames)
+ *   down L|R, up L|R    press or release a button (one frame)
+ *   drag X0 Y0 X1 Y1    left button from one point to the other (four frames)
+ *   key NAME            left right up down esc return backspace f5 f9 f12, or a letter (one frame)
+ *   type TEXT           the text typed, as into a name box (one frame)
+ *   wait N              N frames with nothing done
+ *   shot PATH           a PNG of the screen after this frame
+ *   report              just the report
+ *   quit                ends the program
+ * Lines starting with # and empty lines are skipped. The report starts with "@S " (main.c). */
+#ifndef BOT_H
+#define BOT_H
+#include <stdio.h>
+#include "../platform/plat.h"
+
+typedef struct {
+	FILE *in;
+	int busy;                          /* frames left of the command under way */
+	int phase;                         /* its frame now */
+	char cmd[16];
+	int a[4]; char b;                  /* its arguments */
+	char text[64];
+	char shot[512];                    /* write a picture here after this frame; "" none */
+	int quit;
+	unsigned long frame;               /* frames run */
+	int x, y;                          /* the mouse */
+	char error[128];                   /* the last line not understood */
+} Bot;
+
+void botOpen(Bot *b, FILE *in);
+/* The input for one frame; returns 1 if a report is due after it. Sets b->quit at the end of the
+ * commands or on quit. */
+int  botPoll(Bot *b, Input *in);
+#endif

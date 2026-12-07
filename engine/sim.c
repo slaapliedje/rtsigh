@@ -167,6 +167,9 @@ static int facingOf(int32_t dx, int32_t dy)
 	return map[sy + 1][sx + 1];
 }
 
+/* Turns u toward (dx, dy); on its own square (-1) it keeps its facing. */
+static void faceTo(Unit *u, int32_t dx, int32_t dy) { int f = facingOf(dx, dy); if (f >= 0) u->facing = (uint8_t)f; }
+
 int simSpeedPerTick(const Sim *s, const Unit *u)
 {
 	/* Measured: speed 7 walks 49 px/s, speeds 9 and 10 both about 74 px/s, i.e. about 12.3 px/s
@@ -858,7 +861,7 @@ static void fightBuilding(Sim *s, Unit *u)
 	d = buildingDist(s, u, k, &cx, &cy);
 	if (d <= range) {
 		u->npath = 0;
-		u->facing = (uint8_t)facingOf(cx - u->sx, cy - u->sy);
+		faceTo(u, cx - u->sx, cy - u->sy);
 		if (!u->cool) { u->swing = 1; u->walked = 0; }
 		return;
 	}
@@ -913,7 +916,7 @@ static void fight(Sim *s, Unit *u)
 	range = a->range ? a->range : 1;
 	if (squaresApart(u, v) <= range) {
 		u->npath = 0;
-		u->facing = (uint8_t)facingOf(v->sx - u->sx, v->sy - u->sy);
+		faceTo(u, v->sx - u->sx, v->sy - u->sy);
 		if (!u->cool) { u->swing = 1; u->walked = 0; }   /* the delay counts from the end of the swing (seen) */
 		return;
 	}
@@ -2356,7 +2359,7 @@ static void repair(Sim *s, Unit *u)
 		return;
 	}
 	u->npath = 0;
-	u->facing = (uint8_t)facingOf(cx - u->sx, cy - u->sy);
+	faceTo(u, cx - u->sx, cy - u->sy);
 	if (simRuin(s, k)) {                                    /* takes the ruin over, for its own race */
 		int type = race * 6 + t->type % 6;
 		t->owner = u->owner; t->type = (uint8_t)type;

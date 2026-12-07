@@ -46,3 +46,10 @@ simulation checks against your data (`make test WW="path to War Wind"`). `make s
 campaign mission and scenario map and lets the computer play all sides for 10 game minutes
 (`MINUTES=30` for longer), checking the game's rules every step; a crash or hang on one map is
 reported and the sweep goes on.
+
+The bots play the real program through `--bot` (commands on standard input, one report line
+after each; see `engine/bot.h`): `make bot-walk` goes through the menus, every command on every
+unit's bar, quick save and load, and all four campaigns won mission by mission with the test
+cheat; `make bot-monkey` (`STEPS=`, `SEED=`) plays at random. Both use a build with the address
+and undefined-behaviour checkers and write what looks wrong, with screenshots, to
+`out/bot-*/issues.md`. Their saves go to a folder of their own (`RTSIGH_HOME`).

@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""rtbot: plays RTSigh through its --bot mode and logs what looks wrong.
+
+    rtbot.py walk   [--asan] [--ww DIR] [--out DIR]
+    rtbot.py monkey [--asan] [--ww DIR] [--out DIR] [--steps N] [--seed S]
+
+walk:   a scripted pass through the menus, a scenario, every command on every bar of the units in
+        view, quick save and load, and a campaign won mission by mission with the test cheat.
+monkey: random play, mostly on what the report says is there (units, bar icons, buttons).
+
+The engine only ever gets mouse and key commands; the bot reads the one-line report after each
+(engine/bot.h, engine/main.c) and never touches the game's state. Issues go to OUT/issues.md, each
+with a screenshot and the last commands, and the run exits 1 if there were any. Saves and settings
+go to OUT/home, never the player's own folder.
+"""
+import argparse, os, random, subprocess, sys, threading, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+VIEW = (0, 0, 518, 453)                # the map view on the screen
+MINIMAP = (530, 136, 626, 232)
+ICON = 24                              # bar icons are 24 pixels apart (engine/ui.c)
+CHEAT = "iamthebishopofbattle"         # the original's win cheat, which the engine also takes
+REPLY_SECONDS = 60                     # no report this long: hung
+SLOW_FRAME = 0.25                      # seconds a frame, on average over a command
+RACE_BUTTONS = {1: 0, 2: 1, 3: 2, 4: 3}   # main menu button -> race
+R_BEGIN, R_BACK = 8, 9                 # race menu buttons (engine/menu.c)
+L_ACCEPT = 100                         # scenario list's Accept
+
+
+class Died(Exception):
+    pass
+
+
+def parse(line):
+    """'@S k=v k="v v" ...' -> dict of strings."""
+    out, i, s = {}, 3, line.rstrip("\n")
+    while i < len(s):
+        while i < len(s) and s[i] == " ":
+            i += 1
+        j = s.find("=", i)
+        if j < 0:
+            break
+        key = s[i:j]
+        if j + 1 < len(s) and s[j + 1] == '"':
+            k = s.find('"', j + 2)
+            out[key], i = s[j + 2:k], k + 1
+        else:
+            k = s.find(" ", j)
+            k = len(s) if k < 0 else k
+            out[key], i = s[j + 1:k], k
+    return out
+
+
+def entries(field, ints=True):
+    """'a:b:c;d:e:f' -> [[a, b, c], [d, e, f]]."""
+    if not field:
+        return []
+    return [[int(x) for x in e.split(":")] if ints else e.split(":") for e in field.split(";")]
+
+
+def bar(rep, key="bar"):
+    """'unit@x,y:c1,c2' -> (x, y, [cmds]) or None."""
+    v = rep.get(key)
+    if not v:
+        return None
+    where, cmds = v.split(":")
+    x, y = where.split("@")[1].split(",")
+    return int(x), int(y), [int(c) for c in cmds.split(",") if c]
+
+
+def buttons(rep):
+    """the menu's 'id:x0,y0,x1,y1;...' -> {id: (cx, cy)}."""
+    out = {}
+    for e in rep.get("btn", "").split(";"):
+        if e:
+            k, r = e.split(":")
+            x0, y0, x1, y1 = (int(v) for v in r.split(","))
+            out[int(k)] = ((x0 + x1) // 2, (y0 + y1) // 2)
+    return out
+
+
+class Engine:
+    def __init__(self, exe, ww, home, log):
+        os.makedirs(home, exist_ok=True)
+        env = dict(os.environ, RTSIGH_HOME=home, SDL_AUDIODRIVER="dummy",
+                   ASAN_OPTIONS="detect_leaks=0:abort_on_error=1", UBSAN_OPTIONS="print_stacktrace=1")
+        self.p = subprocess.Popen([exe, "--bot", ww], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+        self.err, self.lines, self.log = [], [], log
+        self.history = []
+        self.rep = {}
+        threading.Thread(target=self._drain, daemon=True).start()
+        self.lock = threading.Condition()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _drain(self):
+        for line in self.p.stderr:
+            self.err.append(line.rstrip("\n"))
+
+    def _read(self):
+        for line in self.p.stdout:
+            if line.startswith("@S "):
+                with self.lock:
+                    self.lines.append(line)
+                    self.lock.notify()
+        with self.lock:
+            self.lines.append(None)
+            self.lock.notify()
+
+    def send(self, cmd):
+        """one command; returns its report. Raises Died if the engine ends or stops answering."""
+        self.history.append(cmd)
+        self.history = self.history[-12:]
+        t = time.time()
+        try:
+            self.p.stdin.write(cmd + "\n")
+            self.p.stdin.flush()
+        except (BrokenPipeError, OSError):
+            raise Died("the engine ended")
+        with self.lock:
+            while not self.lines:
+                if not self.lock.wait(REPLY_SECONDS):
+                    raise Died("no report for %d s (hung)" % REPLY_SECONDS)
+            line = self.lines.pop(0)
+        if line is None:
+            raise Died("the engine ended")
+        prev = int(self.rep.get("f", 0))
+        self.rep = parse(line)
+        frames = int(self.rep.get("f", 0)) - prev
+        self.elapsed = time.time() - t
+        if os.environ.get("RTBOT_TRACE"):
+            print("  %-28s -> f=%s scr=%s slot=%s tick=%s bar=%s row=%s pending=%s placing=%s" % (cmd, self.rep.get("f"), self.rep.get("scr"), self.rep.get("slot"),
+                  self.rep.get("tick"), self.rep.get("bar"), self.rep.get("row"), self.rep.get("pending"), self.rep.get("placing")), flush=True)
+        if frames > 0 and self.elapsed / frames > SLOW_FRAME:
+            self.log.issue(self, "slow", "%.2f s a frame over %d frames for '%s'" % (self.elapsed / frames, frames, cmd))
+        for bad in ("ERROR: AddressSanitizer", "runtime error:"):
+            hits = [e for e in self.err if bad in e]
+            if hits:
+                self.log.issue(self, "sanitizer", "\n".join(self.err[-40:]))
+                self.err.clear()
+        for key in ("bar", "row"):                      # icons off the map view
+            b = bar(self.rep, key)
+            if b and (b[0] < VIEW[0] or b[1] < VIEW[1] or b[0] + len(b[2]) * ICON > VIEW[2] or b[1] + ICON > VIEW[3]):
+                self.log.issue(self, "layout", "the %s is drawn at %d,%d with %d icons, outside the map view" % (key, b[0], b[1], len(b[2])), key=("layout", key))
+        if "err" in self.rep:
+            self.log.issue(self, "protocol", "the engine did not understand: " + self.rep["err"])
+        return self.rep
+
+    def exitcode(self):
+        try:
+            return self.p.wait(5)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            return "killed"
+
+    def close(self):
+        try:
+            self.p.stdin.write("quit\n")
+            self.p.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass
+        return self.exitcode()
+
+
+class Log:
+    def __init__(self, out):
+        self.out = out
+        os.makedirs(out, exist_ok=True)
+        self.n = 0
+        self.seen = set()
+        self.f = open(os.path.join(out, "issues.md"), "w")
+        self.f.write("# rtbot issues\n\n")
+
+    def issue(self, eng, kind, text, key=None):
+        key = key or (kind, text)
+        if key in self.seen:
+            return
+        self.seen.add(key)
+        self.n += 1
+        pic = "issue%03d.png" % self.n
+        try:
+            if eng.p.poll() is None:
+                eng.p.stdin.write("shot %s\n" % os.path.join(self.out, pic))
+                eng.p.stdin.flush()
+                with eng.lock:
+                    eng.lock.wait_for(lambda: eng.lines, 10)
+                    if eng.lines and eng.lines[0] is not None:
+                        eng.lines.pop(0)
+            else:
+                pic = None
+        except (BrokenPipeError, OSError):
+            pic = None
+        self.f.write("## %d. %s\n\n%s\n\nlast commands: `%s`\n\nreport: `%s`\n\n%s\n\n" % (
+            self.n, kind, text, " | ".join(eng.history), " ".join("%s=%s" % kv for kv in eng.rep.items())[:1500],
+            "![](%s)" % pic if pic else "(no picture)"))
+        self.f.flush()
+        print("ISSUE %d %s: %s" % (self.n, kind, text.splitlines()[0] if text else ""), flush=True)
+
+
+def changed(a, b):
+    """did a command do anything visible: screen, bar, row, pending, placing, message, selection, jobs?"""
+    for k in ("scr", "bar", "row", "pending", "placing", "msg", "sel", "selu", "selb", "res", "own", "ask"):
+        if a.get(k) != b.get(k):
+            return True
+    return False
+
+
+def in_view(x, y):
+    return VIEW[0] <= x < VIEW[2] and VIEW[1] <= y < VIEW[3]
+
+
+class Bot:
+    def __init__(self, args):
+        exe = os.path.join(ROOT, "build", "rtsigh-asan" if args.asan else "rtsigh")
+        if not os.path.exists(exe):
+            sys.exit("build it first: make %s" % os.path.relpath(exe, ROOT))
+        self.exe, self.ww, self.out = exe, args.ww, args.out
+        self.log = Log(args.out)
+        self.rng = random.Random(args.seed)
+        self.eng = None
+
+    def start(self):
+        self.eng = Engine(self.exe, self.ww, os.path.join(self.out, "home"), self.log)
+        return self.eng.send("report")
+
+    def died(self, why):
+        code = self.eng.exitcode()
+        tail = "\n".join(self.eng.err[-40:])
+        if why == "the engine ended" and code == 0:
+            return False                       # quit on purpose (Quit game)
+        self.log.issue(self.eng, "crash", "%s (exit %s)\n\n```\n%s\n```" % (why, code, tail), key=("crash", why, str(code), tail[-200:]))
+        return True
+
+    def send(self, cmd):
+        return self.eng.send(cmd)
+
+    # ---- getting somewhere ----
+    def to_main(self):
+        """the main menu: Escape out of the menus, or a fresh engine from a game."""
+        r = self.eng.rep
+        for _ in range(3):
+            if r.get("scr", "").startswith("menu:main"):
+                return r
+            if not r.get("scr", "").startswith("menu"):
+                break
+            r = self.send("key esc")
+        self.eng.close()
+        return self.start()
+
+    def start_scenario(self, index=0):
+        r = self.to_main()
+        b = buttons(r)
+        r = self.send("click %d %d" % b[0])
+        if r.get("scr") != "menu:scenarios":
+            self.log.issue(self.eng, "menu", "the centre button did not open the scenario list")
+            return r
+        b = buttons(r)
+        if index not in b:
+            return r
+        r = self.send("click %d %d" % b[index])
+        r = self.send("click %d %d" % b[L_ACCEPT])
+        r = self.send("wait 3")
+        if r.get("scr") != "play":
+            self.log.issue(self.eng, "menu", "scenario %d did not start (screen %s)" % (index, r.get("scr")))
+        return r
+
+    def start_campaign(self, race):
+        r = self.to_main()
+        b = buttons(r)
+        r = self.send("click %d %d" % b[race + 1])
+        if r.get("scr") != "menu:race" or r.get("race") != str(race):
+            self.log.issue(self.eng, "menu", "race button %d gave %s race %s" % (race + 1, r.get("scr"), r.get("race")))
+        r = self.send("click %d %d" % buttons(r)[R_BEGIN])
+        if r.get("scr") != "briefing":
+            self.log.issue(self.eng, "campaign", "Begin new campaign did not show the briefing (%s)" % r.get("scr"))
+        r = self.send("key return")
+        r = self.send("wait 3")
+        return r
+
+    # ---- the walk ----
+    def where(self, unit):
+        """the unit's middle on the screen from the last report, or None."""
+        for u in entries(self.eng.rep.get("own")):
+            if u[0] == unit and in_view(u[2], u[3]):
+                return u[2], u[3]
+        return None
+
+    def open_bar(self, unit):
+        """the unit's bar open (right-click on it); its (x, y, cmds) or None."""
+        if bar(self.eng.rep) and self.eng.rep.get("bar", "").startswith("%d@" % unit):
+            return bar(self.eng.rep)
+        if self.eng.rep.get("bar") or int(self.eng.rep.get("pending", -1)) >= 0 or int(self.eng.rep.get("placing", -1)) >= 0:
+            self.send("key esc")
+        at = self.where(unit)
+        if not at:
+            return None
+        if not self.eng.rep.get("selu", "").startswith("%d:" % unit) or self.eng.rep.get("sel") != "1":
+            self.send("click %d %d" % at)                # select it alone first
+            at = self.where(unit) or at
+        r = self.send("click %d %d R" % at)
+        return bar(r) if r.get("bar", "").startswith("%d@" % unit) else None
+
+    def try_command(self, rep, x, y, cmd, depth, unit=-1):
+        """click one bar or row icon and see that it does something; then deal with what it opened."""
+        before = rep
+        r = self.send("click %d %d" % (x, y))
+        r = self.send("wait 2")
+        if not changed(before, r):
+            self.log.issue(self.eng, "dead command", "command %d (bar of unit type %s) did nothing visible" % (cmd, before.get("selu", "?").split(":")[-1]),
+                           key=("dead", cmd, before.get("selu", "?").split(":")[-1]))
+            return r
+        if int(r.get("placing", -1)) >= 0:              # a building, wall, road or vehicle to place
+            ok = False
+            for _ in range(12):
+                px, py = self.rng.randrange(20, VIEW[2] - 20), self.rng.randrange(20, VIEW[3] - 20)
+                r = self.send("move %d %d" % (px, py))
+                r = self.send("click %d %d" % (px, py))
+                r = self.send("wait 2")
+                if int(r.get("placing", -1)) < 0:
+                    ok = True
+                    break
+            if not ok:
+                r = self.send("key esc")
+        elif int(r.get("pending", -1)) >= 0:            # waits for a target
+            foes, at = entries(r.get("foes")), self.where(unit)
+            if foes:
+                r = self.send("click %d %d" % (foes[0][3], foes[0][4]))
+            elif at:
+                r = self.send("click %d %d" % at)        # its own square: it stays in view
+            else:
+                r = self.send("key esc")
+            r = self.send("wait 2")
+            if int(r.get("pending", -1)) >= 0:
+                r = self.send("key esc")
+        elif depth == 0 and r.get("row"):               # a second row: try each of its icons
+            for c in bar(r, "row")[2]:
+                if not r.get("row"):                     # open the row again from the bar
+                    b = self.open_bar(unit)
+                    if not b or cmd not in b[2]:
+                        break
+                    r = self.send("click %d %d" % (b[0] + b[2].index(cmd) * ICON + ICON // 2, b[1] + ICON // 2))
+                    if not r.get("row"):
+                        break
+                rb = bar(r, "row")
+                if c not in rb[2]:
+                    continue
+                r = self.try_command(r, rb[0] + rb[2].index(c) * ICON + ICON // 2, rb[1] + ICON // 2, c, 1, unit)
+                if r.get("scr") != "play":
+                    return r
+        return r
+
+    def walk_bars(self, rep, limit=12):
+        """every command on the bar of one own unit of each type in view."""
+        done = set()
+        for u in entries(rep.get("own"))[:limit]:
+            unit, typ = u[0], u[1]
+            if typ in done:
+                continue
+            done.add(typ)
+            b = self.open_bar(unit)
+            if not b:
+                r = self.eng.rep
+                if r.get("scr") == "play" and self.where(unit):
+                    self.log.issue(self.eng, "bar", "right-click on own unit type %d opened no bar" % typ, key=("nobar", typ))
+                continue
+            for c in list(b[2]):
+                b2 = self.open_bar(unit)
+                if not b2 or c not in b2[2]:
+                    continue
+                r = self.try_command(self.eng.rep, b2[0] + b2[2].index(c) * ICON + ICON // 2, b2[1] + ICON // 2, c, 0, unit)
+                if r.get("scr") != "play":
+                    r = self.send("key esc")
+                    if r.get("scr") != "play":
+                        return r
+        if self.eng.rep.get("bar") or int(self.eng.rep.get("pending", -1)) >= 0:
+            self.send("key esc")
+        return self.eng.rep
+
+    def walk_save(self):
+        r = self.send("wait 30")
+        tick = r.get("tick")
+        r = self.send("key f5")
+        r = self.send("wait 60")
+        r = self.send("key f9")
+        r = self.send("wait 1")
+        if r.get("scr") != "play":
+            self.log.issue(self.eng, "save", "after quick load the screen is %s" % r.get("scr"))
+        elif abs(int(r.get("tick", 0)) - int(tick) - 1) > 3:
+            self.log.issue(self.eng, "save", "quick load went to step %s, the save was made at step %s" % (r.get("tick"), tick))
+        return r
+
+    def walk_campaign(self, race, missions):
+        r = self.start_campaign(race)
+        for m in range(missions):
+            if r.get("scr") != "play":
+                self.log.issue(self.eng, "campaign", "race %d mission %d did not start (%s)" % (race, m + 1, r.get("scr")))
+                return r
+            r = self.walk_bars(r)                         # every bar of the mission's units in view
+            if r.get("scr") != "play":
+                self.log.issue(self.eng, "campaign", "walking the bars left race %d mission %d (%s)" % (race, m + 1, r.get("scr")))
+                return r
+            for ch in CHEAT:
+                r = self.send("key " + ch)
+            r = self.send("wait 80")
+            if r.get("scr") != "won":
+                self.log.issue(self.eng, "campaign", "the cheat did not win race %d mission %d (%s)" % (race, m + 1, r.get("scr")))
+                return r
+            r = self.send("click 320 240")
+            r = self.send("wait 3")
+            if r.get("scr", "").startswith("hall"):
+                r = self.send("key return")             # add no one: on to choosing
+                r = self.send("key return")
+                r = self.send("wait 2")
+            if r.get("scr") == "briefing":
+                r = self.send("key return")
+                r = self.send("wait 3")
+            if int(r.get("slot", -1)) != race * 7 + m + 1 and m + 1 < 7:
+                self.log.issue(self.eng, "campaign", "after winning mission %d the slot is %s" % (m + 1, r.get("slot")))
+                return r
+        return r
+
+    def walk(self):
+        try:
+            r = self.start()
+            b = buttons(r)
+            if len(b) != 9:
+                self.log.issue(self.eng, "menu", "the main menu has %d buttons, not 9" % len(b))
+            for btn, race in RACE_BUTTONS.items():
+                r = self.send("click %d %d" % b[btn])
+                if r.get("scr") != "menu:race" or r.get("race") != str(race):
+                    self.log.issue(self.eng, "menu", "race button %d gave %s race %s" % (btn, r.get("scr"), r.get("race")))
+                r = self.send("click %d %d" % buttons(r)[R_BACK])
+                if r.get("scr") != "menu:main":
+                    self.log.issue(self.eng, "menu", "Previous screen from race %d gave %s" % (race, r.get("scr")))
+            r = self.start_scenario(0)
+            if r.get("scr") == "play":
+                r = self.send("key esc")
+                if r.get("scr") != "gamemenu":
+                    self.log.issue(self.eng, "game menu", "Escape gave %s" % r.get("scr"))
+                r = self.send("key esc")
+                r = self.walk_bars(r)
+                r = self.walk_save()
+            self.eng.close()
+            for race in range(4):
+                self.start()
+                r = self.walk_campaign(race, 7)
+                r = self.walk_bars(r) if r.get("scr") == "play" else r
+                print("campaign race %d: %s" % (race, "won all 7 missions" if r.get("scr", "").startswith("menu") else "stopped at slot %s (%s)" % (r.get("slot"), r.get("scr"))), flush=True)
+                self.eng.close()
+        except Died as e:
+            self.died(str(e))
+
+    # ---- the monkey ----
+    def monkey_step(self, r):
+        rng, scr = self.rng, r.get("scr", "")
+        if scr.startswith("menu"):
+            b = buttons(r)
+            if b and rng.random() < 0.85:
+                k = rng.choice(list(b))
+                if scr == "menu:race" and k == 7 and rng.random() < 0.9:
+                    k = R_BEGIN                          # Quit game: rarely
+                return "click %d %d" % b[k]
+            return rng.choice(["key esc", "key return", "key down", "type Bot", "click %d %d" % (rng.randrange(640), rng.randrange(480))])
+        if scr in ("briefing", "won", "lost") or scr.startswith("hall"):
+            return rng.choice(["key return", "click %d %d" % (rng.randrange(640), rng.randrange(480)), "key up", "key down"] + (["key esc"] if rng.random() < 0.2 else []))
+        if scr in ("gamemenu", "options"):
+            return rng.choice(["key esc", "key esc", "click %d %d" % (rng.randrange(140, 500), rng.randrange(90, 400))])
+        own, foes, blds = entries(r.get("own")), entries(r.get("foes")), entries(r.get("blds"))
+        b, row = bar(r), bar(r, "row")
+        x = rng.random()
+        if row and x < 0.3:
+            k = rng.randrange(len(row[2]))
+            return "click %d %d" % (row[0] + k * ICON + ICON // 2, row[1] + ICON // 2)
+        if b and x < 0.5:
+            k = rng.randrange(len(b[2]))
+            return "click %d %d" % (b[0] + k * ICON + ICON // 2, b[1] + ICON // 2)
+        if int(r.get("placing", -1)) >= 0 or int(r.get("pending", -1)) >= 0:
+            if foes and rng.random() < 0.5:
+                f = rng.choice(foes)
+                return "click %d %d" % (f[3], f[4])
+            return "click %d %d" % (rng.randrange(VIEW[2]), rng.randrange(VIEW[3]))
+        y = rng.random()
+        if own and y < 0.35:
+            u = rng.choice(own)
+            return "click %d %d%s" % (u[2], u[3], " R" if rng.random() < 0.5 else "")
+        if foes and y < 0.45:
+            f = rng.choice(foes)
+            return "click %d %d R" % (f[3], f[4])
+        if blds and y < 0.55:
+            t = rng.choice(blds)
+            return "click %d %d%s" % (t[3], t[4], " R" if rng.random() < 0.5 else "")
+        if y < 0.7:
+            return "click %d %d%s" % (rng.randrange(VIEW[2]), rng.randrange(VIEW[3]), " R" if rng.random() < 0.6 else "")
+        if y < 0.75:
+            return "drag %d %d %d %d" % (rng.randrange(VIEW[2]), rng.randrange(VIEW[3]), rng.randrange(VIEW[2]), rng.randrange(VIEW[3]))
+        if y < 0.8:
+            return "click %d %d" % (rng.randrange(MINIMAP[0], MINIMAP[2]), rng.randrange(MINIMAP[1], MINIMAP[3]))
+        if y < 0.9:
+            return "key " + rng.choice(["left", "right", "up", "down", "esc", "f5", "f9", "return", "a", "s", "b"])
+        return "wait %d" % rng.choice([5, 30, 100, 300])
+
+    def monkey(self, steps):
+        done = 0
+        while done < steps:
+            try:
+                r = self.start()
+                for _ in range(1000):                    # a fresh start every 1000 steps, for variety
+                    if done >= steps:
+                        break
+                    r = self.send(self.monkey_step(r))
+                    done += 1
+                    if done % 500 == 0:
+                        print("monkey: %d steps, screen %s, map %s" % (done, r.get("scr"), r.get("map", "-")), flush=True)
+                self.eng.close()
+            except Died as e:
+                if self.died(str(e)):
+                    print("monkey: restarting after a crash at step %d" % done, flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("mode", choices=["walk", "monkey"])
+    ap.add_argument("--ww", default=os.path.join(ROOT, "data-gog", "War Wind"))
+    ap.add_argument("--out", default=os.path.join(ROOT, "out", "bot"))
+    ap.add_argument("--asan", action="store_true", help="use build/rtsigh-asan (make build/rtsigh-asan)")
+    ap.add_argument("--steps", type=int, default=3000)
+    ap.add_argument("--seed", type=int, default=1)
+    args = ap.parse_args()
+    bot = Bot(args)
+    t = time.time()
+    if args.mode == "walk":
+        bot.walk()
+    else:
+        bot.monkey(args.steps)
+    print("rtbot %s: %d issue(s) in %.0f s; see %s" % (args.mode, bot.log.n, time.time() - t, os.path.join(args.out, "issues.md")))
+    sys.exit(1 if bot.log.n else 0)
+
+
+if __name__ == "__main__":
+    main()

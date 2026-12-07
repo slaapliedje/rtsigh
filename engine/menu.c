@@ -166,6 +166,29 @@ static int listAt(const Menu *m, int x, int y)
 	return L_NONE;
 }
 
+int menuButtons(const Menu *m, int out[][5], int max)
+{
+	int k, n = 0;
+	if (m->screen == MENU_MAIN) {
+		for (k = 0; k < 9 && n < max; k++) { out[n][0] = mainButton[k][4]; out[n][1] = mainButton[k][0]; out[n][2] = mainButton[k][1]; out[n][3] = mainButton[k][2]; out[n][4] = mainButton[k][3]; n++; }
+	} else if (m->screen == MENU_RACE) {
+		for (k = m->optOpen ? (m->panel.sound ? R_COUNT : R_BEGIN) : 0; k < R_COUNT && n < max; k++) {
+			const short *b = raceButton[k];
+			int x1 = b[0] + b[2];
+			if (k < R_BEGIN) { char s[64]; string(m, (unsigned)b[5], s, sizeof s); x1 = b[0] + b[2] + 5 + textWidth(&m->font, s); }
+			out[n][0] = k; out[n][1] = b[0]; out[n][2] = b[1]; out[n][3] = x1 - 1; out[n][4] = b[1] + b[3] - 1; n++;
+		}
+	} else {
+		static const short fixed[4][5] = { { L_ACCEPT, 222, 368, 277, 423 }, { L_UP, 315, 376, 357, 396 }, { L_DOWN, 315, 397, 357, 418 }, { L_BACK, 398, 368, 455, 423 } };
+		for (k = 0; k < 4 && n < max; k++) { out[n][0] = fixed[k][0]; out[n][1] = fixed[k][1]; out[n][2] = fixed[k][2]; out[n][3] = fixed[k][3]; out[n][4] = fixed[k][4]; n++; }
+		for (k = m->scenTop; k < m->nscen && k < m->scenTop + LIST_LINES && n < max; k++) {
+			int y = LIST_Y + (k - m->scenTop) * LIST_LINE;
+			out[n][0] = k; out[n][1] = LIST_X - 4; out[n][2] = y; out[n][3] = 603; out[n][4] = y + LIST_LINE - 1; n++;
+		}
+	}
+	return n;
+}
+
 static int at(const Menu *m, int x, int y)
 {
 	return m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : listAt(m, x, y);

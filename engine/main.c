@@ -27,6 +27,7 @@
 #include "options.h"
 #include "sound.h"
 #include "midi.h"
+#include "bot.h"
 #include "ww1exe.h"
 #include <dirent.h>
 #include <strings.h>
@@ -468,6 +469,8 @@ static void command(Game *g, int cmd)
 		m = cmd == CMD_SPELL ? simKnownSpells(&g->sim, g->ui.bar.unit) : simLearnable(&g->sim, g->ui.bar.unit);
 		for (k = 0; k < SIM_SPELLS && n < UI_BARMAX; k++) if (m >> k & 1) cmds[n++] = CMD_SPELLS + k;
 		if (n) uiSubRow(&g->ui, cmd, cmds, n);
+		else if (cmd == CMD_SPELL) uiMessageString(&g->ui, 1068);
+		else uiMessageString(&g->ui, 1359);                       /* nothing to learn: the help's "Spells must be Researched..." (assumed) */   /* "Can't cast spell.": none known (found by the bot; where the original says it is assumed) */
 		return;
 	}
 	if (cmd >= CMD_SPELLS && cmd < CMD_SPELLS + SIM_SPELLS) {
@@ -475,7 +478,7 @@ static void command(Game *g, int cmd)
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
 		if (u < 0) return;
 		if (learn) { report(g, simOrderLearn(&g->sim, PLAYER, u, cmd - CMD_SPELLS)); return; }
-		if (simSpellTarget(cmd - CMD_SPELLS) < 0) return;            /* not in the engine yet */
+		if (simSpellTarget(cmd - CMD_SPELLS) < 0) { uiMessageString(&g->ui, 1068); return; }   /* not in the engine yet: "Can't cast spell." */
 		if (g->sim.unit[u].mana < g->sim.spell[cmd - CMD_SPELLS].cost) { report(g, SIM_NEED_MANA); return; }
 		g->pending = cmd; g->caster = u; g->ui.hint = cmd;              /* then a click on its target */
 		return;
@@ -717,6 +720,7 @@ static void hallStep(Game *g, Input *in, unsigned pressed)
 	int at = (pressed & 1) ? uiHallAt(g->hallState, in->pmx, in->pmy) : HALL_NONE, k;
 	int race = g->slot / 7, mission = g->slot % 7, limit = race >= 0 && race < 4 ? g->hall.limit[race][mission] : 0;
 	for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r') at = HALL_ACCEPT;
+	if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; at = HALL_ACCEPT; }
 	in->ntyped = 0;
 	if (in->quit) { g->quit = 1; return; }
 	if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; at = g->hallState ? HALL_BACK : HALL_NONE; }
@@ -795,6 +799,7 @@ static void step(Game *g, Input *in)
 		if (g->hallState >= 0) { hallStep(g, in, pressed); return; }
 		if (in->quit || in->key[KEY_ESCAPE] || at == BRIEF_BACK) { g->quit = 1; return; }
 		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r' || in->typed[k] == ' ') at = BRIEF_ACCEPT;
+		if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; at = BRIEF_ACCEPT; }
 		in->ntyped = 0;
 		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
 		if (at == BRIEF_DOWN || in->key[KEY_DOWN]) uiBriefingScroll(&g->ui, 1);
@@ -981,6 +986,101 @@ static int writeShot(const char *path, const Surface *s, const uint8_t *pal)
 }
 #endif
 
+/* ---- bot mode (bot.h): one report line after each command ---- */
+
+static Bot *bot;                       /* --bot: input from commands, a report after each */
+static int botOwed;                    /* a report is due after the next frame drawn */
+static const uint8_t *botPal;          /* the palette shown, for the bot's pictures */
+
+static void setPalette(const uint8_t *pal) { botPal = pal; if (!bot) platPalette(pal); }
+
+static void quoted(FILE *f, const char *s)
+{
+	fputc('"', f);
+	for (; *s; s++) fputc(*s == '"' || *s == '\n' ? '\'' : *s, f);
+	fputc('"', f);
+}
+
+static void botReportMenu(const Menu *m)
+{
+	static const char *const scr[3] = { "main", "race", "scenarios" };
+	printf("@S f=%lu scr=menu:%s%s race=%d leader=", bot->frame, m->screen >= 0 && m->screen < 3 ? scr[m->screen] : "?", m->optOpen ? "+options" : "", m->race);
+	quoted(stdout, m->leader); printf(" clan="); quoted(stdout, m->clan);
+	printf(" editing=%d scen=%d pick=%d top=%d btn=", m->editing, m->nscen, m->scenPick, m->scenTop);
+	{
+		int b[32][5], n = menuButtons(m, b, 32), k;
+		for (k = 0; k < n; k++) printf("%s%d:%d,%d,%d,%d", k ? ";" : "", b[k][0], b[k][1], b[k][2], b[k][3], b[k][4]);
+	}
+	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
+	printf("\n");
+	fflush(stdout);
+}
+
+static void botReportGame(Game *g)
+{
+	const View *v = &g->view;
+	int i, n, sel = 0, first = -1;
+	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? "briefing" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
+	                  g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
+	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { sel++; if (first < 0) first = i; }
+	printf("@S f=%lu scr=%s map=%s slot=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, g->sim.tick,
+	       g->mapOn ? (long)g->sim.resources[PLAYER] : 0L, g->mapOn ? (long)g->sim.influence[PLAYER] : 0L, v->x, v->y, sel);
+	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
+	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
+	if (g->gmenu) printf(" ask=%d", g->gask);
+	if (g->ui.bar.open) {
+		printf(" bar=%d@%d,%d:", g->ui.bar.unit, g->ui.bar.x, g->ui.bar.y);
+		for (i = 0; i < g->ui.bar.n; i++) printf("%s%d", i ? "," : "", g->ui.bar.cmd[i]);
+		if (g->ui.bar.sub) {
+			printf(" row=%d@%d,%d:", g->ui.bar.from, g->ui.bar.subx, g->ui.bar.suby);
+			for (i = 0; i < g->ui.bar.nsub; i++) printf("%s%d", i ? "," : "", g->ui.bar.subcmd[i]);
+		}
+	}
+	printf(" hint=%d placing=%d pending=%d msg=", g->ui.hint, g->placing, g->pending);
+	quoted(stdout, g->ui.msgTicks > 0 ? g->ui.msg : "");
+	if (g->mapOn && !g->briefing && g->hallState < 0) {        /* what is on the map view, in screen pixels (the middle of each) */
+		int x0 = v->screen.x0 - v->x, y0 = v->screen.y0 - v->y;
+		printf(" own=");
+		for (i = 0, n = 0; i < g->sim.nUnit && n < 32; i++) {
+			const Unit *u = &g->sim.unit[i];
+			int x = x0 + (u->x >> 8) + WORLD_SQ / 2, y = y0 + (u->y >> 8) + WORLD_SQ / 2;
+			if (u->owner != PLAYER || u->state != UNIT_ALIVE || x < v->screen.x0 || y < v->screen.y0 || x >= v->screen.x1 || y >= v->screen.y1) continue;
+			printf("%s%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, x, y, u->job, u->hp);
+		}
+		printf(" foes=");
+		for (i = 0, n = 0; i < g->sim.nUnit && n < 16; i++) {
+			const Unit *u = &g->sim.unit[i];
+			int x = x0 + (u->x >> 8) + WORLD_SQ / 2, y = y0 + (u->y >> 8) + WORLD_SQ / 2;
+			if (u->owner == PLAYER || u->state != UNIT_ALIVE || g->world.thing[u->thing].hidden || x < v->screen.x0 || y < v->screen.y0 || x >= v->screen.x1 || y >= v->screen.y1) continue;
+			printf("%s%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->owner, x, y);
+		}
+		printf(" blds=");
+		for (i = 0, n = 0; i < g->world.nThing && n < 16; i++) {
+			const Thing *t = &g->world.thing[i];
+			int x, y;
+			if (t->kind != THING_BUILDING || t->type >= 32 || t->hidden) continue;
+			x = x0 + t->x + g->sim.bstats[t->type].w * WORLD_SQ / 2; y = y0 + t->y + g->sim.bstats[t->type].h * WORLD_SQ / 2;
+			if (x < v->screen.x0 || y < v->screen.y0 || x >= v->screen.x1 || y >= v->screen.y1) continue;
+			printf("%s%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, t->type, t->owner, x, y, simFinished(&g->sim, i), g->sim.bhp[i]);
+		}
+	}
+	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
+	printf("\n");
+	fflush(stdout);
+}
+
+static void botAfterFrame(Game *g, const Menu *m, const Surface *screen)
+{
+#ifdef RTSIGH_SHOT
+	if (bot->shot[0]) { if (botPal && writeShot(bot->shot, screen, botPal)) fprintf(stderr, "rtsigh: cannot write %s\n", bot->shot); bot->shot[0] = 0; }
+#else
+	(void)screen;
+#endif
+	if (!botOwed) return;
+	botOwed = 0;
+	if (m) botReportMenu(m); else botReportGame(g);
+}
+
 /* Loads g->map and sets everything up for playing it; 0 on success. */
 static int startMap(Game *g, char *err, int errlen)
 {
@@ -1061,6 +1161,7 @@ int main(int argc, char **argv)
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
+		else if (!strcmp(argv[a], "--bot")) { static Bot b; botOpen(&b, stdin); bot = &b; a++; }   /* commands on standard input (bot.h) */
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
 		else if (!strcmp(argv[a], "--move") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &mvx, &mvy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
@@ -1236,8 +1337,8 @@ int main(int argc, char **argv)
 #endif
 	}
 
-	if (platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
-	{
+	if (!bot && platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
+	if (!bot) {
 		static Sound snd;
 		char exe[1100];
 		soundOpen(&snd, dir); g.snd = &snd;
@@ -1251,16 +1352,18 @@ int main(int argc, char **argv)
 	for (;;) {
 		if (fromMenu) {                                 /* the menus, until a game is chosen */
 			int r = MENU_STAY;
-			platPalette(menu.pal);
+			setPalette(menu.pal);
 			menuShowScreen(&menu);
+			if (bot && botOwed) { menuDraw(&menu, &screen, &in); botAfterFrame(&g, &menu, &screen); }   /* a command that left the game ends here */
 			while (r == MENU_STAY) {
-				platPoll(&in);
+				if (bot) { if (botPoll(bot, &in)) botOwed = 1; } else platPoll(&in);
 				r = menuStep(&menu, &in);
+				if (bot && bot->quit) r = MENU_QUIT;
 				soundFollow(&g, 1);
-				in.pressed = in.released = 0;
+				in.pressed = in.released = 0; in.ntext = 0; in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
 				menuDraw(&menu, &screen, &in);
-				platPresent(&screen);
-				platSleep(15);
+				if (bot) { if (r == MENU_STAY) botAfterFrame(&g, &menu, &screen); }
+				else { platPresent(&screen); platSleep(15); }
 			}
 			if (r == MENU_QUIT) break;
 			endMap(&g);
@@ -1283,13 +1386,17 @@ int main(int argc, char **argv)
 				fogUpdate(&g.fog, &g.sim); applySight(&g); centreOnPlayer(&g);
 			}
 		}
-		platPalette(g.briefing ? g.briefPalette : g.world.palette);
+		setPalette(g.briefing ? g.briefPalette : g.world.palette);
 		next = platMillis();
+		if (bot && botOwed) { draw(&g, &screen, &in); botAfterFrame(&g, NULL, &screen); }   /* a command that started this game ends here */
 		while (!g.quit) {
 			uint32_t now;
-			platPoll(&in);
-			now = platMillis();
-			while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+			if (bot) { if (botPoll(bot, &in)) botOwed = 1; step(&g, &in); }
+			else {
+				platPoll(&in);
+				now = platMillis();
+				while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+			}
 			soundFollow(&g, 0);
 			in.ntext = 0;
 			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
@@ -1310,8 +1417,9 @@ int main(int argc, char **argv)
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
 				if (g.briefing && g.slot % 7) g.hallState = 0;   /* the Hall comes before the briefing */
 			}
-			if (g.newPalette) { platPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
+			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
 			draw(&g, &screen, &in);
+			if (bot) { botAfterFrame(&g, NULL, &screen); continue; }
 			platPresent(&screen);
 			now = platMillis();
 			if ((int32_t)(next - now) > 0) platSleep(next - now > 5 ? 5 : next - now);
@@ -1322,7 +1430,7 @@ int main(int argc, char **argv)
 		g.quit = 0;
 	}
 	midiClose(&g.midi);
-	platQuit();
+	if (!bot) platQuit();
 	if (fromMenu) menuFree(&menu);
 	gfxFree(&screen);
 	return 0;

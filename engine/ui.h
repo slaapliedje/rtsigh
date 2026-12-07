@@ -34,6 +34,7 @@ typedef struct {                       /* a unit's command bar, open beside it o
 	int sub, nsub, subcmd[UI_BARMAX], subx, suby;   /* a row under it (Build, training), when open */
 	int from;                          /* the bar command that opened that row */
 	int viewBottom;                    /* the map view's bottom: a row that won't fit under opens above */
+	int viewLeft, viewRight;           /* and its sides: a row is kept between them */
 } UiBar;
 
 typedef struct {

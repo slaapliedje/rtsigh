@@ -110,7 +110,10 @@ void platQuit(void)
 
 void platSaveDir(char *out, int size)
 {
-	char *p = SDL_GetPrefPath("RTSigh", "rtsigh");     /* e.g. ~/.local/share/RTSigh/rtsigh/ */
+	char *p;
+	const char *home = SDL_getenv("RTSIGH_HOME");        /* another folder (the bots use one of their own) */
+	if (home && *home) { SDL_snprintf(out, (size_t)size, "%s/", home); return; }
+	p = SDL_GetPrefPath("RTSigh", "rtsigh");           /* e.g. ~/.local/share/RTSigh/rtsigh/ */
 	if (!p) { if (size > 0) out[0] = 0; return; }
 	SDL_snprintf(out, (size_t)size, "%s", p);
 	SDL_free(p);

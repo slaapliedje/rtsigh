@@ -38,5 +38,8 @@ int warmapObject(const Warmap *m, unsigned i, WarmapObject *o)
 	o->x = le16(r + 4); o->y = le16(r + 6); o->frame = le16(r + 8);
 	o->entry = le16(r + 10); o->archive = le16(r + 12) & 0x7fff;
 	o->player = r[24];
+	if (o->player >= 5 && o->player <= 12) o->player = o->player <= 8 ? o->player + 4 : o->player - 4;
+	/* As WW.EXE loads a map (its table at 0x4b48c8): the file's owners 9-12 are players 5-8, and its
+	 * 5-8 are sides 9-12, which are not players (no economy, no start, not counted for victory). */
 	return 1;
 }

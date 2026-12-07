@@ -156,7 +156,7 @@ The record counts match the editor's limits ("out of unit / structure / vehicle 
 | 6 | 2 | y |
 | 8 | 2 | frame (piece shape for walls, roads and bridges; variant for features) |
 | 10 | 4 | sprite reference: 0x80000000 \| archive << 16 \| entry, as in RES.000 |
-| 24 | 1 | player: 1 = the human player (in campaigns always the campaign's race), 2-8 other players, 0 = creatures (wildlife) and objects nobody owns; 90-97 on start markers. Checked on the first mission of each race |
+| 24 | 1 | owner as stored: 0 = creatures (wildlife) and objects nobody owns, 1 = the human player (in campaigns always the campaign's race), 2-4 players 2-4, **9-12 players 5-8, 5-8 the non-player sides 9-12**; 90-97 hero places. WW.EXE swaps 5-8 and 9-12 as it loads a map (its table at 0x4b48c8, in every game mode), and only owners 1-8 count as players there. Campaign missions give starting resources only to players 2-5, so the file's owner 9 (common there) is player 5. The sides 9-12 hold the slaves of Eaggra 4, free heroes and mercenaries, and a town on Obblinox 6; how the original runs them (whose enemies, any economy) is still open. Found by the bot: "Bring it On!" counted as won at once while players 5-8 were read as sides |
 | others | | 0 so far |
 
 A sprite is drawn with its top-left at (x*24 + frame.x - 147, y*24 + frame.y - 88): the frame

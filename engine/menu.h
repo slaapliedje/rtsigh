@@ -39,6 +39,9 @@ void menuFree(Menu *m);
 int  menuStep(Menu *m, Input *in);         /* once a frame; MENU_STAY or what to do */
 void menuDraw(Menu *m, Surface *out, const Input *in);
 void menuShowScreen(Menu *m);
+/* The buttons on the screen now, for the bot: id (main: what it does; race: R_*; list: 100 Accept,
+ * 101 up, 102 down, 103 Back, else the scenario number), then x0, y0, x1, y1 inclusive. */
+int  menuButtons(const Menu *m, int out[][5], int max);
 /* The options panel (seen on the race menu): open, then step and draw it; menuOptionsStep returns
  * 1 when it closes. Also used over a game, with the menu's palette. */
 void menuOptionsOpen(Menu *m, int sound);   /* sound: the sound panel */
