@@ -517,6 +517,18 @@ static void moveUnit(Sim *s, Unit *u)
 					s->swaps++;
 					continue;
 				}
+				if (!other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job &&
+				    !other->swing && !other->dormant && !other->aboard && !simIsVehicle(other->type) && u->npath > 1 && canStand(w, other, u->sx, u->sy) && !w->blocked[u->sy * w->gw + u->sx]) {
+					/* a unit of its own side standing idle in the way: they change places (ours; a crowd
+					 * would otherwise box a unit in for good) */
+					Unit *o2 = &s->unit[o - 1];
+					int ox = o2->sx, oy = o2->sy;
+					s->occ[py * w->gw + px] = me; s->occ[u->sy * w->gw + u->sx] = o;
+					o2->sx = u->sx; o2->sy = u->sy; o2->path[0][0] = u->sx; o2->path[0][1] = u->sy; o2->npath = 1; o2->wait = 0;   /* it walks over */
+					u->sx = (int16_t)ox; u->sy = (int16_t)oy; u->wait = 0;
+					s->swaps++;
+					continue;
+				}
 				if (other->npath && ++u->wait < WAIT_STEPS) { s->waits++; break; }   /* it is walking: wait */
 				u->wait = 0; s->detours++;                                     /* go round */
 				findPath(s, u, u->sx, u->sy, u->path[0][0], u->path[0][1], other->npath ? 2 : 1);

@@ -213,10 +213,20 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 		static const int order[] = { 0, 1, 2, 2 };
 		int i, inn = 0;
 		for (i = 0; i < s->world->nThing; i++) inn |= s->world->thing[i].owner == p && s->world->thing[i].type == 1 && simFinished(s, i);
-		if (inn) { memcpy(m->order, order, sizeof order); m->nOrder = 4; }
+		(void)order;
+		m->order[0] = 0; m->order[1] = 1; m->nOrder = 2;     /* homes by hand, beside the Courthouse, so nobody works far off */
+		if (inn) {
+			static const int8_t at[2][2] = { { 51, 21 }, { 52, 14 } };
+			int k, w = -1, have = 0;
+			for (k = 0; k < SIM_MAXSITES; k++) have += s->site[k].owner == p && s->site[k].type == 2;
+			for (k = 0; k < s->world->nThing; k++) have += s->world->thing[k].owner == p && s->world->thing[k].type == 2;
+			for (k = 0; k < s->nUnit; k++)
+				if (s->unit[k].owner == p && simAlive(&s->unit[k]) && s->stats[s->unit[k].type].group == 2 && !s->unit[k].job) w = k;
+			if (have < 2 && w >= 0 && s->resources[p] >= 650) simOrderBuild(s, p, w, 2, at[have][0], at[have][1]);
+		}
 		m->hireRank = 4; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);
-		mpDefend(s, m, p, 12);
+		if (!mpDefend(s, m, p, 12)) mpMove(s, p, 54, 20);   /* the Rovers stay with the leader and fight there, together */
 		if (!inn) return 0;
 		for (i = 0; i < s->nUnit; i++) if ((i == 8 || i == 13) && simAlive(&s->unit[i])) return 0;   /* the Scout and the Ranger */
 		return 1;
@@ -227,6 +237,69 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 		m->noEconomy = 0; m->allIn = 1; m->hireRank = 0;
 		mpLeaderHome(s, m, 54, 20);
 		if (!mpDefend(s, m, p, 10)) planStep(s, v, p);
+		return 0;
+	}
+	}
+	return 0;
+}
+
+/* ---- Obblinox 2 (slot 8): wipe out the Eaggra, with eleven fighters strung across the middle and
+ * no economy. Eight groups of Scrubs walk from the top edge to the bottom on countdowns, across
+ * the line; the army waits by the base at 90-125,142-165 (a Grenadier among them). Gather in the
+ * middle, catch the Scrubs as they pass, then go at the base together. ---- */
+static int mpObblinox2(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	m->noEconomy = 1; m->allIn = 0;
+	switch (m->step) {
+	case 0: mpMove(s, p, 60, 100); mpLeaderHome(s, m, 60, 100);   /* together */
+		if (mpDefend(s, m, p, 14)) return 0;
+		return s->tick - m->since > 900u * SIM_HZ;
+	case 1: {                                           /* draw them out: a Biker goes near the nearest, comes back, all fight at home */
+		static int lure = -1;
+		static uint32_t at;
+		int i, e, hx = 60, hy = 100;
+		mpLeaderHome(s, m, hx, hy);
+		if (lure < 0 || !simAlive(&s->unit[lure]))
+			for (at = 0, lure = -1, i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && simAlive(&s->unit[i]) && s->unit[i].type == 25) { lure = i; break; }
+		for (i = 0; lure >= 0 && i < s->nUnit; i++)       /* whatever chases the Biker: everyone on it */
+			if (simAlive(&s->unit[i]) && s->unit[i].owner != p && s->unit[i].target == lure + 1 && planDist(s->unit[i].sx, s->unit[i].sy, hx, hy) <= 30) {
+				mpFocus(s, p, i);
+				if (planDist(s->unit[lure].sx, s->unit[lure].sy, hx, hy) > 2) simUnitMove(s, lure, hx, hy);
+				return 0;
+			}
+		if ((e = planFoe(s, p, hx, hy, 20, mpActive, NULL)) >= 0) {     /* something followed: everyone on it */
+			mpFocus(s, p, e);
+			return 0;
+		}
+		e = planFoe(s, p, hx, hy, -1, mpRace, v);
+		if (e < 0) return 1;
+		{                                               /* a target with few about it: the army goes */
+			int near = 0;
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *o = &s->unit[i];
+				near += i != e && simAlive(o) && o->owner == s->unit[e].owner && !o->recruit && planDist(o->sx, o->sy, s->unit[e].sx, s->unit[e].sy) <= 16;
+			}
+			if (lure < 0 || near <= 1) return mpHunt(s, m, p, v, mpRace);
+		}
+		if (lure >= 0 && planIdle(&s->unit[lure]) && planDist(s->unit[lure].sx, s->unit[lure].sy, hx, hy) <= 3) simUnitMove(s, lure, hx + 6, hy + 6);
+		for (i = 0; i < s->nUnit; i++) {                 /* the rest wait at home */
+			Unit *u = &s->unit[i];
+			if (u->owner == p && i != lure && mpUnit(s, u) && planIdle(u) && planDist(u->sx, u->sy, hx, hy) > 3) simUnitMove(s, i, hx, hy);
+		}
+		{
+			Unit *l = &s->unit[lure];
+			const Unit *t = &s->unit[e];
+			int d = planDist(l->sx, l->sy, t->sx, t->sy);
+			int chased = 0;
+			for (i = 0; i < s->nUnit; i++) chased |= simAlive(&s->unit[i]) && s->unit[i].target == lure + 1;
+			if (l->hitBy || chased || (at && s->tick - at > 4u * SIM_HZ)) {   /* hit, or waited there long enough: back home */
+				at = 0;
+				l->hitBy = 0;
+				if (planDist(l->sx, l->sy, hx + 6, hy + 6) > 1) simUnitMove(s, lure, hx + 6, hy + 6);   /* its own spot, clear of the others */
+			} else if (!at && d > 6 && planIdle(l)) {      /* set off towards it */
+				simUnitMove(s, lure, t->sx, t->sy);
+			} else if (!at && d <= 6) { simUnitMove(s, lure, l->sx, l->sy); at = s->tick; }   /* close enough: stop and be seen */
+		}
 		return 0;
 	}
 	}
@@ -302,6 +375,7 @@ static MissionPlan mpFor(int slot)
 	case 0: return mpTharoon1;
 	case 1: return mpTharoon2;
 	case 7: return mpObblinox1;
+	case 8: return mpObblinox2;
 	case 14: return getenv("PLAN_EXPERIMENT") ? mpEaggra1Test : mpEaggra1;
 	}
 	return NULL;

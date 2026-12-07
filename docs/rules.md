@@ -241,7 +241,9 @@ rest; hire whenever there is room, keeping 1000 back while saving for a building
 they have 3000; defend 12 squares round home; send waves at most once a minute (Passive and
 Defensive: none; Active: 6 fighters; Aggressive: 4). A wave moves on to enemies within 30
 squares of where it is, then goes home.
-- Units passing head on (each wanting the other's square) swap squares; a unit whose path is
+- Units passing head on (each wanting the other's square) swap squares, and a walking unit whose
+  next square holds an idle unit of its own side changes places with it (ours: a packed crowd
+  otherwise boxed a unit in for good; how the original clears a crowd is not known); a unit whose path is
   crossed by a building that has gone up since finds a new way; a site goes up once nobody but
   its builder stands on it (others step off); a unit sent from one building to another may
   cross the first on its way out; a builder called away leaves its site waiting, and any worker
