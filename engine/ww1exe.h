@@ -21,6 +21,11 @@ int ww1ExeBuildings(const char *path, uint8_t out[WW1_BUILDING_TYPES * WW1_BUILD
 /* Building hit points: the u16 at the game's record start + 1 (0x4b5e4d + 24 x type), which is
  * 3 bytes before the records ww1ExeBuildings gives; read by the game's damage code. */
 int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES]);
+/* The time table a building's byte +12 indexes (WW.EXE 0x4b269e, u16; the game refills it from
+ * 0x4b268c divided by a speed factor, 1 assumed): one step of construction or repair adds 2 hit
+ * points and waits max(1, time / 2 / hit points) ticks after the work swing. Same returns. */
+#define WW1_TIMES 12
+int ww1ExeTimes(const char *path, uint16_t t[WW1_TIMES]);
 
 #define WW1_OBJECTIVES     40              /* 10 per race: missions 1-7, then the 3 built-in scenarios */
 #define WW1_OBJECTIVE_SIZE 42

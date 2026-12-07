@@ -24,6 +24,7 @@ typedef struct {
 	uint8_t w, h;                      /* footprint in squares */
 	uint16_t price, hp, sprite;
 	uint32_t need;                     /* steps of one builder's work */
+	uint16_t step;                     /* steps per 2 hit points of building or repair */
 } BuildingStats;
 
 /* A building ordered by a player: a site until its builder arrives, then going up, then done. */

@@ -7,6 +7,7 @@
 /* One builder's work per unit of the table's build time: about 17 s, from the Sanctuary (10) and
  * Hostel (9) timed in the game with one Initiate (180-195 s and 163-184 s, walking included). */
 #define BUILD_STEPS (17 * SIM_HZ)
+#define WORK_SWING 10                  /* steps of the work swing before each 2 points (assumed: fits the Sanctuary's 180-195 s) */
 
 /* Harvesting (see the harvesting section below for what is seen and what assumed). */
 #define MINE_STEPS    (7 * SIM_HZ)     /* per load: a trip minus the walk, halved */
@@ -41,14 +42,20 @@ static int loadStats(Sim *s, const char *exe)
 		uint8_t b[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE];
 		uint16_t hp[WW1_BUILDING_TYPES];
 		if ((r = ww1ExeBuildings(exe, b))) return r;
+		uint16_t times[WW1_TIMES];
 		if ((r = ww1ExeBuildingHp(exe, hp))) return r;
+		if ((r = ww1ExeTimes(exe, times))) return r;
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) s->bstats[t].hp = hp[t];
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) {
 			const uint8_t *r = b + t * WW1_BUILDING_SIZE;
 			BuildingStats *bs = &s->bstats[t];
 			bs->h = r[3]; bs->w = r[4]; bs->sprite = r[6];
 			bs->price = (uint16_t)(r[10] | r[11] << 8);
-			bs->need = (uint32_t)r[12] * BUILD_STEPS;
+			{	/* hit points / 2 steps of work, each the swing plus max(1, time / 2 / hp) (WW.EXE) */
+				uint32_t d = r[12] < WW1_TIMES && bs->hp ? times[r[12]] / 2u / bs->hp : 1;
+				bs->step = (uint16_t)(WORK_SWING + (d < 1 ? 1 : d));
+				bs->need = (uint32_t)(bs->hp + 1) / 2 * bs->step;
+			}
 		}
 	}
 	{
@@ -156,7 +163,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->mission = -1;
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
-	for (t = 0; t < 32; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; }
+	for (t = 0; t < 32; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; s->bstats[t].step = 11; }
 	if (exe && loadStats(s, exe)) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
 	s->rng = 0x5eed1234u;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT) n++;
@@ -925,12 +932,14 @@ static void buildSites(Sim *s)
 			if (!clear) continue;
 			k = worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
 			if (k < 0) continue;
-			t->thing = k; t->state = SITE_RISING; s->bhp[k] = b->hp;   /* whole from the start (assumed) */
+			t->thing = k; t->state = SITE_RISING; s->bhp[k] = 2;       /* rises from nothing, 2 points a step (WW.EXE) */
 			for (y = t->sy; y < t->sy + b->h; y++)
 				for (x = t->sx; x < t->sx + b->w; x++) w->blocked[y * w->gw + x] = 1;
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
-		if (++t->work >= b->need) {                             /* done: the builder walks out below it (assumed) */
+		if (++t->work % b->step == 0) s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
+		if (t->work >= b->need) {                              /* done: the builder walks out below it (assumed) */
+			s->bhp[t->thing] = b->hp;
 			t->state = SITE_DONE; u->site = 0; s->built[t->owner]++;
 			walkOut(s, u);
 		}
@@ -1799,8 +1808,7 @@ static void repair(Sim *s, Unit *u)
 		t->set = worldSet(w, 0, s->bstats[type].sprite);
 	}
 	b = &s->bstats[t->type];
-	every = b->hp ? 2 * b->need / b->hp : 1;
-	if (!every) every = 1;
+	every = b->step ? b->step : 1;
 	if (++u->jobt < every) return;
 	u->jobt = 0;
 	if (s->resources[u->owner] < 2 * repairPrice[race]) { u->job = JOB_NONE; return; }

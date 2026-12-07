@@ -374,7 +374,16 @@ ruin. Hit points change only through one routine (0x44c028); construction (0x42e
 same role of its own race and its own. A building's look (0x44c208): whole above half its hit
 points, damaged at half or less, ruined at 0; each building set has four frames, open and closed
 whole (0, 1) and open and closed damaged (2, 3). The price of repair per point is the help's (2,
-1, 1, 2 by race); how long a step of work lasts is not read yet.
+1, 1, 2 by race). A step of work: the routine ends by queueing the unit's next turn
+(0x426ef8, a queue of unit, countdown, kind that flips a flag on the unit when the countdown
+runs out) after max(1, time / 2 / hit points) ticks (0x42e984), where time is the u16 at
+0x4b269e + 2 x the building's byte +16 (the byte read so far as "build time": 10 Courthouse, 9
+Inn, 5 Home, 7 war college, 8 technical facility, 10 arcanery); the table holds 16, 80, 240 ...
+1920 and is refilled at start from 0x4b268c divided by a factor, likely the game speed. For every
+race building that gives 1 tick, so a step is the work swing plus a tick: about 0.35 s from the
+Sanctuary's 500 steps in 180-195 s. The engine takes 10 steps of swing plus the delay (assumed);
+the Shelter (200 steps, 89-94 s) and Hostel (375, 163-184 s) fit with the walk to the site, the
+Temple (275 steps, 140-145 s seen) does not yet.
 A building selected (a click on it with nothing else there) shows in the sidebar: its name
 (RES.000 string 425 + building type), a picture from RES.001 set 207 + race in the portrait's
 place, frame by role from a WW.EXE table (Courthouse 4, Inn 5, Home 0, war college 2, technical

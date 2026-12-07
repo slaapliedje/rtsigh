@@ -137,8 +137,9 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       right-click or Attack on another's building; computer waves go on to the town once no units
       are left near them). A fallen building stays as a ruin of nobody's; workers repair (Repair,
       or right-click a ruin) 2 points a step at the race's price, and a repaired ruin becomes
-      theirs; damaged look at half; selected buildings show their picture, name and health. To do: the length of
-      a work step from the code (construction too: it is the same 2 points), walls and bridges,
+      theirs; damaged look at half; selected buildings show their picture, name and health. Construction rises 2 points
+      a step as in the code (a step: the swing, assumed 10 steps, plus the table's delay). To do:
+      why the Temple builds slower than that, walls and bridges,
       units inside when it falls, measured hit chance against buildings, the computer repairing.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
       Spells begun: the learn and cast tables come from WW.EXE; mages have mana (half at the

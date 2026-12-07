@@ -47,6 +47,16 @@ int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES])
 	return hp[0] && hp[0] < 10000 ? 0 : -2;
 }
 
+int ww1ExeTimes(const char *path, uint16_t t[WW1_TIMES])
+{
+	uint8_t b[2 * WW1_TIMES]; FILE *f; int i;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, DATA_FILE + 0x4b269e - DATA_VA, SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b) { fclose(f); return -1; }
+	fclose(f);
+	for (i = 0; i < WW1_TIMES; i++) t[i] = (uint16_t)(b[2 * i] | b[2 * i + 1] << 8);
+	return t[1] == 16 && t[10] == 1920 ? 0 : -2;
+}
+
 int ww1ExeObjectives(const char *path, uint8_t out[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE])
 {
 	static const uint8_t th2[6] = { 1, 1, 5, 0, 1, 0 };   /* Tha'Roon 2: 5 Manors, Citadel, Grande Parlour, Laboratory */
