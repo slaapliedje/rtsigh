@@ -459,6 +459,9 @@ Other unit facts [help]:
   game starts each side's flag byte is set from its player type (0x41f4e8): 4 human, 8 computer,
   0x10 neither. So creatures go only for the human's units, and computer sides never start fights
   with each other on their own: their attacks come from orders (tasks, waves, triggers).
+  Units owned by nobody are never picked either: the filter skips owner 0, so nobody takes on a
+  creature unbidden (an Initiate left beside a Bonca did not, seen). Our computer player's home
+  defence likewise counts a creature only when it is after one of its units.
 - **The Bonca wanders** [seen, 2026-12-07, the creature test map]: it moved about within a few
   squares every few seconds, came up beside an idle Initiate, stood there about 40 seconds and went
   off, leaving it at full health. WW.EXE's idle routine skips the target search for a unit that is

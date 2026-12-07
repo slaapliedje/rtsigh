@@ -912,9 +912,11 @@ static void fightBuilding(Sim *s, Unit *u)
 /* Whether u may pick v as a target by itself (WW.EXE 0x471f48): only when one of the two is on a
  * human side (side flag 4, set from the player types as a game starts) or u is of side 9 or 11.
  * So creatures go only for the human's units, and computer sides start no fights of their own
- * accord: their attacks are orders. With no human (tests), everyone may. */
+ * accord: their attacks are orders. Units owned by nobody (creatures) are never picked. With no
+ * human (tests), everyone else may. */
 static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 {
+	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
 	return !s->human || u->owner == s->human || v->owner == s->human || u->owner == 9 || u->owner == 11;
 }
 

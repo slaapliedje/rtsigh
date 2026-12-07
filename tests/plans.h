@@ -192,30 +192,33 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 	case 0: m->noEconomy = 1; m->allIn = 1;
 		mpMove(s, p, 54, 20); mpLeaderHome(s, m, 54, 20);
 		return m->leader >= 0 && planDist(s->unit[m->leader].sx, s->unit[m->leader].sy, 54, 20) <= 3;
-	case 1: {                                           /* the Courthouse, then mine: the second building sends a Scout and an
-	                                                       invisible Ranger from 173,8, so save for the Inn and three Rovers first */
+	case 1: {                                           /* the Courthouse (deliveries need it), then mine for the Inn, two
+	                                                       homes and two Rovers: the second building sends a Scout and an
+	                                                       invisible Ranger from 173,8 */
 		int i, done = 0;
-		m->order[0] = 0; m->nOrder = 1; m->noEconomy = 0; m->allIn = 1;
+		m->order[0] = 0; m->nOrder = 1; m->noEconomy = 0; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);
 		for (i = 0; i < s->world->nThing; i++) done |= s->world->thing[i].owner == p && s->world->thing[i].type == 0 && simFinished(s, i);
-		return done && s->resources[p] >= 1750 + 3 * 850;
+		return done && s->resources[p] >= 1750 + 2 * 650 + 2 * 850;
 	}
-	case 2: {                                           /* the Inn, placed by hand, as the second building */
+	case 2: {                                           /* the Inn, by hand, at the one place left in the valley */
 		int i, w = -1;
 		for (i = 0; i < SIM_MAXSITES; i++) if (s->site[i].owner == p && s->site[i].type == 1) return 1;
 		for (i = 0; i < s->nUnit; i++)
 			if (s->unit[i].owner == p && simAlive(&s->unit[i]) && s->stats[s->unit[i].type].group == 2 && (w < 0 || !s->unit[i].job)) w = i;
-		if (w >= 0) simOrderBuild(s, p, w, 1, 49, 29);         /* the one place in the valley it fits */
+		if (w >= 0) simOrderBuild(s, p, w, 1, 49, 29);
 		return 0;
 	}
-	case 3: {                                           /* hire fighters; everyone fights the two when they come */
+	case 3: {                                           /* two homes once the Inn stands; hire fighters; all but the workers fight */
+		static const int order[] = { 0, 1, 2, 2 };
 		int i, inn = 0;
-		m->hireRank = 4; m->allIn = 0;                       /* the workers keep working */
 		for (i = 0; i < s->world->nThing; i++) inn |= s->world->thing[i].owner == p && s->world->thing[i].type == 1 && simFinished(s, i);
+		if (inn) { memcpy(m->order, order, sizeof order); m->nOrder = 4; }
+		m->hireRank = 4; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);
 		mpDefend(s, m, p, 12);
 		if (!inn) return 0;
-		for (i = 0; i < s->nUnit; i++) if ((i == 8 || i == 13) && simAlive(&s->unit[i])) return 0;   /* the Scout and the Ranger from 173,8 */
+		for (i = 0; i < s->nUnit; i++) if ((i == 8 || i == 13) && simAlive(&s->unit[i])) return 0;   /* the Scout and the Ranger */
 		return 1;
 	}
 	case 4: {

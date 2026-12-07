@@ -384,7 +384,7 @@ static int enemyNear(const Sim *s, int p, int x, int y, int reach, int creatures
 		const Unit *v = &s->unit[i];
 		long d;
 		if (v->state != UNIT_ALIVE || simAllied(s, p, v->owner) || v->recruit || simSeenAs(s, p, v) == 4) continue;   /* not an Invisible one it has not found */
-		if (v->owner == 0 ? !creatures || v->dormant : v->owner > 8) continue;
+		if (v->owner == 0 ? !creatures || v->dormant || !v->target || s->unit[v->target - 1].owner != p : v->owner > 8) continue;   /* creatures only when they are after its units */
 		d = (long)(v->sx - x) * (v->sx - x) + (long)(v->sy - y) * (v->sy - y);
 		if (d <= (long)reach * reach && (best < 0 || d < bd)) { best = i; bd = d; }
 	}
