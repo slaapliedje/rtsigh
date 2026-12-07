@@ -609,6 +609,35 @@ static int layTest(const char *dir, const char *map)
 	if (worker < 0) { printf("lay: no worker for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
 	printf("lay: ");
 	if (layOne(&s, &w, worker, PIECE_SOLIDWALL, "wall") || layOne(&s, &w, worker, PIECE_ROCKROAD, "road")) return 1;
+	{	/* a wall piece made another's is attacked until it breaks: its square opens */
+		int k = -1, sx, sy, j;
+		uint32_t t;
+		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_WALL && w.thing[i].type == PIECE_SOLIDWALL && !w.thing[i].hidden) k = i;
+		if (k < 0) { printf("no wall to attack\n"); return 1; }
+		w.thing[k].owner = 2; sx = w.thing[k].x / WORLD_SQ; sy = w.thing[k].y / WORLD_SQ;
+		if (s.bhp[k] != WALL_HP) { printf("wall: %d hp, not %d\n", s.bhp[k], WALL_HP); return 1; }
+		simUnitAttackBuilding(&s, worker, k);
+		for (t = 0; t < SIM_HZ * 120 && w.thing[k].kind == THING_WALL; t++) { s.unit[worker].hp = s.stats[s.unit[worker].type].hp; simStep(&s); if (check(&s, s.tick)) return 1; }
+		if (w.thing[k].kind == THING_WALL || w.blocked[sy * w.gw + sx]) { printf("wall: not broken after 2 min (%d hp)\n", s.bhp[k]); return 1; }
+		printf("a wall piece broken in %.0f s; ", (double)t / SIM_HZ);
+		/* an offensive wall of nobody's hurts the worker walking over it */
+		s.resources[1] = 10000;
+		for (j = 0; j < 4; j++) {
+			int ox = s.unit[worker].sx + (j == 0) - (j == 1), oy = s.unit[worker].sy + (j == 2) - (j == 3), hp0;
+			if (simOrderLay(&s, 1, worker, PIECE_OFFWALL, ox, oy)) continue;
+			for (t = 0; t < SIM_HZ * 60 && s.unit[worker].job == JOB_LAY; t++) { s.unit[worker].hp = s.stats[s.unit[worker].type].hp; simStep(&s); }
+			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_WALL && w.thing[i].type == PIECE_OFFWALL) { w.thing[i].owner = 0; k = i; }
+			if (w.blocked[(w.thing[k].y / WORLD_SQ) * w.gw + w.thing[k].x / WORLD_SQ]) { printf("an offensive wall blocks\n"); return 1; }
+			for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == worker;
+			simOrderMove(&s, 1, w.thing[k].x / WORLD_SQ, w.thing[k].y / WORLD_SQ);
+			s.unit[worker].hp = hp0 = s.stats[s.unit[worker].type].hp;
+			for (t = 0; t < SIM_HZ * 10; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+			if (s.unit[worker].hp >= hp0 && s.unit[worker].state == UNIT_ALIVE) { printf("an offensive wall did not hurt (at %d,%d)\n", s.unit[worker].sx, s.unit[worker].sy); return 1; }
+			printf("standing on an offensive wall of nobody's: %d hp in 10 s", hp0 - (s.unit[worker].state == UNIT_ALIVE ? s.unit[worker].hp : 0));
+			break;
+		}
+		if (j == 4) { printf("no room for an offensive wall\n"); return 1; }
+	}
 	printf("\n");
 	simFree(&s); worldFree(&w);
 	return 0;

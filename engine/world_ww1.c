@@ -183,9 +183,10 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 			if (t == WARMAP_WATER) { *b = 1; w->ground[y * w->gw + x] |= GROUND_WATER; }
 			if (on && warmapObject(&m, on, &o)) {
 				if (o.cls == 1) *b = 1;                                   /* building */
-				else if (o.cls == 5 && o.type != 3 && o.type != 4) *b = 1; /* wall (3, 4 are roads) */
+				else if (o.cls == 5 && o.type == 1) *b = 1;               /* solid wall; offensive walls (2) are walked through and hurt (WW.EXE), 3 and 4 are roads */
+				if (o.cls == 5 && o.type == 2) w->ground[y * w->gw + x] |= GROUND_OFFWALL;
 				else if (o.cls == 4) *b = 0;                              /* bridge over water */
-				/* roads: which of 3 and 4 is rock and which paved is a guess */
+				/* roads: 3 rock, 4 paved (WW.EXE's prices) */
 				if (o.cls == 5 && o.type == 3) w->ground[y * w->gw + x] |= GROUND_ROCKROAD;
 				if (o.cls == 5 && o.type == 4) w->ground[y * w->gw + x] |= GROUND_PAVED;
 			}

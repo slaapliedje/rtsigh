@@ -139,7 +139,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       or right-click a ruin) 2 points a step at the race's price, and a repaired ruin becomes
       theirs; damaged look at half; selected buildings show their picture, name and health. Construction rises 2 points
       a step as in the code (a step: the swing, assumed 10 steps, plus the table's delay). To do:
-      why the Temple builds slower than that, walls and bridges (walls and roads can be laid: lines of up to 10, prices from WW.EXE, shapes by neighbours; to do: offensive walls hurting who passes, attacking and Crumbling walls, paved roads on advanced workers' rows, mines, bridges),
+      why the Temple builds slower than that, walls and bridges (walls and roads can be laid: lines of up to 10, prices from WW.EXE, shapes by neighbours; offensive walls are walked through and hurt others, walls can be attacked and Crumbled; to do: paved roads on advanced workers' rows, mines, bridges),
       units inside when it falls, measured hit chance against buildings, the computer repairing.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
       Spells begun: the learn and cast tables come from WW.EXE; mages have mana (half at the

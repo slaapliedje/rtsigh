@@ -8,6 +8,7 @@
  * Hostel (9) timed in the game with one Initiate (180-195 s and 163-184 s, walking included). */
 #define BUILD_STEPS (17 * SIM_HZ)
 #define WORK_SWING 10                  /* steps of the work swing before each 2 points (assumed: fits the Sanctuary's 180-195 s) */
+static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL) && !t->hidden; }
 
 /* Harvesting (see the harvesting section below for what is seen and what assumed). */
 #define MINE_STEPS    (7 * SIM_HZ)     /* per load: a trip minus the walk, halved */
@@ -176,6 +177,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->left = calloc((size_t)w->gw * w->gh, 1);
 	if (!s->unit || !s->occ || !s->left || !s->btimer || !s->bhp) return -1;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].type < 32) s->bhp[i] = s->bstats[w->thing[i].type].hp;
+	for (i = 0; i < w->nThing; i++) if (isWall(&w->thing[i])) s->bhp[i] = WALL_HP;
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
 		if (w->ground[i] & GROUND_CRYSTAL) { s->left[i] = CRYSTAL_LOADS; w->blocked[i] = 1; }   /* the pods block (assumed) */
 		else if (w->ground[i] & GROUND_FOREST) s->left[i] = FOREST_LOADS;
@@ -533,11 +535,11 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 {
 	if (v->dormant) {                                   /* anything that hurts it wakes it */
 		v->dormant = 0; v->waking = 1;
-		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
+		if (u) { v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }
 	}
 	if (v->hp > dmg) {
 		v->hp = (uint16_t)(v->hp - dmg);
-		if (!v->target && !v->npath && (s->stats[v->type].melee || s->stats[v->type].ranged))
+		if (u && !v->target && !v->npath && (s->stats[v->type].melee || s->stats[v->type].ranged))
 			{ v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }   /* hits back */
 		return;
 	}
@@ -545,6 +547,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	release(s, v);
 	s->deaths++;
 	if (v->owner >= 1 && v->owner <= 8 && s->stats[v->type].group != 11) s->lost[v->owner]++;   /* creatures aside, as in clan */
+	if (!u) return;                                         /* hurt by no one (an offensive wall) */
 	if (u->owner <= 8 && v->owner != u->owner) s->killed[u->owner]++;
 	if (v->owner != u->owner) {                             /* influence (WW.EXE): +7 x the victim's life, -5 x for its owner */
 		long life = s->stats[v->type].hp;
@@ -579,7 +582,7 @@ static void flyShots(Sim *s)
 		if (h->to == SHOT_AT_BUILDING) {                /* at a building's middle */
 			int k = h->tb - 1, cx, cy;
 			const Thing *t = &s->world->thing[k];
-			if (t->kind != THING_BUILDING || !s->bhp[k]) { puff(s, h->x, h->y, h->sprite); h->to = 0; continue; }
+			if ((t->kind != THING_BUILDING && !isWall(t)) || !s->bhp[k]) { puff(s, h->x, h->y, h->sprite); h->to = 0; continue; }
 			cx = (t->x / WORLD_SQ + s->bstats[t->type].w / 2) * WORLD_SQ; cy = (t->y / WORLD_SQ + s->bstats[t->type].h / 2) * WORLD_SQ;
 			dx = (cx << 8) + CENTRE - h->x; dy = (cy << 8) + CENTRE - h->y;
 			d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
@@ -613,18 +616,35 @@ int simHostileBuilding(const Sim *s, const Unit *u, int k)
 	const Thing *t;
 	if (k < 0 || k >= s->world->nThing) return 0;
 	t = &s->world->thing[k];
+	if (isWall(t)) return t->owner != u->owner && !t->hidden && s->bhp[k] > 0;      /* walls: anyone's but its own, nobody's too */
 	return t->kind == THING_BUILDING && t->owner != u->owner && t->owner != 0 && t->type < 32 && s->bhp[k];
 }
 
 /* Squares from u to building k's footprint (0 inside it, 1 next to it); its middle square. */
+static void reshape(World *w, int x, int y);
+static int pieceAt(const World *w, int x, int y);
+
+/* A wall piece at 0 hit points is gone: its square opens, its neighbours take new shapes, nobody
+ * goes on attacking it. */
+static void breakWall(Sim *s, int k)
+{
+	World *w = s->world;
+	Thing *t = &w->thing[k];
+	int x = t->x / WORLD_SQ, y = t->y / WORLD_SQ, i;
+	s->bhp[k] = 0; t->hidden = 1; t->kind = THING_GONE;
+	w->blocked[y * w->gw + x] = 0; w->ground[y * w->gw + x] &= (uint8_t)~GROUND_OFFWALL;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].targetB == k + 1) s->unit[i].targetB = 0;
+	reshape(w, x, y);
+}
+
 static int buildingDist(const Sim *s, const Unit *u, int k, int *cx, int *cy)
 {
 	const Thing *t = &s->world->thing[k];
-	const BuildingStats *b = &s->bstats[t->type];
-	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x1 = x0 + b->w - 1, y1 = y0 + b->h - 1;
+	int bw = isWall(t) ? 1 : s->bstats[t->type].w, bh = isWall(t) ? 1 : s->bstats[t->type].h;   /* a wall piece: its square */
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x1 = x0 + bw - 1, y1 = y0 + bh - 1;
 	int dx = u->sx < x0 ? x0 - u->sx : u->sx > x1 ? u->sx - x1 : 0;
 	int dy = u->sy < y0 ? y0 - u->sy : u->sy > y1 ? u->sy - y1 : 0;
-	if (cx) { *cx = x0 + b->w / 2; *cy = y0 + b->h / 2; }
+	if (cx) { *cx = x0 + bw / 2; *cy = y0 + bh / 2; }
 	return dx > dy ? dx : dy;
 }
 
@@ -661,7 +681,9 @@ static void raze(Sim *s, Unit *u, int k)
 
 static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
 {
-	if (s->world->thing[k].kind != THING_BUILDING || !s->bhp[k]) return;
+	if ((s->world->thing[k].kind != THING_BUILDING && !isWall(&s->world->thing[k])) || !s->bhp[k]) return;
+	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
+	if (isWall(&s->world->thing[k])) { breakWall(s, k); return; }
 	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
 	raze(s, u, k);
 }
@@ -1707,8 +1729,9 @@ static int spellWorks(Sim *s, Unit *u, int spell, Unit *v, int tx, int ty)
 		for (i = 0; i < s->world->nThing; i++) {
 			const Thing *t = &s->world->thing[i];
 			int x0, y0;
-			if (t->kind != THING_BUILDING || t->type >= 32) continue;
 			x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
+			if (isWall(t) && s->bhp[i] && x0 >= tx - 3 && x0 <= tx + 3 && y0 >= ty - 3 && y0 <= ty + 3) { hurtBuilding(s, u, i, 100 + (int)rnd(s, 401)); continue; }   /* and walls (WW.EXE) */
+			if (t->kind != THING_BUILDING || t->type >= 32) continue;
 			if (x0 > tx + 3 || y0 > ty + 3 || x0 + s->bstats[t->type].w - 1 < tx - 3 || y0 + s->bstats[t->type].h - 1 < ty - 3) continue;
 			hurtBuilding(s, u, i, 100 + (int)rnd(s, 401));
 		}
@@ -1851,6 +1874,7 @@ static void place(Sim *s, Unit *u, int x, int y)
 	if (k < 0) return;
 	if (u->layKind == PIECE_SOLIDWALL || u->layKind == PIECE_OFFWALL) s->bhp[k] = WALL_HP;
 	if (u->layKind == PIECE_SOLIDWALL) w->blocked[y * w->gw + x] = 1;
+	if (u->layKind == PIECE_OFFWALL) w->ground[y * w->gw + x] |= GROUND_OFFWALL;
 	if (u->layKind == PIECE_ROCKROAD) w->ground[y * w->gw + x] |= GROUND_ROCKROAD;
 	if (u->layKind == PIECE_PAVEDROAD) w->ground[y * w->gw + x] |= GROUND_PAVED;
 	reshape(w, x, y);
@@ -2043,6 +2067,14 @@ void simStep(Sim *s)
 			t->frame = (inside ? 0 : 1) + (s->bhp[i] <= b->hp / 2 ? 2 : 0);   /* damaged at half or less (WW.EXE) */
 		}
 	}
+	if (s->tick % 4 == 0)                                     /* offensive walls: 2-7 to anyone not the wall's owner standing on one, every 4th step (WW.EXE) */
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *u = &s->unit[i];
+			int k;
+			if (u->state != UNIT_ALIVE || !(s->world->ground[u->sy * s->world->gw + u->sx] & GROUND_OFFWALL)) continue;
+			if ((k = pieceAt(s->world, u->sx, u->sy)) < 0 || s->world->thing[k].owner == u->owner) continue;
+			hurt(s, NULL, u, 2 + (int)rnd(s, 6));
+		}
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (u->state != UNIT_ALIVE || !u->job) continue;

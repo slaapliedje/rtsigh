@@ -713,3 +713,9 @@ per neighbour set): walls (solid and offensive join) 5 north-south, 4 east-west,
 1 SW, 2 NE, 3 NW, ends 6 (only N), 7 (only S), 8 (only W), 9 (only E), T-junctions as their
 straight part; rock roads 1 north-south, 0 otherwise, ends 2 N, 5 S, 3 W, 4 E; paved roads 1,
 ends 2 N, 5 S, 4 W, 3 E.
+Walls in combat (WW.EXE): while a unit walks, an object of subtype 2 (offensive wall) on its
+square whose owner is not the unit's hurts it by 2 + rand % 6 every 4th step (0x43eadb); so
+offensive walls are walked through, and walls of nobody's (those placed on the maps) hurt
+everyone. Subtype 0 (land mine) of another owner calls another routine there, the explosion.
+Walls take damage like buildings (60 hit points) and Crumbling hits them; a broken piece is
+gone (the engine opens its square and reshapes its neighbours: assumed).
