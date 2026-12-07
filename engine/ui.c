@@ -21,6 +21,7 @@
 #define MSG_WIDTH (UI_VIEW_W - 2 * MSG_X)  /* longer ones wrap at word gaps (ours: the objectives) */
 #define MESSAGES    812                /* RES.000: + 28 x race, the race's messages */
 #define UNIT_NAMES  346                /* RES.000 string of unit type 0 */
+#define VEHICLE_NAMES 453              /* and of vehicle 0, the Truck */
 #define LEADER_AT   531, 27
 #define FACE_AT     531, 302
 #define NAME_X      579                /* centre of the name strip */
@@ -159,7 +160,7 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, S
 		Rect bar = BAR;
 		if (u->type >= 12 && u->type < 52)
 			draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);
-		if (string(ui, UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
+		if (string(ui, simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
 		bar.x1 = bar.x0 + (bar.x1 - bar.x0) * (u->hp > 0 ? u->hp : 0) / full;
 		gfxFill(out, bar, ui->health);
 		if (s->stats[u->type].mana) {                    /* its mana now, out of its full */
@@ -208,6 +209,7 @@ static int icon(int cmd)
 	case CMD_OPTIONS: return 42;
 	case CMD_BUILD: return 6;                                /* seen: the worker's bar and Build row */
 	case CMD_DROP: return 8;
+	case CMD_UNLOAD: return 10;                              /* 2 x the command, as all the others seen */
 	case CMD_WORKLAND: return 20;
 	case CMD_REPAIR: return 22;
 	case CMD_RETURN: return 26;
@@ -239,6 +241,13 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 {
 	int n = 0, group = s->stats[u->type].group;
 	if (group == 11 || group == 0) return 0;                 /* creatures */
+	if (group == SIM_VEHICLE_GROUP) {                       /* vehicles (assumed): move, attack if armed, let them out */
+		cmd[n++] = CMD_MOVE;
+		if (s->stats[u->type].melee || s->stats[u->type].ranged) cmd[n++] = CMD_ATTACK;
+		cmd[n++] = CMD_STOP;
+		if (simPassengers(u)) cmd[n++] = CMD_UNLOAD;
+		return n;
+	}
 	if (u->recruit) { cmd[n++] = CMD_SENDAWAY; cmd[n++] = CMD_HIRE; return n; }   /* seen, in this order */
 	cmd[n++] = CMD_MOVE; cmd[n++] = CMD_ATTACK;
 	if (group == 1) { cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY; cmd[n++] = CMD_OPTIONS; }

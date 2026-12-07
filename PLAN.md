@@ -181,8 +181,9 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Campaigns: `--campaign RACE[:MISSION]` plays mission to mission: the objective shown
       at the start, a win goes on to the next mission, a loss replays it. Objectives, starting
       resources and the key-unit rules are the game's own tables and rules in WW.EXE (found by
-      reading its code, 2026-12-06); 27 of 28 missions can be won now, Eaggra 5 needs the truck
-      (vehicles). Items done: picked up, carried in the two slots, dropped, left where a unit
+      reading its code, 2026-12-06); all 28 missions can be won now. Vehicles done: map
+      vehicles are units with the table's stats, carry four, Unload, start loaded (Eaggra 2); building
+      them and the Ferry's and Mondra Harth's own rules are still to do. Items done: picked up, carried in the two slots, dropped, left where a unit
       falls, counted by the gather goals (picking up is assumed; the rest from WW.EXE).
       Done: the briefing screen before each campaign mission (pixel-exact but for the game's own
       cursor; --clan sets the clan's name). To do: the campaign map, the Hall

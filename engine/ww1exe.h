@@ -29,6 +29,13 @@ int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES]);
 int ww1ExePieces(const char *path, uint16_t price[5][4]);
 /* 0x4b33e3: per item kind, 1 + its picture in RES.001 225 (the inventory slots), 0 none. */
 int ww1ExeItemIcons(const char *path, uint8_t icon[16]);
+/* 0x4b4804, 6 records of 28 bytes, one per vehicle (map class 3 subtype: 0 Truck, 1 Barge,
+ * 2 Cruiser, 3 Ferry, 4 the monument Truck, 5 Mondra Harth): +0 u16 hit points, +3 sight?,
+ * +4 u16 RES.001 sprite, +8 4 x u16 price by race, +16 speed, +18 melee, +21 ranged, +23 delay,
+ * +26 range?, +27 armour (docs/formats.md). */
+#define WW1_VEHICLES 6
+#define WW1_VEHICLE_SIZE 28
+int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE]);
 #define WW1_TIMES 12
 int ww1ExeTimes(const char *path, uint16_t t[WW1_TIMES]);
 

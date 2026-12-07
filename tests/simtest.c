@@ -567,6 +567,51 @@ static int itemTest(const char *dir)
 	return 0;
 }
 
+/* Eaggra 2 starts its six units in two barges: aboard, they count (the leader is not lost); a
+ * barge sails to the nearest shore and lets them out onto land; one gets back in. */
+static int vehicleTest(const char *dir)
+{
+	static World w; static Sim s; Victory v; char err[256], exe[1024];
+	static uint8_t obj[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
+	int i, j, b = -1, aboard = 0, tx = -1, ty = -1, best = 1 << 30, x, y, p = -1;
+	uint32_t t;
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (ww1ExeObjectives(exe, obj) || worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:15", err, sizeof err) || simInit(&s, &w, exe)) { printf("vehicles: no Eaggra 2, skipped\n"); return 0; }
+	for (i = 0; i < s.nUnit; i++) {
+		if (s.unit[i].state == UNIT_ABOARD) aboard++;
+		if (s.unit[i].owner == 1 && s.unit[i].type == SIM_VEHICLE + 1 && b < 0) b = i;
+	}
+	if (b < 0 || aboard != 6) { printf("vehicles: %d units aboard Eaggra 2's barges, not 6\n", aboard); return 1; }
+	victoryCampaign(&v, &s, 15, w.markX, w.markY, obj + (2 * 10 + 1) * WW1_OBJECTIVE_SIZE);
+	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("vehicles: the game ended with the leader aboard\n"); return 1; }
+	for (y = 0; y < w.gh; y++)                                  /* the nearest water square by land */
+		for (x = 0; x < w.gw; x++) {
+			int d = abs(x - s.unit[b].sx) + abs(y - s.unit[b].sy), k = y * w.gw + x;
+			if (!(w.ground[k] & GROUND_WATER) || w.blocked[k] == 0 || d >= best || d < 15) continue;
+			if ((x + 1 < w.gw && !w.blocked[k + 1]) || (x > 0 && !w.blocked[k - 1]) || (y + 1 < w.gh && !w.blocked[k + w.gw]) || (y > 0 && !w.blocked[k - w.gw])) { best = d; tx = x; ty = y; }
+		}
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == b;
+	simOrderMove(&s, 1, tx, ty);
+	for (t = 0; t < SIM_HZ * 240 && (s.unit[b].npath || s.unit[b].nx >= 0 || t < 2); t++) { simStep(&s); }
+	if (abs(s.unit[b].sx - tx) > 1 || abs(s.unit[b].sy - ty) > 1) { printf("vehicles: the barge did not reach the shore at %d,%d (at %d,%d)\n", tx, ty, s.unit[b].sx, s.unit[b].sy); return 1; }
+	if (simOrderUnload(&s, 1, b)) { printf("vehicles: nobody got out at %d,%d\n", s.unit[b].sx, s.unit[b].sy); return 1; }
+	for (j = 0; j < SIM_CARGO; j++) if (s.unit[b].cargo[j]) { printf("vehicles: someone stayed aboard\n"); return 1; }
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *u = &s.unit[i];
+		if (u->owner != 1 || simIsVehicle(u->type) || u->state != UNIT_ALIVE || abs(u->sx - s.unit[b].sx) > 2 || abs(u->sy - s.unit[b].sy) > 2) continue;
+		if (w.blocked[u->sy * w.gw + u->sx] || s.occ[u->sy * w.gw + u->sx] != i + 1) { printf("vehicles: a unit got out onto water or a held square\n"); return 1; }
+		p = i;
+	}
+	if (p < 0) { printf("vehicles: nobody stands by the barge\n"); return 1; }
+	for (i = 0; i < 10; i++) simStep(&s);
+	if (simOrderBoard(&s, 1, p, b)) { printf("vehicles: a unit would not board\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 30 && s.unit[p].state != UNIT_ABOARD; t++) simStep(&s);
+	if (s.unit[p].state != UNIT_ABOARD || s.unit[p].aboard != b + 1) { printf("vehicles: the unit did not get back in (unit at %d,%d job %d tries %d npath %d, barge at %d,%d passengers %d)\n", s.unit[p].sx, s.unit[p].sy, s.unit[p].job, s.unit[p].tries, s.unit[p].npath, s.unit[b].sx, s.unit[b].sy, simPassengers(&s.unit[b])); return 1; }
+	printf("vehicles: Eaggra 2's six units start in two barges; one barge sailed %d squares to the shore and let them out onto land; one got back in\n", best);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int campaignTest(const char *dir)
 {
 	static World w; static Sim s; Victory v; char err[256], exe[1024];
@@ -692,7 +737,7 @@ int main(int argc, char **argv)
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
-	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]))) return 1;
+	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");
 	return 0;

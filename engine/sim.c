@@ -48,6 +48,20 @@ static int loadStats(Sim *s, const char *exe)
 		if ((r = ww1ExeTimes(exe, times))) return r;
 		if ((r = ww1ExePieces(exe, s->piecePrice))) return r;
 		if ((r = ww1ExeItemIcons(exe, s->itemIcon))) return r;
+		{
+			uint8_t v[WW1_VEHICLES * WW1_VEHICLE_SIZE]; int k, q;
+			if ((r = ww1ExeVehicles(exe, v))) return r;
+			for (k = 0; k < WW1_VEHICLES; k++) {
+				const uint8_t *e = v + k * WW1_VEHICLE_SIZE;
+				UnitStats *st = &s->stats[SIM_VEHICLE + k];
+				st->group = SIM_VEHICLE_GROUP; st->hp = (uint16_t)(e[0] | e[1] << 8);
+				st->sight = e[3]; st->speed = e[16]; st->melee = e[18]; st->ranged = e[21]; st->delay = e[23];
+				st->range = e[26]; st->armour = e[27]; st->known = 1;
+				s->vehicleSprite[k] = (uint16_t)(e[4] | e[5] << 8);
+				for (q = 0; q < 4; q++) s->vehiclePrice[k][q] = (uint16_t)(e[8 + 2 * q] | e[9 + 2 * q] << 8);
+				st->price = s->vehiclePrice[k][0];
+			}
+		}
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) s->bstats[t].hp = hp[t];
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) {
 			const uint8_t *r = b + t * WW1_BUILDING_SIZE;
@@ -116,6 +130,12 @@ static void setFrame(Sim *s, Unit *u)
 	static const uint8_t base[8] = { 0, 4, 8, 12, 16, 12, 8, 4 }, cycle[6] = { 2, 3, 2, 1, 0, 1 };
 	Thing *t = &s->world->thing[u->thing];
 	if (!u->animates) return;
+	if (simIsVehicle(u->type)) {                          /* 5 directions of 4 frames, the west mirrored; 20 the wreck */
+		if (u->state != UNIT_ALIVE) { t->frame = 20; t->mirror = 0; return; }
+		t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP) % 4);
+		t->mirror = u->facing > 4;
+		return;
+	}
 	if (u->dormant || u->waking) {
 		t->frame = (uint16_t)(DORMANT_FRAME + (u->dormant ? 0 : 1 + (u->waking - 1) / WAKE_STEP));
 		t->mirror = 0;
@@ -164,6 +184,10 @@ static void dropAll(Sim *s, Unit *u);
 static void take(Sim *s, Unit *u);
 static void takeSpot(const Sim *s, const Unit *u, int x, int y, int *tx, int *ty);
 
+static void getIn(Sim *s, Unit *p, int vi);
+static void board(Sim *s, Unit *u);
+static void walkToVehicle(Sim *s, Unit *u, const Unit *v);
+
 int simInit(Sim *s, World *w, const char *exe)
 {
 	int i, n = 0, t;
@@ -174,7 +198,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (t = 0; t < 32; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; s->bstats[t].step = 11; }
 	if (exe && loadStats(s, exe)) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
 	s->rng = 0x5eed1234u;
-	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT) n++;
+	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT || (w->thing[i].kind == THING_VEHICLE && w->thing[i].type < 6)) n++;
 	s->capUnit = n + SIM_SPARE_UNITS;
 	s->unit = calloc((size_t)s->capUnit, sizeof *s->unit);
 	s->btimer = calloc((size_t)w->capThing, sizeof *s->btimer);
@@ -209,6 +233,12 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (i = 0; i < w->nThing; i++) {
 		Thing *th = &w->thing[i];
 		Unit *u;
+		if (th->kind == THING_VEHICLE && th->type < 6) {     /* a vehicle: a unit with the vehicle table's stats and sprite */
+			const D3gr *set = worldSet(w, 0, s->vehicleSprite[th->type]);
+			if (set) { th->set = set; th->frame = 0; }
+			th->kind = THING_UNIT; th->type = (uint8_t)(SIM_VEHICLE + th->type);
+		}
+		if (th->kind == THING_UNIT && th->owner >= 90) { th->kind = THING_GONE; continue; }   /* owner 90+: places kept for heroes from the Hall (none drawn in the game without them) */
 		if (th->kind != THING_UNIT) continue;
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
@@ -221,9 +251,10 @@ int simInit(Sim *s, World *w, const char *exe)
 		/* Sprite sets of 44 frames or more, units' and most creatures': walk, attack and fall
 		 * frames for 5 directions, N, NE, E, SE, S; the west side is the east side mirrored. Seen
 		 * in the game: they start facing east. Other creatures' sets are not understood yet. */
-		u->animates = th->set && th->set->count >= 44;
+		u->animates = th->set && (th->set->count >= 44 || (simIsVehicle(u->type) && th->set->count >= 21));
 		u->dormant = u->animates && th->set->count >= 48 && s->stats[u->type].group == 11;
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
+		if (simIsVehicle(u->type)) u->facing = 0;           /* vehicles: the map's frame, 0 or 1 on every campaign map: facing north */
 		setFrame(s, u);
 		if (u->owner >= 1 && u->owner <= 8 && s->stats[u->type].group != 11) s->clan[u->owner]++;   /* creatures aside */
 		if (w->blocked[u->sy * w->gw + u->sx]) {          /* starts in a building: inside it, free to walk out */
@@ -238,6 +269,16 @@ int simInit(Sim *s, World *w, const char *exe)
 				break;
 			}
 		}
+	}
+	for (i = 0; i < s->nUnit; i++) {                      /* units placed on a vehicle's square start aboard it (Eaggra 2's barges) */
+		Unit *v = &s->unit[i]; int j;
+		if (!simIsVehicle(v->type)) continue;
+		for (j = 0; j < s->nUnit && simPassengers(v) < SIM_CARGO; j++) {
+			Unit *p = &s->unit[j];
+			if (j == i || simIsVehicle(p->type) || p->state != UNIT_ALIVE || p->owner != v->owner || abs(p->sx - v->sx) > 1 || abs(p->sy - v->sy) > 1) continue;
+			getIn(s, p, i);
+		}
+		if (s->occ[v->sy * w->gw + v->sx] == 0) s->occ[v->sy * w->gw + v->sx] = (uint16_t)(i + 1);
 	}
 	return 0;
 }
@@ -580,6 +621,15 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		return;
 	}
 	dropAll(s, v);
+	if (simIsVehicle(v->type)) {                          /* those aboard go down with it (WW.EXE kills each on its loss; assumed for land vehicles too) */
+		int j;
+		for (j = 0; j < SIM_CARGO; j++)
+			if (v->cargo[j]) {
+				Unit *p = &s->unit[v->cargo[j] - 1];
+				v->cargo[j] = 0; p->aboard = 0; p->state = UNIT_ALIVE; p->sx = v->sx; p->sy = v->sy; p->nx = -1;
+				hurt(s, u, p, p->hp + 1);
+			}
+	}
 	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
 	release(s, v);
 	s->deaths++;
@@ -2075,7 +2125,7 @@ void simStep(Sim *s)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
-		if (u->state == UNIT_DEAD) continue;
+		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD) continue;
 		if (u->state == UNIT_DYING) {
 			if (!u->animates || ++u->dead >= BODY_STEPS) { u->state = UNIT_DEAD; t->hidden = 1; continue; }
 			setFrame(s, u);
@@ -2087,6 +2137,11 @@ void simStep(Sim *s)
 		if (s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
 		t->x = u->x >> 8; t->y = u->y >> 8;
 		setFrame(s, u);
+		if (simIsVehicle(u->type)) {                      /* its passengers go where it goes */
+			int j;
+			for (j = 0; j < SIM_CARGO; j++)
+				if (u->cargo[j]) { Unit *p = &s->unit[u->cargo[j] - 1]; p->sx = u->sx; p->sy = u->sy; p->x = u->x; p->y = u->y; }
+		}
 	}
 	flyShots(s);
 	for (i = 0; i < SIM_MAXEYES; i++) if (s->eye[i].owner && s->tick >= s->eye[i].until) s->eye[i].owner = 0;
@@ -2122,6 +2177,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_REPAIR) repair(s, u);
 		else if (u->job == JOB_LAY) lay(s, u);
 		else if (u->job == JOB_TAKE) take(s, u);
+		else if (u->job == JOB_BOARD) board(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
@@ -2306,4 +2362,105 @@ static void dropAll(Sim *s, Unit *u)                      /* a fallen unit's ite
 	int j;
 	for (j = 0; j < 2; j++)
 		if (u->item[j]) { putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing); u->item[j] = 0; }
+}
+
+/* ---- Vehicles (WW.EXE: four passenger slots each, units inside count as the side's; the way
+ * in and out is assumed: walking up to it, and Unload onto the squares round it) ---- */
+
+int simIsVehicle(int type) { return type >= SIM_VEHICLE && type < SIM_VEHICLE + 6; }
+int simAlive(const Unit *u) { return u->state == UNIT_ALIVE || u->state == UNIT_ABOARD; }
+
+int simPassengers(const Unit *v)
+{
+	int j, n = 0;
+	for (j = 0; j < SIM_CARGO; j++) if (v->cargo[j]) n++;
+	return n;
+}
+
+static void getIn(Sim *s, Unit *p, int vi)
+{
+	Unit *v = &s->unit[vi];
+	int j, pi = (int)(p - s->unit);
+	for (j = 0; j < SIM_CARGO && v->cargo[j]; j++) ;
+	if (j == SIM_CARGO) return;
+	if (!v->owner) { v->owner = p->owner; s->world->thing[v->thing].owner = p->owner; }   /* nobody's vehicle: whoever gets in takes it (assumed) */
+	v->cargo[j] = (uint16_t)(pi + 1);
+	release(s, p);
+	p->state = UNIT_ABOARD; p->aboard = (uint16_t)(vi + 1); p->selected = 0;
+	p->job = JOB_NONE; p->npath = 0; p->nx = -1; p->target = 0; p->targetB = 0; p->site = 0; p->cast = 0;
+	p->sx = v->sx; p->sy = v->sy; p->x = v->x; p->y = v->y;
+	s->world->thing[p->thing].hidden = 1;
+}
+
+int simOrderBoard(Sim *s, int owner, int ui, int vi)
+{
+	Unit *u, *v;
+	if (ui < 0 || ui >= s->nUnit || vi < 0 || vi >= s->nUnit || ui == vi) return -1;
+	u = &s->unit[ui]; v = &s->unit[vi];
+	if (u->owner != owner || (v->owner != owner && v->owner != 0) || u->state != UNIT_ALIVE || v->state != UNIT_ALIVE || u->recruit
+	    || simIsVehicle(u->type) || !simIsVehicle(v->type) || s->stats[u->type].group == 11 || simPassengers(v) >= SIM_CARGO) return -1;
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0;
+	u->job = JOB_BOARD; u->aboard = (uint16_t)(vi + 1); u->tries = 0;
+	walkToVehicle(s, u, v);
+	return 0;
+}
+
+/* Walk unit u to the free square next to vehicle v it can stand on, nearest to it. */
+static void walkToVehicle(Sim *s, Unit *u, const Unit *v)
+{
+	const World *w = s->world;
+	int cx, cy, tx = v->sx, ty = v->sy, best = 1 << 30, r = v->swims && !u->swims ? 2 : 1;
+	for (cy = v->sy - r; cy <= v->sy + r; cy++)
+		for (cx = v->sx - r; cx <= v->sx + r; cx++) {
+			int d, o;
+			if (cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || !canStand(w, u, cx, cy)) continue;
+			o = s->occ[cy * w->gw + cx];
+			if (o && o != (int)(u - s->unit) + 1) continue;
+			d = abs(cx - u->sx) + abs(cy - u->sy);
+			if (d < best) { best = d; tx = cx; ty = cy; }
+		}
+	moveOne(s, (int)(u - s->unit), tx, ty);
+}
+
+static void board(Sim *s, Unit *u)
+{
+	Unit *v = u->aboard ? &s->unit[u->aboard - 1] : NULL;
+	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner)) { u->job = JOB_NONE; u->aboard = 0; return; }
+	{
+		int reach = v->swims && !u->swims ? 2 : 1;              /* a boat off the shore: from two squares (assumed) */
+		if (abs(u->sx - v->sx) <= reach && abs(u->sy - v->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }
+	}
+	if (u->nx >= 0 || u->npath) return;                      /* still walking */
+	if (++u->tries > 6) { u->job = JOB_NONE; u->aboard = 0; return; }
+	walkToVehicle(s, u, v);                                  /* it may have moved, or we stopped short */
+}
+
+int simOrderUnload(Sim *s, int owner, int vi)
+{
+	Unit *v; World *w = s->world; int j, out = 0;
+	if (vi < 0 || vi >= s->nUnit) return -1;
+	v = &s->unit[vi];
+	if (v->owner != owner || v->state != UNIT_ALIVE || !simIsVehicle(v->type)) return -1;
+	for (j = 0; j < SIM_CARGO; j++) {
+		Unit *p; int r, x = -1, y = -1, best = 1 << 30, cx, cy;
+		if (!v->cargo[j]) continue;
+		p = &s->unit[v->cargo[j] - 1];
+		p->state = UNIT_ALIVE; p->swims = 0;                    /* to look for a square it can stand on */
+		for (r = 1; r <= 2 && x < 0; r++)
+			for (cy = v->sy - r; cy <= v->sy + r; cy++)
+				for (cx = v->sx - r; cx <= v->sx + r; cx++) {
+					int d;
+					if (cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || !canStand(w, p, cx, cy) || s->occ[cy * w->gw + cx]) continue;
+					d = abs(cx - v->sx) + abs(cy - v->sy);
+					if (d < best) { best = d; x = cx; y = cy; }
+				}
+		if (x < 0) { p->state = UNIT_ABOARD; continue; }        /* no room: stays aboard */
+		v->cargo[j] = 0; p->aboard = 0;
+		p->sx = (int16_t)x; p->sy = (int16_t)y; p->nx = p->ny = -1; p->npath = 0;
+		p->x = (x * WORLD_SQ) << 8; p->y = (y * WORLD_SQ) << 8;
+		s->occ[y * w->gw + x] = (uint16_t)(v->cargo[j] ? 0 : (p - s->unit) + 1);
+		w->thing[p->thing].x = x * WORLD_SQ; w->thing[p->thing].y = y * WORLD_SQ;
+		out++;
+	}
+	return out ? 0 : -1;
 }

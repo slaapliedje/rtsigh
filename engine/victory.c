@@ -7,7 +7,7 @@ static int units(const Sim *s, int p, int leaderOnly)
 	int i, n = 0;
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
-		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
+		if (u->owner != p || !simAlive(u) || u->recruit || s->stats[u->type].group == 11) continue;
 		if (!leaderOnly || simRank(u->type) == 1) n++;
 	}
 	return n;
@@ -63,11 +63,11 @@ void victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY, c
 	case 24: case 52: case 75: g->keyType = 64; break;  /* Adonna */
 	case 66: g->keyType = 54; break;                    /* escorting the Prime Minister */
 	case 7:  g->keyType = 54; g->keyWins = 1; break;    /* Tha'Roon 7: his death wins */
+	case 19: g->keyType = SIM_VEHICLE + 4; break;       /* Eaggra 5: the monument truck */
 	}
 	for (i = 0; i < s->nUnit; i++)
-		if (s->unit[i].state == UNIT_ALIVE && s->unit[i].type == g->keyType) g->keyPresent++;
+		if (simAlive(&s->unit[i]) && s->unit[i].type == g->keyType) g->keyPresent++;
 	for (i = 0; i < 3; i++) if (g->killClass[i] >= 0 && g->killClass[i] != 2) g->playable = 0;
-	if (g->gatherKind == 3) g->playable = 0;                          /* vehicles: not yet */
 	if (g->gatherKind >= 0 && !g->useMark && g->refClass != 1) g->playable = 0;
 }
 
@@ -79,14 +79,14 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 	const Goals *g = &v->goals;
 	int i, k, n[6] = { 0 }, rank[10] = { 0 }, got = 0, leaderRace = -1, reached = 0;
 	if (g->keyPresent && g->keyWins) {
-		for (i = 0; i < s->nUnit; i++) if (s->unit[i].state == UNIT_ALIVE && s->unit[i].type == g->keyType) break;
+		for (i = 0; i < s->nUnit; i++) if (simAlive(&s->unit[i]) && s->unit[i].type == g->keyType) break;
 		if (i == s->nUnit) return 1;
 	}
 	if (!g->found || !g->playable) return 0;
 	if (s->resources[human] < g->resources) return 0;
 	for (i = 0; i < s->nUnit; i++) {                    /* the leader's race counts the ranks */
 		const Unit *u = &s->unit[i];
-		if (u->owner == human && u->state == UNIT_ALIVE && !u->recruit && simRank(u->type) == 1) {
+		if (u->owner == human && simAlive(u) && !u->recruit && simRank(u->type) == 1) {
 			leaderRace = raceOfType(u->type);
 			if (v->markX >= 0 && near(u->sx, u->sy, v->markX, v->markY, 2)) reached = 1;
 		}
@@ -95,7 +95,7 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		int r = raceOfType(u->type);
-		if (u->state != UNIT_ALIVE || u->recruit) continue;
+		if (!simAlive(u) || u->recruit) continue;
 		for (k = 0; k < 3; k++) if (g->killClass[k] == 2 && u->type == g->killType[k]) return 0;
 		if (g->slaves && (u->owner == 9 || u->owner == 10)) return 0;
 		if (u->owner == human) {
@@ -111,7 +111,7 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 		if (t->owner == human && t->kind == THING_BUILDING && t->type < 24 && simFinished(s, i)) n[t->type % 6]++;
 	}
 	for (k = 0; k < 6; k++) if (n[k] < g->build[k]) return 0;
-	if (g->gatherKind == 2 || g->gatherKind == 5 || g->gatherKind == 6) {   /* units, or items, of a type near the location or a building */
+	if (g->gatherKind == 2 || g->gatherKind == 3 || g->gatherKind == 5 || g->gatherKind == 6) {   /* units, or items, of a type near the location or a building */
 		int cx = v->markX, cy = v->markY, j;
 		for (j = 0; !g->useMark && j < s->world->nThing; j++) {
 			const Thing *t = &s->world->thing[j];
@@ -122,11 +122,11 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 		if (cx < 0) return 0;
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
-			if (u->state != UNIT_ALIVE || !near(u->sx, u->sy, cx, cy, g->radius)) continue;
-			if (g->gatherKind == 2) { if (u->type == g->gatherType) got++; continue; }
+			if (!simAlive(u) || !near(u->sx, u->sy, cx, cy, g->radius)) continue;
+			if (g->gatherKind == 2 || g->gatherKind == 3) { if (u->type == g->gatherType + (g->gatherKind == 3 ? SIM_VEHICLE : 0)) got++; continue; }
 			for (j = 0; j < 2; j++) if (u->item[j] && s->item[u->item[j] - 1] == g->gatherType) got++;   /* carried counts (WW.EXE) */
 		}
-		for (i = 0; g->gatherKind != 2 && i < s->world->nThing; i++) {   /* and lying there */
+		for (i = 0; g->gatherKind >= 5 && i < s->world->nThing; i++) {   /* and lying there */
 			const Thing *t = &s->world->thing[i];
 			if (t->kind == THING_FEATURE && s->item[i] == g->gatherType && near(t->x / WORLD_SQ, t->y / WORLD_SQ, cx, cy, g->radius)) got++;
 		}
@@ -135,7 +135,7 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 	if (g->id == 28) {                                  /* Shama'Li 7: exactly nine Gurus round the place */
 		for (i = got = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
-			if (u->state == UNIT_ALIVE && u->type == 51 && u->sx >= 62 && u->sx <= 70 && u->sy >= 29 && u->sy <= 37) got++;
+			if (simAlive(u) && u->type == 51 && u->sx >= 62 && u->sx <= 70 && u->sy >= 29 && u->sy <= 37) got++;
 		}
 		if (got != 9) return 0;
 	}
@@ -150,13 +150,13 @@ static int goalsLost(const Victory *v, const Sim *s, int human)
 	if (!g->found) return 0;
 	if (g->lossLimit >= 0 && s->lost[human] > g->lossLimit) return 1;
 	if (g->keyPresent && !g->keyWins) {
-		for (i = 0; i < s->nUnit; i++) if (s->unit[i].state == UNIT_ALIVE && s->unit[i].type == g->keyType) break;
+		for (i = 0; i < s->nUnit; i++) if (simAlive(&s->unit[i]) && s->unit[i].type == g->keyType) break;
 		if (i == s->nUnit) return 1;
 	}
 	if (g->edgeRace >= 0 && g->id != 1)
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
-			if (u->state == UNIT_ALIVE && raceOfType(u->type) == g->edgeRace &&
+			if (simAlive(u) && raceOfType(u->type) == g->edgeRace &&
 			    (u->sx == 0 || u->sy == 0 || u->sx == s->world->gw - 1 || u->sy == s->world->gh - 1)) return 1;
 		}
 	return 0;
@@ -175,7 +175,7 @@ int victoryStep(Victory *v, const Sim *s, int human)
 		int leaders = 0, units = 0, i;
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
-			if (u->owner != human || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
+			if (u->owner != human || !simAlive(u) || u->recruit || s->stats[u->type].group == 11) continue;
 			units++; leaders += simRank(u->type) == 1;
 		}
 		if (!units || (v->leader[human] && !leaders) || goalsLost(v, s, human)) v->state = GAME_LOST;

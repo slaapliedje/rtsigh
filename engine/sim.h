@@ -18,10 +18,15 @@ typedef struct {
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD };
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
        ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
+/* Vehicles are units of type SIM_VEHICLE + map subtype (0 Truck, 1 Barge, 2 Cruiser, 3 Ferry,
+ * 4 the monument Truck, 5 Mondra Harth), group SIM_VEHICLE_GROUP; each carries up to 4 units. */
+#define SIM_VEHICLE 80
+#define SIM_VEHICLE_GROUP 14
+#define SIM_CARGO 4
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
 typedef struct {
@@ -91,9 +96,11 @@ typedef struct {
 	int16_t layX, layY, layPendX, layPendY;   /* the next square; a solid wall piece waiting for the worker to step off (-1 none) */
 	uint16_t item[2];                  /* items carried: 1 + their World.thing, 0 none; they share the two slots with a worker's loads */
 	uint16_t takeT;                    /* JOB_TAKE: 1 + the item it walks to */
+	uint16_t cargo[SIM_CARGO];         /* a vehicle: 1 + the units aboard, 0 none */
+	uint16_t aboard;                   /* UNIT_ABOARD: 1 + the vehicle; JOB_BOARD: 1 + the vehicle it walks to */
 } Unit;
 
-enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
+enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD };   /* ABOARD: a passenger in a vehicle, off the map */
 
 /* A ranged attack in flight, and the sparks it leaves behind (seen in the game: the Shaman's bolt
  * is frame 0 of RES.001 set 269, its trail and the burst on the target frames 1-3). */
@@ -135,6 +142,7 @@ typedef struct {
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
 	uint16_t *bhp;                     /* per World.thing: a building's hit points */
 	uint8_t *item;                     /* per World.thing: an item's kind (ITEM_*), 0 not an item; carried items are THING_GONE */
+	uint16_t vehicleSprite[6], vehiclePrice[6][4];   /* from WW.EXE */
 	uint8_t itemIcon[16];              /* per kind: 1 + its slot picture (RES.001 225), from WW.EXE */
 	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
 	long razed[9];
@@ -204,6 +212,13 @@ int  simItemAt(const Sim *s, int sx, int sy);
 int  simFreeSlots(const Sim *s, const Unit *u);
 int  simOrderTake(Sim *s, int owner, int unit, int thing);
 int  simOrderDrop(Sim *s, int owner, int unit);
+/* Vehicles: a unit walks up to an own vehicle with room and gets in; a vehicle lets everyone out
+ * on the free squares round it (land for land units). A passenger counts as alive. */
+int  simIsVehicle(int type);
+int  simAlive(const Unit *u);
+int  simPassengers(const Unit *v);
+int  simOrderBoard(Sim *s, int owner, int unit, int vehicle);
+int  simOrderUnload(Sim *s, int owner, int vehicle);
 int  simIsSource(const Sim *s, int sx, int sy);
 /* Hiring a recruit waiting in an Inn: 0 hired (it walks out), SIM_NEED_RESOURCES, or
  * SIM_NEED_HOME (no room in the player's homes; nothing is taken). Send away: it leaves. */

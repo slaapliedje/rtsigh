@@ -126,3 +126,12 @@ int ww1ExeItemIcons(const char *path, uint8_t icon[16])
 	fclose(f);
 	return icon[1] == 1 && icon[11] == 12 ? 0 : -2;
 }
+
+int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE])
+{
+	FILE *f;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b4804 - DATA_VA), SEEK_SET) || fread(out, 1, WW1_VEHICLES * WW1_VEHICLE_SIZE, f) != WW1_VEHICLES * WW1_VEHICLE_SIZE) { fclose(f); return -1; }
+	fclose(f);
+	return out[4] == 168 && out[WW1_VEHICLE_SIZE + 4] == 169 ? 0 : -2;   /* the Truck's and the Barge's sprites */
+}

@@ -542,7 +542,7 @@ cells), +6 u16 RES.001 sprite entry (112 + record), +8 0x8001, +10 u16 price (al
 hint prices), +12 build time in units of about 18.5 s at default speed (Sanctuary 10, Hostel 9,
 Shelter 5 fit [seen]; the Temple says 10 but took 140-145 s: open), +21 u16 probably hit points.
 
-A third table at 0x4b4808 holds the vehicles (sprite entries 168-172, one price per race).
+A third table holds the vehicles: see Vehicles (WW1).
 
 ## Unit animation (War Wind 1, seen in the game)
 Matched frame by frame against the Shama'Li Initiate (RES.001 entry 59) walking in all eight
@@ -748,3 +748,32 @@ Engine, assumed: a unit picks an item up by walking onto it or next to it, or, f
 stored in a building, next to the building; it goes in the first free slot. Drop puts down the
 second slot's item first, on the unit's square or the nearest free square round it, without
 merging. Others than workers get Drop on their bar while carrying something.
+
+## Vehicles (WW1)
+Read in WW.EXE's code and tables; getting in and out was not found and is assumed.
+- Map class 3, subtype = vehicle: 0 Truck, 1 Barge, 2 Cruiser, 3 Ferry, 4 Truck (the Eaggra 5
+  monument truck), 5 Mondra Harth. Names RES.000 453 + subtype. The map's frame is 0 or 1 on every
+  campaign map. Many campaign vehicles belong to nobody (owner 0).
+- 0x4b4804 + 28 x subtype: +0 u16 hit points (150, 200, 100, 150, 150, 400), +2 10, +3 sight or
+  range (5, 7, 9, 5, 5, 8), +4 u16 RES.001 sprite (168 Truck, 169 Barge, 171 Cruiser, 170 Ferry,
+  172 monument truck, 34), +6 0x8001, +8 4 x u16 price by race (Truck 1250 1000 850 1500, Barge
+  1750 1500 1250 1750, the others 2500 2500 2000 3000), +16 speed (7, 6, 9, 9, 9, 9), +17 (2, 4,
+  2, 0, 0, 4), +18 melee (12, 14, 18, 0, 0, 40), +20 (0, 4, 2, 0, 0, 5), +21 ranged (0, 14, 18, 0,
+  0, 40), +23 delay (30, Mondra Harth 20: the units' +10 in the same function), +24, +25 (Barge 2 1,
+  Cruiser 2 0), +26 range or sight (1, 3, 4, 0, 0, 6), +27 armour (4, 3, 2, 2, 4, 4: the function
+  that gives a unit's armour, +2 with an Armor item, gives this for a vehicle).
+- Sprites: 21 frames, five directions of four (N, NE, E, SE, S; the west mirrored, as units) and
+  20 the wreck. The monument truck has 11 frames.
+- Per vehicle (0x4e9800 + 0x28 x its record): +0xc four u16 passengers (object numbers, 0 empty);
+  full when all four are set. The race-wipe and gather goals count units inside vehicles. When a
+  vehicle is lost the game runs its death routine for every passenger.
+- Units placed on a vehicle's square start in it (Eaggra 2: two Barges with 2 and 4 units).
+- Map units of owner 90 and up (Eaggra 2 has two Eaggra workers, owners 90 and 91, by the barges)
+  are not players': places kept for heroes brought from the Hall of Heroes, presumably. Nothing is
+  drawn there in the game when no hero is brought.
+
+Engine, assumed: a unit walks up to an own vehicle, or one nobody owns (which becomes its side's),
+and gets in from next to it, from two squares off a boat in water; Unload puts everyone on the
+nearest free squares within two that they can stand on, and those with no room stay in. Vehicles
+get Move, Attack (if armed), Stop and Unload (icon 10, as 2 x the command for every icon seen).
+Passengers go down with their vehicle. Building vehicles at the technical facility is not done yet.

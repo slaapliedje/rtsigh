@@ -197,7 +197,13 @@ static void orderAt(Game *g, int x, int y)
 	else {                                                                /* on another side's unit: attack it */
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
-		if (v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); return; }
+		if (v && v->owner != PLAYER && !(v->owner == 0 && simIsVehicle(v->type))) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); return; }
+		if (v && !v->selected && simIsVehicle(v->type)) {                  /* an own vehicle: the selected units get in */
+			int i, any = 0;
+			for (i = 0; i < g->sim.nUnit; i++)
+				if (g->sim.unit[i].selected && simOrderBoard(&g->sim, PLAYER, i, (int)(v - g->sim.unit)) == 0) any = 1;
+			if (any) return;
+		}
 		if (v && v->selected) {                                           /* own selected unit: its bar */
 			Thing *th = &g->world.thing[v->thing];
 			uiBarOpen(&g->ui, &g->sim, (int)(v - g->sim.unit), g->view.screen.x0 - g->view.x + th->x,
@@ -325,6 +331,11 @@ static void command(Game *g, int cmd)
 	}
 	g->ui.bar.open = 0;
 	if (cmd == CMD_STOP) { simOrderStop(&g->sim, PLAYER); g->pending = -1; g->ui.hint = -1; return; }
+	if (cmd == CMD_UNLOAD) {                                              /* vehicles let everyone out */
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderUnload(&g->sim, PLAYER, i);
+		g->pending = -1; g->ui.hint = -1; return;
+	}
 	if (cmd == CMD_DROP) {                                                /* put down what it carries */
 		int i;
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderDrop(&g->sim, PLAYER, i);
@@ -398,7 +409,7 @@ static void applySight(Game *g)
 		Unit *u = &g->sim.unit[i];
 		Thing *t = &g->world.thing[u->thing];
 		Ghost *gh = &g->ghost[i];
-		if (u->state == UNIT_DEAD) { t->hidden = 1; gh->seen = 0; u->selected = 0; continue; }
+		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD) { t->hidden = 1; gh->seen = 0; u->selected = 0; continue; }
 		if (u->owner == PLAYER || fogSees(&g->fog, u->sx, u->sy)) {
 			gh->seen = 1; gh->x = t->x; gh->y = t->y; gh->frame = t->frame; gh->mirror = t->mirror;
 			t->hidden = 0;
@@ -419,7 +430,7 @@ static void swapGhosts(Game *g, int in)
 		Ghost keep;
 		if (!t->hidden && in) continue;
 		if (in) {
-			if (!gh->seen) continue;
+			if (!gh->seen || g->sim.unit[i].state == UNIT_ABOARD) continue;
 			keep.x = t->x; keep.y = t->y; keep.frame = t->frame; keep.mirror = t->mirror; keep.seen = 2;
 			t->x = gh->x; t->y = gh->y; t->frame = gh->frame; t->mirror = gh->mirror; t->hidden = 0;
 			*gh = keep;                                     /* gh now holds the real state */
