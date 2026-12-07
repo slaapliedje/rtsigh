@@ -169,6 +169,12 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   Initiate stood next to it about 40 s; its bar stayed full and the Bonca walked off.
 - The Slinck Weed (2026-12-07, the same map made with `c10`): an Initiate moved beside it died in
   about 6 s; a Cavalier, moved beside it and then 20 squares off after a bite, was not followed.
+- Tha'Roon 2 (2026-12-07, reached by winning mission 1 with the cheat, Accept twice in the Hall,
+  the goal button, Begin, Yes): the leader and two Servants start in forest beside a Bonca. The
+  Courthouse outline was red over the forest and everywhere along the bare path in view, as the
+  engine has it (the nearest room is 34 squares off). The briefing warns of "enemy
+  reconnaissance, including Eaggra and Shama'Li units": in the script, the human's second
+  building sends a Scout and a Ranger (invisible) from 173,8. Not watched yet.
 - Eaggra 1, checked against the engine (2026-12-07): after 10 idle minutes every unit is alive
   and the Obblinox stand still. Selecting everything on screen, A, then a click on the Obblinox
   nearest the leader: the others come one or two at a time from different sides, some shooting;
