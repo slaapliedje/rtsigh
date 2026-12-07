@@ -3,7 +3,7 @@
 # We observe the game running on the player's own data; nothing is disassembled.
 #
 #   tools/wwshot.sh setup              create the Wine prefix (once)
-#   tools/wwshot.sh shot OUT.png [S]   start the game, skip the intro, capture the main menu
+#   tools/wwshot.sh menu OUT.png       start the game, skip the intro, capture the main menu
 #                                      after S more seconds (default 4), then stop the game
 #   tools/wwshot.sh campaign OUT.png [RACE]
 #                                      start a campaign (tharoon, the default, obblinox, eaggra or
@@ -166,6 +166,10 @@ test)
 	import -window root "$2"
 	echo "wrote $2 (game left running)"
 	;;
+menu)
+	[ -n "$2" ] || { echo "usage: $0 menu OUT.png"; exit 1; }
+	to_menu; sleep 3; xdotool mousemove 630 470; sleep 0.5
+	import -window root "$2"; echo "wrote $2 (game left running at the main menu)" ;;
 start) start_game; echo "War Wind running on $DISP" ;;
 stop) stop_game ;;
 *) sed -n '2,12p' "$0"; exit 1 ;;

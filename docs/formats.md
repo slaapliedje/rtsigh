@@ -810,3 +810,27 @@ coming in on Tha'Roon 2).
   click), a marker on the campaign map (RES.001 185), "Did you select units?" before the briefing,
   names, the right-click info panel. Load and Save use the engine's own quick save (see
   engine/save.h); the original's .SAV files are not read.
+
+## Menus (WW1)
+Checked against the running game: the main menu and the Tha'Roon race menu are equal pixel for
+pixel but for the cursor (and a few texture pixels inside the name boxes).
+- Main menu: RES.004 picture 5, palette RES.001 entry 1 (6-bit values x 4; every menu here uses
+  it). Nine click areas at WW.EXE 0x4b6ea6, 12 bytes each (x0, y0, x1, y1, button, button):
+  0 the centre figure (custom and multiplayer games), 1-4 the race emblems (Tha'Roon top left,
+  Obblinox top right, Eaggra bottom left, Shama'Li bottom right), 5 opening cinematic (top
+  diamond), 6 credits (right), 7 load a saved campaign game (left), 8 quit (bottom). The hint
+  for the area under the mouse is RES.000 606 + button, font RES.001 247, centred at x 320, pen
+  y 465. Picking a race sets the leader's and clan's names to RES.000 1077 + race and 1081 +
+  race ("Druk Angrak" / "House Mondra" ...).
+- Race menu: RES.004 picture 6 + race. Buttons from RES.004 entry 14 (41 x 41; Begin and
+  Previous 55 x 55) at x 353, y 64 + 43 k: Load a saved game (frame 14), Load a built-in scenario
+  (18), Change game options (20), Change sound options (22), View ideology (24), View earned
+  cinematics (26), View credits (31), Quit game (33); Begin new campaign (37) at 353,408 and
+  Previous screen (35) at 497,408. Labels (RES.000 616, 617, 629, 625, 619, 620, 636, 630; 615,
+  633) in font 247 at the button's right + 4, pen y + 15; the row under the mouse in 248, the
+  same letters highlighted. Begin's and Previous' labels centred 25 to the button's right at pen
+  y 463. The name boxes are 9 x 3 pieces of RES.001 201 (16 x 16) at 333,16 and 477,16, their
+  headings (623, 624) at pen y 0 and the names at pen y 32, centred 68 in. The box's inner pieces
+  (frame 10) are a guess: a few pixels differ under the text.
+- The centre figure opens a Windows wizard in the original; the engine lists the scenarios of
+  Data/NETWORK by title on RES.004 picture 31 (the original's list picture) instead.

@@ -31,6 +31,7 @@
 #include "victory.h"
 #include "hall.h"
 #include "save.h"
+#include "menu.h"
 #include "ww1exe.h"
 #include "../platform/plat.h"
 #include <stdio.h>
@@ -67,6 +68,7 @@ typedef struct {
 	int briefing;                      /* the briefing is up before a campaign mission */
 	Hall hall; int hallState;          /* the Hall of Heroes between missions: -1 not up, 0 adding units, 1 choosing them */
 	int heroesIn;                      /* the chosen heroes are on the map */
+	int mapOn;                         /* a map is loaded (endMap frees it) */
 	char clanBuf[64];                  /* the clan's name, when it came from a saved game */
 	char loadPath[512]; int wantLoad;  /* a saved game to load at the end of this frame */
 	uint8_t briefPalette[768];
@@ -554,6 +556,7 @@ static void step(Game *g, Input *in)
 {
 	int dx = 0, dy = 0;
 	unsigned pressed = in->pressed, released = in->released;
+	if (in->hit[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 1; in->hit[KEY_ESCAPE] = 0; }   /* a quick tap counts as held */
 	in->pressed = in->released = 0;
 	if (g->briefing) {                                  /* Accept (or Enter) starts, Back (or Escape) quits */
 		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE, k;
@@ -783,11 +786,14 @@ static int startMap(Game *g, char *err, int errlen)
 	fogUpdate(&g->fog, &g->sim); applySight(g);
 	centreOnPlayer(g);
 	g->briefing = g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->slot, g->clan, g->briefPalette) == 0;
+	g->mapOn = 1;
 	return 0;
 }
 
 static void endMap(Game *g)
 {
+	if (!g->mapOn) return;                              /* nothing loaded, or already freed */
+	g->mapOn = 0;
 	aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL;
 	simFree(&g->sim); worldFree(&g->world);
 }
@@ -797,7 +803,8 @@ int main(int argc, char **argv)
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
-	const char *loadFile = NULL;
+	const char *loadFile = NULL, *menuShot = NULL;
+	int fromMenu; static Menu menu;
 	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
@@ -828,6 +835,7 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
+		else if (!strcmp(argv[a], "--menu") && a + 1 < argc) menuShot = argv[a + 1], a += 2;   /* with --shot: main, race:N or list, and --mouse */
 		else if (!strcmp(argv[a], "--load") && a + 1 < argc) loadFile = argv[a + 1], a += 2;   /* a saved game (F5 writes quick.sav in the user's data folder) */
 		else if (!strcmp(argv[a], "--hall") && a + 1 < argc) { briefShot = 1; hallShot = atoi(argv[a + 1]); if (strchr(argv[a + 1], ':')) hallAdds = atoi(strchr(argv[a + 1], ':') + 1); a += 2; }   /* STATE[:ADDED]: the Hall before a campaign mission, from the last one's units */
 		else if (!strcmp(argv[a], "--mouse") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &shotMx, &shotMy) == 2) a += 2;
@@ -849,9 +857,25 @@ int main(int argc, char **argv)
 	dir = argv[a];
 	if (a + 1 < argc) map = argv[a + 1];
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
+	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
+	if (fromMenu && menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+#ifdef RTSIGH_SHOT
+	if (shot && menuShot) {
+		Input mi; memset(&mi, 0, sizeof mi); mi.mx = shotMx; mi.my = shotMy;
+		if (!strncmp(menuShot, "race", 4)) { menu.race = (menuShot[4] == ':' ? atoi(menuShot + 5) : 0) & 3; menu.screen = MENU_RACE; }
+		else if (!strcmp(menuShot, "list")) menu.screen = MENU_SCENARIOS;
+		if (gfxInit(&screen, SCREEN_W, SCREEN_H)) return 1;
+		menuShowScreen(&menu);
+		menuDraw(&menu, &screen, &mi);
+		if (writeShot(shot, &screen, menu.pal)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
+		printf("wrote %s (menu)\n", shot);
+		return 0;
+	}
+#endif
 	if (g.slot >= 0) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
 	else snprintf(g.map, sizeof g.map, "%s", map);
 	if (gfxInit(&screen, SCREEN_W, SCREEN_H)) { fprintf(stderr, "rtsigh: out of memory\n"); return 1; }
+	if (!fromMenu) {
 	if (g.slot >= 0) {
 		char exe[1024];
 		snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
@@ -871,6 +895,7 @@ int main(int argc, char **argv)
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
 	else if (!loadFile) centreOnPlayer(&g);
+	}
 
 	if (shot) {
 #ifdef RTSIGH_SHOT
@@ -946,39 +971,80 @@ int main(int argc, char **argv)
 	}
 
 	if (platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
-	platPalette(g.briefing ? g.briefPalette : g.world.palette);
 	memset(&in, 0, sizeof in);
-	next = platMillis();
-	while (!g.quit) {
-		uint32_t now;
-		platPoll(&in);
-		now = platMillis();
-		while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
-		if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
-			SaveInfo info; static Hall probe;
-			g.wantLoad = 0;
-			if (saveReadInfo(g.loadPath, &info, &probe)) { snprintf(g.ui.msg, sizeof g.ui.msg, "No saved game to load."); g.ui.msgTicks = UI_MSG_TICKS; }
-			else {
-				endMap(&g);
-				if (loadGame(&g, g.loadPath, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
-				g.newPalette = 1;
+	for (;;) {
+		if (fromMenu) {                                 /* the menus, until a game is chosen */
+			int r = MENU_STAY;
+			platPalette(menu.pal);
+			menuShowScreen(&menu);
+			while (r == MENU_STAY) {
+				platPoll(&in);
+				r = menuStep(&menu, &in);
+				in.pressed = in.released = 0;
+				menuDraw(&menu, &screen, &in);
+				platPresent(&screen);
+				platSleep(15);
+			}
+			if (r == MENU_QUIT) break;
+			endMap(&g);
+			memset(in.hit, 0, sizeof in.hit); in.ntyped = in.ntext = 0;
+			snprintf(g.clanBuf, sizeof g.clanBuf, "%s", menu.clan); g.clan = g.clanBuf;
+			g.slot = -1; g.carried = -1; g.quit = 0; g.hallState = -1; g.heroesIn = 0;
+			memset(&g.hall, 0, sizeof g.hall);
+			if (r == MENU_LOAD) {
+				quickPath(g.loadPath, sizeof g.loadPath);
+				if (loadGame(&g, g.loadPath, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); continue; }
+			} else {
+				if (r == MENU_CAMPAIGN) {
+					char exe[1024];
+					g.slot = menu.race * 7;
+					snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+					hallInit(&g.hall, exe);
+					snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
+				} else snprintf(g.map, sizeof g.map, "%s", menu.map);
+				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); continue; }
+				fogUpdate(&g.fog, &g.sim); applySight(&g); centreOnPlayer(&g);
 			}
 		}
-		if (g.next == 3) g.quit = 1;
-		else if (g.next) {                              /* the next campaign mission, or this one again */
-			if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }
-			snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
-			endMap(&g);
-			if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
-			if (g.briefing && g.slot % 7) g.hallState = 0;   /* the Hall comes before the briefing */
+		platPalette(g.briefing ? g.briefPalette : g.world.palette);
+		next = platMillis();
+		while (!g.quit) {
+			uint32_t now;
+			platPoll(&in);
+			now = platMillis();
+			while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+			in.ntext = 0;
+			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
+				SaveInfo info; static Hall probe;
+				g.wantLoad = 0;
+				if (saveReadInfo(g.loadPath, &info, &probe)) { snprintf(g.ui.msg, sizeof g.ui.msg, "No saved game to load."); g.ui.msgTicks = UI_MSG_TICKS; }
+				else {
+					endMap(&g);
+					if (loadGame(&g, g.loadPath, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
+					g.newPalette = 1;
+				}
+			}
+			if (g.next == 3) g.quit = 1;
+			else if (g.next) {                              /* the next campaign mission, or this one again */
+				if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }
+				snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
+				endMap(&g);
+				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
+				if (g.briefing && g.slot % 7) g.hallState = 0;   /* the Hall comes before the briefing */
+			}
+			if (g.newPalette) { platPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
+			draw(&g, &screen, &in);
+			platPresent(&screen);
+			now = platMillis();
+			if ((int32_t)(next - now) > 0) platSleep(next - now > 5 ? 5 : next - now);
 		}
-		if (g.newPalette) { platPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
-		draw(&g, &screen, &in);
-		platPresent(&screen);
-		now = platMillis();
-		if ((int32_t)(next - now) > 0) platSleep(next - now > 5 ? 5 : next - now);
+
+		endMap(&g);
+		if (!fromMenu || in.quit) break;
+		g.quit = 0;
 	}
 	platQuit();
-	endMap(&g); gfxFree(&screen);
+	if (fromMenu) menuFree(&menu);
+	gfxFree(&screen);
 	return 0;
 }

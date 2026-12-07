@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "../engine/gfx.h"
 
-enum { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_ESCAPE, KEY_F12, KEY_F5, KEY_F9, KEY_COUNT };
+enum { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_ESCAPE, KEY_F12, KEY_F5, KEY_F9, KEY_BACKSPACE, KEY_RETURN, KEY_COUNT };
 
 typedef struct {
 	int quit;                          /* the window was closed */
@@ -18,6 +18,7 @@ typedef struct {
 	uint8_t key[KEY_COUNT];            /* held down */
 	uint8_t hit[KEY_COUNT];            /* pressed since the engine last cleared them (a quick tap may be down and up between polls) */
 	char typed[16]; int ntyped;        /* letters a-z pressed since the engine last cleared them */
+	char text[32]; int ntext;          /* printable characters typed, as text (names) */
 } Input;
 
 int      platInit(int w, int h, int scale, const char *title);   /* window = w, h times scale; 0 on success */

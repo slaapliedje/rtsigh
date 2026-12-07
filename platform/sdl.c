@@ -53,6 +53,8 @@ static int keyIndex(SDL_Keycode k)
 	case SDLK_F12: return KEY_F12;
 	case SDLK_F5: return KEY_F5;
 	case SDLK_F9: return KEY_F9;
+	case SDLK_BACKSPACE: return KEY_BACKSPACE;
+	case SDLK_RETURN: case SDLK_KP_ENTER: return KEY_RETURN;
 	default: return -1;
 	}
 }
@@ -68,6 +70,11 @@ void platPoll(Input *in)
 			if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym >= SDLK_a && e.key.keysym.sym <= SDLK_z && in->ntyped < (int)sizeof in->typed)
 				in->typed[in->ntyped++] = (char)e.key.keysym.sym;
 			break;
+		case SDL_TEXTINPUT: {
+			const char *t = e.text.text;
+			for (; *t; t++) if ((unsigned char)*t >= ' ' && (unsigned char)*t < 127 && in->ntext < (int)sizeof in->text) in->text[in->ntext++] = *t;
+			break;
+		}
 		case SDL_MOUSEMOTION: in->mx = e.motion.x; in->my = e.motion.y; in->mouseIn = 1; break;
 		case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
 			unsigned bit = e.button.button == SDL_BUTTON_LEFT ? 1u : e.button.button == SDL_BUTTON_RIGHT ? 2u : 0u;

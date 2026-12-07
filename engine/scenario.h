@@ -19,4 +19,6 @@ typedef struct {
 
 /* dir: the War Wind folder; map: as given to worldLoadWW1. 1 if a scenario was found. */
 int scenarioFind(const char *dir, const char *map, Scenario *sc);
+/* Every scenario in Data/NETWORK, sorted by title: up to max titles and maps ("NETWORK/LEVELnn.LVL"). */
+int scenarioList(const char *dir, char (*title)[64], char (*map)[32], int max);
 #endif

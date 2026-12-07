@@ -27,14 +27,19 @@ is currently free on both). This repository contains no game data and none may b
 ## Building and running on the PC
 Needs a C compiler, SDL2 and zlib. `make` builds `build/rtsigh` and the tools.
 
-    build/rtsigh [--scale N] [--at X,Y] WARWIND_DIR [MAP]
+    build/rtsigh [--scale N] WARWIND_DIR              the menus, as in the original
+    build/rtsigh [--scale N] WARWIND_DIR MAP          straight into a map
+    build/rtsigh --campaign RACE[:MISSION] WARWIND_DIR
+    build/rtsigh --load FILE WARWIND_DIR
 
-WARWIND_DIR is your War Wind folder (the one with `Data/`). MAP is a map under `Data/`, by default
-`NETWORK/LEVEL50.LVL`; campaign maps are `SCENARIO/LEVELS.DAT:0` to `:27`. So far it shows the map
-with everything placed on it. Left click or drag selects units, right click sends your units
-there (they find a way round water, buildings and walls). The minimap in the sidebar moves the
-view (left click) or sends units (right click). Fog of war hides what your units can't see;
-`--fog classic` draws it like the original, `--fog off` turns it off. Arrow keys or the mouse at
-the window edge scroll; Escape quits. Unit stats come from your WW.EXE. `--shot OUT.png` draws one frame to
-a PNG without a window (see `engine/main.c` for the test options). `make test` runs the
+WARWIND_DIR is your War Wind folder (the one with `Data/`). With no map the game starts at the
+original's main menu: a race's emblem opens its menu (leader's and clan's names, Begin new
+campaign, Load a saved game), the centre figure a list of the custom scenarios, the diamonds load
+the saved game or quit. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
+maps are `SCENARIO/LEVELS.DAT:0` to `:27`). In play: left click or drag selects, right click
+orders, right click on a unit opens its commands; F5 saves and F9 loads (one quick save in your
+user data folder); Escape leaves the game (back to the menus when you came from them). Fog of
+war: `--fog classic` draws it like the original, `--fog off` turns it off. Unit stats and the
+game's rules come from your WW.EXE. `--shot OUT.png` draws one frame to a PNG without a window
+(see `engine/main.c` for the test options). `make test` runs the
 simulation checks against your data (`make test WW="path to War Wind"`).

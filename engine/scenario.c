@@ -60,3 +60,34 @@ int scenarioFind(const char *dir, const char *map, Scenario *sc)
 	closedir(d);
 	return found;
 }
+
+int scenarioList(const char *dir, char (*title)[64], char (*map)[32], int max)
+{
+	char path[1024], line[256]; DIR *d; struct dirent *e; int n = 0, i, j;
+	snprintf(path, sizeof path, "%s/Data/NETWORK", dir);
+	if (!(d = opendir(path))) return 0;
+	while (n < max && (e = readdir(d))) {
+		size_t len = strlen(e->d_name);
+		FILE *f;
+		if (len < 4 || strcasecmp(e->d_name + len - 4, ".WSC")) continue;
+		snprintf(path, sizeof path, "%s/Data/NETWORK/%s", dir, e->d_name);
+		if (!(f = fopen(path, "rb"))) continue;
+		title[n][0] = map[n][0] = 0;
+		while (fgets(line, sizeof line, f)) {
+			char *t = line + strlen(line);
+			while (t > line && (t[-1] == '\n' || t[-1] == '\r' || t[-1] == ' ')) *--t = 0;
+			if (!strncasecmp(line, "Title=", 6)) snprintf(title[n], 64, "%.63s", line + 6);
+			else if (!strncasecmp(line, "MapPath=", 8)) snprintf(map[n], 32, "NETWORK/%.20s", base(line + 8));
+		}
+		fclose(f);
+		if (title[n][0] && map[n][0]) n++;
+	}
+	closedir(d);
+	for (i = 1; i < n; i++)                               /* by title */
+		for (j = i; j > 0 && strcasecmp(title[j - 1], title[j]) > 0; j--) {
+			char t[64], m[32];
+			memcpy(t, title[j], 64); memcpy(title[j], title[j - 1], 64); memcpy(title[j - 1], t, 64);
+			memcpy(m, map[j], 32); memcpy(map[j], map[j - 1], 32); memcpy(map[j - 1], m, 32);
+		}
+	return n;
+}
