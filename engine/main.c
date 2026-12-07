@@ -1110,6 +1110,7 @@ static int startMap(Game *g, char *err, int errlen)
 		if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
 		/* computer players: those the scenario marks computer or either (campaign maps: every
 		 * other player with units, active), unless --no-ai */
+		g->sim.human = PLAYER;
 		if (found) for (i = 1; i <= 8; i++) { if (i != PLAYER && sc.type[i] == 1) sc.type[i] = 2; g->sim.ally[i] = (uint8_t)(sc.alliance[i] & ~(1u << (i - 1))); }   /* one person at the machine: the other human slots are the computer's */
 		if (aiInit(&g->ai, &g->sim, g->noAi ? -1 : PLAYER, found ? sc.type : NULL, found ? sc.production : NULL, found ? sc.stance : NULL)) {
 			snprintf(err, (size_t)errlen, "out of memory"); return -1;

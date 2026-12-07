@@ -764,6 +764,34 @@ static int allyTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Sides 9-12 won over (WW.EXE): on Eaggra 4 a unit of player 1 walks up to a slave (side 10),
+ * which becomes player 1's; nobody can attack it before that. */
+static int winOverTest(const char *dir)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, me = -1, slave = -1; long bd = -1; uint32_t t;
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:17", err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	s.human = 1;
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && s.unit[i].state == UNIT_ALIVE && s.stats[s.unit[i].type].group != 1) { me = i; break; }
+	for (i = 0; me >= 0 && i < s.nUnit; i++) {
+		const Unit *v = &s.unit[i];
+		long d = (long)(v->sx - s.unit[me].sx) * (v->sx - s.unit[me].sx) + (long)(v->sy - s.unit[me].sy) * (v->sy - s.unit[me].sy);
+		if (v->owner == 10 && v->state == UNIT_ALIVE && (bd < 0 || d < bd)) { bd = d; slave = i; }
+	}
+	if (me < 0 || slave < 0) { printf("win over: no unit or no slave on Eaggra 4, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	if (simHostile(&s, &s.unit[me], &s.unit[slave])) { printf("FAIL: a slave may be attacked\n"); return 1; }
+	for (t = 0; t < 20 * 60 * SIM_HZ && s.unit[slave].owner == 10; t++) {
+		if (t % (5 * SIM_HZ) == 0) simUnitMove(&s, me, s.unit[slave].sx, s.unit[slave].sy);
+		simStep(&s);
+	}
+	if (s.unit[slave].owner != 1) { printf("FAIL: the slave (type %d at %d,%d) was not won over; our unit is at %d,%d\n", s.unit[slave].type, s.unit[slave].sx, s.unit[slave].sy, s.unit[me].sx, s.unit[me].sy); return 1; }
+	printf("win over: a slave of Eaggra 4 joined player 1 after %u s, when our unit came up to it\n", t / SIM_HZ);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int stealthTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -1015,7 +1043,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && winOverTest(argv[1])) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

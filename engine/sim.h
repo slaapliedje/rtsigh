@@ -166,6 +166,7 @@ typedef struct {
 	uint16_t upgradeSteps;             /* WW.EXE's time for an upgrade (its time table, entry 3), as simulation steps (assumed) */               /* per player, for tests */
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
 	long influence[9];                 /* per player, 0-5000 */
+	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
 	uint8_t ally[9];                   /* per player: bit q-1 = player q on its side (the scenario's Alliances; 0 none) */
 	int news[9];                       /* per player: 1 + the discovery just made, or -1 nothing found; 0 none */
 	/* per player, for the end screen: units that have joined (at the start and hired), lost,

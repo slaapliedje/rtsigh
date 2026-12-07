@@ -2435,10 +2435,47 @@ int simMayBuild(const Sim *s, int bi, int type)
 	return 0;
 }
 
+/* A unit of the human player standing on any square of x0..x1, y0..y1. */
+static int humanNear(const Sim *s, int x0, int y0, int x1, int y1)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		if (v->owner == s->human && v->state == UNIT_ALIVE && v->sx >= x0 && v->sx <= x1 && v->sy >= y0 && v->sy <= y1) return 1;
+	}
+	return 0;
+}
+
+/* Sides 9-12 won over (WW.EXE 0x429248, each frame): a unit or vehicle of side 9 or 10, leaders
+ * aside, with one of the human's units on a square around it, and a building of sides 9-12 with
+ * one on a square around its footprint, become the human's (its message 0x6c). Frees the slaves of
+ * Eaggra 4 and brings over free heroes, neutral vehicles and buildings. */
+static void winOver(Sim *s)
+{
+	World *w = s->world;
+	int i;
+	if (s->human < 1 || s->human > 8) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if ((u->owner != 9 && u->owner != 10) || u->state != UNIT_ALIVE || (!simIsVehicle(u->type) && s->stats[u->type].group == 1)) continue;
+		if (!humanNear(s, u->sx - 1, u->sy - 1, u->sx + 1, u->sy + 1)) continue;
+		u->owner = (uint8_t)s->human; w->thing[u->thing].owner = (uint8_t)s->human;
+		u->target = 0; u->targetB = 0; u->npath = 0; u->job = JOB_NONE;
+	}
+	for (i = 0; i < w->nThing; i++) {
+		Thing *t = &w->thing[i];
+		int x, y;
+		if (t->kind != THING_BUILDING || t->owner < 9 || t->owner > 12 || t->type >= 32) continue;
+		x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
+		if (humanNear(s, x - 1, y - 1, x + s->bstats[t->type].w, y + s->bstats[t->type].h)) t->owner = (uint8_t)s->human;
+	}
+}
+
 void simStep(Sim *s)
 {
 	int i;
 	findStealth(s);
+	winOver(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
