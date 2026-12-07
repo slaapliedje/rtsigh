@@ -105,7 +105,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (campaign && mpFor(slot)) {
 			ai.on[1] = !mp.noEconomy;
 			memcpy(ai.order[1], mp.order, sizeof mp.order); ai.nOrder[1] = mp.nOrder;
-			ai.holdAt[1] = mp.holdAt; ai.holdFighters[1] = mp.holdFighters; ai.keepWorkers[1] = mp.keepWorkers; ai.maxUnits[1] = mp.maxUnits; ai.hireRank[1] = mp.hireRank;
+			ai.holdAt[1] = mp.holdAt; ai.holdFighters[1] = mp.holdFighters; ai.keepWorkers[1] = mp.keepWorkers; ai.maxUnits[1] = mp.maxUnits; ai.noResearch[1] = mp.noResearch; ai.keep[1] = mp.keep; ai.hireRank[1] = mp.hireRank;
 		}
 		aiStep(&ai, &s);
 		if (campaign && !getenv("SWEEP_NO_PLAN") && !mpStep(&s, &mp, &v, slot, 1)) planStep(&s, &v, 1);   /* the human's side plays the goals */

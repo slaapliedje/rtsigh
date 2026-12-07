@@ -36,9 +36,10 @@ int aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *producti
 
 void aiFree(Ai *ai) { free(ai->wave); memset(ai, 0, sizeof *ai); }
 
+static const Unit *kept;                               /* the unit a plan keeps for itself, for idle() */
 static int idle(const Unit *u)
 {
-	return u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->targetB && !u->cast && !u->npath && u->nx < 0;
+	return u != kept && u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->targetB && !u->cast && !u->npath && u->nx < 0;
 }
 
 static int fighter(const Sim *s, const Unit *u)
@@ -267,7 +268,7 @@ static void research(Ai *ai, Sim *s, int p)
 		else if (!u->npath && u->nx < 0 && !u->entering) ai->researcher[p] = 0;   /* didn't get in */
 		return;
 	}
-	if (s->resources[p] < 3000 || s->influence[p] < RESEARCH_INFLUENCE) return;
+	if (ai->noResearch[p] || s->resources[p] < 3000 || s->influence[p] < RESEARCH_INFLUENCE) return;
 	if (ai->barren[p] && s->tick - ai->barrenTick[p] > 180 * SIM_HZ) ai->barren[p] = 0;   /* try again later (ours) */
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
@@ -438,6 +439,7 @@ void aiStep(Ai *ai, Sim *s)
 		int hx, hy, at, reserve, wantAdv = 0;
 		if (!ai->on[p] || (s->tick + (uint32_t)p * 3) % THINK) continue;   /* players think in turn */
 		if (!(at = home(s, p, &hx, &hy))) continue;
+		kept = ai->keep[p] > 0 && ai->keep[p] <= s->nUnit ? &s->unit[ai->keep[p] - 1] : NULL;
 		reserve = buildNext(ai, s, p, hx, hy, &wantAdv);
 		if (reserve) reserve = reserve > RESERVE ? reserve : RESERVE;
 		if (at == 2) gather(s, p, hx, hy);

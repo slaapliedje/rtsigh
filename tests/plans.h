@@ -21,6 +21,8 @@ typedef struct {
 	int keepWorkers;           /* workers kept before training the rest (0: its own) */
 	int maxUnits;              /* hire no more past this many units (0: no limit) */
 	int hireRank;              /* hire only recruits of this rank or higher (0: any) */
+	int noResearch;            /* our computer player leaves research to the plan */
+	int keep;                  /* 1 + a unit our computer player leaves alone, 0 none */
 } MPlan;
 
 static int mpAllIn;
@@ -278,12 +280,144 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 		return 0;
 	}
 	case 2:                                             /* build up to twenty fighters */
-		m->noEconomy = 0; m->allIn = 0;
+		m->noEconomy = 0; m->allIn = 0; m->keepWorkers = 6;
 		mpLeaderHome(s, m, HX, HY);
 		mpDefend(s, m, p, 14);
 		return m->n >= 20;
-	case 3:                                             /* then go and get them, building on behind */
-		m->noEconomy = 0; m->allIn = 0;
+	case 3: {                                           /* influence for the research: kill creatures on our side */
+		static int e = -1;
+		static uint8_t tried[512];
+		m->maxUnits = 1; m->noResearch = 1;             /* stop hiring and researching: the plan researches */
+		mpLeaderHome(s, m, HX, HY);
+		if (s->influence[p] >= RESEARCH_INFLUENCE || (s->discovered[p] >> 4 & 1)) return 1;
+		if (mpDefend(s, m, p, 14)) return 0;
+		if (e >= 0 && !simAlive(&s->unit[e])) e = -1;
+		if (e < 0 && m->leader >= 0) {
+			int ed = 0;
+			for (i = 0; i < s->nUnit && i < 512; i++) {
+				const Unit *c = &s->unit[i];
+				int d = planDist(c->sx, c->sy, HX, HY);
+				if (!simAlive(c) || c->owner || simIsVehicle(c->type) || tried[i]) continue;
+				if (e < 0 || d < ed) { e = i; ed = d; }
+			}
+			if (e >= 0) { tried[e] = 1; if (simPathLength(s, m->leader, s->unit[e].sx, s->unit[e].sy) < 0) e = -1; }   /* not on our land: the next */
+		}
+		if (e >= 0) mpFocus(s, p, e);
+		return 0;
+	}
+	case 4: {                                           /* a Designer researches in the Guild House until the barge is found */
+		int k, tech = -1, r = -1, w2 = -1;
+		mpLeaderHome(s, m, HX, HY);
+		mpDefend(s, m, p, 14);
+		if (s->discovered[p] >> 4 & 1) return 1;
+		for (k = 0; k < s->world->nThing; k++)
+			if (s->world->thing[k].owner == p && s->world->thing[k].kind == THING_BUILDING && s->world->thing[k].type == 22 && simFinished(s, k)) tech = k;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner != p || !simAlive(u)) continue;
+			if (u->type == 44) r = i;
+			if (u->type == 43 && !u->recruit && u->state == UNIT_ALIVE && u->job != JOB_TRAIN && u->job != JOB_HOME && !u->site) w2 = i;
+		}
+		if (tech < 0) { m->order[0] = 0; m->order[1] = 4; m->nOrder = 2; return 0; }
+		if (r < 0) { if (w2 >= 0) { int t = simOrderTrain(s, p, w2, TRAIN_ADVWORKER); if (t && m->verbose && s->tick % (60 * SIM_HZ) == 0) printf("  s2 train Designer: %d\n", t); } return 0; }
+		m->keep = r + 1;                                /* not a miner */
+		if (s->unit[r].job == JOB_MINE || s->unit[r].job == JOB_HOME) { s->unit[r].job = JOB_NONE; simUnitMove(s, r, s->unit[r].sx, s->unit[r].sy); }
+		if (s->unit[r].job) return 0;
+		if (s->influence[p] < RESEARCH_INFLUENCE) { m->step = 3; m->since = s->tick; return 0; }   /* more creatures first */
+		if (simResearchRole(s, r) >= 0) {
+			int res = simOrderResearch(s, p, r);
+			if (m->verbose && res && s->tick % (60 * SIM_HZ) == 0) printf("  s2 research: %d (resources %ld influence %ld open %x)\n", res, s->resources[p], s->influence[p], simResearchOpen(s, r));
+		} else if (planIdle(&s->unit[r])) simUnitEnter(s, r, s->world->thing[tech].x / WORLD_SQ + 1, s->world->thing[tech].y / WORLD_SQ + 1);
+		return 0;
+	}
+	case 5: {                                           /* a Designer, then three barges at our shore */
+		int d = -1, w2 = -1, nb = 0;
+		mpLeaderHome(s, m, HX, HY);
+		mpDefend(s, m, p, 14);
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner != p || !simAlive(u)) continue;
+			if (u->type == 44) d = i;
+			if (u->type == 43 && !u->recruit && u->state == UNIT_ALIVE && u->job != JOB_TRAIN && u->job != JOB_HOME && !u->site) w2 = i;
+			nb += u->type == SIM_VEHICLE + 1;
+		}
+		if (nb >= 3) return 1;
+		if (d < 0) { if (w2 >= 0 && s->resources[p] >= 400) simOrderTrain(s, p, w2, TRAIN_ADVWORKER); return 0; }
+		if (s->unit[d].job == JOB_VEHICLE) return 0;
+		{
+			int x, y, dd, done = 0;
+			for (dd = 0; dd <= 6 && !done; dd++)
+				for (y = 121 - dd; y <= 121 + dd && !done; y++)
+					for (x = 154 - dd; x <= 154 + dd && !done; x++)
+						if (simCanPlaceVehicle(s, 1, x, y)) {
+							int r = simOrderVehicle(s, p, d, 1, x, y);
+							if (m->verbose && r && s->tick % (120 * SIM_HZ) == 0) printf("  s2 barge at %d,%d: %d\n", x, y, r);
+							done = 1;
+						}
+		}
+		return 0;
+	}
+	case 6: {                                           /* across: four a trip, from 154,121 down the east sea to 157,170 */
+		int left = 0, k;
+		mpLeaderHome(s, m, HX, HY);
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *b = &s->unit[i];
+			int cargo = 0;
+			if (b->owner != p || !simAlive(b) || b->type != SIM_VEHICLE + 1) continue;
+			for (k = 0; k < SIM_CARGO; k++) cargo += !!b->cargo[k];
+			if (b->npath || b->nx >= 0) continue;
+			if (b->sy >= 160) {                          /* at their land: everyone off, back */
+				if (cargo) simOrderUnload(s, p, i);
+				else simUnitMove(s, i, 154, 121);
+			} else {                                     /* at our shore: fill up, then go */
+				int boarding = 0, j;
+				for (j = 0; j < s->nUnit; j++) boarding += s->unit[j].owner == p && s->unit[j].job == JOB_BOARD && s->unit[j].aboard == i + 1;
+				if (cargo + boarding < SIM_CARGO)
+					for (j = 0; j < s->nUnit && cargo + boarding < SIM_CARGO; j++) {
+						Unit *u = &s->unit[j];
+						if (u->owner != p || u->state != UNIT_ALIVE || !mpUnit(s, u) || j == m->leader || u->sy > 123 || u->job) continue;
+						if (simOrderBoard(s, p, j, i) == 0) boarding++;
+					}
+				if (cargo && (cargo == SIM_CARGO || !boarding)) {   /* full: go once every barge here is full too, together */
+					int j2, k2, ready = 1;
+					for (j2 = 0; j2 < s->nUnit; j2++) {
+						const Unit *o = &s->unit[j2];
+						int c2 = 0, b2 = 0;
+						if (o->owner != p || !simAlive(o) || o->type != SIM_VEHICLE + 1 || o->sy >= 160 || o->npath) continue;
+						for (k2 = 0; k2 < SIM_CARGO; k2++) c2 += !!o->cargo[k2];
+						for (k2 = 0; k2 < s->nUnit; k2++) b2 += s->unit[k2].owner == p && s->unit[k2].job == JOB_BOARD && s->unit[k2].aboard == j2 + 1;
+						if (b2 || (c2 < SIM_CARGO && boarding)) ready = 0;
+					}
+					if (ready) for (j2 = 0; j2 < s->nUnit; j2++) {
+						const Unit *o = &s->unit[j2];
+						int c2 = 0;
+						if (o->owner != p || !simAlive(o) || o->type != SIM_VEHICLE + 1 || o->sy >= 160 || o->npath) continue;
+						for (k2 = 0; k2 < SIM_CARGO; k2++) c2 += !!o->cargo[k2];
+						if (c2) simUnitMove(s, j2, 157, 168 + 2 * (j2 % 3));
+					}
+				}
+			}
+		}
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			left += u->owner == p && simAlive(u) && u->state == UNIT_ALIVE && mpUnit(s, u) && i != m->leader && u->sy <= 123;
+			left += u->owner == p && u->state == UNIT_ABOARD;
+		}
+		{                                               /* stragglers that will not come: go without them */
+			static uint32_t quiet;
+			int busy = 0;
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *u = &s->unit[i];
+				if (u->owner != p) continue;
+				busy |= u->job == JOB_BOARD || u->state == UNIT_ABOARD || (u->type == SIM_VEHICLE + 1 && simAlive(u) && (u->npath || u->nx >= 0));
+			}
+			if (busy || !quiet) quiet = s->tick;
+			if (s->tick - quiet > 30u * SIM_HZ) return 1;
+		}
+		return !left;
+	}
+	case 7:                                             /* on the island: get them */
+		m->maxUnits = 0;
 		mpLeaderHome(s, m, HX, HY);
 		return mpHunt(s, m, p, v, mpRace);
 	}
