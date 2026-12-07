@@ -768,6 +768,32 @@ static int allyTest(const char *dir, const char *map)
  * which becomes player 1's; nobody can attack it before that. */
 /* WW.EXE's mission script for Eaggra 1: every Obblinox unit (side 3) starts passive, so with the
  * human idle nobody is attacked for a minute; once the human spends, they wake and hunt. */
+/* WW.EXE 0x4306d0: a Ruin Smoke or Retch Cloud now and then hurts every unit up to 3 squares from
+ * it; a unit 3 squares off (out of its melee reach) standing there a minute loses hit points. */
+static int cloudTest(const char *dir)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, c = -1, u = -1, hp0; uint32_t t;
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:9", err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && c < 0; i++) {
+		const Unit *k = &s.unit[i];
+		if ((k->type == 8 || k->type == 9) && simAlive(k) && k->sx + 3 < w.gw && k->sy + 3 < w.gh && !w.blocked[(k->sy + 3) * w.gw + k->sx + 3]) c = i;
+	}
+	for (i = 0; i < s.nUnit && u < 0; i++) if (s.unit[i].owner == 1 && simAlive(&s.unit[i]) && s.stats[s.unit[i].type].group != 1) u = i;
+	if (c < 0 || u < 0) { printf("clouds: no cloud with a free square 3 off, or no unit, on Obblinox 3: skipped\n"); return 0; }
+	simUnitMove(&s, u, s.unit[c].sx + 3, s.unit[c].sy + 3);
+	for (t = 0; t < 120u * SIM_HZ && (s.unit[u].sx != s.unit[c].sx + 3 || s.unit[u].sy != s.unit[c].sy + 3) && simAlive(&s.unit[u]); t++) simStep(&s);
+	if (s.unit[u].sx != s.unit[c].sx + 3 || s.unit[u].sy != s.unit[c].sy + 3) { printf("clouds: the unit didn't reach the square 3 off the cloud: skipped\n"); return 0; }
+	s.unit[u].hp = s.stats[s.unit[u].type].hp; hp0 = s.unit[u].hp;
+	for (t = 0; t < 60u * SIM_HZ && simAlive(&s.unit[u]); t++) { s.unit[u].target = 0; simStep(&s); }
+	if (simAlive(&s.unit[u]) && s.unit[u].hp >= hp0) { printf("FAIL: a unit 3 squares from a cloud (type %d) took no harm in a minute\n", s.unit[c].type); return 1; }
+	printf("clouds: a unit 3 squares from a cloud (type %d) went from %d to %d hit points in a minute\n", s.unit[c].type, hp0, simAlive(&s.unit[u]) ? s.unit[u].hp : 0);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int scriptTest(const char *dir)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -1067,7 +1093,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

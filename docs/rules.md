@@ -448,6 +448,12 @@ Other unit facts [help]:
     The target's armour comes off for units only, not vehicles or buildings. Nothing keeps it
     at 1 or more (the engine treats 0 or less as no damage).
   - **Workers' blows count double against buildings and walls.**
+- **Clouds** (WW.EXE 0x4306d0): Ruin Smoke and Retch Cloud are looked at every fourth frame, and
+  one time in ten each hurts every unit from 2 squares before it to 3 after, each way (Ruin Smoke
+  also vehicles), by Ruin Smoke's roll (2-7), straight off the hit points. A unit left standing
+  next to one dies in well under a minute. On 11 of the 28 campaign maps.
+- **Idle units** turn to a random facing now and then (25 in 1000 each fourth frame; the same
+  routine). The Bonca's wandering, seen in the game, is not in this routine; not found yet.
   - **Difficulty:** two percentage tables, one for the human's attacks and one for everyone
     else's; both are 0 at the default difficulty.
 - Units cannot fire through walls or buildings; they path around to attack.

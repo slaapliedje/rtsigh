@@ -2703,6 +2703,31 @@ static int trigHolds(Sim *s, SimTrigger *t, int idx, int *px, int *py)
 	return 0;
 }
 
+/* Ruin Smoke (type 8) and Retch Cloud (type 9), WW.EXE 0x4306d0, 0x430380, 0x4304d4: each is
+ * looked at every fourth step and one time in ten hurts every unit (Ruin Smoke: and vehicle) from
+ * 2 squares before it to 3 after, each way, by Ruin Smoke's roll; straight off the hit points (no
+ * roll to hit, no armour). */
+#define TYPE_RUIN_SMOKE  8
+#define TYPE_RETCH_CLOUD 9
+static void clouds(Sim *s)
+{
+	int i, j;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *c = &s->unit[i];
+		const UnitStats *a = &s->stats[TYPE_RUIN_SMOKE];
+		if ((c->type != TYPE_RUIN_SMOKE && c->type != TYPE_RETCH_CLOUD) || !simAlive(c) || (s->tick & 3) != ((uint32_t)i & 3)) continue;
+		if (rnd(s, 100) >= 10) continue;
+		for (j = 0; j < s->nUnit; j++) {
+			Unit *v = &s->unit[j];
+			int dmg;
+			if (j == i || !simAlive(v) || v->recruit || (simIsVehicle(v->type) && c->type == TYPE_RETCH_CLOUD)) continue;
+			if (v->sx < c->sx - 2 || v->sx > c->sx + 3 || v->sy < c->sy - 2 || v->sy > c->sy + 3) continue;
+			dmg = a->meleeMin + 1 + (a->melee > a->meleeMin ? (int)rnd(s, (uint32_t)(a->melee - a->meleeMin)) : 0) + a->meleeAdd;
+			hurt(s, c, v, dmg);
+		}
+	}
+}
+
 static void runTriggers(Sim *s)
 {
 	int k, i;
@@ -2755,6 +2780,7 @@ void simStep(Sim *s)
 	findStealth(s);
 	winOver(s);
 	if (s->nTrig) runTriggers(s);
+	clouds(s);
 	scriptUnits(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
