@@ -35,4 +35,14 @@ void     platSaveDir(char *out, int size);
 int      platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), void *ctx);
 void     platAudioLock(int lock);
 void     platAudioClose(void);
+/* MIDI out: port is "client:port", part of a port's name, or NULL/"" for the first hardware
+ * output found; 0 on success. platMidiSend takes one complete message. */
+int      platMidiOpen(const char *port);
+void     platMidiSend(const uint8_t *msg, int len);
+void     platMidiClose(void);
+const char *platMidiName(void);        /* the port opened, for messages */
+/* A thread calling tick(ctx, platMillis()) about every millisecond; platTimerLock keeps it out. */
+int      platTimerStart(void (*tick)(void *ctx, uint32_t now), void *ctx);
+void     platTimerLock(int lock);
+void     platTimerStop(void);
 #endif

@@ -877,3 +877,7 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   unit 401 + race x 3 (+ the same), a creature 113 + type. A bolt leaving 176 + its kind, landing
   180 + it (kind 5 counts as 3); a race's unit falling 413 + race x 3 + 1, or + 2 for groups 2-3.
   The spells' and melee's sounds are named in their code, not yet read.
+- The MIDI files (Data/MIDI/*GM.MID) are Standard MIDI Files, format 1, 120 ticks per beat,
+  14-19 tracks of General MIDI channel messages with tempo changes and no SysEx. WW.EXE's name
+  table is 12 pointers at 0x4ba3ec to lower-case names ("callgm.mid"); the files on disk are
+  upper case.

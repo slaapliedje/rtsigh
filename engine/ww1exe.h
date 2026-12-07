@@ -38,6 +38,7 @@ int ww1ExeHeroLimits(const char *path, int out[4][8]);
 /* 0x4b755e: the campaign maps' place names, 3 per race x mission (21 per race): x, y as two
  * 4-byte steps apart (x at +4 i, y at +4 i + 2). */
 int ww1ExeMapLabels(const char *path, int16_t x[84], int16_t y[84]);
+int ww1ExeMidiNames(const char *path, char names[12][16]);   /* the music's MIDI file names by track */
 #define WW1_VEHICLES 6
 #define WW1_VEHICLE_SIZE 28
 int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE]);

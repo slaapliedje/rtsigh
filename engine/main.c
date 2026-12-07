@@ -26,6 +26,10 @@
 #include "fog.h"
 #include "options.h"
 #include "sound.h"
+#include "midi.h"
+#include "ww1exe.h"
+#include <dirent.h>
+#include <strings.h>
 #include "minimap.h"
 #include "ui.h"
 #include "scenario.h"
@@ -68,6 +72,9 @@ typedef struct {
 	int fogForced;                     /* --fog given: it wins over the setting */
 	int speedAcc;                      /* game speed: simulation steps owed, in quarters */
 	Sound *snd;                        /* NULL in shots */
+	Midi midi;                         /* MIDI out, when a port is there */
+	char midiDir[1024], midiName[12][16];
+	int midiTrack, midiWanted;         /* the track the MIDI player has, -1 none; the port opened for */
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	char cheat[24];                    /* the last letters typed */
@@ -180,13 +187,43 @@ static void eventSounds(Game *g)
 
 /* The music for what is on screen (WW.EXE's tracks): 10 in the menus, 1 on the campaign
  * screens, the player's choice in play; the volumes from the options. */
+/* The MIDI file of a track in Data/MIDI, whatever the case of its name on disk; 0 found. */
+static int midiFile(Game *g, int track, char *out, size_t n)
+{
+	DIR *d; struct dirent *e; int ok = 0;
+	if (track < 0 || track > 11 || !g->midiName[track][0] || !(d = opendir(g->midiDir))) return -1;
+	while ((e = readdir(d)))
+		if (!strcasecmp(e->d_name, g->midiName[track])) { snprintf(out, n, "%s/%s", g->midiDir, e->d_name); ok = 1; break; }
+	closedir(d);
+	return ok ? 0 : -1;
+}
+
+/* The music for what is on screen: with MIDI chosen and a port open, the track's MIDI file (as
+ * the original does without RES.003), else, or when the file is missing, the recording. */
 static void soundFollow(Game *g, int inMenu)
 {
 	static int lastFx = -1, lastMusic = -1;
 	const int *v = g->opt.v;
+	int track = !v[OPT_MUSIC] ? -1 : inMenu ? 10 : g->briefing ? 1 : v[OPT_TRACK];
+	char path[1400];
 	if (!g->snd) return;
-	if (v[OPT_SFXVOL] != lastFx || v[OPT_MUSICVOL] != lastMusic) { soundVolume(g->snd, v[OPT_SFXVOL], v[OPT_MUSICVOL]); lastFx = v[OPT_SFXVOL]; lastMusic = v[OPT_MUSICVOL]; }
-	soundMusic(g->snd, !v[OPT_MUSIC] ? -1 : inMenu ? 10 : g->briefing ? 1 : v[OPT_TRACK]);
+	if (v[OPT_MIDI] && !g->midi.open && g->midiWanted == 0) {
+		g->midiWanted = 1;
+		if (midiOpen(&g->midi, g->opt.midiPort)) fprintf(stderr, "rtsigh: no MIDI port%s%s\n", g->opt.midiPort[0] ? " matching " : "", g->opt.midiPort);
+		else fprintf(stderr, "rtsigh: MIDI music to %s\n", platMidiName());
+	}
+	if (!v[OPT_MIDI] && g->midi.open) { midiClose(&g->midi); g->midiTrack = -1; g->midiWanted = 0; }
+	if (v[OPT_SFXVOL] != lastFx || v[OPT_MUSICVOL] != lastMusic) {
+		soundVolume(g->snd, v[OPT_SFXVOL], v[OPT_MUSICVOL]); midiVolume(&g->midi, v[OPT_MUSICVOL]);
+		lastFx = v[OPT_SFXVOL]; lastMusic = v[OPT_MUSICVOL];
+	}
+	if (g->midi.open && track >= 0 && !midiFile(g, track, path, sizeof path)) {
+		soundMusic(g->snd, -1);
+		if (g->midiTrack != track) { midiPlay(&g->midi, path); g->midiTrack = track; }
+		return;
+	}
+	if (g->midiTrack >= 0) { midiStop(&g->midi); g->midiTrack = -1; }
+	soundMusic(g->snd, track);
 }
 
 static void selectAt(Game *g, int x0, int y0, int x1, int y1)
@@ -935,6 +972,7 @@ static void endMap(Game *g)
 
 int main(int argc, char **argv)
 {
+	const char *midiArg = NULL;
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
@@ -985,6 +1023,7 @@ int main(int argc, char **argv)
 			a += 2;
 		}
 		else if (!strcmp(argv[a], "--scale") && a + 1 < argc && (scale = atoi(argv[a + 1])) > 0) a += 2;
+		else if (!strcmp(argv[a], "--midi") && a + 1 < argc) midiArg = argv[a + 1], a += 2;   /* PORT, or "" for the first */
 		else break;
 	}
 	if (a >= argc || argc - a > 2) {
@@ -1003,6 +1042,7 @@ int main(int argc, char **argv)
 		snprintf(menu.optPath, sizeof menu.optPath, "%soptions.cfg", od);
 		optionsLoad(&g.opt, menu.optPath);
 	} else optionsDefault(&g.opt);
+	if (midiArg) { g.opt.v[OPT_MIDI] = 1; snprintf(g.opt.midiPort, sizeof g.opt.midiPort, "%s", midiArg); }
 #ifdef RTSIGH_SHOT
 	if (shot && menuShot) {
 		Input mi; memset(&mi, 0, sizeof mi); mi.mx = shotMx; mi.my = shotMy;
@@ -1120,7 +1160,12 @@ int main(int argc, char **argv)
 	if (platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
 	{
 		static Sound snd;
+		char exe[1100];
 		soundOpen(&snd, dir); g.snd = &snd;
+		snprintf(g.midiDir, sizeof g.midiDir, "%s/Data/MIDI", dir);
+		snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+		if (ww1ExeMidiNames(exe, g.midiName)) memset(g.midiName, 0, sizeof g.midiName);
+		g.midiTrack = -1;
 		if (!snd.on) fprintf(stderr, "rtsigh: no sound\n");
 	}
 	memset(&in, 0, sizeof in);
@@ -1197,6 +1242,7 @@ int main(int argc, char **argv)
 		if (!fromMenu || in.quit || g.exitAll) break;
 		g.quit = 0;
 	}
+	midiClose(&g.midi);
 	platQuit();
 	if (fromMenu) menuFree(&menu);
 	gfxFree(&screen);

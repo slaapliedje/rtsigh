@@ -1,5 +1,6 @@
 #include "ww1exe.h"
 #include <stdio.h>
+#include <string.h>
 
 #define DATA_FILE 0x91000                  /* the data section: file offset, address */
 #define DATA_VA   0x4b0000
@@ -154,4 +155,20 @@ int ww1ExeMapLabels(const char *path, int16_t x[84], int16_t y[84])
 	fclose(f);
 	for (i = 0; i < 84; i++) { x[i] = (int16_t)(b[4 * i] | b[4 * i + 1] << 8); y[i] = (int16_t)(b[4 * i + 2] | b[4 * i + 3] << 8); }
 	return x[3] == 258 && y[3] == 234 ? 0 : -2;   /* Tha'Roon 2's first: Wild Lands */
+}
+
+/* The music's MIDI files by track (WW.EXE: 12 pointers to names such as "callgm.mid"). */
+int ww1ExeMidiNames(const char *path, char names[12][16])
+{
+	uint8_t b[48], s[16]; FILE *f; int i;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4ba3ec - DATA_VA), SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b) { fclose(f); return -1; }
+	for (i = 0; i < 12; i++) {
+		uint32_t va = (uint32_t)b[4 * i] | b[4 * i + 1] << 8 | b[4 * i + 2] << 16 | (uint32_t)b[4 * i + 3] << 24;
+		names[i][0] = 0;
+		if (va < DATA_VA || va > DATA_VA + 0x10000 || fseek(f, (long)(DATA_FILE + va - DATA_VA), SEEK_SET) || fread(s, 1, sizeof s, f) != sizeof s) continue;
+		s[15] = 0; memcpy(names[i], s, 16);
+	}
+	fclose(f);
+	return strstr(names[1], ".mid") ? 0 : -2;
 }

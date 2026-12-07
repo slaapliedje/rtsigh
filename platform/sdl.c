@@ -141,3 +141,40 @@ int platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), v
 
 void platAudioLock(int lock) { if (audioDev) { if (lock) SDL_LockAudioDevice(audioDev); else SDL_UnlockAudioDevice(audioDev); } }
 void platAudioClose(void) { if (audioDev) SDL_CloseAudioDevice(audioDev); audioDev = 0; }
+
+static SDL_Thread *timerThread;
+static SDL_mutex *timerMutex;
+static volatile int timerRun;
+static void (*timerTick)(void *, uint32_t);
+static void *timerCtx;
+
+static int timerLoop(void *u)
+{
+	(void)u;
+	while (timerRun) {
+		SDL_LockMutex(timerMutex);
+		timerTick(timerCtx, SDL_GetTicks());
+		SDL_UnlockMutex(timerMutex);
+		SDL_Delay(1);
+	}
+	return 0;
+}
+
+int platTimerStart(void (*tick)(void *ctx, uint32_t now), void *ctx)
+{
+	if (timerThread) return 0;
+	if (!(timerMutex = SDL_CreateMutex())) return -1;
+	timerTick = tick; timerCtx = ctx; timerRun = 1;
+	if (!(timerThread = SDL_CreateThread(timerLoop, "rtsigh-timer", NULL))) { timerRun = 0; return -1; }
+	SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
+	return 0;
+}
+
+void platTimerLock(int lock) { if (timerMutex) { if (lock) SDL_LockMutex(timerMutex); else SDL_UnlockMutex(timerMutex); } }
+
+void platTimerStop(void)
+{
+	if (!timerThread) return;
+	timerRun = 0; SDL_WaitThread(timerThread, NULL); timerThread = NULL;
+	SDL_DestroyMutex(timerMutex); timerMutex = NULL;
+}
