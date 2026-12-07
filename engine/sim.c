@@ -235,7 +235,7 @@ int simInit(Sim *s, World *w, const char *exe)
 			for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + s->bstats[t->type].w && x < w->gw; x++) w->blocked[y * w->gw + x] = 1;
 	}
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
-		if (w->ground[i] & GROUND_CRYSTAL) { s->left[i] = CRYSTAL_LOADS; w->blocked[i] = 1; }   /* the pods block (assumed) */
+		if (w->ground[i] & GROUND_CRYSTAL) s->left[i] = CRYSTAL_LOADS;   /* the pods do not block: the maps start units on them */
 		else if (w->ground[i] & GROUND_FOREST) s->left[i] = FOREST_LOADS;
 	}
 	for (i = 0; i < w->nThing; i++) {
@@ -287,7 +287,8 @@ int simInit(Sim *s, World *w, const char *exe)
 		if (!simIsVehicle(v->type)) continue;
 		for (j = 0; j < s->nUnit && simPassengers(v) < SIM_CARGO; j++) {
 			Unit *p = &s->unit[j];
-			if (j == i || simIsVehicle(p->type) || p->state != UNIT_ALIVE || p->owner != v->owner || abs(p->sx - v->sx) > 1 || abs(p->sy - v->sy) > 1) continue;
+			int wet = p->type >= 12 && p->type < 72 && (w->ground[p->sy * w->gw + p->sx] & GROUND_WATER);   /* a race unit on the water by it: aboard, whoever's (map 80) */
+			if (j == i || simIsVehicle(p->type) || p->state != UNIT_ALIVE || (p->owner != v->owner && !wet) || abs(p->sx - v->sx) > 1 || abs(p->sy - v->sy) > 1) continue;
 			getIn(s, p, i);
 		}
 		if (s->occ[v->sy * w->gw + v->sx] == 0) s->occ[v->sy * w->gw + v->sx] = (uint16_t)(i + 1);

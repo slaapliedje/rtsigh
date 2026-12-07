@@ -127,7 +127,7 @@ More measured in the test scenario [seen]:
   source, carries two loads, walks into the nearest finished Courthouse and delivers. A crystal
   load is worth 100, 150, 200 or now and then 250 (two loads: 200-500, about 350 on average,
   against 300 measured); a forest load 100. A crystal holds 4 loads, a forest square 8, then
-  leaves bare ground; crystals block movement. With no Courthouse the worker waits, loaded.
+  leaves bare ground; crystals do not block (the maps start units on them; the sweep found it). With no Courthouse the worker waits, loaded.
 - Engine rule for Inns (seen where marked): a finished Inn draws a recruit every 20-30 s [seen],
   the first 20-30 s after it is done, at most 10 waiting (assumed). Of every ten, 3 are the
   race's mercenary where it may have one (Rover, Biker: the Inn alone; Weed: a Garrison too;

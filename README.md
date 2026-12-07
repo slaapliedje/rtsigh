@@ -42,4 +42,7 @@ user data folder); Escape opens the game menu (save, load, restart, review the g
 war: `--fog classic` draws it like the original, `--fog off` turns it off. Unit stats and the
 game's rules come from your WW.EXE. `--shot OUT.png` draws one frame to a PNG without a window
 (see `engine/main.c` for the test options). `make test` runs the
-simulation checks against your data (`make test WW="path to War Wind"`).
+simulation checks against your data (`make test WW="path to War Wind"`). `make sweep` loads every
+campaign mission and scenario map and lets the computer play all sides for 10 game minutes
+(`MINUTES=30` for longer), checking the game's rules every step; a crash or hang on one map is
+reported and the sweep goes on.
