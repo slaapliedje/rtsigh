@@ -114,6 +114,8 @@ typedef struct {
 	uint8_t sflags;                    /* a mission script's behaviour bits: SF_PASSIVE, SF_AGGRESSIVE, SF_HUNT */
 	uint8_t squad;                     /* 1 + its squad (a mission script's), 0 none */
 	uint16_t hitBy;                    /* 1 + the unit that last hurt it, 0 none */
+	int16_t homeX, homeY;              /* a wandering creature's first square (set with wanderAt) */
+	uint32_t wanderAt;                 /* when it next sets off, 0 not started */
 	uint64_t trigs;                    /* the mission script's triggers whose group it is in (bit per trigger) */
 } Unit;
 
@@ -232,6 +234,8 @@ void simOrderStop(Sim *s, int owner);
  * the unit that will build it (it may stand there), or -1. Squares must be on the map, open
  * ground (not water, forest, walls or buildings) and free of other units; whether the player
  * has looked there is the caller's to check. */
+/* The steps of a walk from the unit's square to (tx, ty) or next to it, -1 when there is no way. */
+int  simPathLength(const Sim *s, int unit, int tx, int ty);
 int  simCanPlace(const Sim *s, int type, int sx, int sy, int builder);
 /* Orders: unit `builder` of player `owner` builds `type` at (sx, sy), paying its price now (seen
  * in the game). 0 on success, -1 not allowed there, -2 not enough resources. */

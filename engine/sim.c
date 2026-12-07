@@ -369,6 +369,7 @@ static int standing(const Sim *s, const Unit *u, int x, int y)
 	return o && &s->unit[o - 1] != u && !s->unit[o - 1].npath;
 }
 
+static int pieceAt(const World *w, int x, int y);
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
 {
 	const World *w = s->world;
@@ -399,6 +400,10 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 			if (k >= 4 && (!canStand(w, u, nx, cy) || !canStand(w, u, cx, ny))) continue;
 			nb = ny * w->gw + nx;
 			g = S.g[cur] + (k < 4 ? 10 : 14);
+			if (w->ground[nb] & GROUND_OFFWALL) {             /* another side's offensive wall: worth a long way round (ours, not WW.EXE's: not looked for) */
+				int pc = pieceAt(w, nx, ny);
+				if (pc < 0 || !simAllied(s, w->thing[pc].owner, u->owner)) g += 200;
+			}
 			if (S.state[nb] && g >= S.g[nb]) continue;
 			S.g[nb] = g; S.f[nb] = g + dist(nx, ny, tx, ty); S.from[nb] = cur; S.state[nb] = 1;
 			heapPush(nb);
@@ -611,6 +616,7 @@ static int32_t isqrt(int64_t v)
 #define CENTRE ((WORLD_TILE / 2) << 8)
 
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg);
+static int wanders(const Sim *s, const Unit *u);
 static void strikeBuilding(Sim *s, Unit *u, int k, int ranged);
 
 static void strike(Sim *s, Unit *u, Unit *v, int ranged)
@@ -652,7 +658,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	if (u) v->hitBy = (uint16_t)(u - s->unit + 1);
 	if (v->hp > dmg) {
 		v->hp = (uint16_t)(v->hp - dmg);
-		if (u && !v->target && !v->npath && (s->stats[v->type].melee || s->stats[v->type].ranged))
+		if (u && !v->target && (!v->npath || wanders(s, v)) && (s->stats[v->type].melee || s->stats[v->type].ranged))
 			{ v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }   /* hits back */
 		return;
 	}
@@ -894,6 +900,21 @@ static void fightBuilding(Sim *s, Unit *u)
 	u->tgx = (int16_t)cx; u->tgy = (int16_t)cy; u->repath = SIM_HZ / 2;
 }
 
+/* Whether u may pick v as a target by itself (WW.EXE 0x471f48): only when one of the two is on a
+ * human side (side flag 4, set from the player types as a game starts) or u is of side 9 or 11.
+ * So creatures go only for the human's units, and computer sides start no fights of their own
+ * accord: their attacks are orders. With no human (tests), everyone may. */
+static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
+{
+	return !s->human || u->owner == s->human || v->owner == s->human || u->owner == 9 || u->owner == 11;
+}
+
+/* The Bonca and the Bonca Fledgling wander [seen]: a Bonca watched in the game moved about within a
+ * few squares, now and then, and left an idle Initiate beside it alone for 40 seconds. WW.EXE's
+ * idle routine skips the target search for a unit that is walking (state 1). Which other creatures
+ * wander, and how far and how often, are not found in the code: guessed from what was seen. */
+static int wanders(const Sim *s, const Unit *u) { return s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1); }
+
 static void fight(Sim *s, Unit *u)
 {
 	Unit *v;
@@ -901,12 +922,12 @@ static void fight(Sim *s, Unit *u)
 	int range;
 	if (u->cool) u->cool--;
 	if (u->waking) { if (++u->waking > 3 * WAKE_STEP) u->waking = 0; return; }
-	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (s->stats[u->type].group == 11 && !u->target && !u->npath)) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
+	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (s->stats[u->type].group == 11 && !u->target && !u->npath && !wanders(s, u))) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
 		/* creatures go for another side's unit that comes next to them */
 		int j;
 		for (j = 0; j < s->nUnit; j++) {
 			Unit *o = &s->unit[j];
-			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || squaresApart(u, o) > 1 || simStealth(s, o) == 4) continue;   /* not the Invisible */
+			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || !selfTarget(s, u, o) || squaresApart(u, o) > 1 || simStealth(s, o) == 4) continue;   /* not the Invisible */
 			u->target = (uint16_t)(j + 1); u->tgx = u->tgy = -1; u->repath = 0;
 			break;
 		}
@@ -953,6 +974,17 @@ static void fight(Sim *s, Unit *u)
 }
 
 /* ---- buildings ---- */
+
+int simPathLength(const Sim *s, int unit, int tx, int ty)
+{
+	static Unit tmp;
+	int n;
+	if (unit < 0 || unit >= s->nUnit) return -1;
+	tmp = s->unit[unit];
+	n = findPath(s, &tmp, tmp.sx, tmp.sy, tx, ty, 0);
+	if (n <= 0) return tmp.sx == tx && tmp.sy == ty ? 0 : -1;
+	return abs(tmp.path[0][0] - tx) <= 1 && abs(tmp.path[0][1] - ty) <= 1 ? n : -1;
+}
 
 int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 {
@@ -2612,13 +2644,13 @@ static int busy(const Unit *u) { return u->target || u->targetB || u->npath || u
 static int cheb(int ax, int ay, int bx, int by) { int dx = abs(ax - bx), dy = abs(ay - by); return dx > dy ? dx : dy; }
 
 /* The nearest unit hostile to u within r squares (r < 0: anywhere), -1 none. */
-static int foeNear(const Sim *s, const Unit *u, int x, int y, int r)
+static int foeNear(const Sim *s, const Unit *u, int x, int y, int r, int own)   /* own: its own choice (selfTarget), not an order */
 {
 	int i, best = -1, bd = 0;
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *v = &s->unit[i];
 		int d;
-		if (!simHostile(s, u, v) || v->recruit || simSeenAs(s, u->owner, v) >= 4) continue;
+		if (!simHostile(s, u, v) || v->recruit || simSeenAs(s, u->owner, v) >= 4 || (own && !selfTarget(s, u, v))) continue;
 		d = cheb(x, y, v->sx, v->sy);
 		if ((r < 0 || d <= r) && (best < 0 || d < bd)) { best = i; bd = d; }
 	}
@@ -2629,7 +2661,7 @@ static int foeNear(const Sim *s, const Unit *u, int x, int y, int r)
 static void scriptOrder(Sim *s, int i, int x, int y, int attack)
 {
 	Unit *u = &s->unit[i];
-	int e = attack ? foeNear(s, u, x, y, 3) : -1;
+	int e = attack ? foeNear(s, u, x, y, 3, 0) : -1;
 	u->sflags &= (uint8_t)~SF_PASSIVE;
 	if (e >= 0) simUnitAttack(s, i, e);
 	else simUnitMove(s, i, x, y);
@@ -2663,7 +2695,7 @@ static int trigHolds(Sim *s, SimTrigger *t, int idx, int *px, int *py)
 			const Unit *u = &s->unit[i];
 			if (!(u->trigs >> idx & 1) || !simAlive(u)) continue;
 			if (t->cond == 4) return u->hp <= s->stats[u->type].hp / 2;   /* the group's first unit */
-			if (t->cond == 2 && !u->target && (k = foeNear(s, u, u->sx, u->sy, simSight(s, u) + 5)) >= 0) { *px = s->unit[k].sx; *py = s->unit[k].sy; return 1; }
+			if (t->cond == 2 && !u->target && (k = foeNear(s, u, u->sx, u->sy, simSight(s, u) + 5, 0)) >= 0) { *px = s->unit[k].sx; *py = s->unit[k].sy; return 1; }
 			if (t->cond == 3 && u->hitBy && simAlive(&s->unit[u->hitBy - 1])) { *px = s->unit[u->hitBy - 1].sx; *py = s->unit[u->hitBy - 1].sy; return 1; }
 		}
 		if (t->cond == 3)                               /* or a listed building or wall damaged */
@@ -2761,8 +2793,8 @@ static void scriptUnits(Sim *s)
 		if ((s->tick + (uint32_t)i) % (SIM_HZ / 2) || u->owner > 12 || !s->scripted[u->owner] || u->owner == s->human) continue;
 		if (!simAlive(u) || u->recruit || u->dormant || busy(u) || !(s->stats[u->type].melee || s->stats[u->type].ranged)) continue;
 		e = -1;
-		if (!(u->sflags & SF_PASSIVE)) e = foeNear(s, u, u->sx, u->sy, simSight(s, u) + 3);
-		if (e < 0 && (u->sflags & SF_AGGRESSIVE) && (u->sflags & SF_HUNT)) e = foeNear(s, u, u->sx, u->sy, -1);
+		if (!(u->sflags & SF_PASSIVE)) e = foeNear(s, u, u->sx, u->sy, simSight(s, u) + 3, 1);
+		if (e < 0 && (u->sflags & SF_AGGRESSIVE) && (u->sflags & SF_HUNT)) e = foeNear(s, u, u->sx, u->sy, -1, 1);
 		if (e < 0) continue;
 		simUnitAttack(s, i, e);
 		if (u->squad)
@@ -2774,6 +2806,26 @@ static void scriptUnits(Sim *s)
 	}
 }
 
+static void wander(Sim *s)                             /* every 5-15 s a step of up to 3 squares, staying within 6 of where it began (guessed) */
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		int x, y, k;
+		if (!wanders(s, u) || !simAlive(u) || u->target || u->npath || u->nx >= 0 || u->dormant) continue;
+		if (!u->wanderAt) { u->homeX = (int16_t)u->sx; u->homeY = (int16_t)u->sy; u->wanderAt = s->tick + (uint32_t)SIM_HZ * (5 + rnd(s, 11)); continue; }
+		if (s->tick < u->wanderAt) continue;
+		u->wanderAt = s->tick + (uint32_t)SIM_HZ * (5 + rnd(s, 11));
+		for (k = 0; k < 8; k++) {
+			x = u->sx + (int)rnd(s, 7) - 3; y = u->sy + (int)rnd(s, 7) - 3;
+			if (x < 0 || y < 0 || x >= s->world->gw || y >= s->world->gh || cheb(x, y, u->homeX, u->homeY) > 6) continue;
+			if (s->world->blocked[y * s->world->gw + x] || s->occ[y * s->world->gw + x]) continue;
+			moveOne(s, i, x, y);
+			break;
+		}
+	}
+}
+
 void simStep(Sim *s)
 {
 	int i;
@@ -2781,6 +2833,7 @@ void simStep(Sim *s)
 	winOver(s);
 	if (s->nTrig) runTriggers(s);
 	clouds(s);
+	wander(s);
 	scriptUnits(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];

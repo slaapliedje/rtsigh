@@ -77,6 +77,17 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (campaign && !getenv("SWEEP_NO_SCRIPT") && !simScriptStart(&s, exe, slot + 1))   /* the computer sides as WW.EXE's mission script runs them */
 		for (p = 1; p <= 8; p++) if (s.scripted[p] == 1) ai.on[p] = 0;
 	memset(&mp, 0, sizeof mp); mp.verbose = getenv("SWEEP_TRACE") != NULL;
+	if (getenv("SWEEP_MAP")) {                          /* the ground, a character per 2x2 squares: . open, # forest/water/blocked, letters units by owner */
+		int x, y, n = atoi(getenv("SWEEP_MAP")) > 0 ? atoi(getenv("SWEEP_MAP")) : w.gw;
+		for (y = 0; y < n && y < w.gh; y += 2) {
+			for (x = 0; x < n && x < w.gw; x += 2) {
+				int k = y * w.gw + x, j, c = (w.blocked[k] || (w.ground[k] & (GROUND_FOREST | GROUND_WATER))) ? '#' : '.';
+				for (j = 0; j < s.nUnit; j++) if (simAlive(&s.unit[j]) && s.unit[j].sx / 2 == x / 2 && s.unit[j].sy / 2 == y / 2) c = s.unit[j].owner ? '0' + s.unit[j].owner % 10 : 'c';
+				putchar(c);
+			}
+			putchar('\n');
+		}
+	}
 	if (getenv("SWEEP_DUMP")) {                         /* what each side starts with */
 		for (i = 0; i < s.nUnit; i++) {
 			const Unit *u = &s.unit[i];
@@ -113,8 +124,10 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				}
 				printf("  %u s: player 1 lost unit %d type %d (rank %d) at %d,%d; nearest other: %d type %d owner %d at %d,%d\n", t / SIM_HZ, i, u->type, simRank(u->type), u->sx, u->sy,
 				       best, best >= 0 ? s.unit[best].type : -1, best >= 0 ? s.unit[best].owner : -1, best >= 0 ? s.unit[best].sx : -1, best >= 0 ? s.unit[best].sy : -1);
+				if (u->hitBy) { const Unit *h = &s.unit[u->hitBy - 1]; printf("      last hurt by unit %d type %d owner %d at %d,%d%s\n", u->hitBy - 1, h->type, h->owner, h->sx, h->sy, simAlive(h) ? "" : " (dead)"); }
 			}
 		}
+		if (getenv("SWEEP_WATCH") && s.tick % (15 * SIM_HZ) == 0) { const Unit *u = &s.unit[atoi(getenv("SWEEP_WATCH"))]; printf("  watch %u s: at %d,%d job %d site %d target %d path %d goal %d,%d\n", s.tick / SIM_HZ, u->sx, u->sy, u->job, u->site, u->target, u->npath, u->npath ? u->path[0][0] : -1, u->npath ? u->path[0][1] : -1); }
 		if (check(&s, s.tick)) { printf("%-26s broken after %u s (above)\n", map, t / SIM_HZ); return 1; }
 		if (campaign && s.tick % SIM_HZ == 0 && victoryStep(&v, &s, 1) != GAME_ON) break;
 		for (p = 1; p <= 8; p++) if (s.resources[p] < 0) { printf("%-26s player %d has %ld resources after %u s\n", map, p, (long)s.resources[p], t / SIM_HZ); return 1; }

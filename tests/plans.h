@@ -181,6 +181,27 @@ static int mpEaggra1(Sim *s, MPlan *m, const Victory *v, int p)
 	return 0;
 }
 
+/* ---- Tha'Roon 2 (slot 1): build a Courthouse, an Inn, five homes and a technical facility. The
+ * start is a pocket in the forest with no room for a Courthouse within 34 squares; everyone walks
+ * to the valley 50 squares east (clear of the Shama'Li further on) and builds there. ---- */
+static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	switch (m->step) {
+	case 0: m->noEconomy = 1; m->allIn = 1;
+		mpMove(s, p, 54, 20); mpLeaderHome(s, m, 54, 20);
+		return m->leader >= 0 && planDist(s->unit[m->leader].sx, s->unit[m->leader].sy, 54, 20) <= 3;
+	case 1: {
+		static const int order[] = { 0, 1, 2, 2, 2, 2, 2, 4 };
+		memcpy(m->order, order, sizeof order); m->nOrder = 8;
+		m->noEconomy = 0; m->allIn = 1;
+		mpLeaderHome(s, m, 54, 20);
+		if (!mpDefend(s, m, p, 10)) planStep(s, v, p);
+		return 0;
+	}
+	}
+	return 0;
+}
+
 /* ---- Obblinox 1 (slot 7): a Courthouse, an Inn, seven homes and two rank-7 units. A Shama'Li
  * squad of five sets off at once (the script's "the human has 5 units"); meet it with everyone,
  * then build in the goal's order with a Military Base for the Veterans. ---- */
@@ -248,6 +269,7 @@ static MissionPlan mpFor(int slot)
 {
 	switch (slot) {
 	case 0: return mpTharoon1;
+	case 1: return mpTharoon2;
 	case 7: return mpObblinox1;
 	case 14: return getenv("PLAN_EXPERIMENT") ? mpEaggra1Test : mpEaggra1;
 	}

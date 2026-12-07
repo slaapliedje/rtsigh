@@ -163,6 +163,10 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   start; `TEST_PRESSES=3 tools/wwshot.sh test` starts it. Keeping a computer unit instead
   ("AAB Combat Test") crashed the game when its base was removed, and brought its army when the
   base was kept.
+- The Bonca (2026-12-07, `tools/ww1testmap.py out/wwcopy c0`, `TEST_PRESSES=3 tools/wwshot.sh
+  test`, then six presses of Up): it wanders in and out of view within a few squares of the start
+  area. Ordered (right-click the unit, Move, then the square) to the square beside it, an
+  Initiate stood next to it about 40 s; its bar stayed full and the Bonca walked off.
 - Eaggra 1, checked against the engine (2026-12-07): after 10 idle minutes every unit is alive
   and the Obblinox stand still. Selecting everything on screen, A, then a click on the Obblinox
   nearest the leader: the others come one or two at a time from different sides, some shooting;

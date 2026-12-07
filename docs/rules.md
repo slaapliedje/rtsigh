@@ -454,6 +454,20 @@ Other unit facts [help]:
   next to one dies in well under a minute. On 11 of the 28 campaign maps.
 - **Idle units** turn to a random facing now and then (25 in 1000 each fourth frame; the same
   routine). The Bonca's wandering, seen in the game, is not in this routine; not found yet.
+- **Who picks fights on their own** (WW.EXE 0x471f48, the target search's filter): a unit takes a
+  target by itself only when it or the target is on a human side, or it is of side 9 or 11. As a
+  game starts each side's flag byte is set from its player type (0x41f4e8): 4 human, 8 computer,
+  0x10 neither. So creatures go only for the human's units, and computer sides never start fights
+  with each other on their own: their attacks come from orders (tasks, waves, triggers).
+- **The Bonca wanders** [seen, 2026-12-07, the creature test map]: it moved about within a few
+  squares every few seconds, came up beside an idle Initiate, stood there about 40 seconds and went
+  off, leaving it at full health. WW.EXE's idle routine skips the target search for a unit that is
+  walking (state 1). The engine: the Bonca and the Fledgling take a step of up to 3 squares every
+  5-15 s, staying within 6 squares of where they began (guessed), never look for targets, and hit
+  back when hurt. Which other creatures wander is not known; the Slinck Weed stays put [seen].
+- **Offensive walls and paths** (ours, not looked for in WW.EXE): a path counts each square of
+  another side's offensive wall as 20 squares of walking, so units go round a line of them when
+  there is a way.
   - **Difficulty:** two percentage tables, one for the human's attacks and one for everyone
     else's; both are 0 at the default difficulty.
 - Units cannot fire through walls or buildings; they path around to attack.

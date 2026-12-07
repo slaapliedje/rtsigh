@@ -112,15 +112,28 @@ static int spot(const Sim *s, int type, int builder, int hx, int hy, int *ox, in
 {
 	const World *w = s->world; const BuildingStats *b = &s->bstats[type];
 	int r, dx, dy, x, y, i, j, ok;
-	for (r = 2; r <= 24; r += 1)
+	for (r = 2; r <= 64; r += 1)            /* some starts are clearings: Tha'Roon 2's nearest room is 34 squares off */
 		for (dy = -r; dy <= r; dy += 2)
 			for (dx = -r; dx <= r; dx += 2) {
 				if (abs(dx) != r && abs(dy) != r) continue;
 				x = hx + dx - b->w / 2; y = hy + dy - b->h / 2;
 				if (x < 1 || y < 1 || x + b->w + 1 >= w->gw || y + b->h + 1 >= w->gh) continue;
 				if (!simCanPlace(s, type, x, y, builder)) continue;
+				for (ok = 1, i = 0; i < s->nUnit && ok; i++) {    /* not beside a creature that stays put and bites (the Bonca wanders off) */
+					const Unit *c = &s->unit[i];
+					ok = !(c->owner == 0 && simAlive(c) && s->stats[c->type].group == 11 && c->type > 1 && (s->stats[c->type].melee || s->stats[c->type].ranged) &&
+					       c->sx >= x - 3 && c->sx < x + b->w + 3 && c->sy >= y - 3 && c->sy < y + b->h + 3);
+					if (ok && c->owner >= 1 && c->owner <= 8 && c->owner != s->unit[builder].owner && !simAllied(s, s->unit[builder].owner, c->owner) && simAlive(c) && !c->recruit &&
+					    c->sx >= x - 12 && c->sx < x + b->w + 12 && c->sy >= y - 12 && c->sy < y + b->h + 12) ok = 0;   /* nor near an enemy */
+				}
+				if (!ok) continue;
 				for (ok = 1, j = y - 1; j <= y + b->h && ok; j++)
 					for (i = x - 1; i <= x + b->w && ok; i++) ok = !w->blocked[j * w->gw + i];
+				if (ok && builder >= 0) {                   /* and a walk not much longer than the way (valleys that don't meet) */
+					int d = abs(x - s->unit[builder].sx) > abs(y - s->unit[builder].sy) ? abs(x - s->unit[builder].sx) : abs(y - s->unit[builder].sy);
+					int n = simPathLength(s, builder, x, y);
+					ok = n >= 0 && n <= 2 * d + 12;
+				}
 				if (ok) { *ox = x; *oy = y; return 1; }
 			}
 	return 0;
