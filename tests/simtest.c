@@ -730,6 +730,36 @@ static int bioTest(const char *dir, const char *map)
 /* Stealth: a Ranger (Invisible) far from the other side is not seen by it, but by its own side;
  * an eye of the other side finds it; after it attacks it is plain for a while; the Stealth
  * upgrade adds a level; a leader finds every level near it. */
+/* Allies (the scenario's Alliances): players 1 and 2 on one side may not attack each other or
+ * each other's buildings, and an attack order on an ally is refused; player 3 stays an enemy. */
+static int allyTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, a = -1, b = -1, c = -1, bb = -1;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *v = &s.unit[i];
+		if (v->state != UNIT_ALIVE) continue;
+		if (v->owner == 1 && a < 0) a = i;
+		if (v->owner == 2 && b < 0) b = i;
+		if (v->owner == 3 && c < 0) c = i;
+	}
+	for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 2 && w.thing[i].type < 32) { bb = i; break; }
+	if (a < 0 || b < 0 || c < 0) { printf("allies: no units of players 1-3 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	s.ally[1] = 2; s.ally[2] = 1;
+	if (simHostile(&s, &s.unit[a], &s.unit[b]) || simHostile(&s, &s.unit[b], &s.unit[a])) { printf("FAIL: allies hostile\n"); return 1; }
+	if (!simHostile(&s, &s.unit[a], &s.unit[c])) { printf("FAIL: player 3 not an enemy of an ally\n"); return 1; }
+	if (bb >= 0 && simHostileBuilding(&s, &s.unit[a], bb)) { printf("FAIL: an ally's building may be attacked\n"); return 1; }
+	s.unit[a].selected = 1;
+	simOrderAttack(&s, 1, b);
+	if (s.unit[a].target) { printf("FAIL: an attack order on an ally was taken\n"); return 1; }
+	printf("allies: not hostile to each other or their buildings, player 3 still an enemy, attack on an ally refused\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int stealthTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -981,7 +1011,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

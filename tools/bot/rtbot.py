@@ -450,6 +450,38 @@ class Bot:
         except Died as e:
             self.died(str(e))
 
+    # ---- every scenario ----
+    def scenarios(self, minutes):
+        """each scenario on the list started, then played for MINUTES with the player idle: a
+        game that ends that soon, or one where nobody else does anything, is logged."""
+        r = self.start()
+        b = buttons(self.send("click %d %d" % buttons(r)[0]))
+        n = int(self.eng.rep.get("scen", 0))
+        self.eng.close()
+        for k in range(n):
+            try:
+                r = self.start()
+                r = self.send("click %d %d" % buttons(r)[0])
+                for _ in range(k + 1):                    # the highlight down to it, then Enter
+                    r = self.send("key down")
+                if r.get("pick") != str(k):
+                    self.log.issue(self.eng, "menu", "the list highlights %s after %d presses of down" % (r.get("pick"), k + 1))
+                r = self.send("key return")
+                r = self.send("wait 2")
+                start, mp = int(r.get("tick", 0)), r.get("map")
+                r = self.send("wait %d" % (30 * 30))           # lost this soon, idle: suspicious
+                if r.get("scr") == "lost":
+                    self.log.issue(self.eng, "scenario", "%s (%s) lost within 30 s, the player idle" % (mp, k), key=("ended", mp))
+                if r.get("scr") == "play" and minutes * 60 > 30:
+                    r = self.send("wait %d" % ((minutes * 60 - 30) * 30))
+                scr = r.get("scr")
+                if scr == "won":                            # winning without doing anything: suspicious at any time
+                    self.log.issue(self.eng, "scenario", "%s (%s) won within %d minute(s), the player idle" % (mp, k, minutes), key=("ended", mp))
+                print("scenario %2d %-22s %s after %d min" % (k, mp, scr, minutes), flush=True)
+                self.eng.close()
+            except Died as e:
+                self.died(str(e))
+
     # ---- the monkey ----
     def monkey_step(self, r):
         rng, scr = self.rng, r.get("scr", "")
@@ -519,7 +551,8 @@ class Bot:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=["walk", "monkey"])
+    ap.add_argument("mode", choices=["walk", "monkey", "scenarios"])
+    ap.add_argument("--minutes", type=int, default=1, help="scenarios: game minutes each")
     ap.add_argument("--ww", default=os.path.join(ROOT, "data-gog", "War Wind"))
     ap.add_argument("--out", default=os.path.join(ROOT, "out", "bot"))
     ap.add_argument("--asan", action="store_true", help="use build/rtsigh-asan (make build/rtsigh-asan)")
@@ -530,6 +563,8 @@ def main():
     t = time.time()
     if args.mode == "walk":
         bot.walk()
+    elif args.mode == "scenarios":
+        bot.scenarios(args.minutes)
     else:
         bot.monkey(args.steps)
     print("rtbot %s: %d issue(s) in %.0f s; see %s" % (args.mode, bot.log.n, time.time() - t, os.path.join(args.out, "issues.md")))

@@ -45,6 +45,8 @@ bot-walk: $(B)/rtsigh-asan
 	python3 -I tools/bot/rtbot.py walk --asan --ww "$(WW)" --out out/bot-walk
 bot-monkey: $(B)/rtsigh-asan
 	python3 -I tools/bot/rtbot.py monkey --asan --ww "$(WW)" --out out/bot-monkey --steps $(or $(STEPS),5000) --seed $(or $(SEED),1)
+bot-scenarios: $(B)/rtsigh
+	python3 -I tools/bot/rtbot.py scenarios --ww "$(WW)" --out out/bot-scenarios --minutes $(or $(MINUTES),5)
 
 # The engine with the address and undefined-behaviour checkers, for the bots (tools/bot)
 $(B)/rtsigh-asan: $(ENGINE_SRC) $(ENGINE_HDR) | $(B)
@@ -65,7 +67,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: bot-walk bot-monkey test sweep all clean
+.PHONY: bot-walk bot-monkey bot-scenarios test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

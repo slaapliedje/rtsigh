@@ -52,4 +52,6 @@ after each; see `engine/bot.h`): `make bot-walk` goes through the menus, every c
 unit's bar, quick save and load, and all four campaigns won mission by mission with the test
 cheat; `make bot-monkey` (`STEPS=`, `SEED=`) plays at random. Both use a build with the address
 and undefined-behaviour checkers and write what looks wrong, with screenshots, to
-`out/bot-*/issues.md`. Their saves go to a folder of their own (`RTSIGH_HOME`).
+`out/bot-*/issues.md`. Their saves go to a folder of their own (`RTSIGH_HOME`). `make
+bot-scenarios` starts each of the 39 scenarios and lets it run 5 game minutes with the player
+idle, flagging any that is won that way or lost within 30 seconds.

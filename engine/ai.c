@@ -337,7 +337,7 @@ static void cast(Ai *ai, Sim *s, int p, int reserve)
 		}
 		if (known >> SPELL_FIERY_BOLT & 1 && u->mana >= s->spell[SPELL_FIERY_BOLT].cost) {   /* not where it would burn its own */
 			const Unit *v = &s->unit[target]; int own = 0;
-			for (j = 0; j < s->nUnit && !own; j++) own = s->unit[j].owner == p && s->unit[j].state == UNIT_ALIVE && abs(s->unit[j].sx - v->sx) <= 2 && abs(s->unit[j].sy - v->sy) <= 2;
+			for (j = 0; j < s->nUnit && !own; j++) own = simAllied(s, s->unit[j].owner, p) && s->unit[j].state == UNIT_ALIVE && abs(s->unit[j].sx - v->sx) <= 2 && abs(s->unit[j].sy - v->sy) <= 2;
 			if (!own && simOrderCast(s, p, i, SPELL_FIERY_BOLT, -1, v->sx, v->sy) == 0) { ai->casts[p]++; continue; }
 		}
 		if (known >> SPELL_MENTAL_BLAST & 1 && u->mana >= s->spell[SPELL_MENTAL_BLAST].cost && simOrderCast(s, p, i, SPELL_MENTAL_BLAST, target, -1, -1) == 0) ai->casts[p]++;
@@ -352,7 +352,7 @@ static int enemyNear(const Sim *s, int p, int x, int y, int reach, int creatures
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *v = &s->unit[i];
 		long d;
-		if (v->state != UNIT_ALIVE || v->owner == p || v->recruit || simSeenAs(s, p, v) == 4) continue;   /* not an Invisible one it has not found */
+		if (v->state != UNIT_ALIVE || simAllied(s, v->owner, p) || v->recruit || simSeenAs(s, p, v) == 4) continue;   /* not an Invisible one it has not found */
 		if (v->owner == 0 ? !creatures || v->dormant : v->owner > 8) continue;
 		d = (long)(v->sx - x) * (v->sx - x) + (long)(v->sy - y) * (v->sy - y);
 		if (d <= (long)reach * reach && (best < 0 || d < bd)) { best = i; bd = d; }
@@ -367,7 +367,7 @@ static int buildingNear(const Sim *s, int p, int x, int y, int reach)
 	for (i = 0; i < s->world->nThing; i++) {
 		const Thing *t = &s->world->thing[i];
 		long dx, dy, d;
-		if (t->kind != THING_BUILDING || t->owner == p || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || simAllied(s, t->owner, p) || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;
 		dx = t->x / WORLD_SQ - x; dy = t->y / WORLD_SQ - y; d = dx * dx + dy * dy;
 		if (d <= (long)reach * reach && (best < 0 || d < bd)) { best = i; bd = d; }
 	}
