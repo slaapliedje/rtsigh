@@ -422,6 +422,68 @@ numbers, 4 bytes) says in which missions each hero may come to the inn. The
 briefing (1179 + ...) uses 0x01 for a line break and %s for the clan name; its hints include
 "Protect your Clan Leader. If your Clan Leader dies, the game is over."
 
+## Computer sides in a mission (WW1, from WW.EXE's code)
+The computer sides in a campaign mission are not run by a general plan. WW.EXE has one setup routine
+(0x46060c) with a hand-written script per map, picked by the game's mission number (40 maps: the 28
+campaign missions and 12 others). `tools/ww1scripts.py WW.EXE [MISSION...]` lists what each script
+does. A script can do five things:
+
+- **Set up a computer side**, with a mode and a flag byte. The mode chooses a row of 39 task weights
+  (table at 0x4b7d3c, 39 dwords a row). Modes 0-3 have every weight at 0, so a side in those modes
+  makes no plans of its own: no building, no training, no attack waves. Most campaign sides use
+  them (mode 0 or 1 for 134 sides, 2 or 3 for 56). Modes 2 and 3 also give the side's leader a value
+  (unit field 0x61 = 15); what it does is open. Modes 4-6 have weights and are used by 12 sides. The
+  flag byte sets behaviour bits on the side's new units (bits 0x01 and 0x10 seen).
+- **Gather a group:** a side's objects of a class (and a type, or any) inside a rectangle of squares.
+- **Make a squad:** the group's units are told about each other (each unit keeps a list of its
+  squad). When a unit picks a target on its own, the idle members of its squad join it: those
+  within range, or all of them if the unit is aggressive (flag 0x400). 204 squads in all.
+- **Set or clear unit flags on a group** (see below).
+- **Make a trigger:** a record of a condition, an action, an argument list and a group, plus two
+  flags: whether the record is dropped once it fires, and whether the group waits for it. Up to 50
+  records; the game tests each one's condition and, when it holds, runs the action on every unit
+  of the group. 61 triggers in all.
+
+**Unit flags** (a unit's behaviour bits, dword at unit field 0x23):
+- 0x100 passive: the unit does not look for targets on its own. Without it an idle unit attacks
+  any enemy within its sight (or its weapon's range, if larger) plus 3 squares.
+- 0x400 aggressive: an idle unit goes hunting (toward enemies), and its squad answers it from
+  anywhere.
+- 0x2000 with 0x400: the hunt heads for a chosen target instead of roaming.
+- 0x200 is set on groups in 28 places; what it does is open.
+
+**Conditions** (table at 0x4b6dc4, numbers 1-11); each one, when it holds, also gives the group one
+of the orders below toward a place it found:
+1. a side has at least N objects of a class (and type): toward the last one counted.
+2. a group member with no target has an enemy within its sight plus 5 squares: toward that enemy.
+3. a group member is attacked, or an object on a list is damaged (a building below full hit points,
+   a wall below 60): toward the attacker.
+4. the group's first unit is down to half its hit points.
+5. a countdown: true when its count reaches 0, which then reloads from a second number, so it
+   repeats while the record stays.
+6. a group member has object flag 0x20 (probably: seen by the human).
+7. a unit of a given side stands on one of a list of squares.
+8. one of the human's units has unit flag 0x800.
+9, 10. never true.
+11. a side's resources differ from the copy kept at 0x544128 (probably the amount it started with):
+    true once that side has spent or earned anything.
+
+**Actions** (table at 0x4b6e44): 2 orders each unit to a square, the way a player's click does;
+4 makes each unit aggressive (and a squad of one if it had no squad); 9 sets or clears the given
+unit flags, and clearing 0x100 also sets 0x400 and 0x2000 (wake up and hunt). Used: condition 1
+with action 2 23 times, 5 with 2 10 times, 7 with 2 6 times, 5 with 4 4 times, 3 with 9 4 times,
+and a few others.
+
+**Orders** given by a condition (table at 0x4b6e04, numbers 1-8): each sets every group unit's order
+list (unit object field 0x2d). 3 clears it; 1, 2 and 4-8 set lists built from the place found and
+the record's arguments; the details are still open.
+
+**Eaggra 1 as an example:** every Obblinox unit is made passive. They wake and hunt when one of
+them is attacked, when one of their buildings or one of the map's walls is damaged (condition 3),
+or when the human's resources change (condition 11), that is once the player starts working. So
+the Obblinox beside the Eaggra leader at the start stand still, as the original shows; our engine,
+which runs every computer side on its general plan, has them kill the leader within 15 seconds.
+
 ## War Wind II levels
 Also `WARMAP`, u32 version 1, but laid out differently (the version does not tell the games
 apart; `warmap2Is` checks for the cell block at 0x203). NETWORK/*.LVL (31 maps) and
