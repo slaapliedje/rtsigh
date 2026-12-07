@@ -30,4 +30,9 @@ void     platSleep(uint32_t ms);
 void     platQuit(void);
 /* A folder for saved games, ending in a separator (on the PC the user's data folder); "" if none. */
 void     platSaveDir(char *out, int size);
+/* Sound: the platform calls fill from its own thread for `frames` mono 16-bit samples at `rate`
+ * Hz; platAudioLock(1)/(0) keeps it out while the engine changes what is playing. 0 on success. */
+int      platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), void *ctx);
+void     platAudioLock(int lock);
+void     platAudioClose(void);
 #endif

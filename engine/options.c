@@ -5,13 +5,14 @@
 /* The names WW.EXE stores them under; ours after them. */
 static const char *const name[OPT_COUNT] = {
 	"Game Speed", "Opponent Difficulty", "Screen Scroll Speed", "Cinematic Subtitles",
-	"Enemy Health Bars", "Show Tips", "Full Screen Cinematics", "Smooth Fog",
+	"Enemy Health Bars", "Show Tips", "Full Screen Cinematics",
+	"Sound FX Volume", "Music Volume", "Music Status", "Music Selection", "Smooth Fog",
 };
 /* WW.EXE's defaults (the tips' default is assumed); smooth fog on, as before the option existed. */
-static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 1 };
+static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 64, 64, 1, 0, 1 };
 
 void optionsDefault(Options *o) { memcpy(o->v, deflt, sizeof o->v); }
-int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : 1; }
+int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : k == OPT_SFXVOL || k == OPT_MUSICVOL ? 64 : k == OPT_TRACK ? 11 : 1; }
 
 int optionsLoad(Options *o, const char *path)
 {

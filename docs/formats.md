@@ -864,3 +864,16 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   the default); then -10 against a moving target, -10 beyond 4 squares, +30 against a target in
   one state not yet identified. Scroll speed: the scrolling speeds up by setting + 1 a frame.
   Health bars: every unit in sight gets one.
+- Sound (WW.EXE): RES.002 holds 497 effects (mono WAVs, almost all 16-bit 11025 Hz), RES.003 17
+  recordings (mono 16-bit 22050 Hz). Music: with RES.003 present the game plays RES.003 entry N,
+  else the MIDI file in slot N of a table (0 stormgm, 1 callgm, 2 forestgm, 3 hitgm, 4 stormgm,
+  5 kinggm, 6 preludgm, 7 shadowgm, 8 callgm, 9 darkgm, 10 and 11 revoltgm; GOG's copy lacks
+  stormgm and shadowgm) from Data/MIDI. The menus ask for track 10, the campaign screens 1, other
+  screens 11 and 12, play the player's "Music Selection". Volumes ("Sound FX Volume", "Music
+  Volume", 0-64, default 64) are DirectSound attenuations of 20 x v - 1280 hundredths of a dB.
+  Effects tied to a unit play only within 22 x 20 squares of the view's corner. Clicking: a
+  building still going up 484, a finished one 152 + type; the player's unit 425 + race x 3 + 0
+  (group 1), 2 (groups 2-3) or 1; an owned creature 426 + the player's race x 3; another player's
+  unit 401 + race x 3 (+ the same), a creature 113 + type. A bolt leaving 176 + its kind, landing
+  180 + it (kind 5 counts as 3); a race's unit falling 413 + race x 3 + 1, or + 2 for groups 2-3.
+  The spells' and melee's sounds are named in their code, not yet read.

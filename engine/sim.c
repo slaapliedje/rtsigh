@@ -120,6 +120,7 @@ static int loadStats(Sim *s, const char *exe)
 #define SHOT_SPRITE   266
 #define SHOT_OTHER    270
 
+static void event(Sim *s, int kind, int a, int32_t x, int32_t y);
 static uint16_t shotSprite(int type)       /* unit types 12-51: ten per race, in race order */
 {
 	return type >= 12 && type < 52 ? (uint16_t)(SHOT_SPRITE + (type - 12) / 10) : SHOT_OTHER;
@@ -636,6 +637,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 				hurt(s, u, p, p->hp + 1);
 			}
 	}
+	event(s, SIM_EV_DEATH, (int)(v - s->unit), v->x, v->y);
 	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
 	release(s, v);
 	s->deaths++;
@@ -649,6 +651,13 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	}
 }
 
+static void event(Sim *s, int kind, int a, int32_t x, int32_t y)   /* x, y: map pixels << 8 */
+{
+	if (s->nev >= (int)(sizeof s->ev / sizeof s->ev[0])) return;
+	s->ev[s->nev].kind = (uint8_t)kind; s->ev[s->nev].a = (uint16_t)a;
+	s->ev[s->nev].sx = (int16_t)((x >> 8) / WORLD_SQ); s->ev[s->nev].sy = (int16_t)((y >> 8) / WORLD_SQ); s->nev++;
+}
+
 static void shoot(Sim *s, Unit *u, Unit *v)
 {
 	int i;
@@ -659,6 +668,7 @@ static void shoot(Sim *s, Unit *u, Unit *v)
 	s->shot[i].y = u->y + CENTRE + (d ? (int32_t)((int64_t)dy * SHOT_START / d) : 0);
 	s->shot[i].from = (uint16_t)(u - s->unit + 1); s->shot[i].to = (uint16_t)(v - s->unit + 1);
 	s->shot[i].age = 0; s->shot[i].sprite = shotSprite(u->type);
+	event(s, SIM_EV_FIRE, s->shot[i].sprite - 266, u->x, u->y);
 	s->shots++;
 }
 
@@ -679,7 +689,7 @@ static void flyShots(Sim *s)
 			cx = (t->x / WORLD_SQ + s->bstats[t->type].w / 2) * WORLD_SQ; cy = (t->y / WORLD_SQ + s->bstats[t->type].h / 2) * WORLD_SQ;
 			dx = (cx << 8) + CENTRE - h->x; dy = (cy << 8) + CENTRE - h->y;
 			d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
-			if (d <= SHOT_SPEED) { puff(s, h->x, h->y, h->sprite); strikeBuilding(s, &s->unit[h->from - 1], k, 1); h->to = 0; continue; }
+			if (d <= SHOT_SPEED) { puff(s, h->x, h->y, h->sprite); event(s, SIM_EV_LAND, h->sprite - 266, h->x, h->y); strikeBuilding(s, &s->unit[h->from - 1], k, 1); h->to = 0; continue; }
 			if (++h->age % SHOT_TRAIL == 0) puff(s, h->x, h->y, h->sprite);
 			h->x += (int32_t)((int64_t)dx * SHOT_SPEED / d); h->y += (int32_t)((int64_t)dy * SHOT_SPEED / d);
 			continue;
@@ -690,6 +700,7 @@ static void flyShots(Sim *s)
 		d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
 		if (d <= SHOT_SPEED) {                          /* arrives: the burst, then the hit is rolled */
 			puff(s, v->x + CENTRE, v->y + CENTRE, h->sprite);
+			event(s, SIM_EV_LAND, h->sprite - 266, v->x, v->y);
 			strike(s, &s->unit[h->from - 1], v, 1);
 			h->to = 0;
 			continue;
@@ -808,6 +819,7 @@ static void shootBuilding(Sim *s, Unit *u, int k)
 	s->shot[i].y = u->y + CENTRE + (d ? (int32_t)((int64_t)dy * SHOT_START / d) : 0);
 	s->shot[i].from = (uint16_t)(u - s->unit + 1); s->shot[i].to = SHOT_AT_BUILDING; s->shot[i].tb = (uint16_t)(k + 1);
 	s->shot[i].age = 0; s->shot[i].sprite = shotSprite(u->type);
+	event(s, SIM_EV_FIRE, s->shot[i].sprite - 266, u->x, u->y);
 	s->shots++;
 }
 

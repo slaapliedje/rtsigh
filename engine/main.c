@@ -25,6 +25,7 @@
 #include "sim.h"
 #include "fog.h"
 #include "options.h"
+#include "sound.h"
 #include "minimap.h"
 #include "ui.h"
 #include "scenario.h"
@@ -66,6 +67,7 @@ typedef struct {
 	Options opt;                       /* the player's settings (options.cfg in the user's data folder) */
 	int fogForced;                     /* --fog given: it wins over the setting */
 	int speedAcc;                      /* game speed: simulation steps owed, in quarters */
+	Sound *snd;                        /* NULL in shots */
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	char cheat[24];                    /* the last letters typed */
@@ -125,6 +127,68 @@ static Unit *unitOfThing(Game *g, int thing)
 	return NULL;
 }
 
+/* WW.EXE's race of a unit type (its voices): the races' blocks, then heroes and the rest; -1 none. */
+static int voiceRace(int t)
+{
+	if (t >= 12 && t < 52) return (t - 12) / 10;
+	if (t >= 52 && t < 55) return 0;
+	if (t >= 55 && t < 58) return 2;
+	if (t >= 58 && t < 61) return 3;
+	if (t >= 61 && t < 64) return 1;
+	if (t >= 67 && t < 71) return t - 67;
+	return t == 66 ? 0 : t == 64 ? 1 : t == 65 ? 2 : -1;
+}
+
+/* The sound for clicking a unit or building (WW.EXE): an unfinished building 484, a finished one
+ * 152 + its type; the player's units 425 + race x 3 + 0 (workers), 2 (ranks 2-3) or 1 (the rest);
+ * an owned creature the middle voice of the player's race; another player's units 401 + race x 3
+ * (+ the same), creatures 113 + their type. */
+static void clickSound(Game *g, int unit, int building)
+{
+	int id = -1;
+	if (!g->snd) return;
+	if (building >= 0) {
+		const Thing *b = &g->world.thing[building];
+		id = g->sim.bhp[building] < g->sim.bstats[b->type].hp ? 484 : 152 + (b->type < 24 ? b->type : 0);
+	} else if (unit >= 0) {
+		const Unit *u = &g->sim.unit[unit];
+		int r = voiceRace(u->type), gr = g->sim.stats[u->type].group, k = gr == 1 ? 0 : gr == 2 || gr == 3 ? 2 : 1;
+		if (u->owner == PLAYER) id = r < 0 ? 426 + g->ui.race * 3 : 425 + r * 3 + k;
+		else id = r < 0 ? 113 + u->type : 401 + r * 3 + k;
+	}
+	soundPlay(g->snd, id);
+}
+
+/* The simulation's events as sounds, only those on screen (WW.EXE: its 22 x 20 squares round the
+ * view): a bolt leaving 176 + its colour, landing 180 + it (colours past 3 count as 3), a unit of a
+ * race falling 413 + race x 3 + 1, or + 2 for ranks 2-3. */
+static void eventSounds(Game *g)
+{
+	int i, vx = g->view.x / WORLD_SQ, vy = g->view.y / WORLD_SQ;
+	for (i = 0; i < g->sim.nev && g->snd; i++) {
+		int a = g->sim.ev[i].a, c = a > 3 ? 3 : a;
+		if (g->sim.ev[i].sx < vx || g->sim.ev[i].sx > vx + 22 || g->sim.ev[i].sy < vy || g->sim.ev[i].sy > vy + 20) continue;
+		if (g->sim.ev[i].kind == SIM_EV_FIRE) soundPlay(g->snd, 176 + c);
+		else if (g->sim.ev[i].kind == SIM_EV_LAND) soundPlay(g->snd, 180 + c);
+		else if (g->sim.ev[i].kind == SIM_EV_DEATH && a < g->sim.nUnit) {
+			int t = g->sim.unit[a].type, r = voiceRace(t), gr = g->sim.stats[t].group;
+			if (r >= 0) soundPlay(g->snd, 413 + r * 3 + (gr == 2 || gr == 3 ? 2 : 1));
+		}
+	}
+	g->sim.nev = 0;
+}
+
+/* The music for what is on screen (WW.EXE's tracks): 10 in the menus, 1 on the campaign
+ * screens, the player's choice in play; the volumes from the options. */
+static void soundFollow(Game *g, int inMenu)
+{
+	static int lastFx = -1, lastMusic = -1;
+	const int *v = g->opt.v;
+	if (!g->snd) return;
+	if (v[OPT_SFXVOL] != lastFx || v[OPT_MUSICVOL] != lastMusic) { soundVolume(g->snd, v[OPT_SFXVOL], v[OPT_MUSICVOL]); lastFx = v[OPT_SFXVOL]; lastMusic = v[OPT_MUSICVOL]; }
+	soundMusic(g->snd, !v[OPT_MUSIC] ? -1 : inMenu ? 10 : g->briefing ? 1 : v[OPT_TRACK]);
+}
+
 static void selectAt(Game *g, int x0, int y0, int x1, int y1)
 {
 	int i, t;
@@ -132,10 +196,10 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1)
 	g->selB = -1;
 	if (abs(x1 - x0) < DRAG && abs(y1 - y0) < DRAG) {          /* click: the unit under the mouse, else the building */
 		Unit *u;
-		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_UNIT)) >= 0 && (u = unitOfThing(g, t))) { u->selected = 1; return; }
+		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_UNIT)) >= 0 && (u = unitOfThing(g, t))) { u->selected = 1; clickSound(g, (int)(u - g->sim.unit), -1); return; }
 		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < 24) {
 			const Thing *b = &g->world.thing[t];
-			if (g->fog.explored[(b->y / WORLD_SQ) * g->fog.gw + b->x / WORLD_SQ]) g->selB = t;
+			if (g->fog.explored[(b->y / WORLD_SQ) * g->fog.gw + b->x / WORLD_SQ]) { g->selB = t; clickSound(g, -1, t); }
 		}
 		return;
 	}
@@ -711,6 +775,7 @@ static void step(Game *g, Input *in)
 			simStep(&g->sim);
 			if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
 		}
+		eventSounds(g);
 	}
 	if (g->ui.msgTicks) g->ui.msgTicks--;
 	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0)) {   /* Escape cancels first */
@@ -1053,6 +1118,11 @@ int main(int argc, char **argv)
 	}
 
 	if (platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
+	{
+		static Sound snd;
+		soundOpen(&snd, dir); g.snd = &snd;
+		if (!snd.on) fprintf(stderr, "rtsigh: no sound\n");
+	}
 	memset(&in, 0, sizeof in);
 	for (;;) {
 		if (fromMenu) {                                 /* the menus, until a game is chosen */
@@ -1062,6 +1132,7 @@ int main(int argc, char **argv)
 			while (r == MENU_STAY) {
 				platPoll(&in);
 				r = menuStep(&menu, &in);
+				soundFollow(&g, 1);
 				in.pressed = in.released = 0;
 				menuDraw(&menu, &screen, &in);
 				platPresent(&screen);
@@ -1095,6 +1166,7 @@ int main(int argc, char **argv)
 			platPoll(&in);
 			now = platMillis();
 			while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+			soundFollow(&g, 0);
 			in.ntext = 0;
 			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
 				SaveInfo info; static Hall probe;

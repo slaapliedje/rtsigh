@@ -105,6 +105,7 @@ typedef struct {
 	uint8_t hall;                      /* brought from the Hall of Heroes: 1 + its slot there, 0 not */
 } Unit;
 
+enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH };   /* a: the bolt's colour (0-4) for fire and land, the unit's index for death */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD };   /* ABOARD: a passenger in a vehicle, off the map */
 
 /* A ranged attack in flight, and the sparks it leaves behind (seen in the game: the Shaman's bolt
@@ -169,6 +170,10 @@ typedef struct {
 	uint32_t hits, misses, deaths, shots;
 	Shot shot[SIM_MAXSHOTS];
 	Puff puff[SIM_MAXPUFFS];
+	/* Events for sound (and anything else outside the simulation): the caller reads ev[0..nev) and
+	 * clears nev; when full the oldest stay. Not part of the game's outcome. */
+	struct { uint8_t kind; uint16_t a; int16_t sx, sy; } ev[32];
+	int nev;
 	uint8_t hitChance[9];              /* per player: the base chance to hit, % (70; the options' difficulty changes it) */
 } Sim;
 

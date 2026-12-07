@@ -2,6 +2,8 @@
 #include "plat.h"
 #include <SDL.h>
 
+static SDL_AudioDeviceID audioDev;
+
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *tex;
@@ -12,6 +14,7 @@ static int W, H;
 int platInit(int w, int h, int scale, const char *title)
 {
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)) return -1;
+	SDL_InitSubSystem(SDL_INIT_AUDIO);                 /* optional: no sound is not an error */
 	W = w; H = h;
 	win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w * scale, h * scale, SDL_WINDOW_RESIZABLE);
 	if (!win) return -1;
@@ -100,6 +103,8 @@ void platQuit(void)
 	if (tex) SDL_DestroyTexture(tex);
 	if (ren) SDL_DestroyRenderer(ren);
 	if (win) SDL_DestroyWindow(win);
+	if (audioDev) SDL_CloseAudioDevice(audioDev);
+	audioDev = 0;
 	SDL_Quit();
 }
 
@@ -110,3 +115,29 @@ void platSaveDir(char *out, int size)
 	SDL_snprintf(out, (size_t)size, "%s", p);
 	SDL_free(p);
 }
+
+static void (*audioFill)(void *, int16_t *, int);
+static void *audioCtx;
+
+static void audioCallback(void *u, Uint8 *stream, int len)
+{
+	(void)u;
+	audioFill(audioCtx, (int16_t *)stream, len / 2);
+}
+
+int platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), void *ctx)
+{
+	SDL_AudioSpec want, got;
+	if (audioDev) return 0;
+	SDL_zero(want);
+	want.freq = rate; want.format = AUDIO_S16SYS; want.channels = 1; want.samples = 1024;
+	want.callback = audioCallback;
+	audioFill = fill; audioCtx = ctx;
+	audioDev = SDL_OpenAudioDevice(NULL, 0, &want, &got, 0);
+	if (!audioDev) return -1;
+	SDL_PauseAudioDevice(audioDev, 0);
+	return 0;
+}
+
+void platAudioLock(int lock) { if (audioDev) { if (lock) SDL_LockAudioDevice(audioDev); else SDL_UnlockAudioDevice(audioDev); } }
+void platAudioClose(void) { if (audioDev) SDL_CloseAudioDevice(audioDev); audioDev = 0; }
