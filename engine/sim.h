@@ -18,7 +18,10 @@ typedef struct {
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE };
+/* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
+enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
+       ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
 typedef struct {
@@ -86,6 +89,8 @@ typedef struct {
 	uint8_t layKind, layLeft;          /* JOB_LAY: the piece (PIECE_*), pieces still to lay */
 	int8_t layDx, layDy;               /* and the way the line runs */
 	int16_t layX, layY, layPendX, layPendY;   /* the next square; a solid wall piece waiting for the worker to step off (-1 none) */
+	uint16_t item[2];                  /* items carried: 1 + their World.thing, 0 none; they share the two slots with a worker's loads */
+	uint16_t takeT;                    /* JOB_TAKE: 1 + the item it walks to */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -129,6 +134,9 @@ typedef struct {
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
 	uint16_t *bhp;                     /* per World.thing: a building's hit points */
+	uint8_t *item;                     /* per World.thing: an item's kind (ITEM_*), 0 not an item; carried items are THING_GONE */
+	uint8_t itemIcon[16];              /* per kind: 1 + its slot picture (RES.001 225), from WW.EXE */
+	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
 	long razed[9];
 	uint16_t piecePrice[PIECES][4];      /* by race, from WW.EXE */                     /* per player: its buildings destroyed */
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
@@ -189,6 +197,13 @@ int  simOrderResume(Sim *s, int owner, int unit, int site);
 int  simOrderMine(Sim *s, int owner, int worker, int sx, int sy);
 /* Orders: the worker takes what it carries to the nearest Courthouse now. */
 int  simOrderReturn(Sim *s, int owner, int worker);
+/* Items: the one lying on square (sx, sy) or -1; slots a unit has free; walking onto an item to
+ * pick it up; putting down what it carries (the second slot first) on its square or the nearest
+ * free one round it. */
+int  simItemAt(const Sim *s, int sx, int sy);
+int  simFreeSlots(const Sim *s, const Unit *u);
+int  simOrderTake(Sim *s, int owner, int unit, int thing);
+int  simOrderDrop(Sim *s, int owner, int unit);
 int  simIsSource(const Sim *s, int sx, int sy);
 /* Hiring a recruit waiting in an Inn: 0 hired (it walks out), SIM_NEED_RESOURCES, or
  * SIM_NEED_HOME (no room in the player's homes; nothing is taken). Send away: it leaves. */

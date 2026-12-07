@@ -47,6 +47,7 @@ static int loadStats(Sim *s, const char *exe)
 		if ((r = ww1ExeBuildingHp(exe, hp))) return r;
 		if ((r = ww1ExeTimes(exe, times))) return r;
 		if ((r = ww1ExePieces(exe, s->piecePrice))) return r;
+		if ((r = ww1ExeItemIcons(exe, s->itemIcon))) return r;
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) s->bstats[t].hp = hp[t];
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) {
 			const uint8_t *r = b + t * WW1_BUILDING_SIZE;
@@ -158,6 +159,11 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	return (level - 3) * 105;                           /* 12.3 px/s * 256 / 30 steps */
 }
 
+static uint32_t rnd(Sim *s, uint32_t n);
+static void dropAll(Sim *s, Unit *u);
+static void take(Sim *s, Unit *u);
+static void takeSpot(const Sim *s, const Unit *u, int x, int y, int *tx, int *ty);
+
 int simInit(Sim *s, World *w, const char *exe)
 {
 	int i, n = 0, t;
@@ -173,11 +179,29 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->unit = calloc((size_t)s->capUnit, sizeof *s->unit);
 	s->btimer = calloc((size_t)w->capThing, sizeof *s->btimer);
 	s->bhp = calloc((size_t)w->capThing, sizeof *s->bhp);
+	s->item = calloc((size_t)w->capThing, 1);
+	s->itemAmt = calloc((size_t)w->capThing, sizeof *s->itemAmt);
 	s->occ = calloc((size_t)w->gw * w->gh, sizeof *s->occ);
 	s->left = calloc((size_t)w->gw * w->gh, 1);
-	if (!s->unit || !s->occ || !s->left || !s->btimer || !s->bhp) return -1;
+	if (!s->unit || !s->occ || !s->left || !s->btimer || !s->bhp || !s->item || !s->itemAmt) return -1;
+	for (i = 0; i < w->nThing; i++) {                     /* items lying on the map (WW.EXE's loader) */
+		Thing *t = &w->thing[i];
+		if (t->kind != THING_FEATURE || t->type > 8) continue;
+		s->item[i] = (uint8_t)(t->type + 3);
+		if (t->type == 0) s->itemAmt[i] = (uint16_t)(100 + rnd(s, 200));
+		else if (t->type == 2) s->itemAmt[i] = (uint16_t)(1 + rnd(s, 2));
+		else if (s->item[i] == ITEM_SCROLL && !(t->x / WORLD_SQ == 23 && t->y / WORLD_SQ == 179) && !(t->x / WORLD_SQ == 1 && t->y / WORLD_SQ == 73))
+			s->item[i] = (uint8_t)(rnd(s, 100) > 50 ? ITEM_RESEARCHSCROLL : ITEM_SPELLSCROLL);   /* but the missions' own documents (Obblinox 4, Eaggra 8) */
+	}
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].type < 32) s->bhp[i] = s->bstats[w->thing[i].type].hp;
 	for (i = 0; i < w->nThing; i++) if (isWall(&w->thing[i])) s->bhp[i] = WALL_HP;
+	for (i = 0; i < w->nThing; i++) {                     /* a building blocks its whole footprint: the map names one object a square, */
+		const Thing *t = &w->thing[i];                    /* and under the Eaggra 2 depot that is the weapons stored there, not the depot */
+		int x, y;
+		if (t->kind != THING_BUILDING || t->type >= 32) continue;
+		for (y = t->y / WORLD_SQ; y < t->y / WORLD_SQ + s->bstats[t->type].h && y < w->gh; y++)
+			for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + s->bstats[t->type].w && x < w->gw; x++) w->blocked[y * w->gw + x] = 1;
+	}
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
 		if (w->ground[i] & GROUND_CRYSTAL) { s->left[i] = CRYSTAL_LOADS; w->blocked[i] = 1; }   /* the pods block (assumed) */
 		else if (w->ground[i] & GROUND_FOREST) s->left[i] = FOREST_LOADS;
@@ -202,11 +226,23 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		setFrame(s, u);
 		if (u->owner >= 1 && u->owner <= 8 && s->stats[u->type].group != 11) s->clan[u->owner]++;   /* creatures aside */
+		if (w->blocked[u->sy * w->gw + u->sx]) {          /* starts in a building: inside it, free to walk out */
+			int j;
+			for (j = 0; j < w->nThing; j++) {
+				const Thing *b = &w->thing[j];
+				int bx = b->x / WORLD_SQ, by = b->y / WORLD_SQ;
+				if (b->kind != THING_BUILDING || b->type >= 32) continue;
+				if (u->sx < bx || u->sy < by || u->sx >= bx + s->bstats[b->type].w || u->sy >= by + s->bstats[b->type].h) continue;
+				u->in[0] = (int16_t)bx; u->in[1] = (int16_t)by;
+				u->in[2] = (int16_t)(bx + s->bstats[b->type].w); u->in[3] = (int16_t)(by + s->bstats[b->type].h);
+				break;
+			}
+		}
 	}
 	return 0;
 }
 
-void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); free(s->btimer); free(s->bhp); memset(s, 0, sizeof *s); }
+void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); free(s->btimer); free(s->bhp); free(s->item); free(s->itemAmt); memset(s, 0, sizeof *s); }
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
@@ -543,6 +579,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 			{ v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }   /* hits back */
 		return;
 	}
+	dropAll(s, v);
 	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
 	release(s, v);
 	s->deaths++;
@@ -650,6 +687,7 @@ static int buildingDist(const Sim *s, const Unit *u, int k, int *cx, int *cy)
 
 /* Building k falls: it becomes a ruin of nobody's, anyone inside is outside, recruits waiting in
  * it leave, a site going up is lost; influence as for a unit, with its hit points (WW.EXE). */
+static void walkOutOf(Sim *s, Unit *u, int x0, int y0, int x1, int y1);
 static void raze(Sim *s, Unit *u, int k)
 {
 	World *w = s->world;
@@ -663,8 +701,10 @@ static void raze(Sim *s, Unit *u, int k)
 		if (v->targetB == k + 1) v->targetB = 0;
 		if (!inside) continue;
 		if (v->recruit) { release(s, v); v->state = UNIT_DEAD; v->hp = 0; w->thing[v->thing].hidden = 1; continue; }
-		v->in[2] = 0; v->entering = 0;
+		v->entering = 0;                                  /* the ruin still blocks: out they walk (assumed) */
+		v->in[0] = (int16_t)x0; v->in[1] = (int16_t)y0; v->in[2] = (int16_t)(x0 + b->w); v->in[3] = (int16_t)(y0 + b->h);
 		if (v->job == JOB_TRAIN || v->job == JOB_RESEARCH) v->job = JOB_NONE;
+		if (!v->npath && v->nx < 0) walkOutOf(s, v, x0, y0, x0 + b->w, y0 + b->h);
 	}
 	for (i = 0; i < SIM_MAXSITES; i++)
 		if (s->site[i].state != SITE_FREE && s->site[i].thing == k) {
@@ -1090,7 +1130,7 @@ static void work(Sim *s, Unit *u)
 	if (++u->jobt < MINE_STEPS) return;
 	u->jobt = 0;
 	takeLoad(s, u);
-	if (u->loads >= SIM_LOADS) goHome(s, u);
+	if (simFreeSlots(s, u) <= 0) goHome(s, u);
 	(void)w;
 }
 
@@ -1102,7 +1142,7 @@ int simOrderMine(Sim *s, int owner, int worker, int sx, int sy)
 	if (u->owner != owner || u->state != UNIT_ALIVE || (s->stats[u->type].group != 2 && s->stats[u->type].group != 3) || !simIsSource(s, sx, sy)) return -1;
 	u->target = 0; u->site = 0;
 	u->srcx = (int16_t)sx; u->srcy = (int16_t)sy; u->srckind = (uint8_t)kindAt(s->world, sx, sy); u->tries = 0;
-	if (u->loads >= SIM_LOADS) goHome(s, u); else goMine(s, u);
+	if (simFreeSlots(s, u) <= 0) { if (u->loads) goHome(s, u); else return -1; } else goMine(s, u);
 	return 0;
 }
 
@@ -2081,6 +2121,7 @@ void simStep(Sim *s)
 		if (u->job == JOB_LEARN) learn(s, u);
 		else if (u->job == JOB_REPAIR) repair(s, u);
 		else if (u->job == JOB_LAY) lay(s, u);
+		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
@@ -2125,3 +2166,144 @@ void simUnitAttack(Sim *s, int unit, int target) { alone(s, unit, doAttack, targ
 static void doAttackB(Sim *s, int owner, int k, int unused, int unit) { (void)unused; (void)unit; simOrderAttackBuilding(s, owner, k); }
 void simUnitAttackBuilding(Sim *s, int unit, int k) { alone(s, unit, doAttackB, k, 0); }
 int simUnitEnter(Sim *s, int unit, int sx, int sy) { entered = 0; alone(s, unit, doEnter, sx, sy); return entered; }
+
+/* ---- Items (WW.EXE: the drop and the take code; picking up by walking onto one is assumed) ---- */
+
+int simItemAt(const Sim *s, int sx, int sy)
+{
+	int i;
+	for (i = 0; i < s->world->nThing; i++) {
+		const Thing *t = &s->world->thing[i];
+		if (s->item[i] && t->kind == THING_FEATURE && t->x / WORLD_SQ == sx && t->y / WORLD_SQ == sy) return i;
+	}
+	return -1;
+}
+
+int simFreeSlots(const Sim *s, const Unit *u)
+{
+	(void)s;
+	return SIM_LOADS - u->loads - (u->item[0] != 0) - (u->item[1] != 0);
+}
+
+int simOrderTake(Sim *s, int owner, int ui, int k)
+{
+	Unit *u;
+	if (ui < 0 || ui >= s->nUnit || k < 0 || k >= s->world->nThing || !s->item[k] || s->world->thing[k].kind != THING_FEATURE) return -1;
+	u = &s->unit[ui];
+	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11 || simFreeSlots(s, u) <= 0) return -1;
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0;
+	u->job = JOB_TAKE; u->takeT = (uint16_t)(k + 1); u->tries = 0;
+	{
+		int tx, ty;
+		takeSpot(s, u, s->world->thing[k].x / WORLD_SQ, s->world->thing[k].y / WORLD_SQ, &tx, &ty);
+		moveOne(s, ui, tx, ty);
+	}
+	return 0;
+}
+
+/* An item stored in a building (the Eaggra 2 depot's weapons): taken by a unit standing next to
+ * the building's footprint (assumed; how the original lets them out is not known). */
+static int besideStore(const Sim *s, const Unit *u, int x, int y)
+{
+	int i;
+	for (i = 0; i < s->world->nThing; i++) {
+		const Thing *t = &s->world->thing[i];
+		int x0, y0, x1, y1;
+		if (t->kind != THING_BUILDING || t->type >= 32) continue;
+		x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ; x1 = x0 + s->bstats[t->type].w; y1 = y0 + s->bstats[t->type].h;
+		if (x < x0 || y < y0 || x >= x1 || y >= y1) continue;
+		return u->sx >= x0 - 1 && u->sy >= y0 - 1 && u->sx <= x1 && u->sy <= y1;
+	}
+	return 0;
+}
+
+/* Where to walk to take the item on (x, y): the square itself if open, else the open square next
+ * to it, or to the building it is stored in, nearest the unit. */
+static void takeSpot(const Sim *s, const Unit *u, int x, int y, int *tx, int *ty)
+{
+	const World *w = s->world;
+	int i, x0 = x, y0 = y, x1 = x + 1, y1 = y + 1, best = 1 << 30, cx, cy;
+	*tx = x; *ty = y;
+	if (!w->blocked[y * w->gw + x]) return;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		int bx, by;
+		if (t->kind != THING_BUILDING || t->type >= 32) continue;
+		bx = t->x / WORLD_SQ; by = t->y / WORLD_SQ;
+		if (x >= bx && y >= by && x < bx + s->bstats[t->type].w && y < by + s->bstats[t->type].h) {
+			x0 = bx; y0 = by; x1 = bx + s->bstats[t->type].w; y1 = by + s->bstats[t->type].h; break;
+		}
+	}
+	for (cy = y0 - 1; cy <= y1; cy++)
+		for (cx = x0 - 1; cx <= x1; cx++) {
+			int d;
+			if ((cx >= x0 && cx < x1 && cy >= y0 && cy < y1) || cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || w->blocked[cy * w->gw + cx]) continue;
+			d = abs(cx - u->sx) + abs(cy - u->sy);
+			if (d < best) { best = d; *tx = cx; *ty = cy; }
+		}
+}
+
+static void take(Sim *s, Unit *u)
+{
+	int k = u->takeT - 1, x, y, j;
+	Thing *t;
+	if (k < 0 || k >= s->world->nThing || s->world->thing[k].kind != THING_FEATURE || !s->item[k] || simFreeSlots(s, u) <= 0) { u->job = JOB_NONE; u->takeT = 0; return; }
+	t = &s->world->thing[k];
+	x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
+	if (u->nx >= 0 || u->npath) return;                      /* still walking */
+	if ((abs(u->sx - x) > 1 || abs(u->sy - y) > 1) && !besideStore(s, u, x, y)) {   /* short of it */
+		int tx, ty;
+		if (++u->tries > 3) { u->job = JOB_NONE; u->takeT = 0; return; }
+		takeSpot(s, u, x, y, &tx, &ty);
+		moveOne(s, (int)(u - s->unit), tx, ty);
+		return;
+	}
+	j = u->item[0] ? 1 : 0;                                  /* into the first free slot */
+	u->item[j] = (uint16_t)(k + 1);
+	t->kind = THING_GONE;
+	u->job = JOB_NONE; u->takeT = 0;
+}
+
+/* Puts item k down on (sx, sy) or the nearest square round it with no item and nothing solid,
+ * searching outwards (WW.EXE tries the eight squares round the unit, from where it faces). */
+static int putDown(Sim *s, int k, int sx, int sy, int facing)
+{
+	World *w = s->world;
+	int r, d;
+	for (r = 0; r <= 3; r++)
+		for (d = 0; d < (r ? 8 * r : 1); d++) {
+			static const int8_t dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+			int x, y;
+			if (!r) { x = sx; y = sy; }
+			else if (r == 1) { int f = (facing + d) & 7; x = sx + dx[f]; y = sy + dy[f]; }
+			else {                                       /* round the ring of radius r */
+				int side = d / (2 * r), off = d % (2 * r);
+				static const int8_t ox[4] = { -1, 1, 1, -1 }, oy[4] = { -1, -1, 1, 1 }, mx[4] = { 1, 0, -1, 0 }, my[4] = { 0, 1, 0, -1 };
+				x = sx + ox[side] * r + mx[side] * off; y = sy + oy[side] * r + my[side] * off;
+			}
+			if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || simItemAt(s, x, y) >= 0) continue;
+			w->thing[k].x = x * WORLD_SQ; w->thing[k].y = y * WORLD_SQ;
+			w->thing[k].kind = THING_FEATURE;
+			return 1;
+		}
+	return 0;
+}
+
+int simOrderDrop(Sim *s, int owner, int ui)
+{
+	Unit *u; int j;
+	if (ui < 0 || ui >= s->nUnit) return -1;
+	u = &s->unit[ui];
+	if (u->owner != owner || u->state != UNIT_ALIVE) return -1;
+	j = u->item[1] ? 1 : u->item[0] ? 0 : -1;
+	if (j < 0 || !putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing)) return -1;
+	u->item[j] = 0;
+	return 0;
+}
+
+static void dropAll(Sim *s, Unit *u)                      /* a fallen unit's items stay where it fell (WW.EXE) */
+{
+	int j;
+	for (j = 0; j < 2; j++)
+		if (u->item[j]) { putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing); u->item[j] = 0; }
+}

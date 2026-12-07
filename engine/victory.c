@@ -67,7 +67,7 @@ void victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY, c
 	for (i = 0; i < s->nUnit; i++)
 		if (s->unit[i].state == UNIT_ALIVE && s->unit[i].type == g->keyType) g->keyPresent++;
 	for (i = 0; i < 3; i++) if (g->killClass[i] >= 0 && g->killClass[i] != 2) g->playable = 0;
-	if (g->gatherKind >= 0 && g->gatherKind != 2) g->playable = 0;   /* vehicles and items: not yet */
+	if (g->gatherKind == 3) g->playable = 0;                          /* vehicles: not yet */
 	if (g->gatherKind >= 0 && !g->useMark && g->refClass != 1) g->playable = 0;
 }
 
@@ -111,7 +111,7 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 		if (t->owner == human && t->kind == THING_BUILDING && t->type < 24 && simFinished(s, i)) n[t->type % 6]++;
 	}
 	for (k = 0; k < 6; k++) if (n[k] < g->build[k]) return 0;
-	if (g->gatherKind == 2) {                           /* units of a type near the location or a building */
+	if (g->gatherKind == 2 || g->gatherKind == 5 || g->gatherKind == 6) {   /* units, or items, of a type near the location or a building */
 		int cx = v->markX, cy = v->markY, j;
 		for (j = 0; !g->useMark && j < s->world->nThing; j++) {
 			const Thing *t = &s->world->thing[j];
@@ -122,7 +122,13 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 		if (cx < 0) return 0;
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
-			if (u->state == UNIT_ALIVE && u->type == g->gatherType && near(u->sx, u->sy, cx, cy, g->radius)) got++;
+			if (u->state != UNIT_ALIVE || !near(u->sx, u->sy, cx, cy, g->radius)) continue;
+			if (g->gatherKind == 2) { if (u->type == g->gatherType) got++; continue; }
+			for (j = 0; j < 2; j++) if (u->item[j] && s->item[u->item[j] - 1] == g->gatherType) got++;   /* carried counts (WW.EXE) */
+		}
+		for (i = 0; g->gatherKind != 2 && i < s->world->nThing; i++) {   /* and lying there */
+			const Thing *t = &s->world->thing[i];
+			if (t->kind == THING_FEATURE && s->item[i] == g->gatherType && near(t->x / WORLD_SQ, t->y / WORLD_SQ, cx, cy, g->radius)) got++;
 		}
 		if (got < g->gatherCount) return 0;
 	}

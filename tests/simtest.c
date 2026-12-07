@@ -526,6 +526,47 @@ static void killRace(Sim *s, int r, int human)
 }
 
 /* Campaign goals: Tha'Roon 1 (all Eaggra), Eaggra 3 (collect 10,000R), and losing the leader. */
+/* Eaggra 2: the ten Weapons Boxes at the depot (map frame 8 = item 11); a unit walks onto one,
+ * carries it in its first slot and puts it down again; the mission's goal counts the boxes
+ * within 3 squares of its location, lying there or carried. */
+static int itemTest(const char *dir)
+{
+	static World w; static Sim s; Victory v; char err[256], exe[1024];
+	static uint8_t obj[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
+	int i, k = -1, boxes = 0, ui = -1, bd = 1 << 30, n;
+	uint32_t t;
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (ww1ExeObjectives(exe, obj) || worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:15", err, sizeof err) || simInit(&s, &w, exe)) { printf("items: no Eaggra 2, skipped\n"); return 0; }
+	for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_FEATURE && s.item[i] == ITEM_WEAPONS) { boxes++; k = i; }
+	if (boxes != 10) { printf("items: %d Weapons Boxes on Eaggra 2, not 10\n", boxes); return 1; }
+	for (i = 0; i < s.nUnit; i++) {                             /* the nearest unit that can carry it */
+		const Unit *u = &s.unit[i];
+		int d = abs(u->sx - w.thing[k].x / WORLD_SQ) + abs(u->sy - w.thing[k].y / WORLD_SQ);
+		if (u->state == UNIT_ALIVE && !u->recruit && s.stats[u->type].group != 11 && simFreeSlots(&s, u) > 0 && d < bd) { bd = d; ui = i; }
+	}
+	if (ui < 0 || simOrderTake(&s, s.unit[ui].owner, ui, k)) { printf("items: no unit would take the box\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 120 && s.unit[ui].job == JOB_TAKE; t++) { s.unit[ui].hp = s.stats[s.unit[ui].type].hp; simStep(&s); }   /* no square checks: this map starts a unit on a blocked edge square */
+	if (s.unit[ui].item[0] != k + 1 || w.thing[k].kind != THING_GONE) { printf("items: the box was not picked up (job %d, %d squares off; unit type %d owner %d at %d,%d, box at %d,%d, tries %d)\n", s.unit[ui].job, bd, s.unit[ui].type, s.unit[ui].owner, s.unit[ui].sx, s.unit[ui].sy, w.thing[k].x / WORLD_SQ, w.thing[k].y / WORLD_SQ, s.unit[ui].tries); return 1; }
+	if (simFreeSlots(&s, &s.unit[ui]) != SIM_LOADS - 1 - s.unit[ui].loads) { printf("items: the box takes no slot\n"); return 1; }
+	if (simOrderDrop(&s, s.unit[ui].owner, ui) || s.unit[ui].item[0] || w.thing[k].kind != THING_FEATURE
+	    || abs(w.thing[k].x / WORLD_SQ - s.unit[ui].sx) > 1 || abs(w.thing[k].y / WORLD_SQ - s.unit[ui].sy) > 1) { printf("items: the box was not put down beside the unit\n"); return 1; }
+	victoryCampaign(&v, &s, 15, w.markX, w.markY, obj + (2 * 10 + 1) * WW1_OBJECTIVE_SIZE);
+	if (victoryStep(&v, &s, 1) != GAME_ON) { printf("items: Eaggra 2 won with the boxes at the depot\n"); return 1; }
+	{	/* the location moved to the carrier: nine boxes laid round it, the tenth in its slot */
+		int cx = s.unit[ui].sx, cy = s.unit[ui].sy;
+		w.thing[k].kind = THING_GONE;                       /* the tenth, dropped beside it, lifted out for now */
+		victoryCampaign(&v, &s, 15, cx, cy, obj + (2 * 10 + 1) * WW1_OBJECTIVE_SIZE);
+		for (i = n = 0; i < w.nThing; i++)
+			if (w.thing[i].kind == THING_FEATURE && s.item[i] == ITEM_WEAPONS && i != k) { w.thing[i].x = (cx - 3 + n % 7) * WORLD_SQ; w.thing[i].y = (cy + 3) * WORLD_SQ; n++; }
+		if (victoryStep(&v, &s, 1) != GAME_ON) { printf("items: Eaggra 2 won with nine boxes\n"); return 1; }
+		s.unit[ui].item[1] = (uint16_t)(k + 1); w.thing[k].kind = THING_GONE;
+	}
+	if (victoryStep(&v, &s, 1) != GAME_WON) { printf("items: Eaggra 2 not won with ten boxes round the location\n"); return 1; }
+	printf("items: Eaggra 2's ten Weapons Boxes; one picked up in %.0f s and put down beside the unit; the mission's goal met with nine lying within 3 squares of the location and the tenth carried there\n", (double)t / SIM_HZ);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int campaignTest(const char *dir)
 {
 	static World w; static Sim s; Victory v; char err[256], exe[1024];
@@ -651,7 +692,7 @@ int main(int argc, char **argv)
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
-	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && campaignTest(argv[1])) return 1;
+	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");
 	return 0;

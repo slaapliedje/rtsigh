@@ -226,7 +226,7 @@ The editor's sprite for each class:
 | 3 | vehicles | 167 + type | frames of 172 |
 | 4 | bridge pieces: frames 0-2 vertical start/middle/end, 3-5 horizontal | 214 | 175 |
 | 5 | walls and roads, frame = piece shape: 0 land mine, 1 solid wall, 2 offensive wall, 3 rock road, 4 paved road, 5 ? (WW.EXE's price code) | 208 + type | 59, 183, 182, 264, 265, 170 |
-| 6 | small features, frame = kind | 207 | 226 |
+| 6 | items, frame = kind - 3 (see Items) | 207 | 226 |
 | 8 | ? (two campaign maps) | 165, 166 | 106, 107 |
 
 `maprender MAP RES001 OUT.png [SHRINK [EDITORRES005]]` draws a map (MAP = file.LVL or
@@ -719,3 +719,32 @@ offensive walls are walked through, and walls of nobody's (those placed on the m
 everyone. Subtype 0 (land mine) of another owner calls another routine there, the explosion.
 Walls take damage like buildings (60 hit points) and Crumbling hits them; a broken piece is
 gone (the engine opens its square and reshapes its neighbours: assumed).
+
+## Items (WW1)
+Read in WW.EXE's code; picking up off the ground was not found there and is assumed.
+- A map object of class 6 is an item: its in-game kind is the map frame + 3. Kinds, named by
+  RES.000 929 + kind: 1 Cut Lumber, 2 Crystal Shards, 3 Resources, 4 Treasure, 5 Bio-Slag,
+  6 Armor, 7 Tablet, 8 Scroll, 9 Explosive Rounds, 10 Explosives (the Tha'Roon 6 bomb), 11 Weapons
+  Box (the Eaggra 2 and Obblinox 5 crates), 12 Spell Scroll, 13 Research Scroll, 14 Natural
+  Bio-Slag (929 itself is "Inventory (Empty)").
+- At load: Resources get an amount of 100-299, Bio-Slag 1-2. A Scroll turns into a Spell Scroll or a
+  Research Scroll (50/50), except the missions' own documents at square 23,179 in mission 11
+  (Obblinox 4) and 1,73 in mission 56 (Eaggra 8).
+- Several items may share a square. Eaggra 2 keeps its ten Weapons Boxes on four squares inside
+  the Obblinox Weapons Depot's footprint, where the map's square grid names the boxes, not the
+  depot: the depot still blocks those squares (the game links every object on a square).
+- A unit has two slots (unit record +0x16, +0x18: object numbers); a worker's loads of resources are
+  items in them too. The sidebar draws slot n at (594, 302 + 38 n) with RES.001 225, frame = the
+  byte at 0x4b33e3 + kind, minus 1 (0: nothing). On the map an item is RES.001 226, frame = the
+  byte at 0x4b3b08 + 2 x kind.
+- Dropping puts an item from the first slot on the unit's square; when that square already holds
+  an item of the same kind the two merge (amounts added). Another drop routine tries the eight
+  squares round the unit, starting from where it faces. A fallen unit's items are put down where
+  it fell.
+- The gather objective (objective record +30 = 5 or 6) counts items of the type lying within the
+  radius, and items in the slots of units there (and of units in vehicles there).
+
+Engine, assumed: a unit picks an item up by walking onto it or next to it, or, for an item
+stored in a building, next to the building; it goes in the first free slot. Drop puts down the
+second slot's item first, on the unit's square or the nearest free square round it, without
+merging. Others than workers get Drop on their bar while carrying something.

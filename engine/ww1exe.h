@@ -27,6 +27,8 @@ int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES]);
 /* Land mine, solid wall, offensive wall, rock road, paved road: price by race (WW.EXE 0x4b62a6,
  * 0x4b62b0, 0x4b62ba, 0x4b62ce, 0x4b62c4; 4 u16 then a fifth, likely their time-table entry). */
 int ww1ExePieces(const char *path, uint16_t price[5][4]);
+/* 0x4b33e3: per item kind, 1 + its picture in RES.001 225 (the inventory slots), 0 none. */
+int ww1ExeItemIcons(const char *path, uint8_t icon[16]);
 #define WW1_TIMES 12
 int ww1ExeTimes(const char *path, uint16_t t[WW1_TIMES]);
 

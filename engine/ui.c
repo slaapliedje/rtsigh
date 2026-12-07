@@ -168,10 +168,14 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, S
 			if (m.x1 > m.x0) gfxFill(out, m, ui->mana);
 		}
 		gfxFill(out, SLOT1, 0);
-		if (s->stats[u->type].group == 2 || s->stats[u->type].group == 3) {   /* a worker: its loads */
-			gfxFill(out, SLOT2, 0);
-			if (u->loads > 0) draw(w, out, SET_SACK, 0, SLOT1.x0, SLOT1.y0);
-			if (u->loads > 1) draw(w, out, SET_SACK, 0, SLOT2.x0, SLOT2.y0);
+		{                                            /* the slots: a worker's loads, then items (WW.EXE: 225, frame per kind) */
+			int pic[2] = { -1, -1 }, n = 0, j;
+			for (j = 0; j < u->loads && n < 2; j++) pic[n++] = 0;
+			for (j = 0; j < 2 && n < 2; j++)
+				if (u->item[j] && s->itemIcon[s->item[u->item[j] - 1] & 15]) pic[n++] = s->itemIcon[s->item[u->item[j] - 1] & 15] - 1;
+			if (s->stats[u->type].group == 2 || s->stats[u->type].group == 3 || pic[1] >= 0) gfxFill(out, SLOT2, 0);
+			if (pic[0] >= 0) draw(w, out, SET_SACK, pic[0], SLOT1.x0, SLOT1.y0);
+			if (pic[1] >= 0) draw(w, out, SET_SACK, pic[1], SLOT2.x0, SLOT2.y0);
 		}
 		if (u->type >= 12 && u->type < 52) draw(w, out, SET_BODY + (u->type - 12) / 10, 0, -1, 0);
 	} else {                                        /* nothing selected: the empty slots are covered */
@@ -241,6 +245,7 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 	if (group == 2 || group == 3) {                         /* workers; advanced workers too (assumed: they build) */
 		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN;
 	}
+	if (group != 2 && group != 3 && (u->item[0] || u->item[1])) cmd[n++] = CMD_DROP;   /* others carrying something (assumed) */
 	if (group == 9 || group == 10) { cmd[n++] = CMD_SPELL; cmd[n++] = CMD_LEARN; }
 	{
 		int kinds[4];

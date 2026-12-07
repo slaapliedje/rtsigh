@@ -205,6 +205,17 @@ static void orderAt(Game *g, int x, int y)
 			return;
 		}
 		if ((t = enemyBuildingAt(g, mx, my, 0)) >= 0 && g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ]) { simOrderAttackBuilding(&g->sim, PLAYER, t); return; }   /* another's building: attack it */
+		{	/* on an item: the nearest selected unit with a free slot walks over and picks it up */
+			int k = simItemAt(&g->sim, mx / WORLD_SQ, my / WORLD_SQ), i, best = -1, bd = 1 << 30;
+			if (k >= 0 && g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ]) {
+				for (i = 0; i < g->sim.nUnit; i++) {
+					const Unit *u = &g->sim.unit[i];
+					int d = abs(u->sx - mx / WORLD_SQ) + abs(u->sy - my / WORLD_SQ);
+					if (u->selected && u->owner == PLAYER && simFreeSlots(&g->sim, u) > 0 && d < bd) { bd = d; best = i; }
+				}
+				if (best >= 0 && simOrderTake(&g->sim, PLAYER, best, k) == 0) return;
+			}
+		}
 		if (mineAt(g, mx, my)) return;                                    /* on crystals or forest: workers mine */
 		if (repairAt(g, mx, my, 1)) return;                               /* on a ruin: workers repair it, taking it over */
 		{	/* on an own unfinished building: the first selected worker carries on building it */
@@ -314,6 +325,11 @@ static void command(Game *g, int cmd)
 	}
 	g->ui.bar.open = 0;
 	if (cmd == CMD_STOP) { simOrderStop(&g->sim, PLAYER); g->pending = -1; g->ui.hint = -1; return; }
+	if (cmd == CMD_DROP) {                                                /* put down what it carries */
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderDrop(&g->sim, PLAYER, i);
+		g->pending = -1; g->ui.hint = -1; return;
+	}
 	if (cmd == CMD_RETURN) {
 		int i;
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderReturn(&g->sim, PLAYER, i);

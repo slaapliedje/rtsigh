@@ -117,3 +117,12 @@ int ww1ExeCampaignStart(const char *path, int race, int map, long resources[9], 
 	}
 	return 0;
 }
+
+int ww1ExeItemIcons(const char *path, uint8_t icon[16])
+{
+	FILE *f;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b33e3 - DATA_VA), SEEK_SET) || fread(icon, 1, 16, f) != 16) { fclose(f); return -1; }
+	fclose(f);
+	return icon[1] == 1 && icon[11] == 12 ? 0 : -2;
+}
