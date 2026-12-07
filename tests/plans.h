@@ -128,7 +128,7 @@ static void mpLeaderHome(Sim *s, MPlan *m, int hx, int hy)
 static int mpRace(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return planRace(u->type) >= 0 && planHuntable(s, v, u); }
 
 static int mpObblinox(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return planRace(u->type) == 1; }
-static int mpTharoonRace(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return planRace(u->type) == 0; }
+static inline int mpTharoonRace(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return planRace(u->type) == 0; }
 static int mpLoner(const Sim *s, const Victory *v, const Unit *u) { return !u->squad && mpRace(s, v, u); }
 
 /* ---- Tha'Roon 1 (slot 0): wipe out the Shama'Li. No money; a leader and 8 units against about
