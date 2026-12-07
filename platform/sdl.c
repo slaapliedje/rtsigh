@@ -51,6 +51,8 @@ static int keyIndex(SDL_Keycode k)
 	case SDLK_DOWN: return KEY_DOWN;
 	case SDLK_ESCAPE: return KEY_ESCAPE;
 	case SDLK_F12: return KEY_F12;
+	case SDLK_F5: return KEY_F5;
+	case SDLK_F9: return KEY_F9;
 	default: return -1;
 	}
 }
@@ -62,7 +64,7 @@ void platPoll(Input *in)
 		switch (e.type) {
 		case SDL_QUIT: in->quit = 1; break;
 		case SDL_KEYDOWN: case SDL_KEYUP:
-			if ((k = keyIndex(e.key.keysym.sym)) >= 0) in->key[k] = e.type == SDL_KEYDOWN;
+			if ((k = keyIndex(e.key.keysym.sym)) >= 0) { in->key[k] = e.type == SDL_KEYDOWN; if (e.type == SDL_KEYDOWN && !e.key.repeat) in->hit[k] = 1; }
 			if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym >= SDLK_a && e.key.keysym.sym <= SDLK_z && in->ntyped < (int)sizeof in->typed)
 				in->typed[in->ntyped++] = (char)e.key.keysym.sym;
 			break;
@@ -92,4 +94,12 @@ void platQuit(void)
 	if (ren) SDL_DestroyRenderer(ren);
 	if (win) SDL_DestroyWindow(win);
 	SDL_Quit();
+}
+
+void platSaveDir(char *out, int size)
+{
+	char *p = SDL_GetPrefPath("RTSigh", "rtsigh");     /* e.g. ~/.local/share/RTSigh/rtsigh/ */
+	if (!p) { if (size > 0) out[0] = 0; return; }
+	SDL_snprintf(out, (size_t)size, "%s", p);
+	SDL_free(p);
 }

@@ -603,7 +603,7 @@ void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6])
 
 static const struct { int x0, y0, x1, y1, id, adding, picking; } hallButton[] = {
 	{ 446, 342, 480, 357, HALL_PREV, 1, 0 }, { 446, 358, 480, 376, HALL_NEXT, 1, 0 },
-	{ 509, 345, 555, 391, HALL_ADD, 1, 0 }, { 561, 345, 607, 391, HALL_LOADSAVE, 1, 0 },
+	{ 509, 345, 555, 391, HALL_ADD, 1, 0 }, { 561, 345, 607, 368, HALL_LOAD, 1, 0 }, { 561, 369, 607, 391, HALL_SAVE, 1, 0 },
 	{ 509, 402, 555, 448, HALL_ACCEPT, 1, 1 }, { 561, 402, 607, 448, HALL_BACK, 0, 1 },
 };
 
@@ -644,7 +644,7 @@ void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int
 	}
 	kitDraw(out, &ui->kit, pick ? 41 : 40);
 	if (ui->buttonsOk) kitDraw(out, &ui->buttons, held && at == HALL_ADD ? 5 : 4);
-	if (held) kitDraw(out, &ui->kit, at == HALL_ACCEPT ? 15 : at == HALL_BACK ? 16 : at == HALL_PREV ? 12 : at == HALL_NEXT ? 13 : -1);
+	if (held) kitDraw(out, &ui->kit, at == HALL_ACCEPT ? 15 : at == HALL_BACK ? 16 : at == HALL_PREV ? 12 : at == HALL_NEXT ? 13 : at == HALL_LOAD ? 18 : at == HALL_SAVE ? 19 : -1);
 	if (!pick && h->cur >= 0 && h->cur < h->ncand) {       /* the unit shown */
 		const SimHero *c = &h->cand[h->cur];
 		const D3gr *set = worldUnitSet(w, c->type);
@@ -664,7 +664,7 @@ void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int
 	{	/* the hint: the thing under the mouse (RES.000 504 + its number in the button table), else the screen's own */
 		int id = -1;
 		if (at == HALL_PREV) id = 504; else if (at == HALL_NEXT) id = 505; else if (at == HALL_ACCEPT) id = pick ? 525 : 506;
-		else if (at == HALL_ADD) id = 507; else if (at == HALL_LOADSAVE) id = 508; else if (at == HALL_BACK) id = 524;
+		else if (at == HALL_ADD) id = 507; else if (at == HALL_LOAD) id = 508; else if (at == HALL_SAVE) id = 509; else if (at == HALL_BACK) id = 524;
 		if (at >= HALL_SLOT0) {
 			char fmt[128]; int sl = at - HALL_SLOT0;
 			id = !h->used[sl] ? 511 : pick && h->chosen[sl] ? 523 : 521;

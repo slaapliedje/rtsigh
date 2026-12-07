@@ -8,6 +8,8 @@
 #include "../engine/victory.h"
 #include "../engine/ww1exe.h"
 #include "../engine/hall.h"
+#include "../engine/save.h"
+#include "../engine/fog.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -767,6 +769,48 @@ static int layTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Saving: a computer-against-computer game saved halfway goes on exactly as the unsaved one does
+ * once loaded into a freshly started map. */
+static uint32_t stateHash(const Sim *s, const World *w)
+{
+	uint32_t h = 2166136261u; const uint8_t *b; size_t i, n;
+	b = (const uint8_t *)s->unit; n = (size_t)s->nUnit * sizeof *s->unit;
+	for (i = 0; i < n; i++) h = (h ^ b[i]) * 16777619u;
+	for (i = 0; i < (size_t)w->nThing; i++) h = (h ^ (uint32_t)(w->thing[i].x ^ w->thing[i].y << 12 ^ w->thing[i].frame << 3 ^ w->thing[i].kind << 24)) * 16777619u;
+	for (i = 1; i <= 8; i++) h = (h ^ (uint32_t)s->resources[i] ^ (uint32_t)s->influence[i] << 16) * 16777619u;
+	return (h ^ s->rng ^ s->tick) * 16777619u;
+}
+
+static int saveTest(const char *dir, const char *map)
+{
+	static World w, w2; static Sim s, s2; static Ai ai, ai2; static Fog f, f2; static Victory v, v2; static Hall hall;
+	char err[256], exe[1024]; const char *path = "build/simtest.sav";
+	SaveInfo info; uint32_t t, a, b; int p;
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (worldLoadWW1(&w, dir, map, err, sizeof err) || simInit(&s, &w, exe)) return 1;
+	for (p = 1; p <= 8; p++) s.resources[p] = 4000;
+	if (aiInit(&ai, &s, -1, NULL, NULL, NULL) || fogInit(&f, &w, 1, FOG_SMOOTH)) return 1;
+	victoryInit(&v, &s, VICTORY_ALLUNITS, NULL);
+	memset(&hall, 0, sizeof hall);
+	for (t = 0; t < SIM_HZ * 60 * 4; t++) { aiStep(&ai, &s); simStep(&s); }
+	fogUpdate(&f, &s);
+	memset(&info, 0, sizeof info); info.stage = SAVE_PLAYING; info.slot = -1; snprintf(info.map, sizeof info.map, "%s", map);
+	if (saveWrite(path, &info, &hall, &w, &s, &f, &ai, &v, NULL, 0)) { printf("save: could not write %s\n", path); return 1; }
+	for (t = 0; t < SIM_HZ * 60 * 4; t++) { aiStep(&ai, &s); simStep(&s); }
+	a = stateHash(&s, &w);
+	if (worldLoadWW1(&w2, dir, map, err, sizeof err) || simInit(&s2, &w2, exe) || aiInit(&ai2, &s2, -1, NULL, NULL, NULL) || fogInit(&f2, &w2, 1, FOG_SMOOTH)) return 1;
+	if (saveReadState(path, &w2, &s2, &f2, &ai2, &v2, NULL, 0)) { printf("save: could not load it back\n"); return 1; }
+	if (s2.tick != SIM_HZ * 60 * 4) { printf("save: loaded at step %u\n", s2.tick); return 1; }
+	for (t = 0; t < SIM_HZ * 60 * 4; t++) { aiStep(&ai2, &s2); simStep(&s2); if (check(&s2, s2.tick)) return 1; }
+	b = stateHash(&s2, &w2);
+	if (a != b) { printf("save: the loaded game went differently (%08x, %08x)\n", a, b); return 1; }
+	printf("save: a game saved after 4 minutes and loaded into a fresh map went on exactly as the unsaved one (%d units, %d things)\n", s2.nUnit, w2.nThing);
+	aiFree(&ai); simFree(&s); fogFree(&f); worldFree(&w);
+	aiFree(&ai2); simFree(&s2); fogFree(&f2); worldFree(&w2);
+	remove(path);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -774,7 +818,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

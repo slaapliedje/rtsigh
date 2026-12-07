@@ -97,7 +97,7 @@ void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6]);
 /* The Hall of Heroes (seen after Tha'Roon 1; the briefing must be open, for the kit and palette):
  * pick == 0 adding units, 1 choosing them for the next mission (mission: its number 1-7). */
 struct Hall;
-enum { HALL_NONE, HALL_PREV, HALL_NEXT, HALL_ADD, HALL_ACCEPT, HALL_BACK, HALL_LOADSAVE, HALL_SLOT0 };
+enum { HALL_NONE, HALL_PREV, HALL_NEXT, HALL_ADD, HALL_ACCEPT, HALL_BACK, HALL_LOAD, HALL_SAVE, HALL_SLOT0 };
 int  uiHallAt(int pick, int x, int y);              /* HALL_SLOT0 + k for slot k */
 void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const struct Hall *h, int pick, int mission, int mx, int my, int held);
 #endif

@@ -30,6 +30,7 @@
 #include "ai.h"
 #include "victory.h"
 #include "hall.h"
+#include "save.h"
 #include "ww1exe.h"
 #include "../platform/plat.h"
 #include <stdio.h>
@@ -66,6 +67,8 @@ typedef struct {
 	int briefing;                      /* the briefing is up before a campaign mission */
 	Hall hall; int hallState;          /* the Hall of Heroes between missions: -1 not up, 0 adding units, 1 choosing them */
 	int heroesIn;                      /* the chosen heroes are on the map */
+	char clanBuf[64];                  /* the clan's name, when it came from a saved game */
+	char loadPath[512]; int wantLoad;  /* a saved game to load at the end of this frame */
 	uint8_t briefPalette[768];
 	const char *clan;                  /* the clan's name in the briefings */
 	long carried;                      /* influence at the end of the last campaign mission, -1 none */
@@ -464,6 +467,52 @@ static void endScreen(Game *g, int state)
 	g->ui.bar.open = 0; g->placing = -1; g->pending = -1; g->dragging = 0;
 }
 
+/* The quick save: one file in the platform's folder for saved games. */
+static void quickPath(char *out, int size)
+{
+	char dir[400];
+	platSaveDir(dir, sizeof dir);
+	snprintf(out, (size_t)size, "%squick.sav", dir);
+}
+
+static void saveNow(Game *g, int stage)
+{
+	SaveInfo info; char path[512];
+	memset(&info, 0, sizeof info);
+	info.stage = stage; info.slot = g->slot; info.carried = g->carried; info.heroesIn = g->heroesIn;
+	info.viewX = g->view.x; info.viewY = g->view.y;
+	snprintf(info.map, sizeof info.map, "%s", g->map);
+	snprintf(info.clan, sizeof info.clan, "%s", g->clan);
+	quickPath(path, sizeof path);
+	if (saveWrite(path, &info, &g->hall, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
+		snprintf(g->ui.msg, sizeof g->ui.msg, "Could not save the game."); printf("could not write %s\n", path);
+	} else { snprintf(g->ui.msg, sizeof g->ui.msg, "Game saved."); printf("saved %s\n", path); }
+	g->ui.msgTicks = UI_MSG_TICKS;
+}
+
+static int startMap(Game *g, char *err, int errlen);
+static void endMap(Game *g);
+
+/* Loads a saved game: the map as usual, then the saved state over it. 0 on success. */
+static int loadGame(Game *g, const char *path, char *err, int errlen)
+{
+	SaveInfo info;
+	if (saveReadInfo(path, &info, &g->hall)) { snprintf(err, (size_t)errlen, "%s is not a saved game of this version", path); return -1; }
+	g->slot = info.slot; g->carried = info.carried;
+	snprintf(g->clanBuf, sizeof g->clanBuf, "%s", info.clan); g->clan = g->clanBuf;
+	snprintf(g->map, sizeof g->map, "%s", info.map);
+	if (startMap(g, err, errlen)) return -1;
+	if (info.stage == SAVE_HALL) { if (g->briefing && g->slot % 7) g->hallState = 0; return 0; }
+	if (saveReadState(path, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
+		snprintf(err, (size_t)errlen, "%s does not fit this map", path); return -1;
+	}
+	g->briefing = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->newPalette = 1;
+	g->view.x = info.viewX; g->view.y = info.viewY; viewScroll(&g->view, &g->world, 0, 0);
+	fogUpdate(&g->fog, &g->sim); applySight(g);
+	snprintf(g->ui.msg, sizeof g->ui.msg, "Game loaded."); g->ui.msgTicks = UI_MSG_TICKS;
+	return 0;
+}
+
 /* The chosen heroes come in on the map's hero places, once, when the briefing is accepted. */
 static void heroesIn(Game *g)
 {
@@ -490,6 +539,8 @@ static void hallStep(Game *g, Input *in, unsigned pressed)
 		else if (at == HALL_NEXT) hallNext(&g->hall, 1);
 		else if (at == HALL_ADD) hallAdd(&g->hall);
 		else if (at == HALL_ACCEPT) { g->hallState = 1; g->hall.told = 0; }
+		else if (at == HALL_SAVE) saveNow(g, SAVE_HALL);
+		else if (at == HALL_LOAD) { quickPath(g->loadPath, sizeof g->loadPath); g->wantLoad = 1; }
 		else if (at >= HALL_SLOT0) g->hall.sel = g->hall.sel == at - HALL_SLOT0 ? -1 : at - HALL_SLOT0;
 	} else {
 		if (pressed & 1) g->hall.told = 1;
@@ -523,6 +574,9 @@ static void step(Game *g, Input *in)
 		in->ntyped = 0;
 		return;
 	}
+	if (in->hit[KEY_F5]) saveNow(g, SAVE_PLAYING);     /* F5 quick save, F9 quick load */
+	if (in->hit[KEY_F9]) { quickPath(g->loadPath, sizeof g->loadPath); g->wantLoad = 1; }
+	in->hit[KEY_F5] = in->hit[KEY_F9] = 0;
 	if (g->victory.state == GAME_ON && g->sim.tick % SIM_HZ == 0) victoryStep(&g->victory, &g->sim, PLAYER);
 	if (g->victory.state != GAME_ON && g->sim.tick - g->victory.endTick >= END_DELAY) { endScreen(g, g->victory.state); return; }
 	if (g->sim.news[PLAYER] > 0) {                     /* "<discovery> Researched": RES.000 674 + 18 x race + discovery */
@@ -743,6 +797,7 @@ int main(int argc, char **argv)
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
+	const char *loadFile = NULL;
 	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
@@ -773,6 +828,7 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
+		else if (!strcmp(argv[a], "--load") && a + 1 < argc) loadFile = argv[a + 1], a += 2;   /* a saved game (F5 writes quick.sav in the user's data folder) */
 		else if (!strcmp(argv[a], "--hall") && a + 1 < argc) { briefShot = 1; hallShot = atoi(argv[a + 1]); if (strchr(argv[a + 1], ':')) hallAdds = atoi(strchr(argv[a + 1], ':') + 1); a += 2; }   /* STATE[:ADDED]: the Hall before a campaign mission, from the last one's units */
 		else if (!strcmp(argv[a], "--mouse") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &shotMx, &shotMy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
@@ -810,11 +866,11 @@ int main(int argc, char **argv)
 			}
 		}
 	}
-	if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); return 1; }
+	if (loadFile ? loadGame(&g, loadFile, err, sizeof err) : startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); return 1; }
 	if (hallShot >= 0 && g.briefing && g.slot % 7) g.hallState = hallShot;
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
-	else centreOnPlayer(&g);
+	else if (!loadFile) centreOnPlayer(&g);
 
 	if (shot) {
 #ifdef RTSIGH_SHOT
@@ -898,6 +954,16 @@ int main(int argc, char **argv)
 		platPoll(&in);
 		now = platMillis();
 		while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+		if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
+			SaveInfo info; static Hall probe;
+			g.wantLoad = 0;
+			if (saveReadInfo(g.loadPath, &info, &probe)) { snprintf(g.ui.msg, sizeof g.ui.msg, "No saved game to load."); g.ui.msgTicks = UI_MSG_TICKS; }
+			else {
+				endMap(&g);
+				if (loadGame(&g, g.loadPath, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
+				g.newPalette = 1;
+			}
+		}
 		if (g.next == 3) g.quit = 1;
 		else if (g.next) {                              /* the next campaign mission, or this one again */
 			if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }

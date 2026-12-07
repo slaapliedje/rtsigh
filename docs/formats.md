@@ -808,4 +808,5 @@ coming in on Tha'Roon 2).
   521, 522, 523 with the slot number); 1101 while adding, 1102 in a box when choosing begins.
 - Not yet in the engine: the box with 1102 (the engine shows it in the hint line until the first
   click), a marker on the campaign map (RES.001 185), "Did you select units?" before the briefing,
-  Load and Save, names, the right-click info panel.
+  names, the right-click info panel. Load and Save use the engine's own quick save (see
+  engine/save.h); the original's .SAV files are not read.

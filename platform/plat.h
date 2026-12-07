@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "../engine/gfx.h"
 
-enum { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_ESCAPE, KEY_F12, KEY_COUNT };
+enum { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_ESCAPE, KEY_F12, KEY_F5, KEY_F9, KEY_COUNT };
 
 typedef struct {
 	int quit;                          /* the window was closed */
@@ -16,6 +16,7 @@ typedef struct {
 	unsigned pressed, released;        /* went down / up since the engine last cleared them */
 	int pmx, pmy, rmx, rmy;            /* where the last press and release happened */
 	uint8_t key[KEY_COUNT];            /* held down */
+	uint8_t hit[KEY_COUNT];            /* pressed since the engine last cleared them (a quick tap may be down and up between polls) */
 	char typed[16]; int ntyped;        /* letters a-z pressed since the engine last cleared them */
 } Input;
 
@@ -26,4 +27,6 @@ void     platPoll(Input *in);
 uint32_t platMillis(void);
 void     platSleep(uint32_t ms);
 void     platQuit(void);
+/* A folder for saved games, ending in a separator (on the PC the user's data folder); "" if none. */
+void     platSaveDir(char *out, int size);
 #endif
