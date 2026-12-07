@@ -36,6 +36,8 @@
 #define SLOT1       ((Rect){ 594, 302, 625, 333 })   /* first inventory slot: black when empty */
 #define SLOT2       ((Rect){ 594, 340, 625, 371 })   /* second: a worker's other load (black when empty: assumed) */
 #define SET_SACK    225                /* a load of resources in a slot: frame 0, seen on an Initiate */
+#define SET_BUILDING 207               /* + race: a selected building's picture, frame BUILDING_FRAME[role] (WW.EXE) */
+#define BUILDING_NAMES 425             /* RES.000 string of building type 0 */
 #define SET_BODY    227                /* + race: the bio-upgrade figure (frame 0) */
 
 static uint8_t nearest(const uint8_t *pal, int r, int g, int b)
@@ -131,7 +133,11 @@ static void draw(World *w, Surface *out, unsigned set, int f, int x, int y)   /*
 	if (fr) gfxBlit(out, all, fr, x < 0 ? fr->x : x, x < 0 ? fr->y : y, 0);
 }
 
-void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *out)
+/* Which picture of the race's set shows each role (WW.EXE: Courthouse 4, Inn 5, Home 0, war
+ * college 2, technical facility 3, arcanery 1; seen: Shelter 0, Temple 1, Hostel 5). */
+static const uint8_t BUILDING_FRAME[6] = { 4, 5, 0, 2, 3, 1 };
+
+void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, Surface *out)
 {
 	char buf[32];
 	gfxFill(out, (Rect){ UI_VIEW_W, 0, out->w, out->h }, 0);
@@ -172,6 +178,15 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *ou
 		draw(w, out, SET_FRAME + ui->race, 10, -1, 0);
 		draw(w, out, SET_FRAME + ui->race, 14, -1, 0);
 		draw(w, out, SET_FRAME + ui->race, 15, -1, 0);
+		if (selB >= 0 && selB < w->nThing && w->thing[selB].kind == THING_BUILDING && w->thing[selB].type < 24) {
+			const Thing *t = &w->thing[selB];         /* a building: its picture, name and hit points (blue, seen) */
+			int full = s->bstats[t->type].hp ? s->bstats[t->type].hp : 1;
+			Rect bar = BAR;
+			draw(w, out, SET_BUILDING + t->type / 6, BUILDING_FRAME[t->type % 6], FACE_AT);
+			if (string(ui, BUILDING_NAMES + t->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
+			bar.x1 = bar.x0 + (bar.x1 - bar.x0) * s->bhp[selB] / full;
+			if (bar.x1 > bar.x0) gfxFill(out, bar, ui->health);
+		}
 	}
 }
 

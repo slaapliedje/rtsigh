@@ -52,7 +52,8 @@ int  uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player);
 void uiFree(Ui *ui);
 /* Everything but the minimap, which is drawn into UI_MINIMAP afterwards. sel: the unit whose
  * panel is shown, or -1. */
-void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *out);
+/* sel: the selected unit, or -1; selB: else the selected building (a thing), or -1. */
+void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, Surface *out);
 /* Text in the race's font, centred on x; y is the top of the line. */
 void uiTextCentred(Ui *ui, World *w, Surface *out, int x, int y, const char *str);
 /* Opens unit u's command bar; sqx, sqy: the screen position of the top-left of its square;

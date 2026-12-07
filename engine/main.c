@@ -69,6 +69,7 @@ typedef struct {
 	long resources;                    /* --resources, -1 = the scenario's */
 	int pending;                       /* command waiting for a left click on the map, -1 none */
 	int placing, builder;              /* building type being placed (-1 none) and who builds it */
+	int selB;                          /* the selected building, -1 none (a click on it with no unit there) */
 	int caster;                        /* the unit whose spell (pending = CMD_SPELLS + spell) waits for its target */
 	uint8_t okColour, badColour;
 	int dragging, dx0, dy0;            /* left button held: where it went down (screen) */
@@ -110,9 +111,14 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1)
 {
 	int i, t;
 	for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
-	if (abs(x1 - x0) < DRAG && abs(y1 - y0) < DRAG) {          /* click: the unit under the mouse */
+	g->selB = -1;
+	if (abs(x1 - x0) < DRAG && abs(y1 - y0) < DRAG) {          /* click: the unit under the mouse, else the building */
 		Unit *u;
-		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_UNIT)) >= 0 && (u = unitOfThing(g, t))) u->selected = 1;
+		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_UNIT)) >= 0 && (u = unitOfThing(g, t))) { u->selected = 1; return; }
+		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < 24) {
+			const Thing *b = &g->world.thing[t];
+			if (g->fog.explored[(b->y / WORLD_SQ) * g->fog.gw + b->x / WORLD_SQ]) g->selB = t;
+		}
 		return;
 	}
 	if (x0 > x1) { t = x0; x0 = x1; x1 = t; }                    /* box: the player's units inside */
@@ -532,9 +538,13 @@ static void draw(Game *g, Surface *s, const Input *in)
 	{                                                   /* the sidebar shows the first selected unit */
 		int sel = -1;
 		for (i = 0; i < g->sim.nUnit && sel < 0; i++) if (g->sim.unit[i].selected) sel = i;
-		uiDraw(&g->ui, &g->world, &g->sim, sel, g->sim.resources[PLAYER], s);
+		uiDraw(&g->ui, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, g->sim.resources[PLAYER], s);
 	}
 	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, s);
+	if (g->selB >= 0) {                                 /* the selected building: a box round its picture (seen) */
+		Rect r = viewThingRect(&g->view, &g->world, g->selB);
+		gfxRect(s, g->view.screen, r.x0, r.y0, r.x1 - 1, r.y1 - 1, g->selColour);
+	}
 	for (i = 0; i < g->sim.nUnit; i++) {
 		const Unit *u = &g->sim.unit[i];
 		Rect r;
@@ -590,7 +600,7 @@ static int startMap(Game *g, char *err, int errlen)
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
 	g->view.screen = (Rect){ 0, 0, UI_VIEW_W, UI_VIEW_H };
-	g->pending = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0;
+	g->pending = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0; g->selB = -1;
 	g->okColour = nearestColour(g->world.palette, 0, 152, 0);
 	g->badColour = nearestColour(g->world.palette, 248, 0, 0);
 	if (fogInit(&g->fog, &g->world, PLAYER, g->fogMode) ||
@@ -645,7 +655,7 @@ int main(int argc, char **argv)
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int briefShot = 0, shotMx = -1, shotMy = -1;
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, row = -1, noAi = 0, endWant = 0;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh";
@@ -678,6 +688,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--mouse") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &shotMx, &shotMy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
 		else if (!strcmp(argv[a], "--select") && a + 1 < argc) pick = atoi(argv[a + 1]), a += 2;
+		else if (!strcmp(argv[a], "--select-building") && a + 1 < argc) pickB = atoi(argv[a + 1]), a += 2;   /* type: the player's first */
 		else if (!strcmp(argv[a], "--ticks") && a + 1 < argc && (ticks = atoi(argv[a + 1])) >= 0) a += 2;
 		else if (!strcmp(argv[a], "--fog") && a + 1 < argc) {
 			fog = !strcmp(argv[a + 1], "classic") ? FOG_CLASSIC : !strcmp(argv[a + 1], "off") ? FOG_OFF : FOG_SMOOTH;
@@ -722,6 +733,9 @@ int main(int argc, char **argv)
 				       g.sim.unit[best].owner, g.sim.unit[best].hp, g.sim.unit[best].sx, g.sim.unit[best].sy);
 			}
 		}
+		if (pickB >= 0)
+			for (i = 0; i < g.world.nThing && g.selB < 0; i++)
+				if (g.world.thing[i].kind == THING_BUILDING && g.world.thing[i].owner == PLAYER && g.world.thing[i].type == pickB) g.selB = i;
 		if (pick >= 0)
 			for (i = 0; i < g.sim.nUnit; i++) g.sim.unit[i].selected = g.sim.unit[i].owner == PLAYER && g.sim.unit[i].type == pick;
 		for (i = 0; i < ticks && !g.ended; i++) {

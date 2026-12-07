@@ -375,6 +375,11 @@ same role of its own race and its own. A building's look (0x44c208): whole above
 points, damaged at half or less, ruined at 0; each building set has four frames, open and closed
 whole (0, 1) and open and closed damaged (2, 3). The price of repair per point is the help's (2,
 1, 1, 2 by race); how long a step of work lasts is not read yet.
+A building selected (a click on it with nothing else there) shows in the sidebar: its name
+(RES.000 string 425 + building type), a picture from RES.001 set 207 + race in the portrait's
+place, frame by role from a WW.EXE table (Courthouse 4, Inn 5, Home 0, war college 2, technical
+facility 3, arcanery 1; seen for the Shama'Li Shelter, Temple and Hostel), and its hit points in
+the unit's bar, blue; on the map a box round its picture.
 
 Influence (player +0x34, 0-5000): a kill gives the killer's clan 7 x the victim's full life and
 takes 5 x from the victim's clan (not below 0); buildings likewise with theirs. The leader turns
