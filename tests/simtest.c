@@ -364,6 +364,61 @@ static int spellTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Buildings under attack: player 1's units attack the nearest building of another player until it
+ * falls (its squares open, influence moves), and Crumbling takes 100-500 off one. */
+static int razeTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, k, best = -1, n = 0, cx = 0, cy = 0, x, y, open = 1, owner;
+	long bd = 0, inf1;
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group != 11) { s.unit[i].selected = 1; cx += s.unit[i].sx; cy += s.unit[i].sy; n++; }
+	if (!n) { printf("raze: no units for player 1, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	cx /= n; cy /= n;
+	for (k = 0; k < w.nThing; k++) {
+		const Thing *th = &w.thing[k];
+		long d = (long)(th->x / WORLD_SQ - cx) * (th->x / WORLD_SQ - cx) + (long)(th->y / WORLD_SQ - cy) * (th->y / WORLD_SQ - cy);
+		if (th->kind == THING_BUILDING && th->owner >= 2 && th->owner <= 8 && th->type < 24 && (best < 0 || d < bd)) { best = k; bd = d; }
+	}
+	if (best < 0) { printf("raze: no building of another player, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	owner = w.thing[best].owner;
+	if (s.bhp[best] != s.bstats[w.thing[best].type].hp || s.bhp[best] < 400) { printf("raze: building has %d hit points\n", s.bhp[best]); return 1; }
+	s.influence[1] = 0; inf1 = 0;
+	simOrderAttackBuilding(&s, 1, best);
+	for (t = 0; t < 20u * 60 * SIM_HZ && w.thing[best].kind == THING_BUILDING; t++) {
+		if (t % (5 * SIM_HZ) == 0) for (i = 0; i < s.nUnit; i++) if (s.unit[i].selected && !s.unit[i].targetB && s.unit[i].state == UNIT_ALIVE) simUnitAttackBuilding(&s, i, best);   /* those that gave up try again */
+		simStep(&s); if (check(&s, s.tick)) return 1;
+	}
+	if (w.thing[best].kind != THING_GONE) { printf("raze: still standing after 20 min with %d hit points\n", s.bhp[best]); return 1; }
+	{
+		const BuildingStats *b = &s.bstats[w.thing[best].type];
+		for (y = w.thing[best].y / WORLD_SQ; y < w.thing[best].y / WORLD_SQ + b->h; y++)
+			for (x = w.thing[best].x / WORLD_SQ; x < w.thing[best].x / WORLD_SQ + b->w; x++) if (w.blocked[y * w.gw + x] && !(w.ground[y * w.gw + x] & (GROUND_WATER | GROUND_CRYSTAL))) open = 0;
+		if (!open) { printf("raze: its squares still blocked\n"); return 1; }
+		if (s.influence[1] < (inf1 + 7L * b->hp < INFLUENCE_MAX ? inf1 + 7L * b->hp : INFLUENCE_MAX) || s.razed[owner] != 1)   /* kills on the way add more */ { printf("raze: influence %ld / %ld, razed %ld\n", s.influence[1], s.influence[owner], s.razed[owner]); return 1; }
+		printf("raze: building type %d (%d hp) fell after %.0f s; ", w.thing[best].type, b->hp, (double)t / SIM_HZ);
+	}
+	{	/* Crumbling on another of its buildings */
+		int caster = -1, target = -1, before;
+		for (i = 0; i < s.nUnit && caster < 0; i++) if (s.unit[i].owner == 1 && s.unit[i].state == UNIT_ALIVE && s.unit[i].type >= 12 && s.unit[i].type < 52) caster = i;
+		for (k = 0; k < w.nThing && target < 0; k++) if (w.thing[k].kind == THING_BUILDING && w.thing[k].owner >= 2 && w.thing[k].owner <= 8 && w.thing[k].type < 24) target = k;
+		if (caster < 0 || target < 0) { printf("no Crumbling test\n"); simFree(&s); worldFree(&w); return 0; }
+		s.unit[caster].type = 12 + 1 * 10 + 8; s.unit[caster].mana = s.stats[s.unit[caster].type].mana;   /* an Obblinox mage */
+		for (k = 0; k < 6; k++) if (s.learn[1][k].spell == SPELL_CRUMBLING) s.unit[caster].spells |= s.learn[1][k].bit;
+		before = s.bhp[target];
+		if ((i = simOrderCast(&s, 1, caster, SPELL_CRUMBLING, -1, w.thing[target].x / WORLD_SQ, w.thing[target].y / WORLD_SQ))) { printf("crumbling refused (%d)\n", i); return 1; }
+		for (t = 0; t < 600u * SIM_HZ && s.unit[caster].cast; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+		if (s.unit[caster].cast) { printf("crumbling: never cast\n"); return 1; }
+		if (w.thing[target].kind == THING_BUILDING && (before - s.bhp[target] < 100 || before - s.bhp[target] > 500)) { printf("crumbling: %d -> %d\n", before, s.bhp[target]); return 1; }
+		printf("crumbling -%d\n", w.thing[target].kind == THING_BUILDING ? before - s.bhp[target] : before);
+	}
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Computer players for every player with units, for 20 minutes of game time: the same checks
  * every step, no resources below zero, and a summary of what each one did. Returns a hash of the
  * end state (for the same-game check), or 0 after printing a failure. */
@@ -501,7 +556,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && campaignTest(argv[1])) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

@@ -363,6 +363,12 @@ two random spells of its race (from the first 5, 4, 6, 5 records by race). Learn
 when the learn job's animation ends; its price and time are not found in the code yet (measured
 on Vision Quest: 150 and about 20 s). "Not enough mana to cast spell." is RES.000 988.
 
+Buildings under attack (damage code at 0x45aa4c): a building's hit points are the u16 at the
+game's building record + 1 (0x4b5e4d + 24 x type; the records the tools list start 4 bytes on, at
+0x4b5e50, so their +21 is the next type's): Courthouse 1000, Inn 750, Home 400, war college,
+technical facility and arcanery 550, the four others 150. When one falls its owner loses 5 x its
+hit points of influence and the destroyer's clan gains 7 x (capped at 5000), as with units.
+
 Influence (player +0x34, 0-5000): a kill gives the killer's clan 7 x the victim's full life and
 takes 5 x from the victim's clan (not below 0); buildings likewise with theirs. The leader turns
 1000 resources into 1000. Campaigns set it at mission 1 (0x4b28c4) and carry it on; scenarios

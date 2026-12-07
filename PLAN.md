@@ -133,13 +133,18 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       unlocking spells and vehicles, storage,
       bio-slag, treasure, theft, heroes and the leader's inn bias.
 - [ ] Buildings: construction, production queues, research, the dependency tree.
+- [ ] Buildings under attack: done for units and bolts (hit points from WW.EXE, razing opens the
+      squares, influence moves; right-click or Attack on another's building; computer waves go on
+      to the town once no units are left near them). To do: repair (workers, the race's price per
+      point), a building's health shown when selected, walls and bridges, units inside when it
+      falls (now they simply stand there), measured hit chance against buildings.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
       Spells begun: the learn and cast tables come from WW.EXE; mages have mana (half at the
       start, 1 back every 28 steps), learn what their clan has researched (Learn spell row,
       150 and 20 s as measured), and cast from the Cast spell row with a click on the target,
       walking into range first. Working: Clairvoyance, Seer, Mental Blast, Fiery Bolt, Healing.
-      Crumbling is read and waits for buildings that can be damaged. To do: the other
-      15 spells (durations are in the table), the computer players casting, the cast and learn
+      Crumbling works too. To do: the other
+      14 spells (durations are in the table), the computer players casting, the cast and learn
       animations and sounds, the learn price and time from the code.
 
 ### 5. Interface

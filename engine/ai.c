@@ -38,7 +38,7 @@ void aiFree(Ai *ai) { free(ai->wave); memset(ai, 0, sizeof *ai); }
 
 static int idle(const Unit *u)
 {
-	return u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->npath && u->nx < 0;
+	return u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->targetB && !u->cast && !u->npath && u->nx < 0;
 }
 
 static int fighter(const Sim *s, const Unit *u)
@@ -268,6 +268,20 @@ static int enemyNear(const Sim *s, int p, int x, int y, int reach, int creatures
 	return best;
 }
 
+/* The nearest building of another player (1-8) within reach squares of (x, y), or -1. */
+static int buildingNear(const Sim *s, int p, int x, int y, int reach)
+{
+	int i, best = -1; long bd = 0;
+	for (i = 0; i < s->world->nThing; i++) {
+		const Thing *t = &s->world->thing[i];
+		long dx, dy, d;
+		if (t->kind != THING_BUILDING || t->owner == p || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;
+		dx = t->x / WORLD_SQ - x; dy = t->y / WORLD_SQ - y; d = dx * dx + dy * dy;
+		if (d <= (long)reach * reach && (best < 0 || d < bd)) { best = i; bd = d; }
+	}
+	return best;
+}
+
 static void fight(Ai *ai, Sim *s, int p, int hx, int hy)
 {
 	int i, n = 0, target;
@@ -282,6 +296,7 @@ static void fight(Ai *ai, Sim *s, int p, int hx, int hy)
 		if (u->state != UNIT_ALIVE) { ai->wave[i] = 0; continue; }
 		if (!idle(u)) continue;
 		if ((target = enemyNear(s, p, u->sx, u->sy, CHASE, 0)) >= 0) simUnitAttack(s, i, target);
+		else if ((target = buildingNear(s, p, u->sx, u->sy, CHASE)) >= 0) simUnitAttackBuilding(s, i, target);   /* then the town */
 		else { ai->wave[i] = 0; simUnitMove(s, i, hx, hy); }
 	}
 	/* a new wave */

@@ -17,7 +17,7 @@ typedef struct { const D3grFrame *base, *edge; } WorldCell;
 
 enum { GROUND_FOREST = 1, GROUND_ROCKROAD = 2, GROUND_PAVED = 4, GROUND_WATER = 8, GROUND_CRYSTAL = 16 };
 
-enum { THING_PLANT, THING_UNIT, THING_BUILDING, THING_VEHICLE, THING_BRIDGE, THING_WALL, THING_FEATURE };
+enum { THING_PLANT, THING_UNIT, THING_BUILDING, THING_VEHICLE, THING_BRIDGE, THING_WALL, THING_FEATURE, THING_GONE };   /* GONE: destroyed, not drawn */
 
 typedef struct {
 	int32_t x, y;                      /* top-left of the thing's square, in map pixels */

@@ -50,14 +50,14 @@ def main():
             t, names[UNIT_NAMES + t], r[0], struct.unpack_from('<H', r, 1)[0], r[3], r[4], r[5],
             r[8], r[10], r[13], r[15], r[18], r[19], struct.unpack_from('<H', r, 23)[0], r[25]))
     out.append('\n# War Wind 1 building table (WW.EXE)\n')
-    out.append('| # | race | role | sprite | footprint? | price | build | hp? |')
+    out.append('| # | race | role | sprite | footprint? | price | build | hp |')
     out.append('|---|---|---|---|---|---|---|---|')
     for b in range(BUILDING_COUNT):
         r = exe[at(BUILDINGS_VA + BUILDING_SIZE * b):][:BUILDING_SIZE]
         race, role = (RACES[b // 6], ROLES[b % 6]) if b < 24 else ('-', 'other')
         out.append('| %d | %s | %s | %d | %dx%d | %d | %d | %d |' % (
             b, race, role, r[6], r[3], r[4], struct.unpack_from('<H', r, 10)[0], r[12],
-            struct.unpack_from('<H', r, 21)[0]))
+            struct.unpack_from('<H', exe, at(BUILDINGS_VA - 3 + BUILDING_SIZE * b))[0]))   # hp: the game's record + 1 (damage code)
     text = '\n'.join(out) + '\n'
     if len(sys.argv) == 3:
         Path(sys.argv[2]).write_text(text)

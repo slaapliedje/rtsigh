@@ -147,6 +147,20 @@ static int mineAt(Game *g, int mx, int my)          /* selected workers mine the
 	return n > 0;
 }
 
+/* The building of another player covering map pixel (mx, my), or -1. */
+static int enemyBuildingAt(Game *g, int mx, int my)
+{
+	int i, sx = mx / WORLD_SQ, sy = my / WORLD_SQ;
+	for (i = 0; i < g->world.nThing; i++) {
+		const Thing *t = &g->world.thing[i];
+		const BuildingStats *b;
+		if (t->kind != THING_BUILDING || t->owner == PLAYER || t->type >= 32) continue;
+		b = &g->sim.bstats[t->type];
+		if (sx >= t->x / WORLD_SQ && sy >= t->y / WORLD_SQ && sx < t->x / WORLD_SQ + b->w && sy < t->y / WORLD_SQ + b->h) return i;
+	}
+	return -1;
+}
+
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
@@ -162,6 +176,7 @@ static void orderAt(Game *g, int x, int y)
 			          g->view.screen.y0 - g->view.y + th->y, g->view.screen);
 			return;
 		}
+		if ((t = enemyBuildingAt(g, mx, my)) >= 0 && g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ]) { simOrderAttackBuilding(&g->sim, PLAYER, t); return; }   /* another's building: attack it */
 		if (mineAt(g, mx, my)) return;                                    /* on crystals or forest: workers mine */
 		{	/* on an own unfinished building: the first selected worker carries on building it */
 			int site = simSiteAt(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ), i;
@@ -278,6 +293,7 @@ static void pendingAt(Game *g, int x, int y)
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
 		if (g->pending == CMD_ATTACK && v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); goto done; }
+		if (g->pending == CMD_ATTACK && !v && (t = enemyBuildingAt(g, mx, my)) >= 0) { simOrderAttackBuilding(&g->sim, PLAYER, t); goto done; }
 		if (g->pending >= CMD_SPELLS && g->pending < CMD_SPELLS + SIM_SPELLS) {
 			int spell = g->pending - CMD_SPELLS;
 			if (simSpellTarget(spell) == TARGET_GROUND) report(g, simOrderCast(&g->sim, PLAYER, g->caster, spell, -1, mx / WORLD_SQ, my / WORLD_SQ));

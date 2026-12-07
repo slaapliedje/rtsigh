@@ -39,13 +39,15 @@ static int loadStats(Sim *s, const char *exe)
 	}
 	{
 		uint8_t b[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE];
+		uint16_t hp[WW1_BUILDING_TYPES];
 		if ((r = ww1ExeBuildings(exe, b))) return r;
+		if ((r = ww1ExeBuildingHp(exe, hp))) return r;
+		for (t = 0; t < WW1_BUILDING_TYPES; t++) s->bstats[t].hp = hp[t];
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) {
 			const uint8_t *r = b + t * WW1_BUILDING_SIZE;
 			BuildingStats *bs = &s->bstats[t];
 			bs->h = r[3]; bs->w = r[4]; bs->sprite = r[6];
 			bs->price = (uint16_t)(r[10] | r[11] << 8);
-			bs->hp = (uint16_t)(r[21] | r[22] << 8);
 			bs->need = (uint32_t)r[12] * BUILD_STEPS;
 		}
 	}
@@ -161,9 +163,11 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->capUnit = n + SIM_SPARE_UNITS;
 	s->unit = calloc((size_t)s->capUnit, sizeof *s->unit);
 	s->btimer = calloc((size_t)w->capThing, sizeof *s->btimer);
+	s->bhp = calloc((size_t)w->capThing, sizeof *s->bhp);
 	s->occ = calloc((size_t)w->gw * w->gh, sizeof *s->occ);
 	s->left = calloc((size_t)w->gw * w->gh, 1);
-	if (!s->unit || !s->occ || !s->left || !s->btimer) return -1;
+	if (!s->unit || !s->occ || !s->left || !s->btimer || !s->bhp) return -1;
+	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].type < 32) s->bhp[i] = s->bstats[w->thing[i].type].hp;
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
 		if (w->ground[i] & GROUND_CRYSTAL) { s->left[i] = CRYSTAL_LOADS; w->blocked[i] = 1; }   /* the pods block (assumed) */
 		else if (w->ground[i] & GROUND_FOREST) s->left[i] = FOREST_LOADS;
@@ -192,7 +196,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	return 0;
 }
 
-void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); free(s->btimer); memset(s, 0, sizeof *s); }
+void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->left); free(s->btimer); free(s->bhp); memset(s, 0, sizeof *s); }
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
@@ -331,7 +335,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
-		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
 		for (k = next; k < MAXK && tries < 8; k++) {
@@ -441,7 +445,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
-		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0;
+		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
 }
@@ -452,7 +456,7 @@ void simOrderStop(Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
-		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0;
+		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
 }
@@ -494,6 +498,7 @@ static int32_t isqrt(int64_t v)
 #define CENTRE ((WORLD_TILE / 2) << 8)
 
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg);
+static void strikeBuilding(Sim *s, Unit *u, int k, int ranged);
 
 static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 {
@@ -563,6 +568,18 @@ static void flyShots(Sim *s)
 		Unit *v;
 		int32_t dx, dy, d;
 		if (!h->to) continue;
+		if (h->to == SHOT_AT_BUILDING) {                /* at a building's middle */
+			int k = h->tb - 1, cx, cy;
+			const Thing *t = &s->world->thing[k];
+			if (t->kind != THING_BUILDING) { puff(s, h->x, h->y, h->sprite); h->to = 0; continue; }
+			cx = (t->x / WORLD_SQ + s->bstats[t->type].w / 2) * WORLD_SQ; cy = (t->y / WORLD_SQ + s->bstats[t->type].h / 2) * WORLD_SQ;
+			dx = (cx << 8) + CENTRE - h->x; dy = (cy << 8) + CENTRE - h->y;
+			d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
+			if (d <= SHOT_SPEED) { puff(s, h->x, h->y, h->sprite); strikeBuilding(s, &s->unit[h->from - 1], k, 1); h->to = 0; continue; }
+			if (++h->age % SHOT_TRAIL == 0) puff(s, h->x, h->y, h->sprite);
+			h->x += (int32_t)((int64_t)dx * SHOT_SPEED / d); h->y += (int32_t)((int64_t)dy * SHOT_SPEED / d);
+			continue;
+		}
 		v = &s->unit[h->to - 1];
 		if (v->state != UNIT_ALIVE) { puff(s, h->x, h->y, h->sprite); h->to = 0; continue; }   /* fizzles */
 		dx = v->x + CENTRE - h->x; dy = v->y + CENTRE - h->y;   /* follows its target */
@@ -577,6 +594,130 @@ static void flyShots(Sim *s)
 		h->x += (int32_t)((int64_t)dx * SHOT_SPEED / d);
 		h->y += (int32_t)((int64_t)dy * SHOT_SPEED / d);
 	}
+}
+
+/* ---- buildings under attack ---- */
+
+static void walkOut(Sim *s, Unit *u);
+
+int simHostileBuilding(const Sim *s, const Unit *u, int k)
+{
+	const Thing *t;
+	if (k < 0 || k >= s->world->nThing) return 0;
+	t = &s->world->thing[k];
+	return t->kind == THING_BUILDING && t->owner != u->owner && t->type < 32;
+}
+
+/* Squares from u to building k's footprint (0 inside it, 1 next to it); its middle square. */
+static int buildingDist(const Sim *s, const Unit *u, int k, int *cx, int *cy)
+{
+	const Thing *t = &s->world->thing[k];
+	const BuildingStats *b = &s->bstats[t->type];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x1 = x0 + b->w - 1, y1 = y0 + b->h - 1;
+	int dx = u->sx < x0 ? x0 - u->sx : u->sx > x1 ? u->sx - x1 : 0;
+	int dy = u->sy < y0 ? y0 - u->sy : u->sy > y1 ? u->sy - y1 : 0;
+	if (cx) { *cx = x0 + b->w / 2; *cy = y0 + b->h / 2; }
+	return dx > dy ? dx : dy;
+}
+
+/* Building k falls: it is gone, its squares open, anyone inside is outside, recruits waiting in
+ * it leave, a site going up is lost; influence as for a unit, with its hit points (WW.EXE). */
+static void raze(Sim *s, Unit *u, int k)
+{
+	World *w = s->world;
+	Thing *t = &w->thing[k];
+	const BuildingStats *b = &s->bstats[t->type];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x, y, i;
+	long life = b->hp;
+	for (y = y0; y < y0 + b->h && y < w->gh; y++)
+		for (x = x0; x < x0 + b->w && x < w->gw; x++) w->blocked[y * w->gw + x] = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *v = &s->unit[i];
+		int inside = v->state == UNIT_ALIVE && v->sx >= x0 && v->sy >= y0 && v->sx < x0 + b->w && v->sy < y0 + b->h;
+		if (v->targetB == k + 1) v->targetB = 0;
+		if (!inside) continue;
+		if (v->recruit) { release(s, v); v->state = UNIT_DEAD; v->hp = 0; w->thing[v->thing].hidden = 1; continue; }
+		v->in[2] = 0; v->entering = 0;
+		if (v->job == JOB_TRAIN || v->job == JOB_RESEARCH) v->job = JOB_NONE;
+	}
+	for (i = 0; i < SIM_MAXSITES; i++)
+		if (s->site[i].state != SITE_FREE && s->site[i].thing == k) {
+			if (s->site[i].builder) s->unit[s->site[i].builder - 1].site = 0;
+			s->site[i].state = SITE_FREE; s->site[i].thing = -1;
+		}
+	if (t->owner >= 1 && t->owner <= 8) {
+		s->razed[t->owner]++;
+		s->influence[t->owner] -= 5 * life; if (s->influence[t->owner] < 0) s->influence[t->owner] = 0;
+	}
+	if (u && u->owner >= 1 && u->owner <= 8) { s->influence[u->owner] += 7 * life; if (s->influence[u->owner] > INFLUENCE_MAX) s->influence[u->owner] = INFLUENCE_MAX; }
+	t->kind = THING_GONE; t->hidden = 1; s->bhp[k] = 0;
+}
+
+static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
+{
+	if (s->world->thing[k].kind != THING_BUILDING) return;
+	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
+	raze(s, u, k);
+}
+
+/* A blow or bolt at a building: the help's 70 %, damage at random up to the attack's maximum
+ * (no armour known for buildings). */
+static void strikeBuilding(Sim *s, Unit *u, int k, int ranged)
+{
+	const UnitStats *a = &s->stats[u->type];
+	int max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
+	if ((int)rnd(s, 100) >= 70 || !max) { s->misses++; return; }
+	s->hits++;
+	hurtBuilding(s, u, k, 1 + (int)rnd(s, (uint32_t)max));
+}
+
+static void shootBuilding(Sim *s, Unit *u, int k)
+{
+	int i, cx, cy;
+	int32_t dx, dy, d;
+	buildingDist(s, u, k, &cx, &cy);
+	dx = ((cx * WORLD_SQ) << 8) - u->x; dy = ((cy * WORLD_SQ) << 8) - u->y;
+	d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
+	for (i = 0; i < SIM_MAXSHOTS && s->shot[i].to; i++) ;
+	if (i == SIM_MAXSHOTS) { strikeBuilding(s, u, k, 1); return; }
+	s->shot[i].x = u->x + CENTRE + (d ? (int32_t)((int64_t)dx * SHOT_START / d) : 0);
+	s->shot[i].y = u->y + CENTRE + (d ? (int32_t)((int64_t)dy * SHOT_START / d) : 0);
+	s->shot[i].from = (uint16_t)(u - s->unit + 1); s->shot[i].to = SHOT_AT_BUILDING; s->shot[i].tb = (uint16_t)(k + 1);
+	s->shot[i].age = 0; s->shot[i].sprite = shotSprite(u->type);
+	s->shots++;
+}
+
+void simOrderAttackBuilding(Sim *s, int owner, int k)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || !simHostileBuilding(s, u, k)) continue;
+		u->target = 0; u->targetB = (uint16_t)(k + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0;
+		u->tgx = u->tgy = -1; u->repath = 0;
+	}
+}
+
+static void fight(Sim *s, Unit *u);
+/* An attack on a building under way: walk up until it is in reach, then strike or shoot. */
+static void fightBuilding(Sim *s, Unit *u)
+{
+	const UnitStats *a = &s->stats[u->type];
+	int k = u->targetB - 1, range = a->range ? a->range : 1, d, cx, cy;
+	if (s->world->thing[k].kind != THING_BUILDING) { u->targetB = 0; return; }
+	if (u->nx >= 0) return;
+	d = buildingDist(s, u, k, &cx, &cy);
+	if (d <= range) {
+		u->npath = 0;
+		u->facing = (uint8_t)facingOf(cx - u->sx, cy - u->sy);
+		if (!u->cool) { u->swing = 1; u->walked = 0; }
+		return;
+	}
+	if (u->repath) { u->repath--; return; }
+	if (u->npath && u->tgx == cx && u->tgy == cy) return;
+	findPath(s, u, u->sx, u->sy, cx, cy, 1);
+	if (!u->npath) { u->targetB = 0; s->stops++; return; }
+	u->tgx = (int16_t)cx; u->tgy = (int16_t)cy; u->repath = SIM_HZ / 2;
 }
 
 static void fight(Sim *s, Unit *u)
@@ -603,6 +744,11 @@ static void fight(Sim *s, Unit *u)
 	}
 	if (u->swing) {                                     /* an attack under way plays out */
 		v = u->target ? &s->unit[u->target - 1] : NULL;
+		if (u->swing + 1 == SWING_HIT && !v && u->targetB && s->world->thing[u->targetB - 1].kind == THING_BUILDING) {
+			int k = u->targetB - 1;
+			if ((buildingDist(s, u, k, NULL, NULL) > 1 || !a->melee) && a->ranged) shootBuilding(s, u, k);
+			else strikeBuilding(s, u, k, 0);
+		}
 		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) {
 			if ((squaresApart(u, v) > 1 || !a->melee) && a->ranged) shoot(s, u, v);
 			else strike(s, u, v, 0);
@@ -610,6 +756,7 @@ static void fight(Sim *s, Unit *u)
 		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; }
 		return;
 	}
+	if (!u->target && u->targetB) { fightBuilding(s, u); return; }
 	if (!u->target) return;
 	v = &s->unit[u->target - 1];
 	if (v->state != UNIT_ALIVE) { u->target = 0; return; }
@@ -780,7 +927,7 @@ static void buildSites(Sim *s)
 			if (!clear) continue;
 			k = worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
 			if (k < 0) continue;
-			t->thing = k; t->state = SITE_RISING;
+			t->thing = k; t->state = SITE_RISING; s->bhp[k] = b->hp;   /* whole from the start (assumed) */
 			for (y = t->sy; y < t->sy + b->h; y++)
 				for (x = t->sx; x < t->sx + b->w; x++) w->blocked[y * w->gw + x] = 1;
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
@@ -1217,7 +1364,7 @@ int simOrderEnter(Sim *s, int owner, int sx, int sy)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
-		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
 		if (!insideThing(s, u, k)) enter(s, u, k);
 	}
 	return 1;
@@ -1472,7 +1619,7 @@ int simSpellTarget(int spell)
 	switch (spell) {
 	case SPELL_HEALING: return TARGET_FRIEND;
 	case SPELL_MENTAL_BLAST: return TARGET_ENEMY;
-	case SPELL_FIERY_BOLT: case SPELL_CLAIRVOYANCE: case SPELL_SEER: return TARGET_GROUND;
+	case SPELL_FIERY_BOLT: case SPELL_CRUMBLING: case SPELL_CLAIRVOYANCE: case SPELL_SEER: return TARGET_GROUND;
 	default: return -1;
 	}
 }
@@ -1484,7 +1631,7 @@ int simOrderLearn(Sim *s, int owner, int ui, int spell)
 	if (s->resources[owner] < LEARN_PRICE) return SIM_NEED_RESOURCES;
 	s->resources[owner] -= LEARN_PRICE;
 	u->job = JOB_LEARN; u->learning = (uint8_t)spell; u->jobt = 0;
-	u->npath = 0; u->target = 0; u->site = 0; u->cast = 0;
+	u->npath = 0; u->target = 0; u->site = 0; u->cast = 0; u->targetB = 0;
 	return 0;
 }
 
@@ -1547,6 +1694,17 @@ static int spellWorks(Sim *s, Unit *u, int spell, Unit *v, int tx, int ty)
 		e->until = s->tick + (uint32_t)s->spell[spell].time * 16;
 		return 1;
 	}
+	case SPELL_CRUMBLING:                               /* each building with a square in the 7 x 7: 100-500 */
+		puff(s, ((tx * WORLD_SQ) << 8) + CENTRE, ((ty * WORLD_SQ) << 8) + CENTRE, shotSprite(u->type));
+		for (i = 0; i < s->world->nThing; i++) {
+			const Thing *t = &s->world->thing[i];
+			int x0, y0;
+			if (t->kind != THING_BUILDING || t->type >= 32) continue;
+			x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
+			if (x0 > tx + 3 || y0 > ty + 3 || x0 + s->bstats[t->type].w - 1 < tx - 3 || y0 + s->bstats[t->type].h - 1 < ty - 3) continue;
+			hurtBuilding(s, u, i, 100 + (int)rnd(s, 401));
+		}
+		return 1;
 	case SPELL_FIERY_BOLT:
 		puff(s, ((tx * WORLD_SQ) << 8) + CENTRE, ((ty * WORLD_SQ) << 8) + CENTRE, shotSprite(u->type));
 		for (i = 0; i < s->nUnit; i++) {
@@ -1729,4 +1887,6 @@ static void doEnter(Sim *s, int owner, int x, int y, int unit) { (void)unit; ent
 
 void simUnitMove(Sim *s, int unit, int sx, int sy) { alone(s, unit, doMove, sx, sy); }
 void simUnitAttack(Sim *s, int unit, int target) { alone(s, unit, doAttack, target, 0); }
+static void doAttackB(Sim *s, int owner, int k, int unused, int unit) { (void)unused; (void)unit; simOrderAttackBuilding(s, owner, k); }
+void simUnitAttackBuilding(Sim *s, int unit, int k) { alone(s, unit, doAttackB, k, 0); }
 int simUnitEnter(Sim *s, int unit, int sx, int sy) { entered = 0; alone(s, unit, doEnter, sx, sy); return entered; }

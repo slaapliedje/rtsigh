@@ -54,6 +54,7 @@ typedef struct {
 	int32_t walked;                    /* map pixels << 8 walked, for the walk cycle */
 	uint8_t state;                     /* UNIT_ALIVE, UNIT_DYING, UNIT_DEAD */
 	uint16_t target;                   /* 1 + the unit it attacks, 0 = none */
+	uint16_t targetB;                  /* 1 + the building (World.thing) it attacks, 0 = none */
 	int16_t tgx, tgy;                  /* the target's square when the path to it was made */
 	uint16_t cool;                     /* steps until it may strike again */
 	uint8_t swing;                     /* steps into the attack it is making, 0 = none */
@@ -87,9 +88,11 @@ enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
  * is frame 0 of RES.001 set 269, its trail and the burst on the target frames 1-3). */
 #define SIM_MAXSHOTS 128
 #define SIM_MAXPUFFS 512
+#define SHOT_AT_BUILDING 0xffff
 typedef struct {
 	int32_t x, y;                      /* centre, map pixels << 8 */
-	uint16_t from, to;                 /* 1 + shooter, 1 + target; to = 0: slot free */
+	uint16_t from, to;                 /* 1 + shooter, 1 + target; to = 0: slot free, SHOT_AT_BUILDING: see tb */
+	uint16_t tb;                       /* 1 + the building it flies at */
 	uint8_t age;                       /* steps in flight */
 	uint16_t sprite;                   /* RES.001 entry of the bolt */
 } Shot;
@@ -119,6 +122,8 @@ typedef struct {
 	Site site[SIM_MAXSITES];
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
+	uint16_t *bhp;                     /* per World.thing: a building's hit points */
+	long razed[9];                     /* per player: its buildings destroyed */
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
 	long influence[9];                 /* per player, 0-5000 */
 	int news[9];                       /* per player: 1 + the discovery just made, or -1 nothing found; 0 none */
@@ -219,6 +224,13 @@ int  simCountRank(const Sim *s, int owner, int race, int rank);
 /* Orders for one unit, leaving everyone's selection alone (for the computer players). */
 void simUnitMove(Sim *s, int unit, int sx, int sy);
 void simUnitAttack(Sim *s, int unit, int target);
+/* Attacking buildings (WW.EXE: hit points 1000 Courthouse, 750 Inn, 400 Home, 550 the others):
+ * the selected units, or one unit, attack building `thing` of another player. A building that
+ * falls is gone: its squares open, recruits waiting in it leave, its owner loses 5 x its hit points
+ * of influence and the attacker's clan gains 7 x. */
+void simOrderAttackBuilding(Sim *s, int owner, int thing);
+void simUnitAttackBuilding(Sim *s, int unit, int thing);
+int  simHostileBuilding(const Sim *s, const Unit *u, int thing);
 int  simUnitEnter(Sim *s, int unit, int sx, int sy);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
@@ -229,11 +241,11 @@ int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
  * Guru's Insight), advanced mages also those marked for them, if its full mana is enough. Masks:
  * a bit per spell. Learning costs LEARN_PRICE and takes LEARN_STEPS (measured on Vision Quest).
  * Casting walks into range, takes the mana and works at once. Only Clairvoyance, Seer, Mental
- * Blast, Fiery Bolt and Healing do anything yet: simSpellTarget gives -1 for the rest. */
+ * Blast, Fiery Bolt, Crumbling and Healing do anything yet: simSpellTarget gives -1 for the rest. */
 #define LEARN_PRICE 150
 #define LEARN_STEPS (20 * SIM_HZ)
 #define MANA_EVERY  28                 /* steps for each point of mana back (WW.EXE) */
-enum { SPELL_CLAIRVOYANCE = 0, SPELL_MENTAL_BLAST = 1, SPELL_FIERY_BOLT = 5, SPELL_SEER = 15, SPELL_HEALING = 16 };
+enum { SPELL_CLAIRVOYANCE = 0, SPELL_MENTAL_BLAST = 1, SPELL_FIERY_BOLT = 5, SPELL_CRUMBLING = 6, SPELL_SEER = 15, SPELL_HEALING = 16 };
 enum { SIM_CANNOT = -700, SIM_NEED_MANA = -701 };
 enum { TARGET_FRIEND, TARGET_ENEMY, TARGET_GROUND };
 uint32_t simLearnable(const Sim *s, int u);

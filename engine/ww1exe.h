@@ -15,8 +15,12 @@ int ww1ExeUnits(const char *path, uint8_t out[WW1_UNIT_TYPES * WW1_UNIT_SIZE]);
 #define WW1_BUILDING_TYPES 28              /* 6 per race in race order, then 4 others */
 #define WW1_BUILDING_SIZE  24
 /* The building table: +3 height, +4 width in squares, +6 sprite (RES.001), +10 u16 price, +12
- * build time (about 17 s each for one builder), +21 u16 hit points (probably). Same returns. */
+ * build time (about 17 s each for one builder) (+21 u16 is the next type's hit points: see ww1ExeBuildingHp). Same returns. */
 int ww1ExeBuildings(const char *path, uint8_t out[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE]);
+
+/* Building hit points: the u16 at the game's record start + 1 (0x4b5e4d + 24 x type), which is
+ * 3 bytes before the records ww1ExeBuildings gives; read by the game's damage code. */
+int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES]);
 
 #define WW1_OBJECTIVES     40              /* 10 per race: missions 1-7, then the 3 built-in scenarios */
 #define WW1_OBJECTIVE_SIZE 42
