@@ -369,7 +369,7 @@ static int spellTest(const char *dir, const char *map)
 static int razeTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
-	int i, k, best = -1, n = 0, cx = 0, cy = 0, x, y, open = 1, owner;
+	int i, k, best = -1, n = 0, cx = 0, cy = 0, owner;
 	long bd = 0, inf1;
 	uint32_t t;
 	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
@@ -388,18 +388,30 @@ static int razeTest(const char *dir, const char *map)
 	if (s.bhp[best] != s.bstats[w.thing[best].type].hp || s.bhp[best] < 400) { printf("raze: building has %d hit points\n", s.bhp[best]); return 1; }
 	s.influence[1] = 0; inf1 = 0;
 	simOrderAttackBuilding(&s, 1, best);
-	for (t = 0; t < 20u * 60 * SIM_HZ && w.thing[best].kind == THING_BUILDING; t++) {
+	for (t = 0; t < 20u * 60 * SIM_HZ && s.bhp[best]; t++) {
 		if (t % (5 * SIM_HZ) == 0) for (i = 0; i < s.nUnit; i++) if (s.unit[i].selected && !s.unit[i].targetB && s.unit[i].state == UNIT_ALIVE) simUnitAttackBuilding(&s, i, best);   /* those that gave up try again */
 		simStep(&s); if (check(&s, s.tick)) return 1;
 	}
-	if (w.thing[best].kind != THING_GONE) { printf("raze: still standing after 20 min with %d hit points\n", s.bhp[best]); return 1; }
+	if (w.thing[best].kind != THING_BUILDING || s.bhp[best] || w.thing[best].owner) { printf("raze: not a ruin (kind %d, %d hp, owner %d) after 20 min\n", w.thing[best].kind, s.bhp[best], w.thing[best].owner); return 1; }
 	{
 		const BuildingStats *b = &s.bstats[w.thing[best].type];
-		for (y = w.thing[best].y / WORLD_SQ; y < w.thing[best].y / WORLD_SQ + b->h; y++)
-			for (x = w.thing[best].x / WORLD_SQ; x < w.thing[best].x / WORLD_SQ + b->w; x++) if (w.blocked[y * w.gw + x] && !(w.ground[y * w.gw + x] & (GROUND_WATER | GROUND_CRYSTAL))) open = 0;
-		if (!open) { printf("raze: its squares still blocked\n"); return 1; }
-		if (s.influence[1] < (inf1 + 7L * b->hp < INFLUENCE_MAX ? inf1 + 7L * b->hp : INFLUENCE_MAX) || s.razed[owner] != 1)   /* kills on the way add more */ { printf("raze: influence %ld / %ld, razed %ld\n", s.influence[1], s.influence[owner], s.razed[owner]); return 1; }
-		printf("raze: building type %d (%d hp) fell after %.0f s; ", w.thing[best].type, b->hp, (double)t / SIM_HZ);
+		if (s.influence[1] < (inf1 + 7L * b->hp < INFLUENCE_MAX ? inf1 + 7L * b->hp : INFLUENCE_MAX) || s.razed[owner] != 1)   /* kills on the way add more */
+			{ printf("raze: influence %ld, razed %ld\n", s.influence[1], s.razed[owner]); return 1; }
+		printf("raze: building type %d (%d hp) fell after %.0f s, a ruin; ", w.thing[best].type, b->hp, (double)t / SIM_HZ);
+	}
+	{	/* a worker of player 1 repairs the ruin: it becomes player 1's, of its race */
+		int wk = -1, role = w.thing[best].type % 6, race;
+		long res;
+		for (i = 0; i < s.nUnit && wk < 0; i++) if (s.unit[i].owner == 1 && s.unit[i].state == UNIT_ALIVE && s.unit[i].type >= 12 && s.unit[i].type < 52) wk = i;
+		if (wk < 0) { printf("no unit left to repair\n"); simFree(&s); worldFree(&w); return 0; }
+		race = (s.unit[wk].type - 12) / 10;
+		s.unit[wk].type = (uint8_t)(12 + race * 10 + 1);           /* made a worker */
+		s.resources[1] = res = 100000;
+		if (simOrderRepair(&s, 1, wk, best)) { printf("repair refused\n"); return 1; }
+		run_for(&s, 120);
+		if (w.thing[best].owner != 1 || w.thing[best].type != race * 6 + role || !s.bhp[best]) { printf("repair: ruin not taken over (owner %d type %d hp %d; worker at %d,%d job %d)\n", w.thing[best].owner, w.thing[best].type, s.bhp[best], s.unit[wk].sx, s.unit[wk].sy, s.unit[wk].job); return 1; }
+		if (s.resources[1] != res - (long)s.bhp[best] * (race == 1 || race == 2 ? 1 : 2)) { printf("repair: %ld paid for %d hp\n", res - s.resources[1], s.bhp[best]); return 1; }
+		printf("repaired to %d hp in 2 min, paid %ld; ", s.bhp[best], res - s.resources[1]);
 	}
 	{	/* Crumbling on another of its buildings */
 		int caster = -1, target = -1, before;

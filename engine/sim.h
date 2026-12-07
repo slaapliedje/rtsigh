@@ -17,7 +17,7 @@ typedef struct {
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;
 
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR };
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
 typedef struct {
@@ -80,6 +80,7 @@ typedef struct {
 	uint8_t cast;                      /* 1 + a spell it is on its way to cast, 0 none */
 	uint16_t castOn;                   /* its target: 1 + a unit, or 0 and the square castX, castY */
 	int16_t castX, castY;
+	uint16_t repairB;                  /* JOB_REPAIR: 1 + the building */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -229,6 +230,15 @@ void simUnitAttack(Sim *s, int unit, int target);
  * falls is gone: its squares open, recruits waiting in it leave, its owner loses 5 x its hit points
  * of influence and the attacker's clan gains 7 x. */
 void simOrderAttackBuilding(Sim *s, int owner, int thing);
+/* A building that falls is not gone in the game: it stays as a ruin of nobody's (owner 0, no hit
+ * points), drawn damaged. Repair (WW.EXE): a worker beside the building adds 2 hit points a step
+ * of work, paying the race's price per point (2, 1, 1, 2: the help), until it is whole or the
+ * money runs out; a step lasts as long as building it from nothing at that rate would take
+ * (assumed: the game builds with the same 2 points). Repairing a ruin takes it over, as the same
+ * kind of building of the worker's race. 0, SIM_CANNOT (not a worker, nothing to repair). At half
+ * its hit points or less a building looks damaged (frames 2 and 3). */
+int  simOrderRepair(Sim *s, int owner, int worker, int thing);
+int  simRuin(const Sim *s, int thing);
 void simUnitAttackBuilding(Sim *s, int unit, int thing);
 int  simHostileBuilding(const Sim *s, const Unit *u, int thing);
 int  simUnitEnter(Sim *s, int unit, int sx, int sy);

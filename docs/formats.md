@@ -368,6 +368,13 @@ game's building record + 1 (0x4b5e4d + 24 x type; the records the tools list sta
 0x4b5e50, so their +21 is the next type's): Courthouse 1000, Inn 750, Home 400, war college,
 technical facility and arcanery 550, the four others 150. When one falls its owner loses 5 x its
 hit points of influence and the destroyer's clan gains 7 x (capped at 5000), as with units.
+A fallen building is not removed: its owner becomes 0 and it stays, with no hit points, as a
+ruin. Hit points change only through one routine (0x44c028); construction (0x42e9..) and repair
+(0x42edd0) both call it with +2 a step of work, and a worker working on a ruin first makes it the
+same role of its own race and its own. A building's look (0x44c208): whole above half its hit
+points, damaged at half or less, ruined at 0; each building set has four frames, open and closed
+whole (0, 1) and open and closed damaged (2, 3). The price of repair per point is the help's (2,
+1, 1, 2 by race); how long a step of work lasts is not read yet.
 
 Influence (player +0x34, 0-5000): a kill gives the killer's clan 7 x the victim's full life and
 takes 5 x from the victim's clan (not below 0); buildings likewise with theirs. The leader turns

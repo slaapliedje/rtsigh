@@ -571,7 +571,7 @@ static void flyShots(Sim *s)
 		if (h->to == SHOT_AT_BUILDING) {                /* at a building's middle */
 			int k = h->tb - 1, cx, cy;
 			const Thing *t = &s->world->thing[k];
-			if (t->kind != THING_BUILDING) { puff(s, h->x, h->y, h->sprite); h->to = 0; continue; }
+			if (t->kind != THING_BUILDING || !s->bhp[k]) { puff(s, h->x, h->y, h->sprite); h->to = 0; continue; }
 			cx = (t->x / WORLD_SQ + s->bstats[t->type].w / 2) * WORLD_SQ; cy = (t->y / WORLD_SQ + s->bstats[t->type].h / 2) * WORLD_SQ;
 			dx = (cx << 8) + CENTRE - h->x; dy = (cy << 8) + CENTRE - h->y;
 			d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
@@ -605,7 +605,7 @@ int simHostileBuilding(const Sim *s, const Unit *u, int k)
 	const Thing *t;
 	if (k < 0 || k >= s->world->nThing) return 0;
 	t = &s->world->thing[k];
-	return t->kind == THING_BUILDING && t->owner != u->owner && t->type < 32;
+	return t->kind == THING_BUILDING && t->owner != u->owner && t->owner != 0 && t->type < 32 && s->bhp[k];
 }
 
 /* Squares from u to building k's footprint (0 inside it, 1 next to it); its middle square. */
@@ -620,17 +620,15 @@ static int buildingDist(const Sim *s, const Unit *u, int k, int *cx, int *cy)
 	return dx > dy ? dx : dy;
 }
 
-/* Building k falls: it is gone, its squares open, anyone inside is outside, recruits waiting in
+/* Building k falls: it becomes a ruin of nobody's, anyone inside is outside, recruits waiting in
  * it leave, a site going up is lost; influence as for a unit, with its hit points (WW.EXE). */
 static void raze(Sim *s, Unit *u, int k)
 {
 	World *w = s->world;
 	Thing *t = &w->thing[k];
 	const BuildingStats *b = &s->bstats[t->type];
-	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x, y, i;
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, i;
 	long life = b->hp;
-	for (y = y0; y < y0 + b->h && y < w->gh; y++)
-		for (x = x0; x < x0 + b->w && x < w->gw; x++) w->blocked[y * w->gw + x] = 0;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *v = &s->unit[i];
 		int inside = v->state == UNIT_ALIVE && v->sx >= x0 && v->sy >= y0 && v->sx < x0 + b->w && v->sy < y0 + b->h;
@@ -650,12 +648,12 @@ static void raze(Sim *s, Unit *u, int k)
 		s->influence[t->owner] -= 5 * life; if (s->influence[t->owner] < 0) s->influence[t->owner] = 0;
 	}
 	if (u && u->owner >= 1 && u->owner <= 8) { s->influence[u->owner] += 7 * life; if (s->influence[u->owner] > INFLUENCE_MAX) s->influence[u->owner] = INFLUENCE_MAX; }
-	t->kind = THING_GONE; t->hidden = 1; s->bhp[k] = 0;
+	t->owner = 0; s->bhp[k] = 0; t->frame = 2;                /* a ruin, nobody's (WW.EXE) */
 }
 
 static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
 {
-	if (s->world->thing[k].kind != THING_BUILDING) return;
+	if (s->world->thing[k].kind != THING_BUILDING || !s->bhp[k]) return;
 	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
 	raze(s, u, k);
 }
@@ -704,7 +702,7 @@ static void fightBuilding(Sim *s, Unit *u)
 {
 	const UnitStats *a = &s->stats[u->type];
 	int k = u->targetB - 1, range = a->range ? a->range : 1, d, cx, cy;
-	if (s->world->thing[k].kind != THING_BUILDING) { u->targetB = 0; return; }
+	if (!simHostileBuilding(s, u, k)) { u->targetB = 0; return; }
 	if (u->nx >= 0) return;
 	d = buildingDist(s, u, k, &cx, &cy);
 	if (d <= range) {
@@ -744,7 +742,7 @@ static void fight(Sim *s, Unit *u)
 	}
 	if (u->swing) {                                     /* an attack under way plays out */
 		v = u->target ? &s->unit[u->target - 1] : NULL;
-		if (u->swing + 1 == SWING_HIT && !v && u->targetB && s->world->thing[u->targetB - 1].kind == THING_BUILDING) {
+		if (u->swing + 1 == SWING_HIT && !v && u->targetB && simHostileBuilding(s, u, u->targetB - 1)) {
 			int k = u->targetB - 1;
 			if ((buildingDist(s, u, k, NULL, NULL) > 1 || !a->melee) && a->ranged) shootBuilding(s, u, k);
 			else strikeBuilding(s, u, k, 0);
@@ -1095,7 +1093,7 @@ static int finished(const Sim *s, int i)
 {
 	const Thing *t = &s->world->thing[i];
 	int j;
-	if (t->kind != THING_BUILDING || t->type >= 24 || t->hidden) return 0;
+	if (t->kind != THING_BUILDING || t->type >= 24 || t->hidden || !s->bhp[i]) return 0;
 	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) return 0;
 	return 1;
 }
@@ -1750,6 +1748,67 @@ static void castStep(Sim *s, Unit *u)
 	u->tgx = (int16_t)tx; u->tgy = (int16_t)ty; u->repath = SIM_HZ / 2;
 }
 
+/* ---- repair ---- */
+
+static const uint8_t repairPrice[4] = { 2, 1, 1, 2 };   /* per point, by race (the help) */
+
+int simRuin(const Sim *s, int k)
+{
+	const Thing *t = &s->world->thing[k];
+	return t->kind == THING_BUILDING && t->type < 24 && !s->bhp[k];
+}
+
+int simOrderRepair(Sim *s, int owner, int wi, int k)
+{
+	Unit *u = &s->unit[wi];
+	const Thing *t;
+	int g = s->stats[u->type].group;
+	if (wi < 0 || wi >= s->nUnit || k < 0 || k >= s->world->nThing) return SIM_CANNOT;
+	t = &s->world->thing[k];
+	if (u->owner != owner || u->state != UNIT_ALIVE || (g != 2 && g != 3) || raceOf(u) < 0) return SIM_CANNOT;
+	if (t->kind != THING_BUILDING || t->type >= 24 || simSiteAt(s, owner, t->x / WORLD_SQ, t->y / WORLD_SQ) >= 0) return SIM_CANNOT;
+	if (!simRuin(s, k) && (t->owner != owner || s->bhp[k] >= s->bstats[t->type].hp)) return SIM_CANNOT;
+	u->job = JOB_REPAIR; u->repairB = (uint16_t)(k + 1); u->jobt = 0; u->tries = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->tgx = u->tgy = -1; u->repath = 0;
+	return 0;
+}
+
+static void repair(Sim *s, Unit *u)
+{
+	World *w = s->world;
+	int k = u->repairB - 1, race = raceOf(u), cx, cy, d;
+	Thing *t = &w->thing[k];
+	const BuildingStats *b;
+	uint32_t every;
+	if (t->kind != THING_BUILDING || (t->owner != u->owner && !simRuin(s, k))) { u->job = JOB_NONE; return; }
+	if (u->nx >= 0) return;
+	d = buildingDist(s, u, k, &cx, &cy);
+	if (d > 1) {                                            /* walk up to it */
+		if (u->npath && u->tgx == cx && u->tgy == cy) return;
+		if (u->npath) return;
+		if (++u->tries > 5) { u->job = JOB_NONE; return; }
+		findPath(s, u, u->sx, u->sy, cx, cy, 1);
+		u->tgx = (int16_t)cx; u->tgy = (int16_t)cy;
+		return;
+	}
+	u->npath = 0;
+	u->facing = (uint8_t)facingOf(cx - u->sx, cy - u->sy);
+	if (simRuin(s, k)) {                                    /* takes the ruin over, for its own race */
+		int type = race * 6 + t->type % 6;
+		t->owner = u->owner; t->type = (uint8_t)type;
+		t->set = worldSet(w, 0, s->bstats[type].sprite);
+	}
+	b = &s->bstats[t->type];
+	every = b->hp ? 2 * b->need / b->hp : 1;
+	if (!every) every = 1;
+	if (++u->jobt < every) return;
+	u->jobt = 0;
+	if (s->resources[u->owner] < 2 * repairPrice[race]) { u->job = JOB_NONE; return; }
+	s->resources[u->owner] -= 2 * repairPrice[race];
+	s->bhp[k] = (uint16_t)(s->bhp[k] + 2 < b->hp ? s->bhp[k] + 2 : b->hp);
+	if (s->bhp[k] >= b->hp) u->job = JOB_NONE;
+}
+
 /* Who may build what (dependency chart and help, docs/rules.md; the game's messages "This can
  * only be constructed by a ..." confirm the builder is meant): builder rank, buildings needed (a
  * bit per role), a unit rank in play, research needed (role). */
@@ -1839,13 +1898,14 @@ void simStep(Sim *s)
 				const Unit *v = &s->unit[j];
 				inside = v->state == UNIT_ALIVE && v->sx >= x0 && v->sy >= y0 && v->sx < x0 + b->w && v->sy < y0 + b->h;
 			}
-			t->frame = inside ? 0 : 1;
+			t->frame = (inside ? 0 : 1) + (s->bhp[i] <= b->hp / 2 ? 2 : 0);   /* damaged at half or less (WW.EXE) */
 		}
 	}
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (u->state != UNIT_ALIVE || !u->job) continue;
 		if (u->job == JOB_LEARN) learn(s, u);
+		else if (u->job == JOB_REPAIR) repair(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */

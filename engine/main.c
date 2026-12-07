@@ -147,6 +147,24 @@ static int mineAt(Game *g, int mx, int my)          /* selected workers mine the
 	return n > 0;
 }
 
+/* The building covering map pixel (mx, my) that the selected workers may repair (an own damaged
+ * one, or a ruin), ordering them to; 1 if there was one. */
+static int repairAt(Game *g, int mx, int my, int ruinsOnly)
+{
+	int i, k, sx = mx / WORLD_SQ, sy = my / WORLD_SQ, any = 0;
+	for (k = 0; k < g->world.nThing; k++) {
+		const Thing *t = &g->world.thing[k];
+		const BuildingStats *b;
+		if (t->kind != THING_BUILDING || t->type >= 24 || (ruinsOnly && !simRuin(&g->sim, k))) continue;
+		b = &g->sim.bstats[t->type];
+		if (sx < t->x / WORLD_SQ || sy < t->y / WORLD_SQ || sx >= t->x / WORLD_SQ + b->w || sy >= t->y / WORLD_SQ + b->h) continue;
+		for (i = 0; i < g->sim.nUnit; i++)
+			if (g->sim.unit[i].selected && simOrderRepair(&g->sim, PLAYER, i, k) == 0) any = 1;
+		return any;
+	}
+	return 0;
+}
+
 /* The building of another player covering map pixel (mx, my), or -1. */
 static int enemyBuildingAt(Game *g, int mx, int my)
 {
@@ -154,7 +172,7 @@ static int enemyBuildingAt(Game *g, int mx, int my)
 	for (i = 0; i < g->world.nThing; i++) {
 		const Thing *t = &g->world.thing[i];
 		const BuildingStats *b;
-		if (t->kind != THING_BUILDING || t->owner == PLAYER || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || t->owner == PLAYER || t->owner == 0 || t->type >= 32 || !g->sim.bhp[i]) continue;
 		b = &g->sim.bstats[t->type];
 		if (sx >= t->x / WORLD_SQ && sy >= t->y / WORLD_SQ && sx < t->x / WORLD_SQ + b->w && sy < t->y / WORLD_SQ + b->h) return i;
 	}
@@ -178,6 +196,7 @@ static void orderAt(Game *g, int x, int y)
 		}
 		if ((t = enemyBuildingAt(g, mx, my)) >= 0 && g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ]) { simOrderAttackBuilding(&g->sim, PLAYER, t); return; }   /* another's building: attack it */
 		if (mineAt(g, mx, my)) return;                                    /* on crystals or forest: workers mine */
+		if (repairAt(g, mx, my, 1)) return;                               /* on a ruin: workers repair it, taking it over */
 		{	/* on an own unfinished building: the first selected worker carries on building it */
 			int site = simSiteAt(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ), i;
 			if (site >= 0) {
@@ -281,7 +300,7 @@ static void command(Game *g, int cmd)
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderReturn(&g->sim, PLAYER, i);
 		g->pending = -1; g->ui.hint = -1; return;
 	}
-	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK || cmd == CMD_WORKLAND ? cmd : -1;
+	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK || cmd == CMD_WORKLAND || cmd == CMD_REPAIR ? cmd : -1;
 	g->ui.hint = g->pending;
 }
 
@@ -301,6 +320,7 @@ static void pendingAt(Game *g, int x, int y)
 			goto done;                                  /* no target there: nothing happens */
 		}
 		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
+		if (g->pending == CMD_REPAIR) { repairAt(g, mx, my, 0); goto done; }
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
 done:
