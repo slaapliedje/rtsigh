@@ -774,7 +774,22 @@ Engine, assumed: a unit walks up to an own vehicle, or one nobody owns (which be
 and gets in from next to it, from two squares off a boat in water; Unload puts everyone on the
 nearest free squares within two that they can stand on, and those with no room stay in. Vehicles
 get Move, Attack (if armed), Stop and Unload (icon 10, as 2 x the command for every icon seen).
-Passengers go down with their vehicle. Building vehicles at the technical facility is not done yet.
+Passengers go down with their vehicle.
+
+Making vehicles (WW.EXE: the check at 0x4508dc, items 6-16 = land mine, solid wall, offensive
+wall, rock road, paved road, truck, barge, cruiser, bridge, scout drone, attack drone; the making
+at 0x436568). The check returns flags: 1 too dear, 0x10000 not the right unit (the race's rank 3
+worker: types 14, 24, 34, 44), 0x10 / 0x20 / 0x40 no war college / technical facility /
+arcanery, 0x1000000 a discovery missing, 0x80 (Eaggra trucks) no more trucks than half its
+workers. By race, truck / barge / cruiser: Tha'Roon technical / advanced worker + discovery 4 /
+advanced + 5 + arcanery; Obblinox technical / advanced + 3 / advanced + 4 + technical; Eaggra
+two workers a truck / advanced + technical / advanced + 2; Shama'Li advanced / advanced + 4 +
+war college / advanced + war college + 5. The vehicle appears on the chosen square, which must
+be within two squares of the worker; the clan's count of that vehicle goes up. Engine, assumed:
+paid at the order, the worker works one swing per 2 of the vehicle's hit points (Truck about 28
+s), the Barge only on water by the shore, the Cruiser on land and goes over land and water;
+Truck, Barge and Cruiser are on the Build row when allowed (icons 72, 74, 76 assumed). Bridges,
+mines, paved roads and drones are not made yet.
 
 ## Hall of Heroes (WW1)
 Read in WW.EXE's code, checked in the running game after Tha'Roon 1 (Hall, choosing, and the hero

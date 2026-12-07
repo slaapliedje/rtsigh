@@ -18,7 +18,7 @@ typedef struct {
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE };
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
        ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
@@ -96,6 +96,8 @@ typedef struct {
 	int16_t castX, castY;
 	uint16_t repairB;                  /* JOB_REPAIR: 1 + the building */
 	uint8_t layKind, layLeft;          /* JOB_LAY: the piece (PIECE_*), pieces still to lay */
+	uint8_t vehType, amphib;           /* JOB_VEHICLE: the vehicle being made (0 Truck, 1 Barge, 2 Cruiser); goes on land and water (the Cruiser) */
+	int16_t vehX, vehY;                /* JOB_VEHICLE: where it will stand */
 	int8_t layDx, layDy;               /* and the way the line runs */
 	int16_t layX, layY, layPendX, layPendY;   /* the next square; a solid wall piece waiting for the worker to step off (-1 none) */
 	uint16_t item[2];                  /* items carried: 1 + their World.thing, 0 none; they share the two slots with a worker's loads */
@@ -155,6 +157,7 @@ typedef struct {
 	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
 	long razed[9];
 	uint16_t piecePrice[PIECES][4];      /* by race, from WW.EXE */                     /* per player: its buildings destroyed */
+	int vehiclesMade[9];               /* per player, for tests */
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
 	long influence[9];                 /* per player, 0-5000 */
 	int news[9];                       /* per player: 1 + the discovery just made, or -1 nothing found; 0 none */
@@ -301,6 +304,15 @@ int  simOrderRepair(Sim *s, int owner, int worker, int thing);
 #define LAY_MAX 10
 #define WALL_HP 60
 int  simCanLay(const Sim *s, int kind, int sx, int sy, int worker);
+/* Vehicles made by workers (WW.EXE's check, by race): kind 0 Truck, 1 Barge, 2 Cruiser. simVehicleCheck:
+ * may this worker make one now? 0, SIM_NEED_BUILDER - 3 (an advanced worker only), SIM_NEED_BUILDING -
+ * role, SIM_NEED_RESEARCH - role (a discovery missing), SIM_NEED_UNIT - 1 (Eaggra: two workers a
+ * truck) or SIM_NEED_RESOURCES (checked last). simCanPlaceVehicle: a free square of land (Truck,
+ * Cruiser) or water at the shore (Barge). simOrderVehicle pays at the order and sends the worker to
+ * within two squares, where it works and the empty vehicle appears: 0 or a refusal. */
+int  simVehicleCheck(const Sim *s, int worker, int kind);
+int  simCanPlaceVehicle(const Sim *s, int kind, int sx, int sy);
+int  simOrderVehicle(Sim *s, int owner, int worker, int kind, int sx, int sy);
 int  simOrderLay(Sim *s, int owner, int worker, int kind, int sx, int sy);
 int  simPiecePrice(const Sim *s, int kind, int race);
 int  simRuin(const Sim *s, int thing);

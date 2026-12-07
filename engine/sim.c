@@ -254,6 +254,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
 		u->swims = (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) != 0;
+		if (u->type == SIM_VEHICLE + 2) u->amphib = 1, u->swims = 0;   /* the Cruiser goes over land and water (help) */
 		/* Sprite sets of 44 frames or more, units' and most creatures': walk, attack and fall
 		 * frames for 5 directions, N, NE, E, SE, S; the west side is the east side mirrored. Seen
 		 * in the game: they start facing east. Other creatures' sets are not understood yet. */
@@ -297,6 +298,7 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 {
 	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
 	if (u->swims) return (w->ground[y * w->gw + x] & GROUND_WATER) != 0;
+	if (u->amphib && (w->ground[y * w->gw + x] & GROUND_WATER)) return 1;
 	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return 1;   /* walking out of a building */
 	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return 1;   /* or out of the one before */
 	return !w->blocked[y * w->gw + x];
@@ -1274,6 +1276,7 @@ int simHirePrice(const Sim *s, int unit) { return s->stats[s->unit[unit].type].p
 
 /* A new unit of `type` for `owner` on square (sx, sy): its index, or -1 when there is no room. */
 static int raceOf(const Unit *u);
+static void makeVehicle(Sim *s, Unit *u);
 static uint32_t rnd(Sim *s, uint32_t n);
 /* A unit made: half its full mana (WW.EXE); an advanced mage knows two of its race's spells,
  * picked at random from the first five (Tha'Roon, Shama'Li), four (Obblinox) or six (Eaggra). */
@@ -1291,7 +1294,8 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	World *w = s->world;
 	Unit *u; int k;
 	if (s->nUnit >= s->capUnit) return -1;
-	if ((k = worldAddThing(w, sx, sy, THING_UNIT, (unsigned)type, (unsigned)owner, worldUnitSet(w, (unsigned)type), 0)) < 0) return -1;
+	const D3gr *set = simIsVehicle(type) ? worldSet(w, 0, s->vehicleSprite[type - SIM_VEHICLE]) : worldUnitSet(w, (unsigned)type);
+	if ((k = worldAddThing(w, sx, sy, THING_UNIT, (unsigned)type, (unsigned)owner, set, 0)) < 0) return -1;
 	u = &s->unit[s->nUnit];
 	memset(u, 0, sizeof *u);
 	u->thing = k; u->type = (uint8_t)type; u->owner = (uint8_t)owner;
@@ -1991,6 +1995,127 @@ static void place(Sim *s, Unit *u, int x, int y)
 	reshape(w, x, y);
 }
 
+/* ---- vehicles made by workers (WW.EXE: the check at 0x4508dc, the making at 0x436568) ---- */
+
+static int countRankOf(const Sim *s, int owner, int group)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit; i++)
+		if (s->unit[i].owner == owner && s->unit[i].state == UNIT_ALIVE && !s->unit[i].recruit && s->stats[s->unit[i].type].group == group && raceOf(&s->unit[i]) >= 0) n++;
+	return n;
+}
+
+int simVehicleCheck(const Sim *s, int wi, int kind)
+{
+	const Unit *u;
+	int race, g, adv, owner, disc;
+	if (wi < 0 || wi >= s->nUnit || kind < 0 || kind > 2) return SIM_CANNOT;
+	u = &s->unit[wi]; race = raceOf(u); g = s->stats[u->type].group; owner = u->owner;
+	if (race < 0 || (g != 2 && g != 3) || u->state != UNIT_ALIVE) return SIM_CANNOT;
+	adv = g == 3; disc = (int)s->discovered[owner];
+#define NEED_ADV() do { if (!adv) return SIM_NEED_BUILDER - 3; } while (0)
+#define NEED_ROLE(r) do { if (!hasRole(s, owner, r)) return SIM_NEED_BUILDING - (r); } while (0)
+#define NEED_BIT(b) do { if (!(disc >> (b) & 1)) return SIM_NEED_RESEARCH - 4; } while (0)
+	switch (race * 3 + kind) {
+	case 0: NEED_ROLE(4); break;                                   /* Tha'Roon truck: a Laboratory */
+	case 1: NEED_ADV(); NEED_BIT(4); break;                        /* barge: Architect, Barge found */
+	case 2: NEED_ADV(); NEED_BIT(5); NEED_ROLE(5); break;          /* cruiser: and a University */
+	case 3: NEED_ROLE(4); break;                                   /* Obblinox truck: a Garage */
+	case 4: NEED_ADV(); NEED_BIT(3); break;
+	case 5: NEED_ADV(); NEED_BIT(4); NEED_ROLE(4); break;
+	case 6: {                                                      /* Eaggra truck: two Scrubs a truck */
+		int i, trucks = 0;
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == owner && s->unit[i].state == UNIT_ALIVE && s->unit[i].type == SIM_VEHICLE) trucks++;
+		if (countRankOf(s, owner, 1) / 2 <= trucks) return SIM_NEED_UNIT - 1;
+		break;
+	}
+	case 7: NEED_ADV(); NEED_ROLE(4); break;                       /* barge: Artisan, a Plant */
+	case 8: NEED_ADV(); NEED_BIT(2); break;
+	case 9: NEED_ADV(); break;                                     /* Shama'Li truck: a Designer */
+	case 10: NEED_ADV(); NEED_BIT(4); NEED_ROLE(3); break;         /* barge: and an Outpost */
+	case 11: NEED_ADV(); NEED_ROLE(3); NEED_BIT(5); break;
+	}
+#undef NEED_ADV
+#undef NEED_ROLE
+#undef NEED_BIT
+	if (s->resources[owner] < s->vehiclePrice[kind][race]) return SIM_NEED_RESOURCES;
+	return 0;
+}
+
+int simCanPlaceVehicle(const Sim *s, int kind, int sx, int sy)
+{
+	const World *w = s->world;
+	int dx, dy, water;
+	if (sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh || s->occ[sy * w->gw + sx]) return 0;
+	water = (w->ground[sy * w->gw + sx] & GROUND_WATER) != 0;
+	if (kind != 1) return !water && !w->blocked[sy * w->gw + sx];
+	if (!water) return 0;
+	for (dy = -1; dy <= 1; dy++)                                   /* a barge: at the water's edge (help) */
+		for (dx = -1; dx <= 1; dx++) {
+			int x = sx + dx, y = sy + dy;
+			if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && !(w->ground[y * w->gw + x] & GROUND_WATER) && !w->blocked[y * w->gw + x]) return 1;
+		}
+	return 0;
+}
+
+/* The worker goes to a free square it can stand on within two of the spot (WW.EXE makes it from
+ * there), the nearest to it. */
+static void walkToMake(Sim *s, Unit *u)
+{
+	const World *w = s->world;
+	int dx, dy, bx = -1, by = -1; long bd = 0;
+	for (dy = -2; dy <= 2; dy++)
+		for (dx = -2; dx <= 2; dx++) {
+			int x = u->vehX + dx, y = u->vehY + dy; long d;
+			if ((dx == 0 && dy == 0) || !canStand(w, u, x, y) || (s->occ[y * w->gw + x] && s->occ[y * w->gw + x] != (uint16_t)(u - s->unit + 1))) continue;
+			d = (long)(x - u->sx) * (x - u->sx) + (long)(y - u->sy) * (y - u->sy);
+			if (bx < 0 || d < bd) { bx = x; by = y; bd = d; }
+		}
+	if (bx < 0) { u->job = JOB_NONE; return; }
+	if (bx != u->sx || by != u->sy) moveOne(s, (int)(u - s->unit), bx, by);
+}
+
+int simOrderVehicle(Sim *s, int owner, int wi, int kind, int sx, int sy)
+{
+	Unit *u; int r;
+	if (wi < 0 || wi >= s->nUnit || s->unit[wi].owner != owner) return SIM_CANNOT;
+	if ((r = simVehicleCheck(s, wi, kind))) return r;
+	if (!simCanPlaceVehicle(s, kind, sx, sy)) return SIM_CANNOT;
+	u = &s->unit[wi];
+	s->resources[owner] -= s->vehiclePrice[kind][raceOf(u)];      /* at the order, as buildings (assumed) */
+	u->job = JOB_VEHICLE; u->vehType = (uint8_t)kind; u->vehX = (int16_t)sx; u->vehY = (int16_t)sy; u->jobt = 0; u->tries = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->repairB = 0;
+	walkToMake(s, u);
+	return 0;
+}
+
+/* At the spot it works, a swing for every 2 hit points of the vehicle as for a building
+ * (assumed), then the vehicle stands there, its side's and empty, facing north. */
+static void makeVehicle(Sim *s, Unit *u)
+{
+	World *w = s->world;
+	int kind = u->vehType, d, vi, type = SIM_VEHICLE + kind;
+	if (u->nx >= 0 || u->npath) return;
+	d = abs(u->vehX - u->sx) > abs(u->vehY - u->sy) ? abs(u->vehX - u->sx) : abs(u->vehY - u->sy);
+	if (d > 2) { if (++u->tries > 3) { u->job = JOB_NONE; s->resources[u->owner] += s->vehiclePrice[kind][raceOf(u)]; } else walkToMake(s, u); return; }
+	if (d) u->facing = (uint8_t)facingOf(u->vehX - u->sx, u->vehY - u->sy);
+	if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; }
+	if (++u->jobt < (s->stats[type].hp / 2) * (WORK_SWING + 1)) return;
+	u->job = JOB_NONE;
+	if (!simCanPlaceVehicle(s, kind, u->vehX, u->vehY) || (vi = addUnit(s, type, u->owner, u->vehX, u->vehY)) < 0) {
+		s->resources[u->owner] += s->vehiclePrice[kind][raceOf(u)];   /* the spot was taken: paid back (ours) */
+		return;
+	}
+	{
+		Unit *v = &s->unit[vi];
+		Thing *t = &w->thing[v->thing];
+		v->swims = kind == 1; v->amphib = kind == 2; v->facing = 0;
+		v->animates = t->set && t->set->count >= 21;
+		setFrame(s, v);
+	}
+	s->vehiclesMade[u->owner]++;
+}
+
 static void lay(Sim *s, Unit *u)
 {
 	int wi = (int)(u - s->unit), race = raceOf(u), price;
@@ -2197,6 +2322,7 @@ void simStep(Sim *s)
 		if (u->job == JOB_LEARN) learn(s, u);
 		else if (u->job == JOB_REPAIR) repair(s, u);
 		else if (u->job == JOB_LAY) lay(s, u);
+		else if (u->job == JOB_VEHICLE) makeVehicle(s, u);
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);

@@ -615,6 +615,54 @@ static int vehicleTest(const char *dir)
 	return 0;
 }
 
+/* Making a truck: refused without the technical facility (Tha'Roon, Obblinox) or a second worker
+ * (Eaggra), made once it is there: paid at the order, the worker walks up and works, an empty truck
+ * of its side stands at the spot; a worker boards it. Barges only at the shore. */
+static int makeTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1, race, r, x, y, tx = -1, ty = -1, truck = -1, made = 0;
+	long before;
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && worker < 0; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) worker = i;
+	if (worker < 0) { printf("vehicle making: no worker on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	race = (s.unit[worker].type - 12) / 10;
+	s.resources[1] = 100000;
+	r = simVehicleCheck(&s, worker, 0);
+	if (race == 3) { printf("vehicle making: Shama'Li, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	if (race != 2 && r != SIM_NEED_BUILDING - 4) { printf("vehicle making: a truck without the technical facility (%d)\n", r); return 1; }
+	if (race != 2) {
+		s.discovered[1] = 0x3ffff;
+		for (r = 1; r < 4 && simMayBuild(&s, worker, race * 6 + 4) <= SIM_NEED_BUILDING && simMayBuild(&s, worker, race * 6 + 4) > SIM_NEED_BUILDING - 6; r++)
+			buildNear(&s, worker, race * 6 + (SIM_NEED_BUILDING - simMayBuild(&s, worker, race * 6 + 4)));
+		if (buildNear(&s, worker, race * 6 + 4) < 0) { printf("vehicle making: could not build the technical facility (%d)\n", simMayBuild(&s, worker, race * 6 + 4)); return 1; }
+		s.discovered[1] = 0;
+	}
+	if ((r = simVehicleCheck(&s, worker, 0))) { printf("vehicle making: still refused a truck (%d)\n", r); return 1; }
+	if (simCanPlaceVehicle(&s, 1, s.unit[worker].sx, s.unit[worker].sy)) { printf("vehicle making: a barge may stand on land\n"); return 1; }
+	for (r = 3; r < 20 && tx < 0; r++)
+		for (y = s.unit[worker].sy - r; y <= s.unit[worker].sy + r && tx < 0; y++)
+			for (x = s.unit[worker].sx - r; x <= s.unit[worker].sx + r && tx < 0; x++)
+				if (simCanPlaceVehicle(&s, 0, x, y)) { tx = x; ty = y; }
+	before = s.resources[1];
+	if ((r = simOrderVehicle(&s, 1, worker, 0, tx, ty))) { printf("vehicle making: the order was refused (%d)\n", r); return 1; }
+	if (before - s.resources[1] != s.vehiclePrice[0][race]) { printf("vehicle making: paid %ld, not %d\n", before - s.resources[1], s.vehiclePrice[0][race]); return 1; }
+	for (t = 0; t < SIM_HZ * 120 && !s.vehiclesMade[1]; t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].type == SIM_VEHICLE && s.unit[i].owner == 1 && s.unit[i].sx == tx && s.unit[i].sy == ty) truck = i;
+	if (truck < 0) { printf("vehicle making: no truck at %d,%d after %.0f s (worker job %d at %d,%d, resources %ld, occ %d, place %d, jobt %d)\n", tx, ty, (double)t / SIM_HZ, s.unit[worker].job, s.unit[worker].sx, s.unit[worker].sy, s.resources[1], s.occ[ty * w.gw + tx], simCanPlaceVehicle(&s, 0, tx, ty), s.unit[worker].jobt); return 1; }
+	made = (int)t;
+	for (i = 0; i < 10; i++) simStep(&s);
+	if (simOrderBoard(&s, 1, worker, truck)) { printf("vehicle making: the worker would not board\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 30 && s.unit[worker].state != UNIT_ABOARD; t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+	if (s.unit[worker].state != UNIT_ABOARD) { printf("vehicle making: the worker did not get in\n"); return 1; }
+	printf("vehicle making on %s: refused without the technical facility, then a truck for %d in %.0f s; the worker got in\n", map, s.vehiclePrice[0][race], (double)made / SIM_HZ);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* The Hall of Heroes: after Tha'Roon 1 two of its units go in; the next mission allows three;
  * both come in on Tha'Roon 2's first hero places at full health; one falls and leaves the Hall. */
 static int hallTest(const char *dir)
@@ -818,7 +866,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

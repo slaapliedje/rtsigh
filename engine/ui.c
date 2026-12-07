@@ -228,6 +228,9 @@ static int icon(int cmd)
 	case CMD_RESEARCH: return 28;
 	case CMD_HIRE: return 36;
 	case CMD_SOLIDWALL: return 64;
+	case CMD_TRUCK: return 72;                               /* 2 x the command (assumed, as the walls) */
+	case CMD_BARGE: return 74;
+	case CMD_CRUISER: return 76;
 	case CMD_OFFWALL: return 66;
 	case CMD_ROCKROAD: return 68;
 	default:
@@ -287,13 +290,15 @@ void uiSubRow(Ui *ui, int from, const int *cmds, int n)
 }
 
 /* The Build row (seen on an Initiate): the six buildings, then Solid wall, Offensive wall, Rock
- * road, Courthouse nearest the unit. */
+ * road, Courthouse nearest the unit; then the vehicles this worker may make (ours: those WW.EXE's
+ * check allows but for their price). */
 void uiBuildRow(Ui *ui, const Sim *s)
 {
-	int cmds[9], i, n = 0;
+	int cmds[12], i, n = 0;
 	if (simForbiddenRole(s, ui->race, 0) && simForbiddenRole(s, ui->race, 2)) return;   /* no building at all */
 	for (i = 0; i < 6; i++) if (!simForbiddenRole(s, ui->race, i)) cmds[n++] = CMD_BUILDING + i;
 	cmds[n++] = CMD_SOLIDWALL; cmds[n++] = CMD_OFFWALL; cmds[n++] = CMD_ROCKROAD;
+	for (i = 0; i < 3; i++) { int r = simVehicleCheck(s, ui->bar.unit, i); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_TRUCK + i; }
 	uiSubRow(ui, CMD_BUILD, cmds, n);
 }
 

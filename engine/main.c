@@ -57,6 +57,7 @@
 #define DRAG 4                         /* a press that moves less than this is a click */
 
 #define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
+#define PLACE_VEHICLE 200              /* at or above: a vehicle, PLACE_VEHICLE + 0 Truck, 1 Barge, 2 Cruiser */
 
 typedef struct { uint8_t seen, mirror; uint16_t frame; int32_t x, y; } Ghost;   /* where a unit was last seen */
 
@@ -429,6 +430,13 @@ static void command(Game *g, int cmd)
 		g->placing = PLACE_PIECE + kind; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
 		return;
 	}
+	if (cmd >= CMD_TRUCK && cmd <= CMD_CRUISER && g->ui.bar.open) {   /* a vehicle: one square */
+		int r = simVehicleCheck(&g->sim, g->ui.bar.unit, cmd - CMD_TRUCK);
+		g->ui.bar.open = 0; g->pending = -1;
+		if (r) { report(g, r); g->ui.hint = -1; return; }
+		g->placing = PLACE_VEHICLE + cmd - CMD_TRUCK; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
+		return;
+	}
 	if (cmd == CMD_TRAIN) {                             /* the row of "train" choices */
 		int kinds[4], n, k, cmds[4];
 		if (!g->ui.bar.open) return;
@@ -527,6 +535,11 @@ static int placeAt(Game *g, int x, int y, int *sx, int *sy)
 {
 	const BuildingStats *b;
 	int i, j;
+	if (g->placing >= PLACE_VEHICLE) {                  /* a vehicle: one square */
+		*sx = (g->view.x + x - g->view.screen.x0) / WORLD_SQ;
+		*sy = (g->view.y + y - g->view.screen.y0) / WORLD_SQ;
+		return simCanPlaceVehicle(&g->sim, g->placing - PLACE_VEHICLE, *sx, *sy) && g->fog.explored[*sy * g->fog.gw + *sx];
+	}
 	if (g->placing >= PLACE_PIECE) {                    /* a wall or road: one square */
 		*sx = (g->view.x + x - g->view.screen.x0) / WORLD_SQ;
 		*sy = (g->view.y + y - g->view.screen.y0) / WORLD_SQ;
@@ -803,7 +816,8 @@ static void step(Game *g, Input *in)
 	if ((pressed & 1) && g->placing >= 0 && in->pmx < g->view.screen.x1 && in->pmy < g->view.screen.y1) {
 		int sx, sy;
 		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) &&
-		    (g->placing >= PLACE_PIECE ? simOrderLay(&g->sim, PLAYER, g->builder, g->placing - PLACE_PIECE, sx, sy) : simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy)) == 0) {
+		    (g->placing >= PLACE_VEHICLE ? simOrderVehicle(&g->sim, PLAYER, g->builder, g->placing - PLACE_VEHICLE, sx, sy) :
+		     g->placing >= PLACE_PIECE ? simOrderLay(&g->sim, PLAYER, g->builder, g->placing - PLACE_PIECE, sx, sy) : simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy)) == 0) {
 			g->placing = -1; g->ui.hint = -1;
 		}
 		pressed &= ~1u;
