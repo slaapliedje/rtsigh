@@ -24,7 +24,7 @@ SIM_SRC = engine/script.c engine/sim.c engine/ai.c engine/victory.c engine/hall.
 $(B)/simtest: tests/simtest.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/simtest.c $(SIM_SRC)
 
-$(B)/sweep: tests/sweep.c tests/check.h tests/plan.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
+$(B)/sweep: tests/sweep.c tests/check.h tests/plan.h tests/plans.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/sweep.c $(SIM_SRC)
 
 # make sweep WW="..." [MINUTES=10]: every campaign mission and scenario, the computer on every side

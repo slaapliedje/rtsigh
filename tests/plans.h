@@ -1,0 +1,196 @@
+/* Hand-written plans for single campaign missions (tests/sweep.c), played with the same orders a
+ * person gives: the army moves together, attacks one target at a time (all on the nearest one),
+ * waits to regroup, and leaves the leader back. One step at a time; a step returns 1 when done.
+ * Missions without a plan here get the general goal player (tests/plan.h). Not part of the engine. */
+#ifndef RTSIGH_PLANS_H
+#define RTSIGH_PLANS_H
+#include "plan.h"
+#include <stdio.h>
+
+typedef struct {
+	int step;                  /* the step under way */
+	uint32_t since;            /* when it started */
+	int leader;                /* the leader's unit, -1 none */
+	int ax, ay, n;             /* the army: its middle and size */
+	int verbose;
+	int noEconomy;             /* our computer player leaves the human's side alone (no building or spending) */
+	int allIn;                 /* workers fight too */
+} MPlan;
+
+static int mpAllIn;
+static int mpUnit(const Sim *s, const Unit *u)
+{
+	return planFighter(s, u) || (mpAllIn && simAlive(u) && !u->recruit && !simIsVehicle(u->type) && s->stats[u->type].group == 2);
+}
+
+static void mpArmy(const Sim *s, MPlan *m, int p)
+{
+	int i, sx = 0, sy = 0;
+	m->leader = -1; m->n = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != p || !simAlive(u) || u->recruit) continue;
+		if (!simIsVehicle(u->type) && s->stats[u->type].group == 1) { if (m->leader < 0) m->leader = i; continue; }
+		if (!mpUnit(s, u)) continue;
+		sx += u->sx; sy += u->sy; m->n++;
+	}
+	m->ax = m->n ? sx / m->n : -1; m->ay = m->n ? sy / m->n : -1;
+}
+
+/* Every fighter of the army on target e (those already fighting someone else keep at it). */
+static void mpFocus(Sim *s, int p, int e)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != p || !mpUnit(s, u)) continue;
+		if (u->target && simAlive(&s->unit[u->target - 1])) continue;
+		simUnitAttack(s, i, e);
+	}
+}
+
+static void mpMove(Sim *s, int p, int x, int y)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner == p && mpUnit(s, u) && planIdle(u) && planDist(u->sx, u->sy, x, y) > 2) simUnitMove(s, i, x, y);
+	}
+}
+
+/* Defend: anything hostile within r of the leader or the army is attacked by all. 1 if there was. */
+static int mpActive(const Sim *s, const Victory *v, const Unit *u) { (void)v; return !(u->sflags & SF_PASSIVE) || (u->target && s->unit[u->target - 1].owner != u->owner); }
+
+static int mpDefend(Sim *s, MPlan *m, int p, int r)
+{
+	int e = -1;                                         /* units standing passive are left alone */
+	if (m->leader >= 0) e = planFoe(s, p, s->unit[m->leader].sx, s->unit[m->leader].sy, r, mpActive, NULL);
+	if (e < 0 && m->n) e = planFoe(s, p, m->ax, m->ay, r, mpActive, NULL);
+	if (e < 0) return 0;
+	mpFocus(s, p, e);
+	return 1;
+}
+
+/* The army fights its way to the nearest target that `want` accepts, regrouping when strung out.
+ * 1 when none is left. */
+static int mpHunt(Sim *s, MPlan *m, int p, const Victory *v, int (*want)(const Sim *, const Victory *, const Unit *))
+{
+	int i, e, far = 0;
+	if (mpDefend(s, m, p, 6)) return 0;
+	e = planFoe(s, p, m->ax, m->ay, -1, want, v);
+	if (e < 0) return 1;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner == p && mpUnit(s, u) && planDist(u->sx, u->sy, m->ax, m->ay) > 6) far++;
+	}
+	if (far * 3 > m->n) { mpMove(s, p, m->ax, m->ay); return 0; }   /* regroup */
+	if (planDist(m->ax, m->ay, s->unit[e].sx, s->unit[e].sy) > 8) {  /* walk up as one */
+		int dx = s->unit[e].sx - m->ax, dy = s->unit[e].sy - m->ay, d = planDist(0, 0, dx, dy);
+		mpMove(s, p, m->ax + dx * 6 / d, m->ay + dy * 6 / d);
+		return 0;
+	}
+	mpFocus(s, p, e);
+	return 0;
+}
+
+/* The army walks up to unit `want` of sides 9-10 to win it over. 1 when it is ours or gone. */
+static int mpWinOver(Sim *s, MPlan *m, int p, int unit)
+{
+	const Unit *w = &s->unit[unit];
+	if (!simAlive(w) || w->owner == p) return 1;
+	if (mpDefend(s, m, p, 6)) return 0;
+	mpMove(s, p, w->sx, w->sy);
+	return 0;
+}
+
+/* The army gathers within r of (x, y), quietly. 1 when four in five are there (or after 2 minutes). */
+static int mpGather(Sim *s, MPlan *m, int p, int x, int y, int r)
+{
+	int i, in = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != p || !mpUnit(s, u)) continue;
+		if (planDist(u->sx, u->sy, x, y) <= r) in++;
+		else if (planIdle(u)) simUnitMove(s, i, x, y);
+	}
+	return in * 5 >= m->n * 4 || s->tick - m->since > 120u * SIM_HZ;
+}
+
+/* Keeps the leader at its start, or walks it back there. */
+static void mpLeaderHome(Sim *s, MPlan *m, int hx, int hy)
+{
+	Unit *l;
+	if (m->leader < 0) return;
+	l = &s->unit[m->leader];
+	if (planIdle(l) && planDist(l->sx, l->sy, hx, hy) > 2) simUnitMove(s, m->leader, hx, hy);
+}
+
+static int mpRace(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return planRace(u->type) >= 0 && planHuntable(s, v, u); }
+
+static int mpObblinox(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return planRace(u->type) == 1; }
+static int mpTharoonRace(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return planRace(u->type) == 0; }
+static int mpLoner(const Sim *s, const Victory *v, const Unit *u) { return !u->squad && mpRace(s, v, u); }
+
+/* ---- Tha'Roon 1 (slot 0): wipe out the Shama'Li. No money; a leader and 8 units against about
+ * 28, two groups hunting from the start, a squad of 14 at their village. ---- */
+static int mpTharoon1(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	static int hx = -1, hy;
+	if (hx < 0 && m->leader >= 0) { hx = s->unit[m->leader].sx; hy = s->unit[m->leader].sy; }
+	mpLeaderHome(s, m, hx, hy);
+	switch (m->step) {
+	case 0: mpDefend(s, m, p, 10); return s->tick - m->since > 90u * SIM_HZ;   /* the hunters come to us */
+	case 1: return mpWinOver(s, m, p, 20);                                  /* the neutral at 49,87 */
+	case 2: return mpWinOver(s, m, p, 24);                                  /* and the one at 5,110 */
+	case 3: return mpHunt(s, m, p, v, mpLoner);                             /* those outside the village squad first */
+	case 4: return mpHunt(s, m, p, v, mpRace);
+	}
+	return 0;
+}
+
+/* ---- Eaggra 1 (slot 14): six Obblinox stand passive among the Eaggra until the human spends or
+ * hurts one; six neutral Eaggra about. Win the neutrals over, kill the Obblinox with everyone,
+ * then build up. ---- */
+static int mpEaggra1(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	static const int near[] = { 25, 28, 16, 37 };
+	switch (m->step) {
+	case 0: m->noEconomy = 1; return mpWinOver(s, m, p, near[0]) && mpWinOver(s, m, p, near[1]);
+	case 1: return mpWinOver(s, m, p, near[2]);
+	case 2: return mpWinOver(s, m, p, near[3]);
+	case 3: m->allIn = 1; return mpGather(s, m, p, s->unit[33].sx, s->unit[33].sy, 3);   /* round the loneliest Veteran */
+	case 4: if (simAlive(&s->unit[33])) { mpFocus(s, p, 33); return 0; } return 1;
+	case 5: return mpHunt(s, m, p, v, mpObblinox);
+	case 6: return mpHunt(s, m, p, v, mpTharoonRace);                      /* the two pairs, one at a time, before they're sent */
+	case 7: m->allIn = 0; m->noEconomy = 0; planStep(s, v, p); return 0;
+	}
+	return 0;
+}
+
+typedef int (*MissionPlan)(Sim *, MPlan *, const Victory *, int);
+
+static MissionPlan mpFor(int slot)
+{
+	switch (slot) {
+	case 0: return mpTharoon1;
+	case 14: return mpEaggra1;
+	}
+	return NULL;
+}
+
+/* Runs the slot's plan each second; 0 if it has none. */
+static int mpStep(Sim *s, MPlan *m, const Victory *v, int slot, int p)
+{
+	MissionPlan f = mpFor(slot);
+	if (!f) return 0;
+	if (s->tick % SIM_HZ) return 1;
+	mpAllIn = m->allIn;
+	mpArmy(s, m, p);
+	if (f(s, m, v, p)) {
+		if (m->verbose) printf("  %4u s: step %d done (army %d)\n", s->tick / SIM_HZ, m->step, m->n);
+		m->step++; m->since = s->tick;
+	}
+	return 1;
+}
+
+#endif

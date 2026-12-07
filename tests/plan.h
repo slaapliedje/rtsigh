@@ -27,6 +27,7 @@ static int planFoe(const Sim *s, int p, int x, int y, int r, int (*want)(const S
 		const Unit *u = &s->unit[i];
 		int d;
 		if (!simAlive(u) || u->recruit || u->owner == p || u->owner > 8 || simAllied(s, p, u->owner) || simSeenAs(s, p, u) >= 4) continue;
+		if (u->owner == 0 && !(u->target && s->unit[u->target - 1].owner == p)) continue;   /* creatures: only those after us */
 		if (want && !want(s, v, u)) continue;
 		d = planDist(x, y, u->sx, u->sy);
 		if ((r < 0 || d <= r) && (best < 0 || d < bd)) { best = i; bd = d; }

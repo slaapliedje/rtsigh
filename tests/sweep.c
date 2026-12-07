@@ -11,7 +11,7 @@
 #include "../engine/scenario.h"
 #include "../engine/ww1exe.h"
 #include "../engine/victory.h"
-#include "plan.h"
+#include "plans.h"
 #include "check.h"
 #include <dirent.h>
 #include <signal.h>
@@ -65,7 +65,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		long res[9], inf[9];
 		if (!ww1ExeCampaignStart(exe, slot / 7, slot % 7, res, inf)) for (p = 1; p <= 8; p++) { s.resources[p] = res[p]; s.influence[p] = inf[p]; }
 	} else if (scenarioFind(dir, map, &sc)) for (p = 1; p <= 8; p++) { s.resources[p] = sc.resources[p]; s.influence[p] = sc.influence[p]; s.ally[p] = (uint8_t)(sc.alliance[p] & ~(1u << (p - 1))); }
-	static Victory v; int campaign = slot >= 0; char goal[400] = "";
+	static Victory v; static MPlan mp; int campaign = slot >= 0; char goal[400] = "";
 	if (campaign) {                                   /* its goals, checked for player 1 (whom the computer plays too) */
 		static uint8_t rec[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
 		int ok = !ww1ExeObjectives(exe, rec);
@@ -76,12 +76,22 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-26s computer players would not start\n", map); return 1; }
 	if (campaign && !getenv("SWEEP_NO_SCRIPT") && !simScriptStart(&s, exe, slot + 1))   /* the computer sides as WW.EXE's mission script runs them */
 		for (p = 1; p <= 8; p++) if (s.scripted[p] == 1) ai.on[p] = 0;
+	memset(&mp, 0, sizeof mp); mp.verbose = getenv("SWEEP_TRACE") != NULL;
+	if (getenv("SWEEP_DUMP")) {                         /* what each side starts with */
+		for (i = 0; i < s.nUnit; i++) {
+			const Unit *u = &s.unit[i];
+			if (simAlive(u)) printf("unit %3d owner %2d type %2d group %2d hp %3d at %3d,%3d flags %d squad %d%s\n", i, u->owner, u->type, s.stats[u->type].group, u->hp, u->sx, u->sy, u->sflags, u->squad, u->recruit ? " recruit" : "");
+		}
+		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING) printf("building %3d owner %2d type %2d at %3d,%3d\n", i, w.thing[i].owner, w.thing[i].type, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
+		for (p = 1; p <= 8; p++) printf("player %d resources %ld ai %d scripted %d\n", p, (long)s.resources[p], ai.on[p], s.scripted[p]);
+	}
 	if (s.capUnit > (int)(sizeof moved / sizeof *moved)) { printf("%-26s too many units for the sweep\n", map); return 1; }
 	for (i = 0; i < s.capUnit; i++) { sx[i] = -1; sy[i] = -1; moved[i] = 0; }
 	if (check(&s, 0)) { printf("%-26s broken at the start (above); every unit on a blocked square:\n", map); startReport(&s, map); return 1; }
 	for (t = 0; t < steps; t++) {
+		if (campaign && mpFor(slot)) ai.on[1] = !mp.noEconomy;
 		aiStep(&ai, &s);
-		if (campaign && !getenv("SWEEP_NO_PLAN")) planStep(&s, &v, 1);   /* the human's side plays the goals */
+		if (campaign && !getenv("SWEEP_NO_PLAN") && !mpStep(&s, &mp, &v, slot, 1)) planStep(&s, &v, 1);   /* the human's side plays the goals */
 		simStep(&s);
 		if (getenv("SWEEP_TRACE")) {                   /* each fallen unit of player 1: who stood nearest */
 			static uint8_t was[4096];
