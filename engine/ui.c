@@ -676,3 +676,82 @@ void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int
 		if (string(ui, (unsigned)id, buf, sizeof buf)) text(hint, out, BRIEF_HINT_X, BRIEF_HINT_Y, buf);
 	}
 }
+
+/* The game's boxes (WW.EXE): 16 x 16 pieces of RES.001 197 + race around w x h inner pieces, the
+ * C library's generator seeded with 0x8000 for each box: top 0, 1, w - 2 of 4-7, 2, 3; the first
+ * inner row 8, w of 9/10/17/18, 11; then h - 2 rows of 12-15, w inner, 20-23; the last 16, w
+ * inner, 19; the bottom 24, 25, w - 2 of 28-31, 26, 27. Checked against the game menu and its
+ * question box. */
+static void gameBox(World *w, Surface *out, int race, int x0, int y0, int bw, int bh)
+{
+	static const uint8_t inner[4] = { 9, 10, 17, 18 };
+	const D3gr *t = worldSet(w, 0, BRIEF_TILES + (unsigned)race);
+	Rect all = { 0, 0, out->w, out->h };
+	uint32_t seed = 0x8000; int r, c, x, y = y0;
+#define RND() (seed = seed * 0x41c64e6du + 0x3039u, (int)((seed >> 16) & 0x7fff))
+#define PUT(fr, px, py) do { int f_ = (fr); if (t && f_ < t->count && t->frame[f_].pixels) gfxBlit(out, all, &t->frame[f_], (px) + t->frame[f_].x, (py) + t->frame[f_].y, 0); } while (0)
+	PUT(0, x0, y); PUT(1, x0 + 16, y);
+	for (c = 0; c < bw - 2; c++) PUT(RND() % 4 + 4, x0 + 32 + 16 * c, y);
+	PUT(2, x0 + 32 + 16 * (bw - 2), y); PUT(3, x0 + 48 + 16 * (bw - 2), y);
+	for (r = 0; r < bh; r++) {
+		y += 16;
+		if (r == 0) PUT(8, x0, y); else if (r == bh - 1) PUT(16, x0, y); else PUT(RND() % 4 + 12, x0, y);
+		for (c = 0, x = x0 + 16; c < bw; c++, x += 16) PUT(inner[RND() % 4], x, y);
+		if (r == 0) PUT(11, x, y); else if (r == bh - 1) PUT(19, x, y); else PUT(RND() % 4 + 20, x, y);
+	}
+	y += 16;
+	PUT(24, x0, y); PUT(25, x0 + 16, y);
+	for (c = 0; c < bw - 2; c++) PUT(RND() % 4 + 28, x0 + 32 + 16 * c, y);
+	PUT(26, x0 + 32 + 16 * (bw - 2), y); PUT(27, x0 + 48 + 16 * (bw - 2), y);
+#undef PUT
+#undef RND
+}
+
+/* The game menu: a box at 144,100 of 18 x 12 inner pieces, the lines (RES.000) centred at x 304
+ * from pen y 125, 20 apart, the one under the mouse in the next font (blue; seen with Tha'Roon's).
+ * The question: a box at 240,200 of 9 x 4, its text centred at 328, pen y 220, Yes and No at
+ * 270 and 356, pen y 250 (measured). */
+static const short gmString[GM_LINES] = { 634, 616, 628, 629, 631, 632, 622, 635, 630 };
+#define GM_X0 144
+#define GM_Y0 100
+#define GM_CX 304
+#define GM_Y  125
+#define GM_DY 20
+#define ASK_X0 240
+#define ASK_Y0 200
+
+int uiGameMenuAt(const Ui *ui, int ask, int x, int y)
+{
+	(void)ui;
+	if (ask) {
+		if (y >= ASK_Y0 + 46 && y < ASK_Y0 + 62) {
+			if (x >= ASK_X0 + 22 && x < ASK_X0 + 60) return GM_YES;
+			if (x >= ASK_X0 + 106 && x < ASK_X0 + 140) return GM_NO;
+		}
+		return -1;
+	}
+	if (x < GM_X0 + 16 || x >= GM_X0 + 16 * 19 || y < GM_Y - 4) return -1;
+	y = (y - (GM_Y - 4)) / GM_DY;
+	return y < GM_LINES ? y : -1;
+}
+
+void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my)
+{
+	const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race), *hi = worldSet(w, 0, FONT + 4 * ui->race + 1);
+	int k, at = uiGameMenuAt(ui, 0, mx, my);
+	char s[96];
+	if (!f) return;
+	if (!hi) hi = f;
+	gameBox(w, out, ui->race, GM_X0, GM_Y0, 18, 12);
+	for (k = 0; k < GM_LINES; k++) {
+		if (!string(ui, (unsigned)gmString[k], s, sizeof s)) continue;
+		text(!ask && k == at ? hi : f, out, GM_CX - (textWidth(f, s) + 1) / 2, GM_Y + GM_DY * k, s);
+	}
+	if (ask) {
+		at = uiGameMenuAt(ui, ask, mx, my);
+		gameBox(w, out, ui->race, ASK_X0, ASK_Y0, 9, 4);
+		if (string(ui, (unsigned)ask, s, sizeof s)) text(f, out, ASK_X0 + 88 - (textWidth(f, s) + 1) / 2, ASK_Y0 + 20, s);
+		if (string(ui, 1056, s, sizeof s)) text(at == GM_YES ? hi : f, out, ASK_X0 + 30, ASK_Y0 + 50, s);
+		if (string(ui, 1057, s, sizeof s)) text(at == GM_NO ? hi : f, out, ASK_X0 + 116, ASK_Y0 + 50, s);
+	}
+}

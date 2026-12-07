@@ -834,3 +834,15 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   (frame 10) are a guess: a few pixels differ under the text.
 - The centre figure opens a Windows wizard in the original; the engine lists the scenarios of
   Data/NETWORK by title on RES.004 picture 31 (the original's list picture) instead.
+- Game menu (Escape in play; seen in Tha'Roon 1): a box at 144,100 of 18 x 12 inner pieces with
+  nine lines, RES.000 634 save, 616 load, 628 sound options, 629 game options, 631 restart, 632
+  review the goal, 622 main menu, 635 return to the game, 630 quit, in the race's hint font
+  (233 + 4 x race) centred at x 304 from pen y 125, 20 apart; the line under the mouse in the next
+  font (234, blue, seen with Tha'Roon; for the other races assumed the same rule). Restart, main
+  menu and quit ask first in a box at 240,200 of 9 x 4: the question (1055, 1053, 1054) centred
+  at 328, pen y 220, Yes (1056) and No (1057) at 270 and 356, pen y 250 (measured).
+- Boxes (WW.EXE): built of RES.001 197 + race, 16 x 16 pieces, with the C library's generator
+  seeded with 0x8000 for every box: top row 0, 1, then w - 2 pieces of 4-7, 2, 3; the first inner
+  row 8, w pieces of 9/10/17/18, 11; h - 2 rows of 12-15, w inner, 20-23; the last 16, w inner,
+  19; the bottom 24, 25, w - 2 of 28-31, 26, 27 (each random piece the generator's next value
+  modulo 4). Both boxes above came out pixel for pixel.

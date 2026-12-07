@@ -181,7 +181,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Campaigns: `--campaign RACE[:MISSION]` plays mission to mission: the objective shown
       at the start, a win goes on to the next mission, a loss replays it. Objectives, starting
       resources and the key-unit rules are the game's own tables and rules in WW.EXE (found by
-      reading its code, 2026-12-06); all 28 missions can be won now. Menus done (the original's main and race menus, our own custom scenario list on
+      reading its code, 2026-12-06); all 28 missions can be won now. Menus done (the game menu on Escape too; the original's main and race menus, our own custom scenario list on
       its list picture). Saving done (F5 / F9, --load, the Hall's Load and Save; our own format,
       not the original's .SAV). Hall of Heroes done (units kept between missions, chosen
       ones on the hero places). Vehicles done: map

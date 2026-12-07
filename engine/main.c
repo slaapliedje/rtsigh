@@ -69,6 +69,9 @@ typedef struct {
 	Hall hall; int hallState;          /* the Hall of Heroes between missions: -1 not up, 0 adding units, 1 choosing them */
 	int heroesIn;                      /* the chosen heroes are on the map */
 	int mapOn;                         /* a map is loaded (endMap frees it) */
+	int gmenu, gask;                   /* the game menu is open; its question (RES.000 string), 0 none */
+	int reviewing;                     /* the briefing reopened from the game menu */
+	int exitAll;                       /* Quit game: leave the program, not just the map */
 	char clanBuf[64];                  /* the clan's name, when it came from a saved game */
 	char loadPath[512]; int wantLoad;  /* a saved game to load at the end of this frame */
 	uint8_t briefPalette[768];
@@ -558,6 +561,43 @@ static void step(Game *g, Input *in)
 	unsigned pressed = in->pressed, released = in->released;
 	if (in->hit[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 1; in->hit[KEY_ESCAPE] = 0; }   /* a quick tap counts as held */
 	in->pressed = in->released = 0;
+	if (g->briefing && g->reviewing) {                 /* the goal again: any button or Escape goes back */
+		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE;
+		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
+		if (at == BRIEF_DOWN || in->key[KEY_DOWN]) uiBriefingScroll(&g->ui, 1);
+		if (at == BRIEF_ACCEPT || at == BRIEF_BACK || in->key[KEY_ESCAPE]) { g->briefing = g->reviewing = 0; g->newPalette = 1; in->key[KEY_ESCAPE] = 0; }
+		if (in->quit) g->quit = g->exitAll = 1;
+		return;
+	}
+	if (g->gmenu) {                                     /* the game menu: the game waits */
+		int at = (pressed & 1) ? uiGameMenuAt(&g->ui, g->gask, in->pmx, in->pmy) : -1;
+		in->ntyped = 0;
+		if (in->quit) { g->quit = g->exitAll = 1; return; }
+		if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; if (g->gask) g->gask = 0; else g->gmenu = 0; return; }
+		if (g->gask) {
+			if (at == GM_NO) g->gask = 0;
+			else if (at == GM_YES) {
+				if (g->gask == 1055) g->next = 4;           /* restart: the same map again */
+				else { g->quit = 1; g->exitAll = g->gask == 1054; }
+				g->gask = g->gmenu = 0;
+			}
+			return;
+		}
+		switch (at) {
+		case GM_SAVE: saveNow(g, SAVE_PLAYING); g->gmenu = 0; break;
+		case GM_LOAD: quickPath(g->loadPath, sizeof g->loadPath); g->wantLoad = 1; g->gmenu = 0; break;
+		case GM_RESTART: g->gask = 1055; break;              /* "Restart Scenario?" */
+		case GM_MAINMENU: g->gask = 1053; break;             /* "Return To Main Menu?" */
+		case GM_QUIT: g->gask = 1054; break;                 /* "Quit Game?" */
+		case GM_RESUME: g->gmenu = 0; break;
+		case GM_GOAL:
+			g->gmenu = 0;
+			if (g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->slot, g->clan, g->briefPalette) == 0) { g->briefing = g->reviewing = 1; g->newPalette = 1; }
+			break;
+		default: break;                                    /* sound and game options: not yet */
+		}
+		return;
+	}
 	if (g->briefing) {                                  /* Accept (or Enter) starts, Back (or Escape) quits */
 		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE, k;
 		if (g->hallState < 0 && g->slot % 7 && (at == BRIEF_BACK || in->key[KEY_ESCAPE]) && !in->quit) { g->hallState = 1; in->key[KEY_ESCAPE] = 0; return; }   /* back to choosing heroes */
@@ -651,7 +691,8 @@ static void step(Game *g, Input *in)
 	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0)) {   /* Escape cancels first */
 		g->ui.bar.open = 0; g->pending = -1; g->placing = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
 	}
-	if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
+	if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; g->gmenu = 1; g->gask = 0; }   /* the game menu */
+	if (in->quit) g->quit = g->exitAll = 1;
 }
 
 /* A spark-set frame centred on map point (x, y): frames of one set share frame 0's centre. */
@@ -713,6 +754,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
+	if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, s, g->gask, in ? in->mx : -1, in ? in->my : -1);
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
 		gfxRect(s, g->view.screen, g->dx0 < in->mx ? g->dx0 : in->mx, g->dy0 < in->my ? g->dy0 : in->my,
 		        g->dx0 > in->mx ? g->dx0 : in->mx, g->dy0 > in->my ? g->dy0 : in->my, g->dragColour);
@@ -805,7 +847,7 @@ int main(int argc, char **argv)
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
 	const char *loadFile = NULL, *menuShot = NULL;
 	int fromMenu; static Menu menu;
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
@@ -833,6 +875,7 @@ int main(int argc, char **argv)
 			if (c) sscanf(c + 1, "%ld,%ld,%ld,%ld,%ld,%ld", &endStats[0], &endStats[1], &endStats[2], &endStats[3], &endStats[4], &endStats[5]);
 			a += 2;
 		}
+		else if (!strcmp(argv[a], "--game-menu") && a + 1 < argc) gmenuShot = atoi(argv[a + 1]), a += 2;   /* shot: 0 the game menu, or a question 1053-1055 */
 		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
 		else if (!strcmp(argv[a], "--menu") && a + 1 < argc) menuShot = argv[a + 1], a += 2;   /* with --shot: main, race:N or list, and --mouse */
@@ -942,6 +985,7 @@ int main(int argc, char **argv)
 			if (row >= 0) command(&g, row);
 		}
 		if (!briefShot) g.briefing = 0;
+		if (gmenuShot >= 0) { g.briefing = 0; g.gmenu = 1; g.gask = gmenuShot; }
 		if (endWant) {
 			endScreen(&g, endWant);
 			if (endStats[0] >= 0) memcpy(g.endStat, endStats, sizeof g.endStat);
@@ -1027,7 +1071,7 @@ int main(int argc, char **argv)
 			if (g.next == 3) g.quit = 1;
 			else if (g.next) {                              /* the next campaign mission, or this one again */
 				if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }
-				snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
+				if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);   /* 4: restart this map */
 				endMap(&g);
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
 				if (g.briefing && g.slot % 7) g.hallState = 0;   /* the Hall comes before the briefing */
@@ -1040,7 +1084,7 @@ int main(int argc, char **argv)
 		}
 
 		endMap(&g);
-		if (!fromMenu || in.quit) break;
+		if (!fromMenu || in.quit || g.exitAll) break;
 		g.quit = 0;
 	}
 	platQuit();

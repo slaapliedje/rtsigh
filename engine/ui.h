@@ -98,6 +98,12 @@ void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6]);
  * pick == 0 adding units, 1 choosing them for the next mission (mission: its number 1-7). */
 struct Hall;
 enum { HALL_NONE, HALL_PREV, HALL_NEXT, HALL_ADD, HALL_ACCEPT, HALL_BACK, HALL_LOAD, HALL_SAVE, HALL_SLOT0 };
+/* The game menu Escape opens in play (seen in Tha'Roon 1), and its Yes/No questions. Lines: */
+enum { GM_SAVE, GM_LOAD, GM_SOUND, GM_OPTIONS, GM_RESTART, GM_GOAL, GM_MAINMENU, GM_RESUME, GM_QUIT, GM_LINES,
+       GM_YES = 100, GM_NO };
+/* ask: 0 the menu, else the question's string (RES.000 1053 main menu, 1054 quit, 1055 restart) */
+void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my);
+int  uiGameMenuAt(const Ui *ui, int ask, int x, int y);   /* a line, GM_YES, GM_NO or -1 */
 int  uiHallAt(int pick, int x, int y);              /* HALL_SLOT0 + k for slot k */
 void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const struct Hall *h, int pick, int mission, int mx, int my, int held);
 #endif
