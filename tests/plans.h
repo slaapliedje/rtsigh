@@ -6,6 +6,7 @@
 #define RTSIGH_PLANS_H
 #include "plan.h"
 #include <stdio.h>
+#include <string.h>
 
 typedef struct {
 	int step;                  /* the step under way */
@@ -15,6 +16,9 @@ typedef struct {
 	int verbose;
 	int noEconomy;             /* our computer player leaves the human's side alone (no building or spending) */
 	int allIn;                 /* workers fight too */
+	int order[16], nOrder;     /* our computer player's build order for the human's side (roles), 0 its own */
+	int holdAt, holdFighters;  /* no building past the holdAt-th until it has holdFighters fighters */
+	int keepWorkers;           /* workers kept before training the rest (0: its own) */
 } MPlan;
 
 static int mpAllIn;
@@ -164,9 +168,48 @@ static int mpEaggra1(Sim *s, MPlan *m, const Victory *v, int p)
 		}
 		mpFocus(s, p, e);
 		return 1;
-	case 2: return mpHunt(s, m, p, v, mpObblinox);     /* and whoever comes */
-	case 3: m->allIn = 0; return mpWinOver(s, m, p, 16) && mpWinOver(s, m, p, 37);
-	case 4: m->noEconomy = 0; planStep(s, v, p); return 0;   /* build up; the pairs come when the third building stands */
+	case 2: if (mpHunt(s, m, p, v, mpObblinox)) { m->allIn = 0; return 1; } return 0;   /* and whoever comes */
+	case 3: return mpWinOver(s, m, p, 16) && mpWinOver(s, m, p, 37);   /* the mission trains no fighters: the neutral Weeds are the army */
+	case 4: {                                           /* build; the third building sends the Tha'Roon pairs: everyone fights them at home */
+		static const int order[] = { 0, 4, 2, 2, 2, 2, 2 };   /* the mission forbids the Inn, war college and arcanery */
+		memcpy(m->order, order, sizeof order); m->nOrder = 7;
+		m->noEconomy = 0; m->allIn = 1;
+		if (!mpDefend(s, m, p, 12)) planStep(s, v, p);
+		return 0;
+	}
+	}
+	return 0;
+}
+
+/* ---- Obblinox 1 (slot 7): a Courthouse, an Inn, seven homes and two rank-7 units. A Shama'Li
+ * squad of five sets off at once (the script's "the human has 5 units"); meet it with everyone,
+ * then build in the goal's order with a Military Base for the Veterans. ---- */
+static int mpSquadOf(const Sim *s, const Victory *v, const Unit *u) { (void)s; (void)v; return u->owner == 4 && u->squad; }
+static int mpObblinox1(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	switch (m->step) {
+	case 0: m->noEconomy = 1; m->allIn = 1;            /* the squad, when it comes */
+		if (planFoe(s, p, m->ax, m->ay, -1, mpSquadOf, v) < 0) return 1;
+		mpDefend(s, m, p, 12);
+		return s->tick - m->since > 240u * SIM_HZ;
+	case 1: {                                           /* then the neighbourhood: Shama'Li within 25 squares, creatures next to the leader */
+		int i, e = -1, lx = m->leader >= 0 ? s->unit[m->leader].sx : m->ax, ly = m->leader >= 0 ? s->unit[m->leader].sy : m->ay;
+		for (i = 0; i < s->nUnit && e < 0; i++) {
+			const Unit *u = &s->unit[i];
+			if (!simAlive(u) || u->recruit) continue;
+			if ((u->owner == 4 && planDist(u->sx, u->sy, lx, ly) <= 25) || (u->owner == 0 && planDist(u->sx, u->sy, lx, ly) <= 5 && s->stats[u->type].melee)) e = i;
+		}
+		if (e < 0) return 1;
+		if (!mpDefend(s, m, p, 6)) mpFocus(s, p, e);
+		return 0;
+	}
+	case 2: {
+		static const int order[] = { 0, 1, 2, 3, 2, 2, 2, 2, 2, 2 };
+		memcpy(m->order, order, sizeof order); m->nOrder = 10; m->keepWorkers = 4;
+		m->noEconomy = 0; m->allIn = 1;
+		if (!mpDefend(s, m, p, 12)) planStep(s, v, p);
+		return 0;
+	}
 	}
 	return 0;
 }
@@ -205,6 +248,7 @@ static MissionPlan mpFor(int slot)
 {
 	switch (slot) {
 	case 0: return mpTharoon1;
+	case 7: return mpObblinox1;
 	case 14: return getenv("PLAN_EXPERIMENT") ? mpEaggra1Test : mpEaggra1;
 	}
 	return NULL;

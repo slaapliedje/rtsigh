@@ -20,6 +20,9 @@ typedef struct {
 	int researcher[9];                 /* 1 + the unit sent in to research, 0 none */
 	uint8_t barren[9];                 /* per player: bit per role where the last unit found nothing to research */
 	uint32_t barrenTick[9];
+	int order[9][16], nOrder[9];       /* a build order of roles for a player instead of ours (tests' mission plans), nOrder 0 none */
+	int holdAt[9], holdFighters[9];
+	int keepWorkers[9];                /* workers it keeps before training the rest into fighters (0: ours, 6) */    /* start no building past the holdAt-th while it has fewer than holdFighters fighters (0 off) */
 	int upgrader[9];                   /* 1 + the unit sent into the technical facility for bio-upgrades, 0 none */
 	uint8_t *wave;                     /* per unit: 1 = out attacking */
 	int capUnit;

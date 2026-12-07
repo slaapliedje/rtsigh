@@ -89,7 +89,11 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	for (i = 0; i < s.capUnit; i++) { sx[i] = -1; sy[i] = -1; moved[i] = 0; }
 	if (check(&s, 0)) { printf("%-26s broken at the start (above); every unit on a blocked square:\n", map); startReport(&s, map); return 1; }
 	for (t = 0; t < steps; t++) {
-		if (campaign && mpFor(slot)) ai.on[1] = !mp.noEconomy;
+		if (campaign && mpFor(slot)) {
+			ai.on[1] = !mp.noEconomy;
+			memcpy(ai.order[1], mp.order, sizeof mp.order); ai.nOrder[1] = mp.nOrder;
+			ai.holdAt[1] = mp.holdAt; ai.holdFighters[1] = mp.holdFighters; ai.keepWorkers[1] = mp.keepWorkers;
+		}
 		aiStep(&ai, &s);
 		if (campaign && !getenv("SWEEP_NO_PLAN") && !mpStep(&s, &mp, &v, slot, 1)) planStep(&s, &v, 1);   /* the human's side plays the goals */
 		simStep(&s);
@@ -129,6 +133,16 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		for (i = 0; i < s.nUnit; i++) { units += s.unit[i].state == UNIT_ALIVE; fallen += s.unit[i].state == UNIT_DEAD; }
 		for (i = 0; i < w.nThing; i++) buildings += w.thing[i].kind == THING_BUILDING && simFinished(&s, i);
 		printf("%-26s ok: %d min, %d units up, %d fallen, %d buildings, %d hits\n", map, minutes, units, fallen, buildings, (int)s.hits);
+		if (getenv("SWEEP_END_DUMP")) {                    /* what player 1 has at the end, and what its workers may train */
+			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 1) printf("  end: building type %d at %d,%d finished %d\n", w.thing[i].type, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, simFinished(&s, i));
+			for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && simAlive(&s.unit[i])) {
+				int kinds[4], n = simTrainKinds(&s, i, kinds), k, r = simOrderTrain(&s, 1, i, TRAIN_WARRIOR);
+				printf("  end: unit %d type %d job %d site %d: %d kinds", i, s.unit[i].type, s.unit[i].job, s.unit[i].site, n);
+				for (k = 0; k < n; k++) printf(" %d", kinds[k]);
+				printf("; train warrior gives %d\n", r);
+				if (s.stats[s.unit[i].type].group == 2) { int role; printf("  end: may build:"); for (role = 0; role < 6; role++) printf(" %d=%d", role, simMayBuild(&s, i, 12 + role)); printf("\n"); }
+			}
+		}
 		if (campaign && v.state == GAME_ON) {             /* how far it got */
 			int nf = 0, left = 0, fx = -1, fy = -1, own = 0, ld = -1;
 			for (i = 0; i < s.nUnit; i++) {

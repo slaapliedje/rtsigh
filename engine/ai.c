@@ -144,9 +144,21 @@ static int buildNext(Ai *ai, Sim *s, int p, int hx, int hy, int *wantAdv)
 		if ((i = nearestWorker(s, p, mx, my, 0, old)) >= 0) simOrderResume(s, p, i, k);
 	}
 	if (building(s, p)) return 0;
-	for (k = 0; k < (int)(sizeof buildOrder / sizeof *buildOrder); k++) {
-		int role = buildOrder[k], type = race * 6 + role;
-		if (role == 2 ? simHousing(s, p) > simPopulation(s, p) + 1 || (has(s, p, 1) == 0 && simHasRole(s, p, 2)) : has(s, p, role)) continue;
+	if (ai->holdAt[p]) {                                    /* hold back until it has an army (a plan's choice) */
+		int nb = 0, nf = 0;
+		for (i = 0; i < s->world->nThing; i++) nb += s->world->thing[i].kind == THING_BUILDING && s->world->thing[i].owner == p;
+		for (i = 0; i < s->nUnit; i++) nf += s->unit[i].owner == p && fighter(s, &s->unit[i]);
+		if (nb >= ai->holdAt[p] && nf < ai->holdFighters[p]) return 0;
+	}
+	for (k = 0; k < (ai->nOrder[p] ? ai->nOrder[p] : (int)(sizeof buildOrder / sizeof *buildOrder)); k++) {
+		int role = ai->nOrder[p] ? ai->order[p][k] : buildOrder[k], type = race * 6 + role;
+		if (ai->nOrder[p]) {                                /* a given order: each entry is one more of that role */
+			int want = 0, got = 0, j;
+			for (j = 0; j <= k; j++) want += ai->order[p][j] == role;
+			for (j = 0; j < s->world->nThing; j++) got += s->world->thing[j].kind == THING_BUILDING && s->world->thing[j].owner == p && s->world->thing[j].type == type;
+			for (j = 0; j < SIM_MAXSITES; j++) got += s->site[j].owner == p && s->site[j].type == type && (s->site[j].state == SITE_WAITING || s->site[j].state == SITE_RISING);
+			if (got >= want) continue;
+		} else if (role == 2 ? simHousing(s, p) > simPopulation(s, p) + 1 || (has(s, p, 1) == 0 && simHasRole(s, p, 2)) : has(s, p, role)) continue;
 		{	/* the nearest worker of the rank that may build it */
 			int r, x, y, rank;
 			if ((i = nearestWorker(s, p, hx, hy, 2, -1)) < 0 && (i = nearestWorker(s, p, hx, hy, 3, -1)) < 0) return 0;
@@ -203,7 +215,7 @@ static void train(Ai *ai, Sim *s, int p, int reserve, int wantAdv)
 		if (rank == 2) {                                    /* a worker: advanced worker when needed, else a fighter if there are enough workers */
 			int order[4], no = 0, j;
 			for (k = 0; k < n; k++) if (kinds[k] == TRAIN_ADVWORKER && wantAdv) order[no++] = TRAIN_ADVWORKER;
-			if (!no && workers > WORKERS) {                 /* the preferred kind first, then the others it may have */
+			if (!no && workers > (ai->keepWorkers[p] ? ai->keepWorkers[p] : WORKERS)) {                 /* the preferred kind first, then the others it may have */
 				int pref = ai->production[p] == 1 ? TRAIN_WARRIOR : ai->production[p] == 2 ? TRAIN_SCOUT :
 				           ai->production[p] == 3 ? TRAIN_MAGE : (int)(ai->trained[p] % 3);
 				for (k = 0; k < n; k++) if (kinds[k] == pref) order[no++] = pref;
