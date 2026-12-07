@@ -168,7 +168,11 @@ static void clickSound(Game *g, int unit, int building)
 
 /* The simulation's events as sounds, only those on screen (WW.EXE: its 22 x 20 squares round the
  * view): a bolt leaving 176 + its colour, landing 180 + it (colours past 3 count as 3), a unit of a
- * race falling 413 + race x 3 + 1, or + 2 for ranks 2-3. */
+ * race falling 413 + race x 3 + 1, or + 2 for ranks 2-3; a spell its own (table); a building or wall
+ * hit 480, a building falling 481, a wall piece broken 483. */
+static const uint16_t spellSound[20] = {   /* WW.EXE's spell handlers; Crumbling and spell 13 play none */
+	461, 463, 462, 464, 465, 467, 0, 466, 468, 469, 473, 472, 470, 0, 471, 475, 477, 474, 478, 476 };
+
 static void eventSounds(Game *g)
 {
 	int i, vx = g->view.x / WORLD_SQ, vy = g->view.y / WORLD_SQ;
@@ -177,6 +181,10 @@ static void eventSounds(Game *g)
 		if (g->sim.ev[i].sx < vx || g->sim.ev[i].sx > vx + 22 || g->sim.ev[i].sy < vy || g->sim.ev[i].sy > vy + 20) continue;
 		if (g->sim.ev[i].kind == SIM_EV_FIRE) soundPlay(g->snd, 176 + c);
 		else if (g->sim.ev[i].kind == SIM_EV_LAND) soundPlay(g->snd, 180 + c);
+		else if (g->sim.ev[i].kind == SIM_EV_SPELL && a < 20 && spellSound[a]) soundPlay(g->snd, spellSound[a]);
+		else if (g->sim.ev[i].kind == SIM_EV_STRUCT_HIT) soundPlay(g->snd, 480);
+		else if (g->sim.ev[i].kind == SIM_EV_RAZED) soundPlay(g->snd, 481);
+		else if (g->sim.ev[i].kind == SIM_EV_WALL_BROKEN) soundPlay(g->snd, 483);
 		else if (g->sim.ev[i].kind == SIM_EV_DEATH && a < g->sim.nUnit) {
 			int t = g->sim.unit[a].type, r = voiceRace(t), gr = g->sim.stats[t].group;
 			if (r >= 0) soundPlay(g->snd, 413 + r * 3 + (gr == 2 || gr == 3 ? 2 : 1));
@@ -311,12 +319,28 @@ static int enemyBuildingAt(Game *g, int mx, int my, int anyWall)
 	return -1;
 }
 
+/* A unit answering an order (WW.EXE): the first selected one's race x 3 + 437 + 0 (workers), 2
+ * (ranks 2-3) or 1; a unit of no race the player's race x 3 + 437. */
+static void answerSound(Game *g)
+{
+	int i;
+	for (i = 0; i < g->sim.nUnit && g->snd; i++) {
+		const Unit *u = &g->sim.unit[i];
+		int r, gr;
+		if (!u->selected || u->owner != PLAYER || u->state != UNIT_ALIVE) continue;
+		r = voiceRace(u->type); gr = g->sim.stats[u->type].group;
+		soundPlay(g->snd, r < 0 ? 437 + g->ui.race * 3 : 437 + r * 3 + (gr == 1 ? 0 : gr == 2 || gr == 3 ? 2 : 1));
+		return;
+	}
+}
+
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
-	if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) {}          /* a point on the minimap */
+	if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) answerSound(g);   /* a point on the minimap */
 	else if (x >= g->view.screen.x1 || y >= g->view.screen.y1) return;    /* elsewhere on the interface */
-	else {                                                                /* on another side's unit: attack it */
+	else {
+		answerSound(g);                                                                /* on another side's unit: attack it */
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
 		if (v && v->owner != PLAYER && !(v->owner == 0 && simIsVehicle(v->type))) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); return; }
@@ -476,6 +500,7 @@ static void command(Game *g, int cmd)
 static void pendingAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
+	answerSound(g);
 	if (!minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) {
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;

@@ -788,11 +788,13 @@ static void raze(Sim *s, Unit *u, int k)
 
 static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
 {
-	if ((s->world->thing[k].kind != THING_BUILDING && !isWall(&s->world->thing[k])) || !s->bhp[k]) return;
-	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
-	if (isWall(&s->world->thing[k])) { breakWall(s, k); return; }
-	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
+	const Thing *t = &s->world->thing[k];
+	int32_t ex = (int32_t)t->x << 8, ey = (int32_t)t->y << 8;
+	if ((t->kind != THING_BUILDING && !isWall(t)) || !s->bhp[k]) return;
+	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); event(s, SIM_EV_STRUCT_HIT, k, ex, ey); return; }
+	if (isWall(t)) { breakWall(s, k); event(s, SIM_EV_WALL_BROKEN, k, ex, ey); return; }
 	raze(s, u, k);
+	event(s, SIM_EV_RAZED, k, ex, ey);
 }
 
 /* A blow or bolt at a building: the help's 70 %, damage at random up to the attack's maximum
@@ -1877,6 +1879,7 @@ static void castStep(Sim *s, Unit *u)
 		if (u->mana >= s->spell[spell].cost && spellWorks(s, u, spell, v, tx, ty)) {
 			u->mana = (uint8_t)(u->mana - s->spell[spell].cost);
 			u->swing = 1; u->walked = 0;
+			event(s, SIM_EV_SPELL, spell, u->x, u->y);
 		}
 		u->cast = 0;
 		return;

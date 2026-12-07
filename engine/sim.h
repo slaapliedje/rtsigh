@@ -105,7 +105,8 @@ typedef struct {
 	uint8_t hall;                      /* brought from the Hall of Heroes: 1 + its slot there, 0 not */
 } Unit;
 
-enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH };   /* a: the bolt's colour (0-4) for fire and land, the unit's index for death */
+enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_HIT, SIM_EV_RAZED, SIM_EV_WALL_BROKEN };
+/* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD };   /* ABOARD: a passenger in a vehicle, off the map */
 
 /* A ranged attack in flight, and the sparks it leaves behind (seen in the game: the Shaman's bolt

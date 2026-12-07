@@ -876,7 +876,12 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   (group 1), 2 (groups 2-3) or 1; an owned creature 426 + the player's race x 3; another player's
   unit 401 + race x 3 (+ the same), a creature 113 + type. A bolt leaving 176 + its kind, landing
   180 + it (kind 5 counts as 3); a race's unit falling 413 + race x 3 + 1, or + 2 for groups 2-3.
-  The spells' and melee's sounds are named in their code, not yet read.
+  Ordering the player's units: 437 + race x 3 (+ 0, 2 or 1 as for clicking; a unit of no race
+  437 + the player's race x 3). Spells (handlers in the table of 18-byte records at 0x4b63f2,
+  one per spell): 0 461, 1 463, 2 462, 3 464, 4 465, 5 467, 7 466, 8 468, 9 469, 10 473, 11 472,
+  12 470, 14 471, 15 475, 16 477, 17 474, 18 478, 19 476; Crumbling (6) and 13 none. Structures:
+  a building or wall piece hit and still standing 480, a building falling 481, a wall piece
+  broken 483. A blow at a unit has no sound of its own; only a death cry.
 - The MIDI files (Data/MIDI/*GM.MID) are Standard MIDI Files, format 1, 120 ticks per beat,
   14-19 tracks of General MIDI channel messages with tempo changes and no SysEx. WW.EXE's name
   table is 12 pointers at 0x4ba3ec to lower-case names ("callgm.mid"); the files on disk are
