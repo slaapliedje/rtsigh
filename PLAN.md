@@ -133,11 +133,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       unlocking spells and vehicles, storage,
       bio-slag, treasure, theft, heroes and the leader's inn bias.
 - [ ] Buildings: construction, production queues, research, the dependency tree.
-- [ ] Buildings under attack: done for units and bolts (hit points from WW.EXE, razing opens the
-      squares, influence moves; right-click or Attack on another's building; computer waves go on
-      to the town once no units are left near them). To do: repair (workers, the race's price per
-      point), a building's health shown when selected, walls and bridges, units inside when it
-      falls (now they simply stand there), measured hit chance against buildings.
+- [ ] Buildings under attack: done for units and bolts (hit points from WW.EXE, influence moves;
+      right-click or Attack on another's building; computer waves go on to the town once no units
+      are left near them). A fallen building stays as a ruin of nobody's; workers repair (Repair,
+      or right-click a ruin) 2 points a step at the race's price, and a repaired ruin becomes
+      theirs; damaged look at half. To do: a building's health shown when selected, the length of
+      a work step from the code (construction too: it is the same 2 points), walls and bridges,
+      units inside when it falls, measured hit chance against buildings, the computer repairing.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
       Spells begun: the learn and cast tables come from WW.EXE; mages have mana (half at the
       start, 1 back every 28 steps), learn what their clan has researched (Learn spell row,
