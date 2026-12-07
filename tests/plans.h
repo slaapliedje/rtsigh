@@ -243,6 +243,158 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 	return 0;
 }
 
+/* Build `type` with worker w at the legal place nearest (x, y) within r. 1 when ordered. */
+static int mpBuildNear(Sim *s, int p, int w, int type, int x, int y, int r)
+{
+	int d, cx, cy;
+	for (d = 0; d <= r; d++)
+		for (cy = y - d; cy <= y + d; cy++)
+			for (cx = x - d; cx <= x + d; cx++)
+				if ((abs(cx - x) == d || abs(cy - y) == d) && cx >= 0 && cy >= 0 && simCanPlace(s, type, cx, cy, w))
+					return simOrderBuild(s, p, w, type, cx, cy) == 0;
+	return 0;
+}
+
+/* ---- Shama'Li 2 (slot 22): destroy the Obblinox, with a leader, a worker and 3000. Nothing
+ * grows near the start: the crystals are 160 squares east (150-174, 110-120), with resources
+ * lying beside them. Walk there, put the Courthouse down by them, and build from there. ---- */
+static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	enum { HX = 156, HY = 104 };
+	int i, w = -1;
+	(void)v;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && simAlive(&s->unit[i]) && s->stats[s->unit[i].type].group == 2) { w = i; break; }
+	switch (m->step) {
+	case 0:
+		m->noEconomy = 1; m->allIn = 1;
+		mpLeaderHome(s, m, HX, HY);
+		if (w >= 0 && planIdle(&s->unit[w]) && planDist(s->unit[w].sx, s->unit[w].sy, HX, HY) > 2) simUnitMove(s, w, HX, HY);
+		return w >= 0 && planDist(s->unit[w].sx, s->unit[w].sy, HX, HY) <= 3;
+	case 1: {
+		int k;
+		for (k = 0; k < SIM_MAXSITES; k++) if (s->site[k].owner == p && s->site[k].type % 6 == 0) return 1;
+		for (k = 0; k < s->world->nThing; k++) if (s->world->thing[k].owner == p && s->world->thing[k].kind == THING_BUILDING) return 1;
+		if (w >= 0 && planIdle(&s->unit[w])) mpBuildNear(s, p, w, 18, 158, 106, 12);
+		return 0;
+	}
+	case 2:                                             /* build up to twenty fighters */
+		m->noEconomy = 0; m->allIn = 0;
+		mpLeaderHome(s, m, HX, HY);
+		mpDefend(s, m, p, 14);
+		return m->n >= 20;
+	case 3:                                             /* then go and get them, building on behind */
+		m->noEconomy = 0; m->allIn = 0;
+		mpLeaderHome(s, m, HX, HY);
+		return mpHunt(s, m, p, v, mpRace);
+	}
+	return 0;
+}
+
+/* ---- Eaggra 2 (slot 15): bring 10 weapon crates from the Obblinox depot at Ghumb (143,119) to the
+ * mark at 8,7. Twenty-five Veterans and six Bikers guard the town in one squad; the clan's Jynni
+ * Creeper, a mercenary, is Invisible (stealth 4) and nobody there can find it. Land everyone; the
+ * Jynni carries the crates one at a time; the rest wait at the mark. ---- */
+static int e2Weapons(const Sim *s, const Unit *u)      /* crates it carries */
+{
+	int k, n = 0;
+	for (k = 0; k < 2; k++) n += u->item[k] && s->item[u->item[k] - 1] == ITEM_WEAPONS;
+	return n;
+}
+
+static int e2Crate(const Sim *s, int x, int y, int r, int nearX, int nearY)   /* the crate lying within r of (x, y) nearest (nearX, nearY), or -1 */
+{
+	int k, best = -1, bd = 0;
+	for (k = 0; k < s->world->nThing; k++) {
+		const Thing *t = &s->world->thing[k];
+		int tx = t->x / WORLD_SQ, ty = t->y / WORLD_SQ, d;
+		if (t->kind != THING_FEATURE || s->item[k] != ITEM_WEAPONS || (r >= 0 && planDist(tx, ty, x, y) > r)) continue;
+		d = planDist(tx, ty, nearX, nearY);
+		if (best < 0 || d < bd) { best = k; bd = d; }
+	}
+	return best;
+}
+
+static int e2Busy(const Unit *u) { return u->job || u->npath || u->nx >= 0; }
+static int e2Cargo(const Unit *v) { int k, n = 0; for (k = 0; k < SIM_CARGO; k++) n += !!v->cargo[k]; return n; }
+
+static int mpEaggra2(Sim *s, MPlan *m, const Victory *v, int p)
+{
+	enum { MX = 8, MY = 7, LX = 119, LY = 114, BX = 116, BY = 114 };   /* the mark; the landing; the barges' water beside it */
+	int i, jy = -1, nb = 0, barge[2] = { -1, -1 };
+	(void)v;
+	m->noEconomy = 1; m->allIn = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != p || !simAlive(u)) continue;
+		if (u->type == 55) jy = i;
+		if (simIsVehicle(u->type) && nb < 2) barge[nb++] = i;
+	}
+	switch (m->step) {
+	case 0:                                             /* both barges, everyone aboard, to the landing */
+		for (i = 0; i < nb; i++) if (!e2Busy(&s->unit[barge[i]]) && planDist(s->unit[barge[i]].sx, s->unit[barge[i]].sy, BX, BY + 2 * i) > 1) simUnitMove(s, barge[i], BX, BY + 2 * i);
+		for (i = 0; i < nb; i++) if (planDist(s->unit[barge[i]].sx, s->unit[barge[i]].sy, BX, BY + 2 * i) > 2) return 0;
+		for (i = 0; i < nb; i++) simOrderUnload(s, p, barge[i]);
+		return 1;
+	case 1: {                                           /* the Jynni brings every crate from the depot to the landing */
+		Unit *j;
+		int k, left;
+		if (jy < 0) return 0;
+		j = &s->unit[jy];
+		for (left = 0, k = 0; k < s->world->nThing; k++) {
+			const Thing *t = &s->world->thing[k];
+			left += t->kind == THING_FEATURE && s->item[k] == ITEM_WEAPONS && planDist(t->x / WORLD_SQ, t->y / WORLD_SQ, LX, LY) > 4;
+		}
+		if (e2Busy(j)) return 0;
+		if (e2Weapons(s, j)) {
+			if (planDist(j->sx, j->sy, LX, LY) > 2) simUnitMove(s, jy, LX, LY);
+			else simOrderDrop(s, p, jy);
+			return 0;
+		}
+		if (!left) return 1;
+		for (k = 0, i = -1; k < s->world->nThing; k++) {
+			const Thing *t = &s->world->thing[k];
+			if (t->kind == THING_FEATURE && s->item[k] == ITEM_WEAPONS && planDist(t->x / WORLD_SQ, t->y / WORLD_SQ, LX, LY) > 4) { i = k; break; }
+		}
+		if (i >= 0) simOrderTake(s, p, jy, i);
+		return 0;
+	}
+	case 2: {                                           /* everyone picks up crates at the landing until none are left */
+		int any = 0;
+		for (i = 0; i < nb; i++) if (e2Cargo(&s->unit[barge[i]])) { simOrderUnload(s, p, barge[i]); if (e2Cargo(&s->unit[barge[i]]) && !e2Busy(&s->unit[barge[i]])) simUnitMove(s, barge[i], BX + 1, BY - 1); any = 1; }
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *u = &s->unit[i];
+			int c;
+			if (u->owner != p || !simAlive(u) || simIsVehicle(u->type) || u->state != UNIT_ALIVE) continue;
+			if (e2Busy(u)) { any = 1; continue; }
+			if (simFreeSlots(s, u) <= 0) continue;
+			if ((c = e2Crate(s, LX, LY, 5, u->sx, u->sy)) >= 0) { simOrderTake(s, p, i, c); any = 1; }
+		}
+		return !any && e2Crate(s, LX, LY, 5, LX, LY) < 0;
+	}
+	case 3:                                             /* aboard and home */
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *u = &s->unit[i];
+			if (u->owner != p || u->state != UNIT_ALIVE || simIsVehicle(u->type) || e2Busy(u)) continue;
+			simOrderBoard(s, p, i, barge[i % nb]);
+		}
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && !simIsVehicle(s->unit[i].type)) return 0;
+		return 1;
+	case 4:
+		for (i = 0; i < nb; i++) if (!e2Busy(&s->unit[barge[i]]) && planDist(s->unit[barge[i]].sx, s->unit[barge[i]].sy, 2, 4 + 6 * i) > 1) simUnitMove(s, barge[i], 2, 4 + 6 * i);
+		for (i = 0; i < nb; i++) if (planDist(s->unit[barge[i]].sx, s->unit[barge[i]].sy, 2, 4 + 6 * i) > 2) return 0;
+		for (i = 0; i < nb; i++) simOrderUnload(s, p, barge[i]);
+		return 1;
+	case 5:                                             /* everyone, workers too, onto the mark (carried crates count there) */
+		for (i = 0; i < nb; i++) if (e2Cargo(&s->unit[barge[i]])) { simOrderUnload(s, p, barge[i]); if (e2Cargo(&s->unit[barge[i]]) && !e2Busy(&s->unit[barge[i]])) simUnitMove(s, barge[i], 3, 6 + 2 * i); }
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *u = &s->unit[i];
+			if (u->owner == p && u->state == UNIT_ALIVE && !simIsVehicle(u->type) && !e2Busy(u) && planDist(u->sx, u->sy, MX, MY) > 1) simUnitMove(s, i, MX, MY);
+		}
+		return 0;
+	}
+	return 0;
+}
+
 /* ---- Obblinox 2 (slot 8): wipe out the Eaggra, with eleven fighters strung across the middle and
  * no economy. Eight groups of Scrubs walk from the top edge to the bottom on countdowns, across
  * the line; the army waits by the base at 90-125,142-165 (a Grenadier among them). Gather in the
@@ -376,6 +528,8 @@ static MissionPlan mpFor(int slot)
 	case 1: return mpTharoon2;
 	case 7: return mpObblinox1;
 	case 8: return mpObblinox2;
+	case 15: return mpEaggra2;
+	case 22: return mpShamali2;
 	case 14: return getenv("PLAN_EXPERIMENT") ? mpEaggra1Test : mpEaggra1;
 	}
 	return NULL;

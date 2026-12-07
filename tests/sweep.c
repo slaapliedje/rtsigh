@@ -81,7 +81,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		int x, y, n = atoi(getenv("SWEEP_MAP")) > 0 ? atoi(getenv("SWEEP_MAP")) : w.gw, x0 = getenv("SWEEP_MAP_X") ? atoi(getenv("SWEEP_MAP_X")) : 0, y0 = getenv("SWEEP_MAP_Y") ? atoi(getenv("SWEEP_MAP_Y")) : 0, st = getenv("SWEEP_MAP_X") ? 1 : 2;
 		for (y = y0; y < y0 + n && y < w.gh; y += st) {
 			for (x = x0; x < x0 + n && x < w.gw; x += st) {
-				int k = y * w.gw + x, j, c = (w.blocked[k] || (w.ground[k] & (GROUND_FOREST | GROUND_WATER))) ? '#' : '.';
+				int k = y * w.gw + x, j, c = (w.ground[k] & GROUND_CRYSTAL) ? '*' : (w.ground[k] & GROUND_FOREST) ? '#' : (w.ground[k] & GROUND_WATER) ? '~' : (w.blocked[k] || (w.ground[k] & GROUND_FOREST)) ? '#' : '.';
 				for (j = 0; j < s.nUnit; j++) if (simAlive(&s.unit[j]) && s.unit[j].sx / st == x / st && s.unit[j].sy / st == y / st) c = s.unit[j].owner ? '0' + s.unit[j].owner % 10 : 'c';
 				putchar(c);
 			}
@@ -89,6 +89,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		}
 	}
 	if (getenv("SWEEP_DUMP")) {                         /* what each side starts with */
+		if (getenv("SWEEP_PATH")) { int u = atoi(getenv("SWEEP_PATH")), tx, ty; const char *q = getenv("SWEEP_TO"); while (q && sscanf(q, "%d,%d", &tx, &ty) == 2) { printf("path unit %d to %d,%d: %d\n", u, tx, ty, simPathLength(&s, u, tx, ty)); q = strchr(q, ' '); if (q) q++; } }
+		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_FEATURE && s.item[i]) printf("item %d kind %d at %d,%d\n", i, s.item[i], w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
 		for (i = 0; i < s.nUnit; i++) {
 			const Unit *u = &s.unit[i];
 			if (simAlive(u)) printf("unit %3d owner %2d type %2d group %2d hp %3d at %3d,%3d flags %d squad %d%s\n", i, u->owner, u->type, s.stats[u->type].group, u->hp, u->sx, u->sy, u->sflags, u->squad, u->recruit ? " recruit" : "");

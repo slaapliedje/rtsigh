@@ -184,3 +184,14 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   click on the target attacks, even when the unit is out of view.
 - Health: the selected unit's sidebar bar (row y=380, x 531-625, colour 0,128,248) can be logged
   as fast as screenshots allow (about 50 a second for a 1-pixel crop).
+
+## Campaign plans: what each second mission needs (engine findings, not yet seen in the original)
+
+- Eaggra 2: no land route from the start to Ghumb; the clan's Jynni Creeper is Invisible (stealth 4)
+  and no Obblinox there has any stealth sight, so it walks through the town. Both barges to the
+  shore at 118,114, the Jynni carries the ten crates out to it one at a time, everyone takes some
+  and the barges bring them to the mark: won in 5.6 minutes in our engine. A Foul Fess (lake
+  creature) follows a barge across the lake.
+- Shama'Li 2: nothing grows near the start; the nearest crystals are 160 squares east (150-174,
+  110-120). Every Obblinox unit is on land with no walk from there: the mission needs barges (the
+  briefing allows only barge and bridge research). Bridges are not in the engine yet.
