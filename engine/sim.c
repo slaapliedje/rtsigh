@@ -539,12 +539,12 @@ int simAllied(const Sim *s, int a, int b)
 {
 	if (a == b) return 1;
 	if (a < 1 || a > 8 || b < 1 || b > 8) return 0;
-	return (s->ally[a] >> (b - 1) & 1) || (s->ally[b] >> (a - 1) & 1);
+	return s->ally[a] >> (b - 1) & 1;
 }
 
 int simHostile(const Sim *s, const Unit *a, const Unit *b)
 {
-	return a != b && !simAllied(s, a->owner, b->owner) && b->state == UNIT_ALIVE;
+	return a != b && !simAllied(s, a->owner, b->owner) && b->owner <= 8 && b->state == UNIT_ALIVE;   /* sides 9-12 are never targets (WW.EXE 0x45d39c) */
 }
 
 void simOrderAttack(Sim *s, int owner, int target)
@@ -739,8 +739,8 @@ int simHostileBuilding(const Sim *s, const Unit *u, int k)
 	const Thing *t;
 	if (k < 0 || k >= s->world->nThing) return 0;
 	t = &s->world->thing[k];
-	if (isWall(t)) return !simAllied(s, t->owner, u->owner) && !t->hidden && s->bhp[k] > 0;      /* walls: anyone's but its own, nobody's too */
-	return t->kind == THING_BUILDING && !simAllied(s, t->owner, u->owner) && t->owner != 0 && t->type < 32 && s->bhp[k];
+	if (isWall(t)) return !simAllied(s, u->owner, t->owner) && t->owner <= 8 && !t->hidden && s->bhp[k] > 0;      /* walls: anyone's but its own, nobody's too */
+	return t->kind == THING_BUILDING && !simAllied(s, u->owner, t->owner) && t->owner != 0 && t->owner <= 8 && t->type < 32 && s->bhp[k];
 }
 
 /* Squares from u to building k's footprint (0 inside it, 1 next to it); its middle square. */
@@ -1965,7 +1965,7 @@ int simOrderCast(Sim *s, int owner, int ui, int spell, int target, int sx, int s
 		const Unit *v;
 		if (target < 0 || target >= s->nUnit) return SIM_CANNOT;
 		v = &s->unit[target];
-		if (v->state != UNIT_ALIVE || (kind == TARGET_FRIEND ? !simAllied(s, v->owner, owner) : !simHostile(s, u, v))) return SIM_CANNOT;
+		if (v->state != UNIT_ALIVE || (kind == TARGET_FRIEND ? !simAllied(s, owner, v->owner) : !simHostile(s, u, v))) return SIM_CANNOT;
 	} else if (sx < 0 || sy < 0 || sx >= s->world->gw || sy >= s->world->gh) return SIM_CANNOT;
 	if (u->mana < s->spell[spell].cost) return SIM_NEED_MANA;   /* "Not enough mana to cast spell." */
 	u->cast = (uint8_t)(spell + 1);

@@ -755,7 +755,11 @@ static int allyTest(const char *dir, const char *map)
 	s.unit[a].selected = 1;
 	simOrderAttack(&s, 1, b);
 	if (s.unit[a].target) { printf("FAIL: an attack order on an ally was taken\n"); return 1; }
-	printf("allies: not hostile to each other or their buildings, player 3 still an enemy, attack on an ally refused\n");
+	s.ally[2] = 0;                                     /* one way (WW.EXE): 1 spares 2, 2 may still attack 1 */
+	if (simHostile(&s, &s.unit[a], &s.unit[b]) || !simHostile(&s, &s.unit[b], &s.unit[a])) { printf("FAIL: an alliance is not one way\n"); return 1; }
+	s.unit[c].owner = 9;                               /* sides 9-12 are never targets */
+	if (simHostile(&s, &s.unit[a], &s.unit[c])) { printf("FAIL: a side-9 unit may be attacked\n"); return 1; }
+	printf("allies: not hostile to each other or their buildings, one way, player 3 still an enemy, attack on an ally refused, side 9 untouchable\n");
 	simFree(&s); worldFree(&w);
 	return 0;
 }

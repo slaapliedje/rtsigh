@@ -355,7 +355,8 @@ void simUnitAttackBuilding(Sim *s, int unit, int thing);
 int  simHostileBuilding(const Sim *s, const Unit *u, int thing);
 int  simUnitEnter(Sim *s, int unit, int sx, int sy);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
-/* Owners a and b on one side: the same, or allied players (either lists the other, assumed). */
+/* Does owner a spare owner b: the same, or b on a's alliance list (one way, as WW.EXE's target
+ * test at 0x45d39c reads it). */
 int  simAllied(const Sim *s, int a, int b);
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
