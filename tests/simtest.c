@@ -550,7 +550,7 @@ static int itemTest(const char *dir)
 	if (ui < 0 || simOrderTake(&s, s.unit[ui].owner, ui, k)) { printf("items: no unit would take the box\n"); return 1; }
 	for (t = 0; t < SIM_HZ * 120 && s.unit[ui].job == JOB_TAKE; t++) { s.unit[ui].hp = s.stats[s.unit[ui].type].hp; simStep(&s); }   /* no square checks: this map starts a unit on a blocked edge square */
 	if (s.unit[ui].item[0] != k + 1 || w.thing[k].kind != THING_GONE) { printf("items: the box was not picked up (job %d, %d squares off; unit type %d owner %d at %d,%d, box at %d,%d, tries %d)\n", s.unit[ui].job, bd, s.unit[ui].type, s.unit[ui].owner, s.unit[ui].sx, s.unit[ui].sy, w.thing[k].x / WORLD_SQ, w.thing[k].y / WORLD_SQ, s.unit[ui].tries); return 1; }
-	if (simFreeSlots(&s, &s.unit[ui]) != SIM_LOADS - 1 - s.unit[ui].loads) { printf("items: the box takes no slot\n"); return 1; }
+	if (simFreeSlots(&s, &s.unit[ui]) != ((s.stats[s.unit[ui].type].group == 2 || s.stats[s.unit[ui].type].group == 3) ? SIM_LOADS - 1 - s.unit[ui].loads : 0)) {   /* workers carry 2, others 1 */ printf("items: the box takes no slot\n"); return 1; }
 	if (simOrderDrop(&s, s.unit[ui].owner, ui) || s.unit[ui].item[0] || w.thing[k].kind != THING_FEATURE
 	    || abs(w.thing[k].x / WORLD_SQ - s.unit[ui].sx) > 1 || abs(w.thing[k].y / WORLD_SQ - s.unit[ui].sy) > 1) { printf("items: the box was not put down beside the unit\n"); return 1; }
 	victoryCampaign(&v, &s, 15, w.markX, w.markY, obj + (2 * 10 + 1) * WW1_OBJECTIVE_SIZE);
