@@ -285,6 +285,72 @@ static int trainTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Spells: a mage learns one its clan has researched (price, time), then casts Healing on a hurt
+ * friend, Mental Blast on another side's unit and Fiery Bolt on its square, each made a mage of
+ * the race that has the spell; mana is taken and comes back. */
+static int spellTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, caster = -1, other = -1, race, k, before, sp, r;
+	uint32_t m;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		if (s.unit[i].owner != 1 || s.unit[i].type < 12 || s.unit[i].type >= 52) continue;
+		if (caster < 0) caster = i; else if (other < 0) other = i;
+	}
+	if (other < 0) { printf("spells: two units of player 1 needed, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+#define MAGE(race) do { s.unit[caster].type = (uint8_t)(12 + (race) * 10 + 8); s.unit[caster].spells = 0; s.unit[caster].mana = s.stats[s.unit[caster].type].mana; } while (0)
+	race = 0; MAGE(race);
+	if (simLearnable(&s, caster)) { printf("spells: learnable before any research\n"); return 1; }
+	s.discovered[1] = 0x3ffff; s.resources[1] = 1000;
+	m = simLearnable(&s, caster);
+	if (!m) { printf("spells: nothing learnable after research\n"); return 1; }
+	for (sp = 0; !(m >> sp & 1); sp++) ;
+	if (simOrderLearn(&s, 1, caster, sp) || s.resources[1] != 1000 - LEARN_PRICE) { printf("spells: learning refused or not paid\n"); return 1; }
+	run_for(&s, 19);
+	if (simKnownSpells(&s, caster)) { printf("spells: learnt before 20 s\n"); return 1; }
+	run_for(&s, 2);
+	if (simKnownSpells(&s, caster) != 1u << sp) { printf("spells: spell %d not learnt after 21 s\n", sp); return 1; }
+	printf("spells: learnt %d for %d in 20 s; ", sp, LEARN_PRICE);
+	{	/* Healing: Shama'Li */
+		Unit *f = &s.unit[other];
+		MAGE(3);
+		if (simOrderCast(&s, 1, caster, SPELL_HEALING, other, 0, 0) != SIM_CANNOT) { printf("cast a spell not learnt\n"); return 1; }
+		for (k = 0; k < 6; k++) if (s.learn[3][k].spell == SPELL_HEALING) s.unit[caster].spells |= s.learn[3][k].bit;
+		f->hp = (uint16_t)(f->hp - 15); before = f->hp;
+		if ((r = simOrderCast(&s, 1, caster, SPELL_HEALING, other, 0, 0))) { printf("healing refused (%d)\n", r); return 1; }
+		run_for(&s, 10);
+		if (f->hp != before + 10 || s.unit[caster].mana + s.spell[SPELL_HEALING].cost < s.stats[s.unit[caster].type].mana) { printf("healing: hp %d -> %d, mana %d\n", before, f->hp, s.unit[caster].mana); return 1; }
+		printf("healing +10 for %d mana; ", s.spell[SPELL_HEALING].cost);
+		s.unit[caster].mana = 0;
+		if (simOrderCast(&s, 1, caster, SPELL_HEALING, other, 0, 0) != SIM_NEED_MANA) { printf("cast without mana\n"); return 1; }
+		run_for(&s, (double)MANA_EVERY * 3 / SIM_HZ);
+		if (s.unit[caster].mana < 2 || s.unit[caster].mana > 4) { printf("mana back: %d after %d steps\n", s.unit[caster].mana, MANA_EVERY * 3); return 1; }
+	}
+	{	/* Mental Blast (Tha'Roon) and Fiery Bolt (Obblinox) on a unit made another side's */
+		Unit *v = &s.unit[other];
+		v->owner = 2; v->hp = s.stats[v->type].hp; v->target = 0;
+		MAGE(0);
+		for (k = 0; k < 6; k++) if (s.learn[0][k].spell == SPELL_MENTAL_BLAST) s.unit[caster].spells |= s.learn[0][k].bit;
+		before = v->hp;
+		if ((r = simOrderCast(&s, 1, caster, SPELL_MENTAL_BLAST, other, 0, 0))) { printf("mental blast refused (%d)\n", r); return 1; }
+		for (k = 0; k < 10 * SIM_HZ && s.unit[caster].cast; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }   /* until it is cast (then they fight) */
+		if (v->hp != before - 12) { printf("mental blast: hp %d -> %d\n", before, v->hp); return 1; }
+		v->hp = s.stats[v->type].hp > 60 ? s.stats[v->type].hp : 60; before = v->hp; v->target = 0; v->npath = 0;
+		MAGE(1);
+		for (k = 0; k < 6; k++) if (s.learn[1][k].spell == SPELL_FIERY_BOLT) s.unit[caster].spells |= s.learn[1][k].bit;
+		if ((r = simOrderCast(&s, 1, caster, SPELL_FIERY_BOLT, -1, v->sx, v->sy))) { printf("fiery bolt refused (%d)\n", r); return 1; }
+		for (k = 0; k < 10 * SIM_HZ && s.unit[caster].cast; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+		if (v->state == UNIT_ALIVE && (before - v->hp < 20 || before - v->hp > 40)) { printf("fiery bolt: hp %d -> %d\n", before, v->hp); return 1; }
+		printf("mental blast -12, fiery bolt -%d\n", before - v->hp);
+	}
+#undef MAGE
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Computer players for every player with units, for 20 minutes of game time: the same checks
  * every step, no resources below zero, and a summary of what each one did. Returns a hash of the
  * end state (for the same-game check), or 0 after printing a failure. */
@@ -422,7 +488,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && campaignTest(argv[1])) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

@@ -338,6 +338,27 @@ back per research already under way. When it finishes, the 32 bit numbers are sh
 rand() and the first open one is found; if none is open by then, the influence (capped at 5000)
 and the price are paid back.
 
+Spells (tables at 0x4b6310 and 0x4b63e8, code at 0x455674, 0x455a1c, 0x451768 and the
+handlers each spell record points at): spells are numbered 0-19 in the order of their commands
+(RES.000 command 42 + spell: Clairvoyance, Mental Blast, Compulsive Fear, Mind Shield, Command
+Voice, Fiery Bolt, Crumbling, Blood Boil, Phantasm, Land Vision, Ground Friend, Tree Growth,
+Regenerative Touch, Meteor Storm, Nature's Voice, Seer, Healing, Insight, Personal Vision Quest,
+Summoning); their icons are frames 84 + 2 x spell of the icon sheet (RES.001 202). Each race has
+six learn records of 9 bytes: the discoveries that open it (u32), the spell (as its job number,
+29 + spell), the bit it sets in the unit's learned-spells byte, a flag for advanced mages only, and
+the full mana a unit needs to learn it. A mage (rank 9) may learn the unflagged ones, an advanced
+mage (rank 10) any. The Shama'Li records for Seer, Healing and Insight ask for discoveries 16-18,
+which research never gives: they behave as known from the start (a fresh Shaman could learn Seer
+and Healing in the game). Each spell has an 18-byte record: job number, +6 mana cost, +7 range in
+squares (signed; -1 seems to mean the caster's own reach, -64 anywhere), +8 u16 duration, and
+the addresses of its handlers. Mental Blast takes 12 hit points off its target; Fiery Bolt (range
+7) takes 20 + rand() % 21 off every unit in the 5 x 5 squares round the spot, the caster's own
+too; Healing gives back 10, up to the full, and costs nothing on a unit already full. A unit is
+made with half its full mana and gets 1 back every 28 game steps; an advanced mage is made knowing
+two random spells of its race (from the first 5, 4, 6, 5 records by race). Learning sets the bit
+when the learn job's animation ends; its price and time are not found in the code yet (measured
+on Vision Quest: 150 and about 20 s). "Not enough mana to cast spell." is RES.000 988.
+
 Influence (player +0x34, 0-5000): a kill gives the killer's clan 7 x the victim's full life and
 takes 5 x from the victim's clan (not below 0); buildings likewise with theirs. The leader turns
 1000 resources into 1000. Campaigns set it at mission 1 (0x4b28c4) and carry it on; scenarios

@@ -21,6 +21,8 @@
 #define ARRIVE_SPREAD (10 * SIM_HZ)
 #define RECRUIT_MAX   10
 
+static void newMage(Sim *s, Unit *u);
+
 static int loadStats(Sim *s, const char *exe)
 {
 	uint8_t buf[WW1_UNIT_TYPES * WW1_UNIT_SIZE]; int t, r;
@@ -45,6 +47,21 @@ static int loadStats(Sim *s, const char *exe)
 			bs->price = (uint16_t)(r[10] | r[11] << 8);
 			bs->hp = (uint16_t)(r[21] | r[22] << 8);
 			bs->need = (uint32_t)r[12] * BUILD_STEPS;
+		}
+	}
+	{
+		uint8_t l[WW1_LEARN_SIZE], c[WW1_SPELL_SIZE]; int race, k;
+		if ((r = ww1ExeSpells(exe, l, c))) return r;
+		for (race = 0; race < 4; race++)
+			for (k = 0; k < 6; k++) {
+				const uint8_t *e = l + race * 54 + k * 9;
+				LearnRule *lr = &s->learn[race][k];
+				lr->need = (uint32_t)e[0] | (uint32_t)e[1] << 8 | (uint32_t)e[2] << 16 | (uint32_t)e[3] << 24;
+				lr->spell = (uint8_t)(e[4] >= 29 ? e[4] - 29 : 0); lr->bit = e[6]; lr->advanced = e[7]; lr->minMana = e[8];
+			}
+		for (k = 0; k < SIM_SPELLS; k++) {
+			const uint8_t *e = c + 18 * k;
+			s->spell[k].cost = e[6]; s->spell[k].range = (int8_t)e[7]; s->spell[k].time = (uint16_t)(e[8] | e[9] << 8);
 		}
 	}
 	return 0;
@@ -158,6 +175,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
 		u->hp = s->stats[u->type].hp;
+		newMage(s, u);
 		u->x = th->x << 8; u->y = th->y << 8;
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
@@ -313,7 +331,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
-		u->target = 0; u->site = 0; u->job = JOB_NONE;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
 		for (k = next; k < MAXK && tries < 8; k++) {
@@ -423,7 +441,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
-		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE;
+		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
 }
@@ -434,7 +452,7 @@ void simOrderStop(Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
-		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE;
+		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
 }
@@ -475,6 +493,8 @@ static int32_t isqrt(int64_t v)
 
 #define CENTRE ((WORLD_TILE / 2) << 8)
 
+static void hurt(Sim *s, Unit *u, Unit *v, int dmg);
+
 static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 {
 	/* The help: a 70 % chance to hit, 10 % less against a moving target; damage at random up to
@@ -491,6 +511,17 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	dmg = 1 + (int)rnd(s, (uint32_t)max) - d->armour;
 	if (dmg < 1) dmg = 1;
 	s->hits++;
+	hurt(s, u, v, dmg);
+}
+
+/* Unit u takes dmg hit points off v: v hits back if idle, or falls (and the clans' counts and
+ * influence change). */
+static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
+{
+	if (v->dormant) {                                   /* anything that hurts it wakes it */
+		v->dormant = 0; v->waking = 1;
+		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
+	}
 	if (v->hp > dmg) {
 		v->hp = (uint16_t)(v->hp - dmg);
 		if (!v->target && !v->npath && (s->stats[v->type].melee || s->stats[v->type].ranged))
@@ -955,6 +986,19 @@ int simPopulation(const Sim *s, int owner)
 int simHirePrice(const Sim *s, int unit) { return s->stats[s->unit[unit].type].price; }
 
 /* A new unit of `type` for `owner` on square (sx, sy): its index, or -1 when there is no room. */
+static int raceOf(const Unit *u);
+static uint32_t rnd(Sim *s, uint32_t n);
+/* A unit made: half its full mana (WW.EXE); an advanced mage knows two of its race's spells,
+ * picked at random from the first five (Tha'Roon, Shama'Li), four (Obblinox) or six (Eaggra). */
+static void newMage(Sim *s, Unit *u)
+{
+	static const uint8_t picks[4] = { 5, 4, 6, 5 };
+	int race = raceOf(u), k;
+	u->mana = (uint8_t)(s->stats[u->type].mana / 2);
+	if (s->stats[u->type].group == 10 && race >= 0)
+		for (k = 0; k < 2; k++) u->spells |= (uint8_t)(1u << rnd(s, picks[race]));
+}
+
 static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 {
 	World *w = s->world;
@@ -965,6 +1009,7 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	memset(u, 0, sizeof *u);
 	u->thing = k; u->type = (uint8_t)type; u->owner = (uint8_t)owner;
 	u->hp = s->stats[type].hp;
+	newMage(s, u);
 	u->x = (sx * WORLD_SQ) << 8; u->y = (sy * WORLD_SQ) << 8;
 	u->sx = (int16_t)sx; u->sy = (int16_t)sy; u->nx = u->ny = -1;
 	s->occ[sy * w->gw + sx] = (uint16_t)(s->nUnit + 1);
@@ -1172,7 +1217,7 @@ int simOrderEnter(Sim *s, int owner, int sx, int sy)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
-		u->target = 0; u->site = 0; u->job = JOB_NONE;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0;
 		if (!insideThing(s, u, k)) enter(s, u, k);
 	}
 	return 1;
@@ -1364,6 +1409,7 @@ static void becomes(Sim *s, Unit *u, int type)            /* trained: the same u
 	u->hp = (uint16_t)((long)u->hp * s->stats[type].hp / full);   /* keeps its share of hit points (assumed) */
 	if (!u->hp) u->hp = 1;
 	u->type = (uint8_t)type; t->type = (uint8_t)type;
+	if (s->stats[type].mana && !u->mana && !u->spells) newMage(s, u);   /* a new mage (assumed: as if made) */
 	t->set = worldUnitSet(s->world, (unsigned)type);
 	u->animates = t->set && t->set->count >= 44;
 	u->loads = 0; u->carried = 0;
@@ -1387,6 +1433,148 @@ static void study(Sim *s, Unit *u)
 	becomes(s, u, 12 + raceOf(u) * 10 + u->trainTo - 1);
 	u->job = JOB_NONE;
 	walkOut(s, u);                                          /* walks out by itself (seen) */
+}
+
+/* ---- spells ---- */
+
+static uint32_t clanKnows(const Sim *s, const Unit *u)   /* discoveries, with the Shama'Li's three from birth */
+{
+	return s->discovered[u->owner <= 8 ? u->owner : 0] | (raceOf(u) == 3 ? 0x70000u : 0);
+}
+
+uint32_t simKnownSpells(const Sim *s, int ui)
+{
+	const Unit *u = &s->unit[ui];
+	int race = raceOf(u), k; uint32_t m = 0;
+	if (race < 0) return 0;
+	for (k = 0; k < 6; k++) if (s->learn[race][k].bit & u->spells) m |= 1u << s->learn[race][k].spell;
+	return m;
+}
+
+uint32_t simLearnable(const Sim *s, int ui)
+{
+	/* WW.EXE: a mage (rank 9) the spells not marked for advanced mages, an advanced mage (rank
+	 * 10) any; each needs its research and enough full mana, and not learned yet */
+	const Unit *u = &s->unit[ui];
+	int race = raceOf(u), rank = simRank(u->type), k; uint32_t m = 0, had = clanKnows(s, u);
+	if (race < 0 || (rank != 9 && rank != 10) || u->state != UNIT_ALIVE || u->job == JOB_LEARN) return 0;
+	for (k = 0; k < 6; k++) {
+		const LearnRule *l = &s->learn[race][k];
+		if (!l->bit || !(l->need & had) || (l->bit & u->spells) || l->minMana > s->stats[u->type].mana) continue;
+		if (l->advanced && rank != 10) continue;
+		m |= 1u << l->spell;
+	}
+	return m;
+}
+
+int simSpellTarget(int spell)
+{
+	switch (spell) {
+	case SPELL_HEALING: return TARGET_FRIEND;
+	case SPELL_MENTAL_BLAST: return TARGET_ENEMY;
+	case SPELL_FIERY_BOLT: return TARGET_GROUND;
+	default: return -1;
+	}
+}
+
+int simOrderLearn(Sim *s, int owner, int ui, int spell)
+{
+	Unit *u = &s->unit[ui];
+	if (u->owner != owner || spell < 0 || spell >= SIM_SPELLS || !(simLearnable(s, ui) >> spell & 1)) return SIM_CANNOT;
+	if (s->resources[owner] < LEARN_PRICE) return SIM_NEED_RESOURCES;
+	s->resources[owner] -= LEARN_PRICE;
+	u->job = JOB_LEARN; u->learning = (uint8_t)spell; u->jobt = 0;
+	u->npath = 0; u->target = 0; u->site = 0; u->cast = 0;
+	return 0;
+}
+
+static void learn(Sim *s, Unit *u)                       /* standing where it is (seen) */
+{
+	int race = raceOf(u), k;
+	if (++u->jobt < LEARN_STEPS) return;
+	for (k = 0; k < 6; k++) if (s->learn[race][k].spell == u->learning) u->spells |= s->learn[race][k].bit;
+	u->job = JOB_NONE;
+}
+
+int simOrderCast(Sim *s, int owner, int ui, int spell, int target, int sx, int sy)
+{
+	Unit *u = &s->unit[ui];
+	int kind = spell >= 0 && spell < SIM_SPELLS ? simSpellTarget(spell) : -1;
+	if (u->owner != owner || u->state != UNIT_ALIVE || kind < 0 || !(simKnownSpells(s, ui) >> spell & 1)) return SIM_CANNOT;
+	if (kind != TARGET_GROUND) {
+		const Unit *v;
+		if (target < 0 || target >= s->nUnit) return SIM_CANNOT;
+		v = &s->unit[target];
+		if (v->state != UNIT_ALIVE || (kind == TARGET_FRIEND ? v->owner != owner : !simHostile(s, u, v))) return SIM_CANNOT;
+	} else if (sx < 0 || sy < 0 || sx >= s->world->gw || sy >= s->world->gh) return SIM_CANNOT;
+	if (u->mana < s->spell[spell].cost) return SIM_NEED_MANA;   /* "Not enough mana to cast spell." */
+	u->cast = (uint8_t)(spell + 1);
+	u->castOn = kind == TARGET_GROUND ? 0 : (uint16_t)(target + 1);
+	u->castX = (int16_t)sx; u->castY = (int16_t)sy;
+	u->target = 0; u->job = JOB_NONE; u->site = 0; u->tgx = u->tgy = -1; u->repath = 0;
+	return 0;
+}
+
+/* What the spell does (WW.EXE): Mental Blast takes 12 hit points off its target; Fiery Bolt 20-40
+ * off every unit in the 5 x 5 squares round the spot, the caster's own too; Healing gives 10
+ * back, up to the full (none if already full, and then no mana is spent). */
+static int spellWorks(Sim *s, Unit *u, int spell, Unit *v, int tx, int ty)
+{
+	int i;
+	switch (spell) {
+	case SPELL_MENTAL_BLAST:
+		puff(s, v->x + CENTRE, v->y + CENTRE, shotSprite(u->type));
+		hurt(s, u, v, 12);
+		return 1;
+	case SPELL_HEALING: {
+		int full = s->stats[v->type].hp;
+		if (v->hp >= full) return 0;
+		v->hp = (uint16_t)(v->hp + 10 < full ? v->hp + 10 : full);
+		puff(s, v->x + CENTRE, v->y + CENTRE, shotSprite(u->type));
+		return 1;
+	}
+	case SPELL_FIERY_BOLT:
+		puff(s, ((tx * WORLD_SQ) << 8) + CENTRE, ((ty * WORLD_SQ) << 8) + CENTRE, shotSprite(u->type));
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *o = &s->unit[i];
+			if (o->state != UNIT_ALIVE || abs(o->sx - tx) > 2 || abs(o->sy - ty) > 2 || o->recruit) continue;
+			hurt(s, u, o, 20 + (int)rnd(s, 21));
+		}
+		return 1;
+	}
+	return 0;
+}
+
+/* A cast under way: walk until the target is within the spell's range (its own, or the caster's
+ * reach when the game gives -1), then cast, playing the attack frames. */
+static void castStep(Sim *s, Unit *u)
+{
+	int spell = u->cast - 1, range = s->spell[spell].range, tx, ty, d;
+	Unit *v = NULL;
+	if (range < 0) range = s->stats[u->type].range ? s->stats[u->type].range : 1;
+	if (u->castOn) {
+		v = &s->unit[u->castOn - 1];
+		if (v->state != UNIT_ALIVE) { u->cast = 0; return; }
+		tx = v->sx; ty = v->sy;
+	} else { tx = u->castX; ty = u->castY; }
+	if (u->swing || u->nx >= 0) return;                 /* finish the step or swing first */
+	d = abs(tx - u->sx) > abs(ty - u->sy) ? abs(tx - u->sx) : abs(ty - u->sy);
+	if (d <= range) {
+		u->npath = 0;
+		if (d) u->facing = (uint8_t)facingOf(tx - u->sx, ty - u->sy);
+		if (u->mana >= s->spell[spell].cost && spellWorks(s, u, spell, v, tx, ty)) {
+			u->mana = (uint8_t)(u->mana - s->spell[spell].cost);
+			u->swing = 1; u->walked = 0;
+		}
+		u->cast = 0;
+		return;
+	}
+	if (u->repath) { u->repath--; return; }
+	if (u->npath && tx == u->tgx && ty == u->tgy) return;
+	findPath(s, u, u->sx, u->sy, tx, ty, 1);
+	if (u->npath && u->path[0][0] == tx && u->path[0][1] == ty) u->npath--, memmove(u->path, u->path + 1, sizeof u->path[0] * (size_t)u->npath);
+	if (!u->npath) { u->cast = 0; s->stops++; return; }
+	u->tgx = (int16_t)tx; u->tgy = (int16_t)ty; u->repath = SIM_HZ / 2;
 }
 
 /* Who may build what (dependency chart and help, docs/rules.md; the game's messages "This can
@@ -1455,8 +1643,10 @@ void simStep(Sim *s)
 			setFrame(s, u);
 			continue;
 		}
+		if (u->cast) castStep(s, u);
 		fight(s, u);
 		if (!u->dormant && !u->waking) moveUnit(s, u);
+		if (s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
 		t->x = u->x >> 8; t->y = u->y >> 8;
 		setFrame(s, u);
 	}
@@ -1481,7 +1671,8 @@ void simStep(Sim *s)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (u->state != UNIT_ALIVE || !u->job) continue;
-		if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
+		if (u->job == JOB_LEARN) learn(s, u);
+		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
 		Unit *u = &s->unit[i];

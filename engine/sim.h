@@ -17,7 +17,7 @@ typedef struct {
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;
 
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN };
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
 typedef struct {
@@ -73,6 +73,12 @@ typedef struct {
 	uint8_t srckind, tries;            /* the source's GROUND_ kind; attempts to get there */
 	uint8_t recruit;                   /* waiting in an Inn to be hired: only Hire and Send away */
 	uint8_t trainTo, researchRole;     /* JOB_TRAIN: the rank it becomes; JOB_RESEARCH: where */
+	uint8_t mana;                      /* now; the full mana is its type's */
+	uint8_t spells;                    /* learned: the bits of its race's learn records */
+	uint8_t learning;                  /* JOB_LEARN: the spell 0-19 */
+	uint8_t cast;                      /* 1 + a spell it is on its way to cast, 0 none */
+	uint16_t castOn;                   /* its target: 1 + a unit, or 0 and the square castX, castY */
+	int16_t castX, castY;
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -93,10 +99,17 @@ typedef struct {
 	uint16_t sprite;
 } Puff;
 
+/* Spells, from WW.EXE: who may learn them (per race, six records) and what casting costs. */
+#define SIM_SPELLS 20
+typedef struct { uint32_t need; uint8_t spell, bit, advanced, minMana; } LearnRule;
+typedef struct { uint8_t cost; int8_t range; uint16_t time; } SpellStats;
+
 typedef struct {
 	World *world;
 	UnitStats stats[256];
 	BuildingStats bstats[32];
+	LearnRule learn[4][6];
+	SpellStats spell[SIM_SPELLS];
 	long resources[9];                 /* per player */
 	Site site[SIM_MAXSITES];
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
@@ -205,4 +218,23 @@ int  simUnitEnter(Sim *s, int unit, int sx, int sy);
 int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
+
+/* Spells 0-19 in the game's order (Clairvoyance ... Summoning; docs/formats.md). A mage learns
+ * the spells its clan has researched (Shama'Li are born knowing three: Seer, Healing and the
+ * Guru's Insight), advanced mages also those marked for them, if its full mana is enough. Masks:
+ * a bit per spell. Learning costs LEARN_PRICE and takes LEARN_STEPS (measured on Vision Quest).
+ * Casting walks into range, takes the mana and works at once. Only Mental Blast, Fiery Bolt and
+ * Healing do anything yet: simSpellTarget gives -1 for the rest. */
+#define LEARN_PRICE 150
+#define LEARN_STEPS (20 * SIM_HZ)
+#define MANA_EVERY  28                 /* steps for each point of mana back (WW.EXE) */
+enum { SPELL_MENTAL_BLAST = 1, SPELL_FIERY_BOLT = 5, SPELL_HEALING = 16 };
+enum { SIM_CANNOT = -700, SIM_NEED_MANA = -701 };
+enum { TARGET_FRIEND, TARGET_ENEMY, TARGET_GROUND };
+uint32_t simLearnable(const Sim *s, int u);
+uint32_t simKnownSpells(const Sim *s, int u);
+int  simSpellTarget(int spell);        /* TARGET_..., or -1: not in the engine yet */
+int  simOrderLearn(Sim *s, int owner, int u, int spell);   /* 0, SIM_NEED_RESOURCES or SIM_CANNOT */
+/* target: a unit, or -1 and the square (sx, sy). 0, SIM_NEED_MANA or SIM_CANNOT. */
+int  simOrderCast(Sim *s, int owner, int u, int spell, int target, int sx, int sy);
 #endif

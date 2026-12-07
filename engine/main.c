@@ -69,6 +69,7 @@ typedef struct {
 	long resources;                    /* --resources, -1 = the scenario's */
 	int pending;                       /* command waiting for a left click on the map, -1 none */
 	int placing, builder;              /* building type being placed (-1 none) and who builds it */
+	int caster;                        /* the unit whose spell (pending = CMD_SPELLS + spell) waits for its target */
 	uint8_t okColour, badColour;
 	int dragging, dx0, dy0;            /* left button held: where it went down (screen) */
 	uint8_t selColour, dragColour;
@@ -191,6 +192,7 @@ static void report(Game *g, int r)
 	if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
 	else if (r == SIM_NEED_INFLUENCE) uiMessageString(&g->ui, 985);          /* RES.000: "Your Influence is too low." */
 	else if (r == SIM_NOTHING_TO_RESEARCH) uiMessageString(&g->ui, 992);     /* "Unable to perform Research." */
+	else if (r == SIM_NEED_MANA) uiMessageString(&g->ui, 988);               /* "Not enough mana to cast spell." */
 	else if (r <= SIM_NEED_RESEARCH && r > SIM_NEED_RESEARCH - 6) uiMessage(&g->ui, SIM_NEED_RESEARCH - r == 5 ? UI_MSG_RESEARCH_ARCANERY : UI_MSG_RESEARCH_TECH);
 	else if (r <= SIM_NEED_BUILDER && r > SIM_NEED_BUILDER - 11 && (k = byRank[SIM_NEED_BUILDER - r]) >= 0) uiMessage(&g->ui, UI_MSG_BUILDER + k);
 	else if (r <= SIM_NEED_UNIT && r > SIM_NEED_UNIT - 11 && (k = byRank[SIM_NEED_UNIT - r]) >= 0) uiMessage(&g->ui, UI_MSG_UNIT + k);
@@ -217,6 +219,25 @@ static void command(Game *g, int cmd)
 		n = simTrainKinds(&g->sim, g->ui.bar.unit, kinds);
 		for (k = 0; k < n; k++) cmds[k] = CMD_TRAINWARRIOR + kinds[k];
 		uiSubRow(&g->ui, CMD_TRAIN, cmds, n);
+		return;
+	}
+	if (cmd == CMD_SPELL || cmd == CMD_LEARN) {          /* the row of spells it knows, or may learn */
+		int k, n = 0, cmds[UI_BARMAX];
+		uint32_t m;
+		if (!g->ui.bar.open) return;
+		m = cmd == CMD_SPELL ? simKnownSpells(&g->sim, g->ui.bar.unit) : simLearnable(&g->sim, g->ui.bar.unit);
+		for (k = 0; k < SIM_SPELLS && n < UI_BARMAX; k++) if (m >> k & 1) cmds[n++] = CMD_SPELLS + k;
+		if (n) uiSubRow(&g->ui, cmd, cmds, n);
+		return;
+	}
+	if (cmd >= CMD_SPELLS && cmd < CMD_SPELLS + SIM_SPELLS) {
+		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g), learn = g->ui.bar.open && g->ui.bar.sub && g->ui.bar.from == CMD_LEARN;
+		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
+		if (u < 0) return;
+		if (learn) { report(g, simOrderLearn(&g->sim, PLAYER, u, cmd - CMD_SPELLS)); return; }
+		if (simSpellTarget(cmd - CMD_SPELLS) < 0) return;            /* not in the engine yet */
+		if (g->sim.unit[u].mana < g->sim.spell[cmd - CMD_SPELLS].cost) { report(g, SIM_NEED_MANA); return; }
+		g->pending = cmd; g->caster = u; g->ui.hint = cmd;              /* then a click on its target */
 		return;
 	}
 	if ((cmd >= CMD_TRAINWARRIOR && cmd <= CMD_TRAINADV) || cmd == CMD_RESEARCH) {
@@ -257,6 +278,12 @@ static void pendingAt(Game *g, int x, int y)
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
 		if (g->pending == CMD_ATTACK && v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); goto done; }
+		if (g->pending >= CMD_SPELLS && g->pending < CMD_SPELLS + SIM_SPELLS) {
+			int spell = g->pending - CMD_SPELLS;
+			if (simSpellTarget(spell) == TARGET_GROUND) report(g, simOrderCast(&g->sim, PLAYER, g->caster, spell, -1, mx / WORLD_SQ, my / WORLD_SQ));
+			else if (v) report(g, simOrderCast(&g->sim, PLAYER, g->caster, spell, (int)(v - g->sim.unit), 0, 0));
+			goto done;                                  /* no target there: nothing happens */
+		}
 		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);

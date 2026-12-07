@@ -10,6 +10,8 @@
 #define START_RES_VA  0x4b2824           /* per race 10 ints: player 1's resources */
 #define START_INF_VA  0x4b28c4           /* per race 10 ints: player 1's influence */
 #define START_LIST_VA 0x4b2964           /* {mission, player, resources, influence}, 0 ends */
+#define LEARN_VA      0x4b6310           /* per race 6 x 9 bytes */
+#define SPELL_VA      0x4b63e8           /* 20 x 18 bytes, straight after */
 
 int ww1ExeUnits(const char *path, uint8_t out[WW1_UNIT_TYPES * WW1_UNIT_SIZE])
 {
@@ -44,6 +46,17 @@ int ww1ExeObjectives(const char *path, uint8_t out[WW1_OBJECTIVES * WW1_OBJECTIV
 	    fread(out, 1, WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE, f) != WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE) { fclose(f); return -1; }
 	fclose(f);
 	for (i = 0; i < 6; i++) if (out[WW1_OBJECTIVE_SIZE + 4 + i] != th2[i]) return -2;
+	return 0;
+}
+
+int ww1ExeSpells(const char *path, uint8_t learn[WW1_LEARN_SIZE], uint8_t spell[WW1_SPELL_SIZE])
+{
+	FILE *f; int k;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, DATA_FILE + LEARN_VA - DATA_VA, SEEK_SET) || fread(learn, 1, WW1_LEARN_SIZE, f) != WW1_LEARN_SIZE ||
+	    fread(spell, 1, WW1_SPELL_SIZE, f) != WW1_SPELL_SIZE) { fclose(f); return -1; }
+	fclose(f);
+	for (k = 0; k < 20; k++) if (spell[18 * k] != 29 + k || spell[18 * k + 1]) return -2;
 	return 0;
 }
 

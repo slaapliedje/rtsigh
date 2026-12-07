@@ -134,6 +134,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       bio-slag, treasure, theft, heroes and the leader's inn bias.
 - [ ] Buildings: construction, production queues, research, the dependency tree.
 - [ ] Veterancy and unit skills, spells/special abilities per race.
+      Spells begun: the learn and cast tables come from WW.EXE; mages have mana (half at the
+      start, 1 back every 28 steps), learn what their clan has researched (Learn spell row,
+      150 and 20 s as measured), and cast from the Cast spell row with a click on the target,
+      walking into range first. Working: Mental Blast, Fiery Bolt, Healing. To do: the other
+      17 spells (durations are in the table), the computer players casting, the cast and learn
+      animations and sounds, the learn price and time from the code.
 
 ### 5. Interface
 - [ ] War Wind's interface layout from its own art: panels, buttons, portraits, cursors, menus,

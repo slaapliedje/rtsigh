@@ -156,7 +156,11 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, long resources, Surface *ou
 		if (string(ui, UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
 		bar.x1 = bar.x0 + (bar.x1 - bar.x0) * (u->hp > 0 ? u->hp : 0) / full;
 		gfxFill(out, bar, ui->health);
-		if (s->stats[u->type].mana) gfxFill(out, MANA_BAR, ui->mana);   /* full until mana is spent */
+		if (s->stats[u->type].mana) {                    /* its mana now, out of its full */
+			Rect m = MANA_BAR;
+			m.x1 = m.x0 + (m.x1 - m.x0) * u->mana / s->stats[u->type].mana;
+			if (m.x1 > m.x0) gfxFill(out, m, ui->mana);
+		}
 		gfxFill(out, SLOT1, 0);
 		if (s->stats[u->type].group == 2 || s->stats[u->type].group == 3) {   /* a worker: its loads */
 			gfxFill(out, SLOT2, 0);
@@ -202,6 +206,7 @@ static int icon(int cmd)
 	case CMD_ROCKROAD: return 68;
 	default:
 		if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6) return 50 + 2 * (cmd - CMD_BUILDING);
+		if (cmd >= CMD_SPELLS && cmd < CMD_SPELLS + 20) return 84 + 2 * (cmd - CMD_SPELLS);   /* the icon sheet's spell pictures, in spell order */
 		return -1;
 	}
 }
@@ -240,7 +245,7 @@ void uiSubRow(Ui *ui, int from, const int *cmds, int n)
 	for (j = 0; j < b->n && b->cmd[j] != from; j++) ;
 	if (j == b->n || n > UI_BARMAX) return;
 	ix = b->x + j * ICON;
-	b->nsub = n;
+	b->nsub = n; b->from = from;
 	for (i = 0; i < n; i++) b->subcmd[b->left ? n - 1 - i : i] = cmds[i];
 	b->subx = b->left ? ix + 63 - n * ICON : ix + ICON - 63;
 	b->suby = b->y + 2 * ICON <= b->viewBottom ? b->y + ICON : b->y - ICON;   /* above when it won't fit (assumed) */

@@ -19,6 +19,7 @@ enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, 
        CMD_RESEARCH = 14, CMD_TRAIN = 16, CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_OPTIONS = 21, CMD_LEARN = 24,
        CMD_BUILDING = 25,              /* + the race's building 0-5: Courthouse ... Arcanery */
        CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34,
+       CMD_SPELLS = 42,                /* + spell 0-19: Clairvoyance ... Summoning */
        CMD_TRAINWARRIOR = 67, CMD_TRAINSCOUT = 68, CMD_TRAINMAGE = 69, CMD_TRAINADV = 70, CMD_COUNT = 75 };
 #define UI_BARMAX 12
 
@@ -28,6 +29,7 @@ typedef struct {                       /* a unit's command bar, open beside it o
 	int x, y;                          /* screen position of the first icon */
 	int left;                          /* opened to the unit's left */
 	int sub, nsub, subcmd[UI_BARMAX], subx, suby;   /* a row under it (Build, training), when open */
+	int from;                          /* the bar command that opened that row */
 	int viewBottom;                    /* the map view's bottom: a row that won't fit under opens above */
 } UiBar;
 
