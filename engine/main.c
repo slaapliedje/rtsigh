@@ -47,6 +47,8 @@
 #define PLAYER 1                       /* the human player's number on the map */
 #define DRAG 4                         /* a press that moves less than this is a click */
 
+#define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
+
 typedef struct { uint8_t seen, mirror; uint16_t frame; int32_t x, y; } Ghost;   /* where a unit was last seen */
 
 typedef struct {
@@ -68,7 +70,7 @@ typedef struct {
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
 	int pending;                       /* command waiting for a left click on the map, -1 none */
-	int placing, builder;              /* building type being placed (-1 none) and who builds it */
+	int placing, builder;              /* building type being placed (-1 none; PLACE_PIECE + kind: a wall or road) and who builds it */
 	int selB;                          /* the selected building, -1 none (a click on it with no unit there) */
 	int caster;                        /* the unit whose spell (pending = CMD_SPELLS + spell) waits for its target */
 	uint8_t okColour, badColour;
@@ -253,6 +255,15 @@ static void command(Game *g, int cmd)
 		g->placing = type; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
 		return;
 	}
+	if ((cmd == CMD_SOLIDWALL || cmd == CMD_OFFWALL || cmd == CMD_ROCKROAD) && g->ui.bar.open) {   /* a one-square outline (seen) */
+		int kind = cmd == CMD_SOLIDWALL ? PIECE_SOLIDWALL : cmd == CMD_OFFWALL ? PIECE_OFFWALL : PIECE_ROCKROAD;
+		Unit *u = &g->sim.unit[g->ui.bar.unit];
+		int race = (u->type - 12) / 10;
+		g->ui.bar.open = 0; g->pending = -1;
+		if (g->sim.resources[PLAYER] < simPiecePrice(&g->sim, kind, race)) { uiMessageString(&g->ui, UI_STR_BUILD_RESOURCES); g->ui.hint = -1; return; }
+		g->placing = PLACE_PIECE + kind; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
+		return;
+	}
 	if (cmd == CMD_TRAIN) {                             /* the row of "train" choices */
 		int kinds[4], n, k, cmds[4];
 		if (!g->ui.bar.open) return;
@@ -338,8 +349,14 @@ done:
  * only on squares the player has seen). */
 static int placeAt(Game *g, int x, int y, int *sx, int *sy)
 {
-	const BuildingStats *b = &g->sim.bstats[g->placing];
+	const BuildingStats *b;
 	int i, j;
+	if (g->placing >= PLACE_PIECE) {                    /* a wall or road: one square */
+		*sx = (g->view.x + x - g->view.screen.x0) / WORLD_SQ;
+		*sy = (g->view.y + y - g->view.screen.y0) / WORLD_SQ;
+		return simCanLay(&g->sim, g->placing - PLACE_PIECE, *sx, *sy, g->builder) && g->fog.explored[*sy * g->fog.gw + *sx];
+	}
+	b = &g->sim.bstats[g->placing];
 	*sx = (g->view.x + x - g->view.screen.x0) / WORLD_SQ - b->w / 2;
 	*sy = (g->view.y + y - g->view.screen.y0) / WORLD_SQ - b->h / 2;
 	if (!simCanPlace(&g->sim, g->placing, *sx, *sy, g->builder)) return 0;
@@ -472,7 +489,8 @@ static void step(Game *g, Input *in)
 	}
 	if ((pressed & 1) && g->placing >= 0 && in->pmx < g->view.screen.x1 && in->pmy < g->view.screen.y1) {
 		int sx, sy;
-		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) && simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy) == 0) {
+		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) &&
+		    (g->placing >= PLACE_PIECE ? simOrderLay(&g->sim, PLAYER, g->builder, g->placing - PLACE_PIECE, sx, sy) : simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy)) == 0) {
 			g->placing = -1; g->ui.hint = -1;
 		}
 		pressed &= ~1u;
@@ -562,10 +580,10 @@ static void draw(Game *g, Surface *s, const Input *in)
 		}
 	}
 	if (in && g->placing >= 0 && in->mx < g->view.screen.x1 && in->my < g->view.screen.y1) {   /* the outline */
-		const BuildingStats *b = &g->sim.bstats[g->placing];
-		int sx, sy, ok = placeAt(g, in->mx, in->my, &sx, &sy);
+		int sx, sy, ok = placeAt(g, in->mx, in->my, &sx, &sy), bw = 1, bh = 1;
 		int x0 = g->view.screen.x0 - g->view.x + sx * WORLD_SQ, y0 = g->view.screen.y0 - g->view.y + sy * WORLD_SQ;
-		gfxRect(s, g->view.screen, x0, y0, x0 + b->w * WORLD_SQ, y0 + b->h * WORLD_SQ, ok ? g->okColour : g->badColour);
+		if (g->placing < PLACE_PIECE) { bw = g->sim.bstats[g->placing].w; bh = g->sim.bstats[g->placing].h; }
+		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))

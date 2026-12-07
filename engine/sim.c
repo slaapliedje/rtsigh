@@ -45,6 +45,7 @@ static int loadStats(Sim *s, const char *exe)
 		uint16_t times[WW1_TIMES];
 		if ((r = ww1ExeBuildingHp(exe, hp))) return r;
 		if ((r = ww1ExeTimes(exe, times))) return r;
+		if ((r = ww1ExePieces(exe, s->piecePrice))) return r;
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) s->bstats[t].hp = hp[t];
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) {
 			const uint8_t *r = b + t * WW1_BUILDING_SIZE;
@@ -1757,6 +1758,139 @@ static void castStep(Sim *s, Unit *u)
 	u->tgx = (int16_t)tx; u->tgy = (int16_t)ty; u->repath = SIM_HZ / 2;
 }
 
+/* ---- walls and roads ---- */
+
+#define LAY_STEPS (SIM_HZ * 3 / 2)       /* work per piece (assumed: about 2 s a piece with the step, seen) */
+static const uint16_t pieceSet[PIECES] = { 181, 183, 182, 264, 265 };   /* RES.001 (WW.EXE) */
+
+int simPiecePrice(const Sim *s, int kind, int race)
+{
+	return kind >= 0 && kind < PIECES && race >= 0 && race < 4 ? s->piecePrice[kind][race] : 0;
+}
+
+static int pieceAt(const World *w, int x, int y)
+{
+	int i;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->kind == THING_WALL && !t->hidden && t->x / WORLD_SQ == x && t->y / WORLD_SQ == y) return i;
+	}
+	return -1;
+}
+
+/* The frame a piece shows by its neighbours of the same sort (walls join walls, a road its own
+ * kind), read off all the maps: walls 5 north-south, 4 east-west, corners 0 ES 1 SW 2 NE 3 NW,
+ * ends 6 (only N) 7 (only S) 8 (only W) 9 (only E), T-junctions as their straight part, alone 9;
+ * roads 1 north-south, 0 otherwise, ends 2 N 5 S 3 W 4 E (rock) and 2 N 5 S 4 W 3 E (paved). */
+static int pieceFrame(const World *w, int x, int y, int kind)
+{
+	static const uint8_t wall[16] = { 9, 6, 9, 2, 7, 5, 0, 5, 8, 3, 4, 4, 1, 5, 4, 4 };
+	static const uint8_t rock[16] = { 0, 2, 4, 0, 5, 1, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0 };
+	static const uint8_t paved[16] = { 1, 2, 3, 1, 5, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1, 1 };
+	static const int8_t d[4][2] = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+	int m = 0, b, wallish = kind == PIECE_SOLIDWALL || kind == PIECE_OFFWALL;
+	if (kind == PIECE_MINE) return 0;
+	for (b = 0; b < 4; b++) {
+		int k = pieceAt(w, x + d[b][0], y + d[b][1]), o;
+		if (k < 0) continue;
+		o = w->thing[k].type;
+		if (wallish ? o == PIECE_SOLIDWALL || o == PIECE_OFFWALL : o == kind) m |= 1 << b;
+	}
+	return wallish ? wall[m] : kind == PIECE_ROCKROAD ? rock[m] : paved[m];
+}
+
+static void reshape(World *w, int x, int y)               /* a piece and its neighbours take their shapes */
+{
+	static const int8_t d[5][2] = { { 0, 0 }, { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+	int b;
+	for (b = 0; b < 5; b++) {
+		int k = pieceAt(w, x + d[b][0], y + d[b][1]);
+		if (k >= 0) w->thing[k].frame = (uint16_t)pieceFrame(w, x + d[b][0], y + d[b][1], w->thing[k].type);
+	}
+}
+
+int simCanLay(const Sim *s, int kind, int sx, int sy, int worker)
+{
+	const World *w = s->world;
+	int k, o;
+	if (kind < 0 || kind >= PIECES || sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh) return 0;
+	k = sy * w->gw + sx; o = s->occ[k];
+	if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;
+	if (pieceAt(w, sx, sy) >= 0) return 0;
+	if (kind == PIECE_SOLIDWALL && o && o - 1 != worker) return 0;
+	for (o = 0; o < SIM_MAXSITES; o++) {
+		const Site *t = &s->site[o]; const BuildingStats *tb = &s->bstats[t->type];
+		if (t->state == SITE_WAITING && sx >= t->sx && sy >= t->sy && sx < t->sx + tb->w && sy < t->sy + tb->h) return 0;
+	}
+	return 1;
+}
+
+int simOrderLay(Sim *s, int owner, int wi, int kind, int sx, int sy)
+{
+	Unit *u;
+	int g, race, dx, dy;
+	if (wi < 0 || wi >= s->nUnit) return SIM_CANNOT;
+	u = &s->unit[wi]; g = s->stats[u->type].group; race = raceOf(u);
+	if (u->owner != owner || u->state != UNIT_ALIVE || (g != 2 && g != 3) || race < 0) return SIM_CANNOT;
+	if (!simCanLay(s, kind, sx, sy, wi)) return SIM_CANNOT;
+	if (s->resources[owner] < simPiecePrice(s, kind, race)) return SIM_NEED_RESOURCES;
+	dx = sx - u->sx; dy = sy - u->sy;                      /* the line runs the way it walked: the main axis */
+	if (dx == 0 && dy == 0) dy = 1;
+	if ((dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy)) { dx = dx < 0 ? -1 : 1; dy = 0; } else { dy = dy < 0 ? -1 : 1; dx = 0; }
+	u->job = JOB_LAY; u->layKind = (uint8_t)kind; u->layLeft = LAY_MAX; u->layDx = (int8_t)dx; u->layDy = (int8_t)dy;
+	u->layX = (int16_t)sx; u->layY = (int16_t)sy; u->layPendX = u->layPendY = -1; u->jobt = 0; u->tries = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->repairB = 0;
+	moveOne(s, wi, sx, sy);
+	return 0;
+}
+
+static void place(Sim *s, Unit *u, int x, int y)
+{
+	World *w = s->world;
+	int k = worldAddThing(w, x, y, THING_WALL, u->layKind, u->owner, worldSet(w, 0, pieceSet[u->layKind]), 0);
+	if (k < 0) return;
+	if (u->layKind == PIECE_SOLIDWALL || u->layKind == PIECE_OFFWALL) s->bhp[k] = WALL_HP;
+	if (u->layKind == PIECE_SOLIDWALL) w->blocked[y * w->gw + x] = 1;
+	if (u->layKind == PIECE_ROCKROAD) w->ground[y * w->gw + x] |= GROUND_ROCKROAD;
+	if (u->layKind == PIECE_PAVEDROAD) w->ground[y * w->gw + x] |= GROUND_PAVED;
+	reshape(w, x, y);
+}
+
+static void lay(Sim *s, Unit *u)
+{
+	int wi = (int)(u - s->unit), race = raceOf(u), price;
+	if (u->layPendX >= 0 && !(u->sx == u->layPendX && u->sy == u->layPendY) && !(u->nx == u->layPendX && u->ny == u->layPendY)
+	    && s->occ[u->layPendY * s->world->gw + u->layPendX] == 0) {
+		place(s, u, u->layPendX, u->layPendY);              /* the worker is off it: the wall goes up */
+		u->layPendX = u->layPendY = -1;
+	}
+	if (!u->layLeft) { if (u->layPendX < 0) u->job = JOB_NONE; return; }
+	if (u->nx >= 0 || u->npath) return;                      /* still walking */
+	if (u->sx != u->layX || u->sy != u->layY) {              /* got stuck short of the square */
+		if (++u->tries > 3) { u->layLeft = 0; return; }
+		moveOne(s, wi, u->layX, u->layY);
+		return;
+	}
+	price = simPiecePrice(s, u->layKind, race);
+	if (!simCanLay(s, u->layKind, u->layX, u->layY, wi) || s->resources[u->owner] < price) { u->layLeft = 0; return; }
+	if (++u->jobt < LAY_STEPS) return;
+	u->jobt = 0; u->tries = 0;
+	s->resources[u->owner] -= price;
+	u->layLeft--;
+	{
+		int nx = u->layX + u->layDx, ny = u->layY + u->layDy, go = u->layLeft && simCanLay(s, u->layKind, nx, ny, wi);
+		if (u->layKind == PIECE_SOLIDWALL) {                 /* steps on, or aside, then the piece goes up behind it */
+			u->layPendX = u->layX; u->layPendY = u->layY;
+			if (go && !s->world->blocked[ny * s->world->gw + nx] && !s->occ[ny * s->world->gw + nx]) moveOne(s, wi, nx, ny);
+			else { u->layLeft = 0; walkOutOf(s, u, u->layX, u->layY, u->layX + 1, u->layY + 1); }
+		} else {
+			place(s, u, u->layX, u->layY);
+			if (go) moveOne(s, wi, nx, ny); else u->layLeft = 0;
+		}
+		u->layX = (int16_t)nx; u->layY = (int16_t)ny;
+	}
+}
+
 /* ---- repair ---- */
 
 static const uint8_t repairPrice[4] = { 2, 1, 1, 2 };   /* per point, by race (the help) */
@@ -1914,6 +2048,7 @@ void simStep(Sim *s)
 		if (u->state != UNIT_ALIVE || !u->job) continue;
 		if (u->job == JOB_LEARN) learn(s, u);
 		else if (u->job == JOB_REPAIR) repair(s, u);
+		else if (u->job == JOB_LAY) lay(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */

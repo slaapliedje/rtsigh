@@ -17,7 +17,8 @@ typedef struct {
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;
 
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR };
+enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECES };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY };
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
 typedef struct {
@@ -82,6 +83,9 @@ typedef struct {
 	uint16_t castOn;                   /* its target: 1 + a unit, or 0 and the square castX, castY */
 	int16_t castX, castY;
 	uint16_t repairB;                  /* JOB_REPAIR: 1 + the building */
+	uint8_t layKind, layLeft;          /* JOB_LAY: the piece (PIECE_*), pieces still to lay */
+	int8_t layDx, layDy;               /* and the way the line runs */
+	int16_t layX, layY, layPendX, layPendY;   /* the next square; a solid wall piece waiting for the worker to step off (-1 none) */
 } Unit;
 
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD };
@@ -125,7 +129,8 @@ typedef struct {
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
 	uint16_t *bhp;                     /* per World.thing: a building's hit points */
-	long razed[9];                     /* per player: its buildings destroyed */
+	long razed[9];
+	uint16_t piecePrice[PIECES][4];      /* by race, from WW.EXE */                     /* per player: its buildings destroyed */
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
 	long influence[9];                 /* per player, 0-5000 */
 	int news[9];                       /* per player: 1 + the discovery just made, or -1 nothing found; 0 none */
@@ -239,6 +244,16 @@ void simOrderAttackBuilding(Sim *s, int owner, int thing);
  * kind of building of the worker's race. 0, SIM_CANNOT (not a worker, nothing to repair). At half
  * its hit points or less a building looks damaged (frames 2 and 3). */
 int  simOrderRepair(Sim *s, int owner, int worker, int thing);
+/* Walls and roads (class 5 on the maps; WW.EXE): PIECE_ subtypes, prices by race from WW.EXE
+ * (0x4b62a6, 10-byte records). Seen: the worker walks to the square clicked and lays a line from
+ * it, one piece a square, the way it walked there, 10 pieces at most, paying for each. Solid walls
+ * block; walls have 60 hit points (WW.EXE). Each piece's frame follows its neighbours (read off
+ * the maps). 0 or SIM_CANNOT, SIM_NEED_RESOURCES. */
+#define LAY_MAX 10
+#define WALL_HP 60
+int  simCanLay(const Sim *s, int kind, int sx, int sy, int worker);
+int  simOrderLay(Sim *s, int owner, int worker, int kind, int sx, int sy);
+int  simPiecePrice(const Sim *s, int kind, int race);
 int  simRuin(const Sim *s, int thing);
 void simUnitAttackBuilding(Sim *s, int unit, int thing);
 int  simHostileBuilding(const Sim *s, const Unit *u, int thing);

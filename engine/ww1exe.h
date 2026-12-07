@@ -24,6 +24,9 @@ int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES]);
 /* The time table a building's byte +12 indexes (WW.EXE 0x4b269e, u16; the game refills it from
  * 0x4b268c divided by a speed factor, 1 assumed): one step of construction or repair adds 2 hit
  * points and waits max(1, time / 2 / hit points) ticks after the work swing. Same returns. */
+/* Land mine, solid wall, offensive wall, rock road, paved road: price by race (WW.EXE 0x4b62a6,
+ * 0x4b62b0, 0x4b62ba, 0x4b62ce, 0x4b62c4; 4 u16 then a fifth, likely their time-table entry). */
+int ww1ExePieces(const char *path, uint16_t price[5][4]);
 #define WW1_TIMES 12
 int ww1ExeTimes(const char *path, uint16_t t[WW1_TIMES]);
 

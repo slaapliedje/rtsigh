@@ -561,6 +561,59 @@ static int campaignTest(const char *dir)
 	return 0;
 }
 
+/* A worker lays a solid wall, then a rock road: up to 10 pieces in a line the way it walked,
+ * each paid, walls blocking and shaped by their neighbours, roads marking their squares. */
+static int layOne(Sim *s, World *w, int worker, int kind, const char *what)
+{
+	static const int8_t dirs[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+	int x = 0, y = 0, r, p, d, n = 0, i, race = (s->unit[worker].type - 12) / 10, found = 0, ddx = 0, ddy = 0;
+	long res = s->resources[1] = 10000;
+	uint32_t t;
+	for (r = 3; r < 40 && !found; r++)                          /* an open run of 11 squares going away from the worker */
+		for (d = 0; d < 4 && !found; d++)
+			for (p = -r + 1; p < r && !found; p++) {
+				ddx = dirs[d][0]; ddy = dirs[d][1];
+				x = s->unit[worker].sx + ddx * r + (ddx ? 0 : p); y = s->unit[worker].sy + ddy * r + (ddy ? 0 : p);
+				for (i = 0; i < LAY_MAX + 1 && simCanLay(s, kind, x + ddx * i, y + ddy * i, worker); i++) ;
+				if (i == LAY_MAX + 1 && simOrderLay(s, 1, worker, kind, x, y) == 0) found = 1;
+			}
+	if (!found) { printf("lay: no room for a %s\n", what); return 1; }
+	for (t = 0; t < SIM_HZ * 240 && s->unit[worker].job == JOB_LAY; t++) {   /* kept whole: the creatures here bite */
+		s->unit[worker].hp = s->stats[s->unit[worker].type].hp;
+		simStep(s); if (check(s, s->tick)) return 1;
+	}
+	if (s->unit[worker].job == JOB_LAY) { const Unit *u = &s->unit[worker]; printf("lay: %s still laying after 4 min (at %d,%d next %d,%d left %d pend %d,%d n %d path %d jobt %d state %d hp %d target %d tick %u)\n", what, u->sx, u->sy, u->layX, u->layY, u->layLeft, u->layPendX, u->layPendY, u->nx, u->npath, u->jobt, u->state, u->hp, u->target, s->tick); return 1; }
+	for (i = 0; i <= LAY_MAX; i++) {
+		int sx = x + ddx * i, sy = y + ddy * i, k = sy * w->gw + sx, j, piece = -1;
+		for (j = 0; j < w->nThing; j++) if (w->thing[j].kind == THING_WALL && w->thing[j].type == kind && w->thing[j].x / WORLD_SQ == sx && w->thing[j].y / WORLD_SQ == sy) piece = j;
+		if (piece < 0) continue;
+		n++;
+		if (kind == PIECE_SOLIDWALL && !w->blocked[k]) { printf("lay: a wall piece does not block\n"); return 1; }
+		if (kind == PIECE_ROCKROAD && !(w->ground[k] & GROUND_ROCKROAD)) { printf("lay: a road piece is not road\n"); return 1; }
+		if (kind == PIECE_SOLIDWALL && i > 0 && i < LAY_MAX - 1 && w->thing[piece].frame != (ddx ? 4 : 5)) { printf("lay: wall middle frame %d\n", w->thing[piece].frame); return 1; }
+	}
+	if (n != LAY_MAX) { printf("lay: %d %s pieces\n", n, what); return 1; }
+	if (s->resources[1] != res - (long)n * simPiecePrice(s, kind, race)) { printf("lay: %ld paid for %d %s pieces\n", res - s->resources[1], n, what); return 1; }
+	printf("%d %s pieces for %ld in %.0f s; ", n, what, res - s->resources[1], (double)t / SIM_HZ);
+	return 0;
+}
+
+static int layTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && worker < 0; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) worker = i;
+	if (worker < 0) { printf("lay: no worker for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	printf("lay: ");
+	if (layOne(&s, &w, worker, PIECE_SOLIDWALL, "wall") || layOne(&s, &w, worker, PIECE_ROCKROAD, "road")) return 1;
+	printf("\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *map;
@@ -568,7 +621,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || victoryTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && campaignTest(argv[1])) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

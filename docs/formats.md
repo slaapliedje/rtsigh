@@ -225,7 +225,7 @@ The editor's sprite for each class:
 | 2 | units and creatures, subtype = unit type; 254 = start position | thumbnails 90-160; 216 | 73... (refs) |
 | 3 | vehicles | 167 + type | frames of 172 |
 | 4 | bridge pieces: frames 0-2 vertical start/middle/end, 3-5 horizontal | 214 | 175 |
-| 5 | walls and roads, frame = piece shape (subtypes 0-5) | 208 + type | 59, 183, 182, 264, 265, 170 |
+| 5 | walls and roads, frame = piece shape: 0 land mine, 1 solid wall, 2 offensive wall, 3 rock road, 4 paved road, 5 ? (WW.EXE's price code) | 208 + type | 59, 183, 182, 264, 265, 170 |
 | 6 | small features, frame = kind | 207 | 226 |
 | 8 | ? (two campaign maps) | 165, 166 | 106, 107 |
 
@@ -698,3 +698,18 @@ Tha'Roon, with and without a unit selected.
   the footprint's top-left square with the usual sprite anchor; frame 0 (open, finished walls)
   from about halfway; frame 1 (roofed) when done. Seen on the Shama'Li Hostel (set 131).
 - 207-210, 215-224: more portrait sets (heroes, creatures, the leader's states?), not yet placed.
+
+## Walls and roads (WW1)
+Prices by race, WW.EXE records of 10 bytes (4 u16 prices, then a u16 that is 5, 2, 3, 3, 2,
+likely the time-table entry): land mine 0x4b62a6, solid wall 0x4b62b0, offensive wall 0x4b62ba,
+paved road 0x4b62c4, rock road 0x4b62ce. The paved road is 85, 75, 60, 75 there (the help
+printed 85, 85, 60, 75). The code that starts the job passes class 5 and the subtype. New pieces
+use RES.001 181 (mine), 183, 182, 264, 265; both walls start with 60 hit points.
+Seen on a Shama'Li Initiate: Solid Wall shows a one-square outline; the worker walks to the
+square clicked and lays a line from it, one piece a square, the way it walked there (south
+here), 10 pieces and 500 at 50 each, all in about 24 s; the rock road did the same earlier.
+A piece's frame by its neighbours, from every wall and road on the WW1 maps (most common frame
+per neighbour set): walls (solid and offensive join) 5 north-south, 4 east-west, corners 0 ES,
+1 SW, 2 NE, 3 NW, ends 6 (only N), 7 (only S), 8 (only W), 9 (only E), T-junctions as their
+straight part; rock roads 1 north-south, 0 otherwise, ends 2 N, 5 S, 3 W, 4 E; paved roads 1,
+ends 2 N, 5 S, 4 W, 3 E.
