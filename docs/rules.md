@@ -465,6 +465,11 @@ Other unit facts [help]:
   walking (state 1). The engine: the Bonca and the Fledgling take a step of up to 3 squares every
   5-15 s, staying within 6 squares of where they began (guessed), never look for targets, and hit
   back when hurt. Which other creatures wander is not known; the Slinck Weed stays put [seen].
+- **The Slinck Weed bites and does not follow** [seen, 2026-12-07, the creature test map with c10]:
+  an Initiate ordered to the square beside one died in about 6 s; a Cavalier sent beside it, hurt,
+  then ordered 20 squares away, was not followed. The engine keeps the Snipethorn (a plant) and
+  the Countenance (speed 0) rooted too (assumed), and paths count each square beside a rooted
+  creature as 10 squares of walking (ours).
 - **Offensive walls and paths** (ours, not looked for in WW.EXE): a path counts each square of
   another side's offensive wall as 20 squares of walking, so units go round a line of them when
   there is a way.

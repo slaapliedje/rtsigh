@@ -370,6 +370,7 @@ static int standing(const Sim *s, const Unit *u, int x, int y)
 }
 
 static int pieceAt(const World *w, int x, int y);
+static int rooted(const Sim *s, const Unit *u);
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
 {
 	const World *w = s->world;
@@ -403,6 +404,14 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 			if (w->ground[nb] & GROUND_OFFWALL) {             /* another side's offensive wall: worth a long way round (ours, not WW.EXE's: not looked for) */
 				int pc = pieceAt(w, nx, ny);
 				if (pc < 0 || !simAllied(s, w->thing[pc].owner, u->owner)) g += 200;
+			}
+			if (u->owner) {                                   /* beside a plant that bites: worth a long way round too (ours) */
+				int ax, ay;
+				for (ay = ny - 1; ay <= ny + 1; ay++)
+					for (ax = nx - 1; ax <= nx + 1; ax++) {
+						uint16_t o = ax >= 0 && ay >= 0 && ax < w->gw && ay < w->gh ? s->occ[ay * w->gw + ax] : 0;
+						if (o && s->unit[o - 1].owner == 0 && s->unit[o - 1].state == UNIT_ALIVE && rooted(s, &s->unit[o - 1]) && &s->unit[o - 1] != u) g += 100;
+					}
 			}
 			if (S.state[nb] && g >= S.g[nb]) continue;
 			S.g[nb] = g; S.f[nb] = g + dist(nx, ny, tx, ty); S.from[nb] = cur; S.state[nb] = 1;
@@ -913,6 +922,11 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
  * few squares, now and then, and left an idle Initiate beside it alone for 40 seconds. WW.EXE's
  * idle routine skips the target search for a unit that is walking (state 1). Which other creatures
  * wander, and how far and how often, are not found in the code: guessed from what was seen. */
+/* The Slinck Weed bites what comes beside it and does not follow [seen, 2026-12-07: an Initiate
+ * beside one died in about 6 s; a Cavalier that rode off 20 squares was not followed]. The
+ * Snipethorn (a plant too) and the Countenance (speed 0 in the table) are taken to be the same. */
+static int rooted(const Sim *s, const Unit *u) { return s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10 || u->type == 11); }
+
 static int wanders(const Sim *s, const Unit *u) { return s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1); }
 
 static void fight(Sim *s, Unit *u)
@@ -963,6 +977,7 @@ static void fight(Sim *s, Unit *u)
 		if (!u->cool) { u->swing = 1; u->walked = 0; }   /* the delay counts from the end of the swing (seen) */
 		return;
 	}
+	if (rooted(s, u)) { u->target = 0; return; }        /* a plant does not follow */
 	if (u->repath) { u->repath--; return; }
 	if (u->npath && v->sx == u->tgx && v->sy == u->tgy) return;
 	/* walk towards it, round units standing still, to the nearest square it can reach; it stops

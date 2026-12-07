@@ -167,6 +167,8 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   test`, then six presses of Up): it wanders in and out of view within a few squares of the start
   area. Ordered (right-click the unit, Move, then the square) to the square beside it, an
   Initiate stood next to it about 40 s; its bar stayed full and the Bonca walked off.
+- The Slinck Weed (2026-12-07, the same map made with `c10`): an Initiate moved beside it died in
+  about 6 s; a Cavalier, moved beside it and then 20 squares off after a bite, was not followed.
 - Eaggra 1, checked against the engine (2026-12-07): after 10 idle minutes every unit is alive
   and the Obblinox stand still. Selecting everything on screen, A, then a click on the Obblinox
   nearest the leader: the others come one or two at a time from different sides, some shooting;

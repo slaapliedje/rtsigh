@@ -19,6 +19,8 @@ typedef struct {
 	int order[16], nOrder;     /* our computer player's build order for the human's side (roles), 0 its own */
 	int holdAt, holdFighters;  /* no building past the holdAt-th until it has holdFighters fighters */
 	int keepWorkers;           /* workers kept before training the rest (0: its own) */
+	int maxUnits;              /* hire no more past this many units (0: no limit) */
+	int hireRank;              /* hire only recruits of this rank or higher (0: any) */
 } MPlan;
 
 static int mpAllIn;
@@ -190,10 +192,18 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 	case 0: m->noEconomy = 1; m->allIn = 1;
 		mpMove(s, p, 54, 20); mpLeaderHome(s, m, 54, 20);
 		return m->leader >= 0 && planDist(s->unit[m->leader].sx, s->unit[m->leader].sy, 54, 20) <= 3;
-	case 1: {
-		static const int order[] = { 0, 1, 2, 2, 2, 2, 2, 4 };
+	case 1: {                                           /* the Courthouse, then mine: the second building sends a Scout and an
+	                                                       invisible Ranger from 173,8, so save for the Inn and three Rovers first */
+		int i, done = 0;
+		m->order[0] = 0; m->nOrder = 1; m->noEconomy = 0; m->allIn = 1;
+		mpLeaderHome(s, m, 54, 20);
+		for (i = 0; i < s->world->nThing; i++) done |= s->world->thing[i].owner == p && s->world->thing[i].type == 0 && simFinished(s, i);
+		return done && s->resources[p] >= 4200;
+	}
+	case 2: {
+		static const int order[] = { 0, 1, 2, 2, 2, 2, 2, 4 };   /* the human's 7th unit sends the squad from 42,98 too */
 		memcpy(m->order, order, sizeof order); m->nOrder = 8;
-		m->noEconomy = 0; m->allIn = 1;
+		m->noEconomy = 0; m->allIn = 1; m->hireRank = 4;
 		mpLeaderHome(s, m, 54, 20);
 		if (!mpDefend(s, m, p, 10)) planStep(s, v, p);
 		return 0;

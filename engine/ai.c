@@ -210,7 +210,13 @@ static void hire(Ai *ai, Sim *s, int p, int reserve)
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (u->owner != p || !u->recruit || u->state != UNIT_ALIVE) continue;
+		if (ai->hireRank[p] && simRank(u->type) < ai->hireRank[p]) continue;
 		if (s->resources[p] < simHirePrice(s, i) + reserve) return;
+		if (ai->maxUnits[p]) {
+			int j, n = 0;
+			for (j = 0; j < s->nUnit; j++) n += s->unit[j].owner == p && s->unit[j].state == UNIT_ALIVE && !s->unit[j].recruit;
+			if (n >= ai->maxUnits[p]) return;
+		}
 		if (simHire(s, p, i) == SIM_NEED_HOME) return;
 		ai->hires[p]++;
 	}

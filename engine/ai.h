@@ -22,6 +22,8 @@ typedef struct {
 	uint32_t barrenTick[9];
 	int order[9][16], nOrder[9];       /* a build order of roles for a player instead of ours (tests' mission plans), nOrder 0 none */
 	int holdAt[9], holdFighters[9];
+	int hireRank[9];                   /* hire only recruits of this rank or higher (0: any; a plan's choice) */
+	int maxUnits[9];                   /* hire no more once it has this many units (0: no limit; a plan's choice) */
 	int keepWorkers[9];                /* workers it keeps before training the rest into fighters (0: ours, 6) */    /* start no building past the holdAt-th while it has fewer than holdFighters fighters (0 off) */
 	int upgrader[9];                   /* 1 + the unit sent into the technical facility for bio-upgrades, 0 none */
 	uint8_t *wave;                     /* per unit: 1 = out attacking */

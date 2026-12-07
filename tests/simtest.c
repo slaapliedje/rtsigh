@@ -52,7 +52,7 @@ static uint32_t run(const char *dir, const char *map, int report)
 	}
 	for (i = 0; i < s.nUnit; i++) s.unit[i].target = 0;          /* cease fire, then everyone settles */
 	for (t = 0; t < SIM_HZ * 120; t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
-	for (moving = 0, i = 0; i < s.nUnit; i++) if (s.unit[i].npath && s.unit[i].state == UNIT_ALIVE) moving++;
+	for (moving = 0, i = 0; i < s.nUnit; i++) if (s.unit[i].npath && s.unit[i].state == UNIT_ALIVE && !(s.unit[i].owner == 0 && s.unit[i].type <= 1)) moving++;   /* Boncas wander */
 	for (i = 0; i < s.nUnit; i++) {
 		const Unit *u = &s.unit[i];
 		uint32_t v[4] = { (uint32_t)u->x, (uint32_t)u->y, u->hp, u->state };
