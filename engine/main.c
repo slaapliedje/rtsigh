@@ -609,7 +609,7 @@ int main(int argc, char **argv)
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int briefShot = 0, shotMx = -1, shotMy = -1;
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, noAi = 0, endWant = 0;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, bar = 0, row = -1, noAi = 0, endWant = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh";
@@ -619,6 +619,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--move") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &mvx, &mvy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
+		else if (!strcmp(argv[a], "--row") && a + 1 < argc) bar = 1, row = atoi(argv[a + 1]), a += 2;   /* --bar, then that bar command (shots of the rows) */
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
 		else if (!strcmp(argv[a], "--campaign") && a + 1 < argc) {   /* RACE[:MISSION], race by name or 0-3 */
 			static const char *races[4] = { "tharoon", "obblinox", "eaggra", "shamali" };
@@ -703,6 +704,7 @@ int main(int argc, char **argv)
 			Thing *th = &g.world.thing[g.sim.unit[i].thing];
 			uiBarOpen(&g.ui, &g.sim, i, g.view.screen.x0 - g.view.x + th->x, g.view.screen.y0 - g.view.y + th->y, g.view.screen);
 			g.ui.hint = CMD_MOVE;
+			if (row >= 0) command(&g, row);
 		}
 		if (!briefShot) g.briefing = 0;
 		if (endWant) {

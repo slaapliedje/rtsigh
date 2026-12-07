@@ -1472,7 +1472,7 @@ int simSpellTarget(int spell)
 	switch (spell) {
 	case SPELL_HEALING: return TARGET_FRIEND;
 	case SPELL_MENTAL_BLAST: return TARGET_ENEMY;
-	case SPELL_FIERY_BOLT: return TARGET_GROUND;
+	case SPELL_FIERY_BOLT: case SPELL_CLAIRVOYANCE: case SPELL_SEER: return TARGET_GROUND;
 	default: return -1;
 	}
 }
@@ -1533,6 +1533,20 @@ static int spellWorks(Sim *s, Unit *u, int spell, Unit *v, int tx, int ty)
 		puff(s, v->x + CENTRE, v->y + CENTRE, shotSprite(u->type));
 		return 1;
 	}
+	case SPELL_CLAIRVOYANCE: case SPELL_SEER: {
+		/* an eye at the spot: the squares from (x - 10) / 2 to (x + 11) / 2 in two-square cells,
+		 * for the table's time x 16 steps (WW.EXE; it also shows stealthed units there, which the
+		 * engine doesn't have yet) */
+		int x0 = (tx - 10) / 2 * 2, y0 = (ty - 10) / 2 * 2, x1 = (tx + 11) / 2 * 2 + 1, y1 = (ty + 11) / 2 * 2 + 1;
+		Eye *e = NULL;
+		for (i = 0; i < SIM_MAXEYES && !e; i++) if (!s->eye[i].owner) e = &s->eye[i];
+		if (!e) return 0;
+		e->owner = u->owner;
+		e->x0 = (int16_t)(x0 < 0 ? 0 : x0); e->y0 = (int16_t)(y0 < 0 ? 0 : y0);
+		e->x1 = (int16_t)(x1 >= s->world->gw ? s->world->gw - 1 : x1); e->y1 = (int16_t)(y1 >= s->world->gh ? s->world->gh - 1 : y1);
+		e->until = s->tick + (uint32_t)s->spell[spell].time * 16;
+		return 1;
+	}
 	case SPELL_FIERY_BOLT:
 		puff(s, ((tx * WORLD_SQ) << 8) + CENTRE, ((ty * WORLD_SQ) << 8) + CENTRE, shotSprite(u->type));
 		for (i = 0; i < s->nUnit; i++) {
@@ -1551,7 +1565,8 @@ static void castStep(Sim *s, Unit *u)
 {
 	int spell = u->cast - 1, range = s->spell[spell].range, tx, ty, d;
 	Unit *v = NULL;
-	if (range < 0) range = s->stats[u->type].range ? s->stats[u->type].range : 1;
+	if (range == SPELL_ANYWHERE) range = 10000;
+	else if (range < 0) range = s->stats[u->type].range ? s->stats[u->type].range : 1;
 	if (u->castOn) {
 		v = &s->unit[u->castOn - 1];
 		if (v->state != UNIT_ALIVE) { u->cast = 0; return; }
@@ -1651,6 +1666,7 @@ void simStep(Sim *s)
 		setFrame(s, u);
 	}
 	flyShots(s);
+	for (i = 0; i < SIM_MAXEYES; i++) if (s->eye[i].owner && s->tick >= s->eye[i].until) s->eye[i].owner = 0;
 	buildSites(s);
 	inns(s);
 	if (s->tick % 6 == 0) {                                  /* finished buildings: open while anyone is inside (seen) */

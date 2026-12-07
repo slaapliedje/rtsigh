@@ -49,7 +49,7 @@ void fogUpdate(Fog *f, const Sim *s)
 		 * original's screen: Initiate 4, Cavalier 5). Provisional. */
 		int r = s->stats[u->type].sight, cx = (u->x >> 8) + WORLD_SQ / 2, cy = (u->y >> 8) + WORLD_SQ / 2;
 		int rp = r * WORLD_SQ + WORLD_SQ / 2, x0, x1, y0, y1;
-		if (u->owner != f->player) continue;
+		if (u->owner != f->player || u->state != UNIT_ALIVE) continue;   /* the fallen see nothing */
 		if (r < 1) r = 1;
 		x0 = (cx - rp) / WORLD_SQ; x1 = (cx + rp) / WORLD_SQ; y0 = (cy - rp) / WORLD_SQ; y1 = (cy + rp) / WORLD_SQ;
 		for (y = y0 < 0 ? 0 : y0; y <= y1 && y < f->gh; y++)
@@ -57,6 +57,12 @@ void fogUpdate(Fog *f, const Sim *s)
 				long dx = x * WORLD_SQ + WORLD_SQ / 2 - cx, dy = y * WORLD_SQ + WORLD_SQ / 2 - cy;
 				if (dx * dx + dy * dy <= (long)rp * rp) { f->visible[y * f->gw + x] = 1; f->explored[y * f->gw + x] = 1; }
 			}
+	}
+	for (i = 0; i < SIM_MAXEYES; i++) {                  /* Clairvoyance and Seer */
+		const Eye *e = &s->eye[i];
+		if (e->owner != f->player) continue;
+		for (y = e->y0; y <= e->y1 && y < f->gh; y++)
+			for (x = e->x0; x <= e->x1 && x < f->gw; x++) { f->visible[y * f->gw + x] = 1; f->explored[y * f->gw + x] = 1; }
 	}
 	/* corner light: how many of the 4 x 4 squares round a corner are in sight, 0..16, so the
 	 * edge fades over about two squares */

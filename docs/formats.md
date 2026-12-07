@@ -353,7 +353,11 @@ and Healing in the game). Each spell has an 18-byte record: job number, +6 mana 
 squares (signed; -1 seems to mean the caster's own reach, -64 anywhere), +8 u16 duration, and
 the addresses of its handlers. Mental Blast takes 12 hit points off its target; Fiery Bolt (range
 7) takes 20 + rand() % 21 off every unit in the 5 x 5 squares round the spot, the caster's own
-too; Healing gives back 10, up to the full, and costs nothing on a unit already full. A unit is
+too; Healing gives back 10, up to the full, and costs nothing on a unit already full.
+Clairvoyance and Seer (range -64) put an eye at the spot that shows the squares from (x - 10) / 2
+to (x + 11) / 2 in two-square cells (22 x 22 squares) for the table's time x 16 steps, and
+reveal stealthed units there. Crumbling (range 10) hits each building, wall or bridge with a
+square in the 7 x 7 round the spot once, for 100 + rand() % 401. A unit is
 made with half its full mana and gets 1 back every 28 game steps; an advanced mage is made knowing
 two random spells of its race (from the first 5, 4, 6, 5 records by race). Learning sets the bit
 when the learn job's animation ends; its price and time are not found in the code yet (measured

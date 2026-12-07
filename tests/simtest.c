@@ -344,7 +344,20 @@ static int spellTest(const char *dir, const char *map)
 		if ((r = simOrderCast(&s, 1, caster, SPELL_FIERY_BOLT, -1, v->sx, v->sy))) { printf("fiery bolt refused (%d)\n", r); return 1; }
 		for (k = 0; k < 10 * SIM_HZ && s.unit[caster].cast; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
 		if (v->state == UNIT_ALIVE && (before - v->hp < 20 || before - v->hp > 40)) { printf("fiery bolt: hp %d -> %d\n", before, v->hp); return 1; }
-		printf("mental blast -12, fiery bolt -%d\n", before - v->hp);
+		printf("mental blast -12, fiery bolt -%d; ", before - v->hp);
+	}
+	{	/* Clairvoyance (Tha'Roon) at the far corner: an eye there, cast at once, gone after its time */
+		int fx = w.gw - 5, fy = w.gh - 5, e, steps;
+		MAGE(0);
+		for (k = 0; k < 6; k++) if (s.learn[0][k].spell == SPELL_CLAIRVOYANCE) s.unit[caster].spells |= s.learn[0][k].bit;
+		if ((r = simOrderCast(&s, 1, caster, SPELL_CLAIRVOYANCE, -1, fx, fy))) { printf("clairvoyance refused (%d)\n", r); return 1; }
+		for (k = 0; k < SIM_HZ && s.unit[caster].cast; k++) simStep(&s);
+		for (e = 0; e < SIM_MAXEYES && !(s.eye[e].owner == 1 && s.eye[e].x0 <= fx && fx <= s.eye[e].x1 && s.eye[e].y0 <= fy && fy <= s.eye[e].y1); e++) ;
+		if (e == SIM_MAXEYES) { printf("clairvoyance: no eye over %d,%d\n", fx, fy); return 1; }
+		steps = (int)(s.eye[e].until - s.tick);
+		run_for(&s, (double)(steps + 1) / SIM_HZ);
+		if (s.eye[e].owner) { printf("clairvoyance: the eye outlived its time\n"); return 1; }
+		printf("clairvoyance: %dx%d squares for %.0f s\n", s.eye[e].x1 - s.eye[e].x0 + 1, s.eye[e].y1 - s.eye[e].y0 + 1, (double)steps / SIM_HZ);
 	}
 #undef MAGE
 	simFree(&s); worldFree(&w);

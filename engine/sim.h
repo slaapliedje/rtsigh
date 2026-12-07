@@ -103,6 +103,10 @@ typedef struct {
 #define SIM_SPELLS 20
 typedef struct { uint32_t need; uint8_t spell, bit, advanced, minMana; } LearnRule;
 typedef struct { uint8_t cost; int8_t range; uint16_t time; } SpellStats;
+#define SPELL_ANYWHERE (-64)           /* a range in the table: no limit */
+/* What Clairvoyance and Seer leave: the player sees the squares x0..x1, y0..y1 until `until`. */
+#define SIM_MAXEYES 32
+typedef struct { uint8_t owner; int16_t x0, y0, x1, y1; uint32_t until; } Eye;
 
 typedef struct {
 	World *world;
@@ -110,6 +114,7 @@ typedef struct {
 	BuildingStats bstats[32];
 	LearnRule learn[4][6];
 	SpellStats spell[SIM_SPELLS];
+	Eye eye[SIM_MAXEYES];
 	long resources[9];                 /* per player */
 	Site site[SIM_MAXSITES];
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
@@ -223,12 +228,12 @@ int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
  * the spells its clan has researched (Shama'Li are born knowing three: Seer, Healing and the
  * Guru's Insight), advanced mages also those marked for them, if its full mana is enough. Masks:
  * a bit per spell. Learning costs LEARN_PRICE and takes LEARN_STEPS (measured on Vision Quest).
- * Casting walks into range, takes the mana and works at once. Only Mental Blast, Fiery Bolt and
- * Healing do anything yet: simSpellTarget gives -1 for the rest. */
+ * Casting walks into range, takes the mana and works at once. Only Clairvoyance, Seer, Mental
+ * Blast, Fiery Bolt and Healing do anything yet: simSpellTarget gives -1 for the rest. */
 #define LEARN_PRICE 150
 #define LEARN_STEPS (20 * SIM_HZ)
 #define MANA_EVERY  28                 /* steps for each point of mana back (WW.EXE) */
-enum { SPELL_MENTAL_BLAST = 1, SPELL_FIERY_BOLT = 5, SPELL_HEALING = 16 };
+enum { SPELL_CLAIRVOYANCE = 0, SPELL_MENTAL_BLAST = 1, SPELL_FIERY_BOLT = 5, SPELL_SEER = 15, SPELL_HEALING = 16 };
 enum { SIM_CANNOT = -700, SIM_NEED_MANA = -701 };
 enum { TARGET_FRIEND, TARGET_ENEMY, TARGET_GROUND };
 uint32_t simLearnable(const Sim *s, int u);
