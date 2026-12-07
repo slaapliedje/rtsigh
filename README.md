@@ -45,7 +45,7 @@ game's rules come from your WW.EXE. `--shot OUT.png` draws one frame to a PNG wi
 simulation checks against your data (`make test WW="path to War Wind"`). `make sweep` loads every
 campaign mission and scenario map and lets the computer play all sides for 10 game minutes
 (`MINUTES=30` for longer), checking the game's rules every step; a crash or hang on one map is
-reported and the sweep goes on.
+reported and the sweep goes on. `make campaign-check` runs the 28 campaign missions up to an hour each with their goals checked, the computer playing your side too, and says which were won, lost (and why) or still open; `SWEEP_TRACE=1` on the sweep prints each of player 1's losses and who stood nearest.
 
 The bots play the real program through `--bot` (commands on standard input, one report line
 after each; see `engine/bot.h`): `make bot-walk` goes through the menus, every command on every

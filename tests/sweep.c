@@ -10,6 +10,7 @@
 #include "../engine/ai.h"
 #include "../engine/scenario.h"
 #include "../engine/ww1exe.h"
+#include "../engine/victory.h"
 #include "check.h"
 #include <dirent.h>
 #include <signal.h>
@@ -26,6 +27,28 @@
 
 static void startReport(const Sim *s, const char *map);
 
+/* A campaign mission's goals in a few words. */
+static void goalText(const Goals *g, char *out, size_t n)
+{
+	size_t l = 0; int k;
+#define ADD(...) do { if (l < n) l += (size_t)snprintf(out + l, n - l, __VA_ARGS__); } while (0)
+	out[0] = 0;
+	if (!g->found) { ADD("no record"); return; }
+	if (g->resources) ADD("%ld in hand; ", g->resources);
+	for (k = 0; k < 6; k++) if (g->build[k]) ADD("build role %d x%d; ", k, g->build[k]);
+	for (k = 0; k < 3; k++) if (g->race[k] >= 0) ADD("wipe race %d; ", g->race[k]);
+	for (k = 0; k < 10; k++) if (g->rank[k]) ADD("rank %d x%d; ", k + 1, g->rank[k]);
+	for (k = 0; k < 3; k++) if (g->killClass[k] >= 0) ADD("kill class %d type %d; ", g->killClass[k], g->killType[k]);
+	if (g->reach) ADD("leader to the mark; ");
+	if (g->gatherKind >= 0) ADD("gather %d of kind %d type %d near %s %d (r %d); ", g->gatherCount, g->gatherKind, g->gatherType, g->useMark ? "mark" : "class", g->useMark ? 0 : g->refType, g->radius);
+	if (g->slaves) ADD("free the slaves; ");
+	if (g->keyType >= 0) ADD("unit %d %s; ", g->keyType, g->keyWins ? "killed wins" : "must live");
+	if (g->lossLimit >= 0) ADD("lose at most %d; ", g->lossLimit);
+	if (g->edgeRace >= 0) ADD("race %d may not escape; ", g->edgeRace);
+	if (!g->playable) ADD("[NOT CHECKABLE]");
+#undef ADD
+}
+
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s; static Ai ai;
@@ -41,13 +64,40 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		long res[9], inf[9];
 		if (!ww1ExeCampaignStart(exe, slot / 7, slot % 7, res, inf)) for (p = 1; p <= 8; p++) { s.resources[p] = res[p]; s.influence[p] = inf[p]; }
 	} else if (scenarioFind(dir, map, &sc)) for (p = 1; p <= 8; p++) { s.resources[p] = sc.resources[p]; s.influence[p] = sc.influence[p]; s.ally[p] = (uint8_t)(sc.alliance[p] & ~(1u << (p - 1))); }
+	static Victory v; int campaign = slot >= 0; char goal[400] = "";
+	if (campaign) {                                   /* its goals, checked for player 1 (whom the computer plays too) */
+		static uint8_t rec[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
+		int ok = !ww1ExeObjectives(exe, rec);
+		s.mission = slot % 7; s.human = 1;
+		victoryCampaign(&v, &s, slot, w.markX, w.markY, ok ? rec + (slot / 7 * 10 + slot % 7) * WW1_OBJECTIVE_SIZE : NULL);
+		goalText(&v.goals, goal, sizeof goal);
+	}
 	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-26s computer players would not start\n", map); return 1; }
 	if (s.capUnit > (int)(sizeof moved / sizeof *moved)) { printf("%-26s too many units for the sweep\n", map); return 1; }
 	for (i = 0; i < s.capUnit; i++) { sx[i] = -1; sy[i] = -1; moved[i] = 0; }
 	if (check(&s, 0)) { printf("%-26s broken at the start (above); every unit on a blocked square:\n", map); startReport(&s, map); return 1; }
 	for (t = 0; t < steps; t++) {
 		aiStep(&ai, &s); simStep(&s);
+		if (getenv("SWEEP_TRACE")) {                   /* each fallen unit of player 1: who stood nearest */
+			static uint8_t was[4096];
+			for (i = 0; i < s.nUnit && i < 4096; i++) {
+				const Unit *u = &s.unit[i]; int k, best = -1; long bd = 0;
+				int alive = simAlive(u);
+				if (t == 0) { was[i] = (uint8_t)alive; continue; }
+				if (u->owner != 1 || !was[i] || alive) { was[i] = (uint8_t)alive; continue; }
+				was[i] = 0;
+				for (k = 0; k < s.nUnit; k++) {
+					const Unit *o = &s.unit[k]; long d;
+					if (!simAlive(o) || o->owner == 1) continue;
+					d = (long)(o->sx - u->sx) * (o->sx - u->sx) + (long)(o->sy - u->sy) * (o->sy - u->sy);
+					if (best < 0 || d < bd) { best = k; bd = d; }
+				}
+				printf("  %u s: player 1 lost unit %d type %d (rank %d) at %d,%d; nearest other: %d type %d owner %d at %d,%d\n", t / SIM_HZ, i, u->type, simRank(u->type), u->sx, u->sy,
+				       best, best >= 0 ? s.unit[best].type : -1, best >= 0 ? s.unit[best].owner : -1, best >= 0 ? s.unit[best].sx : -1, best >= 0 ? s.unit[best].sy : -1);
+			}
+		}
 		if (check(&s, s.tick)) { printf("%-26s broken after %u s (above)\n", map, t / SIM_HZ); return 1; }
+		if (campaign && s.tick % SIM_HZ == 0 && victoryStep(&v, &s, 1) != GAME_ON) break;
 		for (p = 1; p <= 8; p++) if (s.resources[p] < 0) { printf("%-26s player %d has %ld resources after %u s\n", map, p, (long)s.resources[p], t / SIM_HZ); return 1; }
 		for (i = 0; i < s.nUnit; i++) {
 			const Unit *u = &s.unit[i];
@@ -64,6 +114,19 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		for (i = 0; i < s.nUnit; i++) { units += s.unit[i].state == UNIT_ALIVE; fallen += s.unit[i].state == UNIT_DEAD; }
 		for (i = 0; i < w.nThing; i++) buildings += w.thing[i].kind == THING_BUILDING && simFinished(&s, i);
 		printf("%-26s ok: %d min, %d units up, %d fallen, %d buildings, %d hits\n", map, minutes, units, fallen, buildings, (int)s.hits);
+		if (campaign && v.state == GAME_LOST) {           /* why */
+			int mine = 0, leaders = 0, key = 0, edge = 0;
+			for (i = 0; i < s.nUnit; i++) {
+				const Unit *u = &s.unit[i];
+				if (!simAlive(u)) continue;
+				if (u->owner == 1 && !u->recruit && s.stats[u->type].group != 11) { mine++; leaders += simRank(u->type) == 1; }
+				if (u->type == v.goals.keyType) key++;
+				if (v.goals.edgeRace >= 0 && (u->sx == 0 || u->sy == 0 || u->sx == w.gw - 1 || u->sy == w.gh - 1) && u->type >= 12 && u->type < 52 && (u->type - 12) / 10 == v.goals.edgeRace) edge++;
+			}
+			printf("%-26s   lost: player 1 has %d units, %d leaders (had one: %d), lost %ld (limit %d), key units %d (of %d), escapes %d\n",
+			       map, mine, leaders, v.leader[1], (long)s.lost[1], v.goals.lossLimit, key, v.goals.keyPresent, edge);
+		}
+		if (campaign) printf("%-26s   mission %d.%d: %s after %u s | %s\n", map, slot / 7 + 1, slot % 7 + 1, v.state == GAME_WON ? "WON" : v.state == GAME_LOST ? "lost" : "open", t / SIM_HZ, goal);
 	}
 	aiFree(&ai); simFree(&s); worldFree(&w);
 	return 0;
