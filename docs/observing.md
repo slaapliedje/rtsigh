@@ -200,3 +200,10 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   bridge) researches it; three barges sail full and together down the east sea to the Obblinox
   shore at about 156,170 (the land just over the narrow channel is shut off from them by forest);
   whoever has landed holds the landing until the crossing is done, then all hunt.
+- Obblinox 2 (seen in the original, reached through Obblinox 1 with the win cheat and the Hall):
+  the briefing says the Eaggra traitors flee south and must not reach the wild lands. Left alone
+  for ten minutes the mission was neither lost nor won. In our engine the fleeing Scrubs walk to
+  the bottom edge (45,187 within 75 s) and stay there without leaving the map, so the edge rule
+  (goal byte 40) never fires either. The base's Grenadier (range 15, 5-50 + 6) and Rangers (range 8)
+  beat our eleven fighters in under 20 s when they rush it; how the original's fight goes there
+  is not yet watched.
