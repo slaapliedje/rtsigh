@@ -437,6 +437,21 @@ static void command(Game *g, int cmd)
 		g->placing = PLACE_VEHICLE + cmd - CMD_TRUCK; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
 		return;
 	}
+	if (cmd == CMD_BIO) {                               /* the row of upgrades it may still have */
+		int k, n = 0, cmds[5], m;
+		if (!g->ui.bar.open) return;
+		m = simUpgrades(&g->sim, g->ui.bar.unit);
+		for (k = 0; k < 5; k++) if (m >> k & 1) cmds[n++] = CMD_UPGRADES + k;
+		if (n) uiSubRow(&g->ui, CMD_BIO, cmds, n);
+		return;
+	}
+	if ((cmd >= CMD_UPGRADES && cmd < CMD_UPGRADES + 5) || cmd == CMD_TREAT) {
+		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g);
+		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
+		if (u < 0) return;
+		report(g, cmd == CMD_TREAT ? simOrderTreat(&g->sim, PLAYER, u) : simOrderUpgrade(&g->sim, PLAYER, u, cmd - CMD_UPGRADES));
+		return;
+	}
 	if (cmd == CMD_TRAIN) {                             /* the row of "train" choices */
 		int kinds[4], n, k, cmds[4];
 		if (!g->ui.bar.open) return;

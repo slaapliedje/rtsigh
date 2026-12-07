@@ -7,6 +7,8 @@
 /* One builder's work per unit of the table's build time: about 17 s, from the Sanctuary (10) and
  * Hostel (9) timed in the game with one Initiate (180-195 s and 163-184 s, walking included). */
 #define BUILD_STEPS (17 * SIM_HZ)
+#define TREAT_EVERY 10                 /* steps a point of treatment (assumed: 3 a second) */
+#define REGEN_EVERY 20                 /* Resilience heals a point this often outside: half the treatment rate (help) */
 #define WORK_SWING 10                  /* steps of the work swing before each 2 points (assumed: fits the Sanctuary's 180-195 s) */
 static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL) && !t->hidden; }
 
@@ -51,6 +53,8 @@ static int loadStats(Sim *s, const char *exe)
 		{
 			uint8_t v[WW1_VEHICLES * WW1_VEHICLE_SIZE]; int k, q;
 			if ((r = ww1ExeVehicles(exe, v))) return r;
+		if ((r = ww1ExeBioPrices(exe, s->bioPrice, s->treatPrice))) return r;
+		s->upgradeSteps = times[3];
 			for (k = 0; k < WW1_VEHICLES; k++) {
 				const uint8_t *e = v + k * WW1_VEHICLE_SIZE;
 				UnitStats *st = &s->stats[SIM_VEHICLE + k];
@@ -169,7 +173,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	 * per level above 3. The help: off-road at most 9, rock road +1 (at most 9), paved road +2 (at
 	 * most 10), forest -1 except for the Eaggra. Provisional until more units are timed. */
 	const World *w = s->world;
-	int level = s->stats[u->type].speed, cap = 9;
+	int level = s->stats[u->type].speed + !!(u->bio & SIM_BIO_SPEED) - !!(u->bio & SIM_BIO_RESILIENCE), cap = 9;   /* help: Speed +1, Resilience -1 */
 	int gx = u->nx >= 0 ? u->nx : u->sx, gy = u->nx >= 0 ? u->ny : u->sy;     /* the square it walks into */
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (g & GROUND_PAVED) { level += 2; cap = 10; }
@@ -609,7 +613,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
 	}
 	if ((int)rnd(s, 100) >= chance || !max) { s->misses++; return; }
-	dmg = 1 + (int)rnd(s, (uint32_t)max) - d->armour;
+	dmg = 1 + (int)rnd(s, (uint32_t)max) + (u->bio & SIM_BIO_STRENGTH ? 3 : 0) - d->armour - !!(v->bio & SIM_BIO_RESILIENCE);   /* help: Strength +3 damage, Resilience +1 armour */
 	if (dmg < 1) dmg = 1;
 	s->hits++;
 	hurt(s, u, v, dmg);
@@ -807,7 +811,7 @@ static void strikeBuilding(Sim *s, Unit *u, int k, int ranged)
 	int max = ranged ? a->ranged : a->melee ? a->melee : a->ranged;
 	if ((int)rnd(s, 100) >= 70 || !max) { s->misses++; return; }
 	s->hits++;
-	hurtBuilding(s, u, k, 1 + (int)rnd(s, (uint32_t)max));
+	hurtBuilding(s, u, k, 1 + (int)rnd(s, (uint32_t)max) + (u->bio & SIM_BIO_STRENGTH ? 3 : 0));
 }
 
 static void shootBuilding(Sim *s, Unit *u, int k)
@@ -1277,6 +1281,7 @@ int simHirePrice(const Sim *s, int unit) { return s->stats[s->unit[unit].type].p
 /* A new unit of `type` for `owner` on square (sx, sy): its index, or -1 when there is no room. */
 static int raceOf(const Unit *u);
 static void makeVehicle(Sim *s, Unit *u);
+static void bioWork(Sim *s, Unit *u);
 static uint32_t rnd(Sim *s, uint32_t n);
 /* A unit made: half its full mana (WW.EXE); an advanced mage knows two of its race's spells,
  * picked at random from the first five (Tha'Roon, Shama'Li), four (Obblinox) or six (Eaggra). */
@@ -1705,6 +1710,101 @@ static void becomes(Sim *s, Unit *u, int type)            /* trained: the same u
 	u->animates = t->set && t->set->count >= 44;
 	u->loads = 0; u->carried = 0;
 	setFrame(s, u);
+}
+
+/* ---- bio-upgrades and treatment in a technical facility (WW.EXE: 0x450ea4, 0x450f48, 0x48b29b) ---- */
+
+static int techInside(const Sim *s, const Unit *u)
+{
+	const World *w = s->world; int i;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->owner == u->owner && t->type < 24 && t->type % 6 == 4 && finished(s, i) && insideThing(s, u, i)) return 1;
+	}
+	return 0;
+}
+
+static int countType(const Sim *s, int owner, int type)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == owner && s->unit[i].state == UNIT_ALIVE && !s->unit[i].recruit && s->unit[i].type == type) n++;
+	return n;
+}
+
+int simUpgrades(const Sim *s, int ui)
+{
+	static const uint8_t bit[5] = { SIM_BIO_STRENGTH, SIM_BIO_STEALTH, SIM_BIO_VISION, SIM_BIO_SPEED, SIM_BIO_RESILIENCE };
+	static const uint8_t at[5] = { 3, 1, 2, 4, 0 };         /* each kind's discovery after the race's first: Resilience, Stealth, Vision, Strength, Speed */
+	const Unit *u; int race, rank, base, k, m = 0; uint32_t d;
+	if (ui < 0 || ui >= s->nUnit) return 0;
+	u = &s->unit[ui]; race = raceOf(u); rank = simRank(u->type);
+	if (race < 0 || u->state != UNIT_ALIVE || u->recruit || rank == 4 || u->job == JOB_UPGRADE || !techInside(s, u)) return 0;
+	d = s->discovered[u->owner]; base = race == 0 ? 11 : 9;
+	for (k = 0; k < 5; k++) {
+		int ok = (d >> (base + at[k])) & 1;
+		if (race == 1 && k == 4) ok = 1;                    /* Obblinox: Resilience with the Garage */
+		if (race == 1 && k == 1) ok = countType(s, u->owner, 24) > 0;   /* and Stealth with an Engineer */
+		if (race == 3 && !hasRole(s, u->owner, 3)) ok = 0;  /* Shama'Li: and an Outpost */
+		if (race == 2 && (k == 0 || k == 3)) ok = 1;        /* Eaggra: Strength and Speed with the Plant */
+		if (ok && !(u->bio & bit[k])) m |= 1 << k;
+	}
+	return m;
+}
+
+int simUpgradePrice(const Sim *s, int ui, int kind)
+{
+	int race = ui >= 0 && ui < s->nUnit ? raceOf(&s->unit[ui]) : -1;
+	return race < 0 || kind < 0 || kind > 4 ? 0 : s->bioPrice[kind][race];
+}
+
+int simOrderUpgrade(Sim *s, int owner, int ui, int kind)
+{
+	Unit *u; int price;
+	if (ui < 0 || ui >= s->nUnit || s->unit[ui].owner != owner || kind < 0 || kind > 4 || !(simUpgrades(s, ui) >> kind & 1)) return SIM_CANNOT;
+	price = simUpgradePrice(s, ui, kind);
+	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
+	s->resources[owner] -= price;                           /* at the order (as the code: the price comes off first) */
+	u = &s->unit[ui];
+	u->target = 0; u->site = 0; u->npath = 0;
+	u->job = JOB_UPGRADE; u->upKind = (uint8_t)kind; u->jobt = 0;
+	return 0;
+}
+
+int simCanTreat(const Sim *s, int ui)
+{
+	const Unit *u;
+	if (ui < 0 || ui >= s->nUnit) return 0;
+	u = &s->unit[ui];
+	return raceOf(u) >= 0 && u->state == UNIT_ALIVE && !u->recruit && simRank(u->type) != 4 && u->job != JOB_TREAT
+	       && u->hp < s->stats[u->type].hp && techInside(s, u);   /* help: not mercenaries */
+}
+
+int simOrderTreat(Sim *s, int owner, int ui)
+{
+	Unit *u;
+	if (ui < 0 || ui >= s->nUnit || s->unit[ui].owner != owner || !simCanTreat(s, ui)) return SIM_CANNOT;
+	if (s->resources[owner] < s->treatPrice[raceOf(&s->unit[ui])]) return SIM_NEED_RESOURCES;
+	u = &s->unit[ui];
+	u->target = 0; u->site = 0; u->npath = 0;
+	u->job = JOB_TREAT; u->jobt = 0;
+	return 0;
+}
+
+int simSight(const Sim *s, const Unit *u) { return s->stats[u->type].sight + !!(u->bio & SIM_BIO_VISION); }
+
+static void bioWork(Sim *s, Unit *u)
+{
+	static const uint8_t bit[5] = { SIM_BIO_STRENGTH, SIM_BIO_STEALTH, SIM_BIO_VISION, SIM_BIO_SPEED, SIM_BIO_RESILIENCE };
+	if (!techInside(s, u)) { u->job = JOB_NONE; return; }   /* it left: an upgrade paid for is lost (ours) */
+	if (u->job == JOB_UPGRADE) {
+		if (++u->jobt >= s->upgradeSteps) { u->bio |= bit[u->upKind]; u->job = JOB_NONE; }
+		return;
+	}
+	if (++u->jobt < TREAT_EVERY) return;                    /* treatment: a point at a time, paid for each */
+	u->jobt = 0;
+	if (u->hp >= s->stats[u->type].hp || s->resources[u->owner] < s->treatPrice[raceOf(u)]) { u->job = JOB_NONE; return; }
+	s->resources[u->owner] -= s->treatPrice[raceOf(u)];
+	u->hp++;
 }
 
 static void study(Sim *s, Unit *u)
@@ -2281,6 +2381,7 @@ void simStep(Sim *s)
 		fight(s, u);
 		if (!u->dormant && !u->waking) moveUnit(s, u);
 		if (s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
+		if ((u->bio & SIM_BIO_RESILIENCE) && s->tick % REGEN_EVERY == 0 && u->hp < s->stats[u->type].hp) u->hp++;
 		t->x = u->x >> 8; t->y = u->y >> 8;
 		setFrame(s, u);
 		if (simIsVehicle(u->type)) {                      /* its passengers go where it goes */
@@ -2323,6 +2424,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_REPAIR) repair(s, u);
 		else if (u->job == JOB_LAY) lay(s, u);
 		else if (u->job == JOB_VEHICLE) makeVehicle(s, u);
+		else if (u->job == JOB_UPGRADE || u->job == JOB_TREAT) bioWork(s, u);
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
@@ -2384,8 +2486,9 @@ int simItemAt(const Sim *s, int sx, int sy)
 
 int simFreeSlots(const Sim *s, const Unit *u)
 {
-	(void)s;
-	return SIM_LOADS - u->loads - (u->item[0] != 0) - (u->item[1] != 0);
+	int g = s->stats[u->type].group, slots = (g == 2 || g == 3 || (u->bio & SIM_BIO_STRENGTH)) ? SIM_LOADS : 1;   /* help: workers carry 2, others 1, 2 with Strength */
+	int n = slots - u->loads - (u->item[0] != 0) - (u->item[1] != 0);
+	return n < 0 ? 0 : n;
 }
 
 int simOrderTake(Sim *s, int owner, int ui, int k)
@@ -2628,7 +2731,7 @@ void simHeroOf(const Sim *s, int ui, SimHero *h)
 {
 	const Unit *u = &s->unit[ui]; int j;
 	memset(h, 0, sizeof *h);
-	h->type = u->type; h->spells = u->spells;
+	h->type = u->type; h->spells = u->spells; h->bio = u->bio;
 	for (j = 0; j < 2; j++)
 		if (u->item[j]) { int k = s->item[u->item[j] - 1]; if (k < 16 && keptItem[k]) { h->item[j] = (uint8_t)k; h->amt[j] = s->itemAmt[u->item[j] - 1]; } }
 }
@@ -2647,7 +2750,7 @@ int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int
 		if (!found || (ui = addUnit(s, h[k].type, owner, x, y)) < 0) continue;
 		u = &s->unit[ui];
 		u->mana = s->stats[u->type].mana;                    /* full hit points (addUnit) and mana */
-		u->spells = h[k].spells;
+		u->spells = h[k].spells; u->bio = h[k].bio;
 		u->hall = (uint8_t)(slot ? slot[k] + 1 : k + 1);
 		for (j = 0; j < 2; j++)
 			if (h[k].item[j]) {

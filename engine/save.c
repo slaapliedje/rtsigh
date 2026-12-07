@@ -8,7 +8,7 @@
 #include <string.h>
 #include "save.h"
 
-#define SAVE_VERSION 1
+#define SAVE_VERSION 2                 /* 2: units and heroes carry bio-upgrades */
 #define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 
 typedef struct { int32_t x, y; int16_t arc; uint16_t entry; uint16_t frame; uint8_t kind, type, owner, mirror, hidden; } SavedThing;

@@ -137,6 +137,18 @@ int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE
 	return out[4] == 168 && out[WW1_VEHICLE_SIZE + 4] == 169 ? 0 : -2;   /* the Truck's and the Barge's sprites */
 }
 
+int ww1ExeBioPrices(const char *path, uint16_t bio[5][4], uint16_t treat[4])
+{
+	uint8_t b[10 * 5], t[8]; FILE *f; int k, r;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b61ca - DATA_VA), SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b ||   /* 5 words a kind: 4 races, a time */
+	    fseek(f, (long)(DATA_FILE + 0x4b6288 - DATA_VA), SEEK_SET) || fread(t, 1, sizeof t, f) != sizeof t) { fclose(f); return -1; }
+	fclose(f);
+	for (k = 0; k < 5; k++) for (r = 0; r < 4; r++) bio[k][r] = (uint16_t)(b[10 * k + 2 * r] | b[10 * k + 2 * r + 1] << 8);
+	for (r = 0; r < 4; r++) treat[r] = (uint16_t)(t[2 * r] | t[2 * r + 1] << 8);
+	return bio[0][0] == 75 && treat[0] == 2 ? 0 : -2;
+}
+
 int ww1ExeHeroLimits(const char *path, int out[4][8])
 {
 	uint8_t b[128]; FILE *f; int r, m;

@@ -47,7 +47,7 @@ void fogUpdate(Fog *f, const Sim *s)
 		const Unit *u = &s->unit[i];
 		/* Sight: a circle of about the unit's sight value in squares (measured roughly on the
 		 * original's screen: Initiate 4, Cavalier 5). Provisional. */
-		int r = s->stats[u->type].sight, cx = (u->x >> 8) + WORLD_SQ / 2, cy = (u->y >> 8) + WORLD_SQ / 2;
+		int r = simSight(s, u), cx = (u->x >> 8) + WORLD_SQ / 2, cy = (u->y >> 8) + WORLD_SQ / 2;
 		int rp = r * WORLD_SQ + WORLD_SQ / 2, x0, x1, y0, y1;
 		if (u->owner != f->player || u->state != UNIT_ALIVE) continue;   /* the fallen see nothing */
 		if (r < 1) r = 1;

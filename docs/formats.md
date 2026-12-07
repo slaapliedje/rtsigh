@@ -776,6 +776,22 @@ nearest free squares within two that they can stand on, and those with no room s
 get Move, Attack (if armed), Stop and Unload (icon 10, as 2 x the command for every icon seen).
 Passengers go down with their vehicle.
 
+Bio-upgrades and treatment (WW.EXE: which ones at 0x450ea4 and 0x450f48, buying at 0x48b29b).
+Prices at 0x4b61ca, five words a kind (four races, then the time-table entry, 3 for all): Strength
+75/125/150/150, Stealth 100/150/200/75, Vision 75/150/150/125, Speed 100/200/200/200, Resilience
+75/100/175/125. Treatment a point at 0x4b6288: 2/4/3/5. A unit's upgrades are a byte of bits: 1
+Strength, 2 Stealth, 4 Vision, 8 Resilience, 16 Speed. Offered in the clan's technical facility
+to race units of rank below 11 but not 4 (mercenaries), each once: Tha'Roon by discoveries 11-15,
+Obblinox Vision/Strength/Speed by discoveries 11-13 with Resilience free and Stealth once it has an
+Engineer, Eaggra Resilience/Stealth/Vision by discoveries 9-11 with Strength and Speed free,
+Shama'Li by discoveries 9-13 and only with an Outpost. Stealth is not offered to a unit already at
+stealth level 4. Paid at the order; done after time-table entry 3 (240; the engine takes it as
+steps, 8 s, assumed). Effects from the help: Strength +3 damage and two items carried (others
+carry one), Vision +1 sight, Speed +1, Resilience +1 armour, -1 speed and heals a point every 20
+steps; Stealth is stored but stealth is not in the engine yet. Treatment in the engine: a point
+every 10 steps (assumed), paid a point at a time, not for mercenaries. Heroes keep their
+upgrades. The computer players buy them (0x499838) but ours do not yet.
+
 Making vehicles (WW.EXE: the check at 0x4508dc, items 6-16 = land mine, solid wall, offensive
 wall, rock road, paved road, truck, barge, cruiser, bridge, scout drone, attack drone; the making
 at 0x436568). The check returns flags: 1 too dear, 0x10000 not the right unit (the race's rank 3

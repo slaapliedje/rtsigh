@@ -663,6 +663,54 @@ static int makeTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Bio-upgrades: none outside a technical facility; inside, with the discoveries, a worker buys
+ * Strength (paid at the order, given after WW.EXE's time) and then carries 2; treatment heals it
+ * a point at a time at the race's price. */
+static int bioTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1, warrior = -1, race, r, site, k;
+	long before;
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		if (s.unit[i].owner != 1 || s.unit[i].state != UNIT_ALIVE) continue;
+		if (worker < 0 && s.stats[s.unit[i].type].group == 2) worker = i;
+		else if (warrior < 0 && s.unit[i].type >= 12 && s.unit[i].type < 52 && s.stats[s.unit[i].type].group != 4) warrior = i;   /* any other race unit but a mercenary */
+	}
+	if (worker < 0 || warrior < 0) { printf("bio-upgrades: no worker and fighter on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	race = (s.unit[worker].type - 12) / 10;
+	s.resources[1] = 100000; s.discovered[1] = 0x3ffff;
+	if (simUpgrades(&s, warrior)) { printf("bio-upgrades: offered outside a technical facility\n"); return 1; }
+	for (r = 1; r < 4 && simMayBuild(&s, worker, race * 6 + 4) <= SIM_NEED_BUILDING && simMayBuild(&s, worker, race * 6 + 4) > SIM_NEED_BUILDING - 6; r++)
+		buildNear(&s, worker, race * 6 + (SIM_NEED_BUILDING - simMayBuild(&s, worker, race * 6 + 4)));
+	if (race == 3) buildNear(&s, worker, race * 6 + 3);
+	if ((site = buildNear(&s, worker, race * 6 + 4)) < 0) { printf("bio-upgrades: could not build the technical facility\n"); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == warrior;
+	if (!simOrderEnter(&s, 1, s.site[site].sx + 1, s.site[site].sy + 1)) { printf("bio-upgrades: the fighter would not go in\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 60 && !simUpgrades(&s, warrior); t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+	if (!(simUpgrades(&s, warrior) & 1)) { printf("bio-upgrades: no Strength inside (mask %d)\n", simUpgrades(&s, warrior)); return 1; }
+	if (s.stats[s.unit[warrior].type].group > 3 && simFreeSlots(&s, &s.unit[warrior]) != 1) { printf("bio-upgrades: a fighter carries %d, not 1\n", simFreeSlots(&s, &s.unit[warrior])); return 1; }
+	before = s.resources[1];
+	if ((r = simOrderUpgrade(&s, 1, warrior, 0))) { printf("bio-upgrades: Strength refused (%d)\n", r); return 1; }
+	if (before - s.resources[1] != s.bioPrice[0][race]) { printf("bio-upgrades: paid %ld, not %d\n", before - s.resources[1], s.bioPrice[0][race]); return 1; }
+	for (t = 0; t < SIM_HZ * 60 && !(s.unit[warrior].bio & SIM_BIO_STRENGTH); t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+	if (!(s.unit[warrior].bio & SIM_BIO_STRENGTH)) { printf("bio-upgrades: Strength never came\n"); return 1; }
+	if (simUpgrades(&s, warrior) & 1) { printf("bio-upgrades: Strength offered twice\n"); return 1; }
+	if (simFreeSlots(&s, &s.unit[warrior]) != 2) { printf("bio-upgrades: with Strength it carries %d, not 2\n", simFreeSlots(&s, &s.unit[warrior])); return 1; }
+	k = (int)t;
+	s.unit[warrior].hp = (int16_t)(s.stats[s.unit[warrior].type].hp - 10);
+	before = s.resources[1];
+	if ((r = simOrderTreat(&s, 1, warrior))) { printf("bio-upgrades: treatment refused (%d)\n", r); return 1; }
+	for (t = 0; t < SIM_HZ * 30 && s.unit[warrior].job == JOB_TREAT; t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+	if (s.unit[warrior].hp != s.stats[s.unit[warrior].type].hp || before - s.resources[1] != 10 * s.treatPrice[race]) { printf("bio-upgrades: treatment healed to %d of %d for %ld\n", s.unit[warrior].hp, s.stats[s.unit[warrior].type].hp, before - s.resources[1]); return 1; }
+	printf("bio-upgrades on %s: none outside; Strength for %d in %.0f s, then carries 2; 10 points of treatment for %ld in %.1f s\n", map, s.bioPrice[0][race], (double)k / SIM_HZ, before - s.resources[1], (double)t / SIM_HZ);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* The Hall of Heroes: after Tha'Roon 1 two of its units go in; the next mission allows three;
  * both come in on Tha'Roon 2's first hero places at full health; one falls and leaves the Hall. */
 static int hallTest(const char *dir)
@@ -866,7 +914,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

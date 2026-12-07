@@ -18,7 +18,7 @@ typedef struct {
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT };
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
        ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
@@ -29,7 +29,7 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
 #define SIM_CARGO 4
 /* A unit kept in the Hall of Heroes between campaign missions (WW.EXE): what it brings to the next
  * mission. It comes back at full hit points and mana; of its items only the kinds the game keeps. */
-typedef struct { uint8_t type, spells, item[2]; uint16_t amt[2]; } SimHero;
+typedef struct { uint8_t type, spells, bio, item[2]; uint16_t amt[2]; } SimHero;
 #define SIM_HERO_PLACES 11             /* map units of owner 90-100 mark where heroes come in */
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
@@ -96,6 +96,8 @@ typedef struct {
 	int16_t castX, castY;
 	uint16_t repairB;                  /* JOB_REPAIR: 1 + the building */
 	uint8_t layKind, layLeft;          /* JOB_LAY: the piece (PIECE_*), pieces still to lay */
+	uint8_t bio;                       /* bio-upgrades had, WW.EXE's bits: 1 Strength, 2 Stealth, 4 Vision, 8 Resilience, 16 Speed */
+	uint8_t upKind;                    /* JOB_UPGRADE: the upgrade being given, 0-4 (Strength, Stealth, Vision, Speed, Resilience) */
 	uint8_t vehType, amphib;           /* JOB_VEHICLE: the vehicle being made (0 Truck, 1 Barge, 2 Cruiser); goes on land and water (the Cruiser) */
 	int16_t vehX, vehY;                /* JOB_VEHICLE: where it will stand */
 	int8_t layDx, layDy;               /* and the way the line runs */
@@ -157,7 +159,9 @@ typedef struct {
 	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
 	long razed[9];
 	uint16_t piecePrice[PIECES][4];      /* by race, from WW.EXE */                     /* per player: its buildings destroyed */
-	int vehiclesMade[9];               /* per player, for tests */
+	int vehiclesMade[9];
+	uint16_t bioPrice[5][4], treatPrice[4];   /* WW.EXE: bio-upgrade prices by kind and race, treatment a point by race */
+	uint16_t upgradeSteps;             /* WW.EXE's time for an upgrade (its time table, entry 3), as simulation steps (assumed) */               /* per player, for tests */
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
 	long influence[9];                 /* per player, 0-5000 */
 	int news[9];                       /* per player: 1 + the discovery just made, or -1 nothing found; 0 none */
@@ -311,6 +315,25 @@ int  simCanLay(const Sim *s, int kind, int sx, int sy, int worker);
  * Cruiser) or water at the shore (Barge). simOrderVehicle pays at the order and sends the worker to
  * within two squares, where it works and the empty vehicle appears: 0 or a refusal. */
 int  simVehicleCheck(const Sim *s, int worker, int kind);
+/* Bio-upgrades and treatment in a technical facility (WW.EXE 0x450ea4, 0x450f48): kind 0 Strength,
+ * 1 Stealth, 2 Vision, 3 Speed, 4 Resilience. simUpgrades: the mask (bit per kind) a unit inside its
+ * clan's finished technical facility may still have; not mercenaries (rank 4) nor heroes. A
+ * Tha'Roon or Shama'Li one needs its discovery; Obblinox Resilience comes with the Garage and
+ * Stealth with an Engineer; Eaggra Strength and Speed with the Plant. simOrderUpgrade pays at the
+ * order and the unit stays inside while it is done: 0, SIM_NEED_RESOURCES or SIM_CANNOT.
+ * simOrderTreat heals it inside, paying the race's price a point: 0, SIM_CANNOT (not hurt, a
+ * mercenary, not inside) or SIM_NEED_RESOURCES. */
+#define SIM_BIO_STRENGTH 1
+#define SIM_BIO_STEALTH 2
+#define SIM_BIO_VISION 4
+#define SIM_BIO_RESILIENCE 8
+#define SIM_BIO_SPEED 16
+int  simUpgrades(const Sim *s, int unit);
+int  simUpgradePrice(const Sim *s, int unit, int kind);
+int  simOrderUpgrade(Sim *s, int owner, int unit, int kind);
+int  simCanTreat(const Sim *s, int unit);
+int  simOrderTreat(Sim *s, int owner, int unit);
+int  simSight(const Sim *s, const Unit *u);       /* sight with Vision */
 int  simCanPlaceVehicle(const Sim *s, int kind, int sx, int sy);
 int  simOrderVehicle(Sim *s, int owner, int worker, int kind, int sx, int sy);
 int  simOrderLay(Sim *s, int owner, int worker, int kind, int sx, int sy);

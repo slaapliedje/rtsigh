@@ -42,6 +42,8 @@ int ww1ExeMidiNames(const char *path, char names[12][16]);   /* the music's MIDI
 #define WW1_VEHICLES 6
 #define WW1_VEHICLE_SIZE 28
 int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE]);
+/* Bio-upgrade prices (kind 0-4: Strength, Stealth, Vision, Speed, Resilience) and treatment a point, by race. */
+int ww1ExeBioPrices(const char *path, uint16_t bio[5][4], uint16_t treat[4]);
 #define WW1_TIMES 12
 int ww1ExeTimes(const char *path, uint16_t t[WW1_TIMES]);
 

@@ -204,6 +204,7 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, S
  * battle cry 16, Option screen 42; the others are read off the icon sheet and not yet seen. */
 static int icon(int cmd)
 {
+	if (cmd >= CMD_UPGRADES && cmd < CMD_UPGRADES + 5) return 2 * cmd;   /* 124-132 (assumed) */
 	switch (cmd) {
 	case CMD_MOVE: return 0;
 	case CMD_ATTACK: return 2;
@@ -226,6 +227,8 @@ static int icon(int cmd)
 	case CMD_TRAINSCOUT: return 136;
 	case CMD_TRAINADV: return 140;
 	case CMD_RESEARCH: return 28;
+	case CMD_BIO: return 30;                                 /* 2 x the command (assumed) */
+	case CMD_TREAT: return 38;
 	case CMD_HIRE: return 36;
 	case CMD_SOLIDWALL: return 64;
 	case CMD_TRUCK: return 72;                               /* 2 x the command (assumed, as the walls) */
@@ -268,6 +271,8 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 		int kinds[4];
 		if (simTrainKinds(s, (int)(u - s->unit), kinds)) cmd[n++] = CMD_TRAIN;   /* seen last on the Initiate's bar */
 		if (simResearchOpen(s, (int)(u - s->unit))) cmd[n++] = CMD_RESEARCH;    /* only while something is left to find (the icon went away in the original) */
+		if (simUpgrades(s, (int)(u - s->unit))) cmd[n++] = CMD_BIO;            /* WW.EXE: offered while one is left */
+		if (simCanTreat(s, (int)(u - s->unit))) cmd[n++] = CMD_TREAT;
 	}
 	return n;
 }
