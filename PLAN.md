@@ -240,17 +240,42 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       mode it shows the same as the PC build. `make v4-tour` plays a recorded tour (menus, a
       scenario, the game menu, help, a command bar, scrolling, quick save and load) on both,
       the 68k one in the emulator: all 39 reports and all 10 pictures are the same.
-- [ ] platform/amiga.c on the real machine: its screen (a mode from the display database, RTG
-      before chipset, WriteChunkyPixels), mouse and keys (IDCMP), timer.device. Written, not
-      yet run. Then: frame times, SAGA's own display pointer if WriteChunkyPixels is slow,
-      sound (AHI), MIDI.
-- [ ] SAGA 8-bit 640x480 screen, own buffers + `$DFF1EC` flip, palette writes on mode change.
-- [ ] 68080 blitters for tiles and sprites (raw, transparent, team-coloured), AMMX where it pays.
-- [ ] Arne/AHI sound back end; Intuition input; ENV:/tooltype options.
-- [ ] Test rig: off-screen runs over rsh with scripted input, frame dumps compared against the
-      PC build (the OpenLara `cmp.sh` method). One program on the V4 at a time (RAM:v4-busy).
-- [ ] Performance: 30 fps minimum with a full army on screen; memory under the V4's 512 MB with
-      room to spare.
+- [x] platform/amiga.c on the real V4SA (2026-12-08): the engine on a 640x480 8-bit screen of
+      its own (an RTG mode from the display database), the films, the menus, a scenario and
+      the game menu, driven through its hook files in RAM: (click, key, picture, quit) and
+      ended cleanly; in bot mode the tour's 39 reports and 10 pictures are the PC's. Mouse and
+      keys in a person's hands: not tried yet.
+- [x] A frame of play on the V4, measured headless (step and drawing, 2207 frames standing in
+      a busy scene, 711 scrolling): 73 ms at first; 38 with the ground kept and sprites drawn
+      by their runs; 35 with tables in place of divisions (20 cycles each on the 68080) and a
+      fog edge without a branch a pixel; 17 standing and 21 scrolling with the finished map
+      picture kept from frame to frame and only changed squares drawn again (engine/scene.c);
+      15 and 19 with the minimap's map kept between sight updates and a cheaper depth order.
+      Every stage gives the same pixels as the first (pictures compared with the build before
+      the work). Of the 15 ms: the game's step 4.5, the changed squares 2.6, the side panel
+      2.5, the depth order and the fog's lights 2.2, the list of pictures 2.0, the minimap 0.6.
+- [x] On the V4's screen (2026-12-08): the picture goes into the screen's own memory
+      (cybergraphics.library's LockBitMap; WriteChunkyPixels where that cannot be), and the
+      system's ReadPixel gave back every one of the 307,200 pixels, at the start and after
+      scrolling. The copy is not the gain hoped for: some 5 ms a picture against 6 (10 in an
+      earlier run), so the screen's memory is slow to write, however it is done. Without
+      vsync the engine showed 39 pictures a second either way, which is its own limit (a
+      picture a pass of the loop, the loop sleeping to the game's step); with vsync 26 to 28,
+      every second refresh.
+- [x] Sound through ahi.device from a process of its own (22050 Hz mono, two linked
+      requests): on the V4 at volume 0, 2857 buffers of 512 samples in 66.4 s, which is
+      22,017 samples a second, on AHI unit 0. Not heard by anyone yet.
+- [ ] Left on the machine: a person at its mouse and keyboard, and listening; MIDI; the clock
+      now read from the E clock (the system's time moved in 20 ms steps during one run), run
+      in the emulator only; SAGA's own display pointer (`$DFF1EC`, own buffers) if a picture
+      every refresh is wanted.
+- [ ] 68080 blitters where they still pay (team colours, AMMX); ENV:/tooltype options.
+- [x] Test rig: off-screen runs over rsh with scripted input, reports and pictures compared
+      against the PC build (`make v4-hw`, the tour). One program on the V4 at a time
+      (RAM:v4-busy).
+- [ ] Performance: 30 fps minimum with a full army on screen (reached in the scenes measured:
+      a battle with both sides' armies in view is still to be timed); memory under the V4's
+      512 MB with room to spare.
 - [ ] Installer: copies War Wind data from the player's CD/GOG folder and runs the importer.
 
 ### 9. Release

@@ -1,13 +1,15 @@
 /* The AmigaOS version of plat.h, written for the Vampire V4 and meant to run on any AmigaOS 3
  * with 8-bit screens: an Intuition screen in a mode from the display database (an RTG mode of
- * the surface's size if there is one), the picture written with WriteChunkyPixels, the mouse and
- * keys from IDCMP, the clock from timer.device. The program runs on a stack of its own (a shell
- * gives 4 KB). No sound yet.
+ * the surface's size if there is one), the picture copied into a graphics card screen's memory
+ * or written with WriteChunkyPixels, the mouse and keys from IDCMP, the clock from timer.device's
+ * E clock. The program runs on a stack of its own (a shell
+ * gives 4 KB). Sound through ahi.device, from a process of its own.
  *
  * Without a keyboard or a monitor at hand it can be driven through files, looked for twice a
  * second: RAM:rtsigh-quit ends it, RAM:rtsigh-shot writes RAM:rtsigh-shot.png (if built with
  * RTSIGH_SHOT), RAM:rtsigh-click holding "X Y" or "X Y R" clicks there (surface pixels), and
- * RAM:rtsigh-key holding a raw key code in hex presses that key. Each file is deleted when done.
+ * RAM:rtsigh-key holding a raw key code in hex presses that key, and RAM:rtsigh-check has the screen
+ * read back and compared with the picture just shown. Each file is deleted when done.
  * ENV:RTSIGH_MODE (hex) names the screen mode to use; RTSIGH_HOME the folder for saved games. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +17,7 @@
 #include <exec/memory.h>
 #include <exec/tasks.h>
 #include <dos/dos.h>
+#include <dos/dostags.h>
 #include <devices/timer.h>
 #include <devices/inputevent.h>
 #include <intuition/intuition.h>
@@ -55,7 +58,7 @@ static UWORD *noPointer;
 static struct MsgPort *tport;
 static struct timerequest *treq;
 static int timerOpen, closing;
-static struct timeval t0;
+static struct EClockVal t0;            /* the E clock when the timer was opened */
 
 static void closeAll(void)
 {
@@ -80,17 +83,20 @@ static int timerInit(void)
 	if (OpenDevice((STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)treq, 0)) return -1;
 	TimerBase = treq->tr_node.io_Device;
 	timerOpen = 1;
-	GetSysTime(&t0);
+	ReadEClock(&t0);
 	return 0;
 }
 
 uint32_t platMillis(void)
 {
-	struct timeval t;
+	/* the E clock: some 700,000 ticks a second and never set, where the system's time can be
+	 * (on the V4 it was seen to move in steps of 20 ms for a while) */
+	struct EClockVal t;
+	ULONG hz;
 	if (timerInit()) return 0;
-	GetSysTime(&t);
-	SubTime(&t, &t0);
-	return (uint32_t)(t.tv_secs * 1000 + t.tv_micro / 1000);
+	hz = ReadEClock(&t);
+	if (!hz) return 0;
+	return (uint32_t)(((((uint64_t)t.ev_hi << 32) | t.ev_lo) - (((uint64_t)t0.ev_hi << 32) | t0.ev_lo)) * 1000u / hz);
 }
 
 void platSleep(uint32_t ms)
@@ -240,7 +246,7 @@ void platPresent(const Surface *s)
 #ifdef RTSIGH_SHOT
 	if (++presents % 16 == 0 && trigger("RAM:rtsigh-shot")) { shot(s, "RAM:rtsigh-shot.png"); DeleteFile((STRPTR)"RAM:rtsigh-shot"); }
 #else
-	(void)presents;
+	++presents;
 #endif
 	if (w > sw || h > sh) {                             /* larger than the screen: brought down to it, nearest pixel */
 		int dw = sw, dh = (int)((long)h * sw / w), i, j;
@@ -262,6 +268,15 @@ void platPresent(const Surface *s)
 		if (!direct(src, x, y, w, h, pitch))
 			WriteChunkyPixels(&scr->RastPort, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
 		shownMs += platMillis() - t;
+	}
+	if (presents % 16 == 8 && trigger("RAM:rtsigh-check")) {   /* is the picture on the screen? Asked of the system, pixel by pixel */
+		unsigned long bad = 0;
+		int i, j;
+		for (j = 0; j < h; j++)
+			for (i = 0; i < w; i++) bad += ReadPixel(&scr->RastPort, x + i, y + j) != src[(size_t)j * pitch + i];
+		printf("rtsigh: the screen read back: %lu of %lu pixels differ (%lu pictures copied into its memory so far)\n", bad, (unsigned long)w * h, directs);
+		fflush(stdout);
+		DeleteFile((STRPTR)"RAM:rtsigh-check");
 	}
 }
 
@@ -384,6 +399,7 @@ void platPoll(Input *in)
 
 void platQuit(void)
 {
+	platAudioClose();                                    /* if the engine left it open */
 	if (shown) printf("rtsigh: %lu pictures in %lu ms, %lu ms of it writing them to the screen (%lu of them into its memory)\n", shown, (unsigned long)(platMillis() - shownFrom), shownMs, directs);
 	shown = 0;                                           /* said once: this runs again at exit */
 	if (win) { CloseWindow(win); win = NULL; }
@@ -406,10 +422,137 @@ void platSaveDir(char *out, int size)
 	snprintf(out, (size_t)size, "%s%s", home, home[n - 1] == ':' || home[n - 1] == '/' ? "" : "/");
 }
 
-/* No sound yet: the engine then plays without. */
-int  platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), void *ctx) { (void)rate; (void)fill; (void)ctx; return -1; }
-void platAudioLock(int lock) { (void)lock; }
-void platAudioClose(void) {}
+/* Sound through ahi.device (on the V4 its driver plays through Arne): a process of its own keeps
+ * two write requests in flight, mixing the next buffer while one plays, each linked to the one
+ * before so they join without a gap. The device's request by its layout: no header for it comes
+ * with the compiler. RTSIGH_NOSOUND set: no sound; RTSIGH_MUTE: played at volume 0 (to try the
+ * path without noise); RTSIGH_AHIUNIT: that unit only, else the first of 0-3 that opens. */
+struct AhiReq {
+	struct IOStdReq std;
+	UWORD version, pad;
+	ULONG priv[2];
+	ULONG type, frequency;
+	LONG volume, position;               /* 16.16; position 0.5 = the middle */
+	struct AhiReq *link;
+};
+#define AHI_M16S 1                       /* mono, 16 bits, signed */
+#define SND_FRAMES 512                   /* a buffer: 23 ms at 22050 Hz */
+
+static struct SignalSemaphore sndLock;
+static void (*sndFill)(void *ctx, int16_t *out, int frames);
+static void *sndCtx;
+static int sndRate, sndUnit, sndUnitFixed, sndMute, sndOn;
+static volatile int sndStop, sndUp, sndErr;
+static volatile unsigned long sndBuffers;
+static struct Task *sndMain;
+static BYTE sndSig = -1;
+static uint32_t sndFrom;
+
+static void sndTask(void)
+{
+	struct MsgPort *port = CreateMsgPort();
+	struct AhiReq *req[2] = { NULL, NULL }, *link = NULL;
+	int16_t *buf[2] = { NULL, NULL };
+	int open = 0, cur = 0, u;
+	if (port) {
+		req[0] = (struct AhiReq *)CreateIORequest(port, sizeof(struct AhiReq));
+		req[1] = (struct AhiReq *)AllocVec(sizeof(struct AhiReq), MEMF_PUBLIC);
+		buf[0] = (int16_t *)AllocVec(SND_FRAMES * sizeof(int16_t), MEMF_PUBLIC | MEMF_CLEAR);
+		buf[1] = (int16_t *)AllocVec(SND_FRAMES * sizeof(int16_t), MEMF_PUBLIC | MEMF_CLEAR);
+		if (req[0] && req[1] && buf[0] && buf[1])
+			for (u = sndUnit; u <= (sndUnitFixed ? sndUnit : 3) && !open; u++) {
+				req[0]->version = 4;
+				sndErr = OpenDevice((STRPTR)"ahi.device", (ULONG)u, (struct IORequest *)req[0], 0);
+				if (!sndErr) { open = 1; sndUnit = u; }
+			}
+	}
+	if (!open && !sndErr) sndErr = -99;                 /* no memory or no port */
+	if (open) {
+		CopyMem(req[0], req[1], sizeof(struct AhiReq));
+		sndUp = 1;
+		while (!sndStop) {
+			struct AhiReq *r = req[cur];
+			ObtainSemaphore(&sndLock);
+			sndFill(sndCtx, buf[cur], SND_FRAMES);
+			ReleaseSemaphore(&sndLock);
+			r->std.io_Message.mn_Node.ln_Pri = 0;
+			r->std.io_Command = CMD_WRITE;
+			r->std.io_Data = buf[cur];
+			r->std.io_Length = SND_FRAMES * sizeof(int16_t);
+			r->std.io_Offset = 0;
+			r->type = AHI_M16S;
+			r->frequency = (ULONG)sndRate;
+			r->volume = sndMute ? 0 : 0x10000;
+			r->position = 0x8000;
+			r->link = link;
+			SendIO((struct IORequest *)r);
+			if (link) WaitIO((struct IORequest *)link);   /* the buffer before has played */
+			link = r; cur ^= 1;
+			sndBuffers++;
+		}
+		if (link) { AbortIO((struct IORequest *)link); WaitIO((struct IORequest *)link); }
+		CloseDevice((struct IORequest *)req[0]);
+	}
+	if (req[1]) FreeVec(req[1]);
+	if (req[0]) DeleteIORequest((struct IORequest *)req[0]);
+	if (buf[0]) FreeVec(buf[0]);
+	if (buf[1]) FreeVec(buf[1]);
+	if (port) DeleteMsgPort(port);
+	sndUp = 0;
+	Forbid();                                            /* the main task may go once signalled: no switch until this one has ended */
+	Signal(sndMain, 1UL << sndSig);
+}
+
+int platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), void *ctx)
+{
+	char v[16];
+	struct TagItem tags[5];
+	int i;
+	if (sndOn) return 0;
+	if (GetVar((STRPTR)"RTSIGH_NOSOUND", (STRPTR)v, sizeof v, 0) >= 0) return -1;
+	sndMute = GetVar((STRPTR)"RTSIGH_MUTE", (STRPTR)v, sizeof v, 0) >= 0;
+	sndUnit = 0; sndUnitFixed = 0;
+	if (GetVar((STRPTR)"RTSIGH_AHIUNIT", (STRPTR)v, sizeof v, 0) > 0) { sndUnit = atoi(v) & 3; sndUnitFixed = 1; }
+	InitSemaphore(&sndLock);
+	sndFill = fill; sndCtx = ctx; sndRate = rate; sndStop = 0; sndUp = 0; sndErr = 0; sndBuffers = 0;
+	sndMain = FindTask(NULL);
+	if ((sndSig = AllocSignal(-1)) < 0) return -1;
+	tags[0].ti_Tag = NP_Entry; tags[0].ti_Data = (ULONG)sndTask;
+	tags[1].ti_Tag = NP_Name; tags[1].ti_Data = (ULONG)"RTSigh sound";
+	tags[2].ti_Tag = NP_Priority; tags[2].ti_Data = 1;   /* it sleeps while a buffer plays, and must not wait for a picture */
+	tags[3].ti_Tag = NP_StackSize; tags[3].ti_Data = 32 * 1024;
+	tags[4].ti_Tag = TAG_DONE; tags[4].ti_Data = 0;
+	if (!CreateNewProc(tags)) { FreeSignal(sndSig); sndSig = -1; return -1; }
+	for (i = 0; i < 100 && !sndUp; i++) {               /* until the device is open, or the process has given up */
+		if (SetSignal(0, 0) & (1UL << sndSig)) break;
+		Delay(1);
+	}
+	sndOn = 1;
+	if (!sndUp) {
+		int err = sndErr;
+		platAudioClose();
+		printf("rtsigh: no sound: ahi.device did not open (error %d)\n", err);
+		return -1;
+	}
+	sndFrom = platMillis();
+	return 0;
+}
+
+void platAudioLock(int lock)
+{
+	if (!sndOn) return;
+	if (lock) ObtainSemaphore(&sndLock); else ReleaseSemaphore(&sndLock);
+}
+
+void platAudioClose(void)
+{
+	if (!sndOn) return;
+	sndStop = 1;
+	Wait(1UL << sndSig);                                 /* the process says when it is through */
+	FreeSignal(sndSig); sndSig = -1;
+	sndOn = 0;
+	if (sndBuffers) printf("rtsigh: sound: %lu buffers of %d samples at %d Hz in %lu ms, AHI unit %d%s\n", sndBuffers, SND_FRAMES, sndRate, (unsigned long)(platMillis() - sndFrom), sndUnit, sndMute ? ", at volume 0" : "");
+}
 int  platTimerStart(void (*tick)(void *ctx, uint32_t now), void *ctx) { (void)tick; (void)ctx; return -1; }
 void platTimerLock(int lock) { (void)lock; }
 void platTimerStop(void) {}
