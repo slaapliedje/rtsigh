@@ -22,6 +22,7 @@
  * left moves the view, right sends the selected units. Arrow keys or the mouse at the window edge
  * scroll; Escape quits. */
 #include "gfx.h"
+#include "audit.h"
 #include "world.h"
 #include "view.h"
 #include "sim.h"
@@ -267,6 +268,7 @@ static void eventSounds(Game *g)
 	for (i = 0; i < g->sim.nev; i++) {                  /* the last fight by the player's units, for the leader's portrait */
 		int k = g->sim.ev[i].kind, j;
 		if (k == SIM_EV_SAY) { uiMessageString(&g->ui, g->sim.ev[i].a); continue; }
+		if (k == SIM_EV_NOWAY) { uiMessageText(&g->ui, "No way to the building site: the plan is dropped."); continue; }   /* our own words */
 		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT && k != SIM_EV_MINE) continue;
 		for (j = 0; j < g->sim.nUnit; j++) {
 			const Unit *u = &g->sim.unit[j];
@@ -704,6 +706,17 @@ static void orderAt(Game *g, int x, int y)
 		answerSound(g);                                                                /* on another side's unit: attack it */
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
+		if (!(v && (v->selected || v->owner != PLAYER))) {              /* another of the player's own in front of a selected unit's picture: the selected one is meant (ours; the bots' clicks went to the unit in front) */
+			int i;
+			for (i = 0; i < g->sim.nUnit; i++) {
+				Unit *u = &g->sim.unit[i];
+				Rect r;
+				if (!u->selected || u->owner != PLAYER || u->state != UNIT_ALIVE) continue;
+				r = viewThingRect(&g->view, &g->world, u->thing);   /* its frame will do, unless a vehicle to get into is in front */
+				if (viewThingHit(&g->view, &g->world, u->thing, x, y) ||
+				    (!(v && simIsVehicle(v->type)) && x >= r.x0 && y >= r.y0 && x < r.x1 && y < r.y1)) { v = u; break; }
+			}
+		}
 		if (g->alt || g->nway) { wayPoint(g, mx / WORLD_SQ, my / WORLD_SQ, !g->alt, v && v->selected); return; }   /* ALT: way points */
 		if (v && v->owner != PLAYER && !(v->owner == 0 && simIsVehicle(v->type))) {
 			if (g->space) simOrderAttackClose(&g->sim, PLAYER, (int)(v - g->sim.unit));   /* SPACE: hand to hand */
@@ -1510,6 +1523,8 @@ static void quoted(FILE *f, const char *s)
 	fputc('"', f);
 }
 
+static Audit botAudit;                      /* the rules checked as the bot plays (audit.h) */
+static char botBad[200];                    /* the first one broken since the last report */
 static Sound *botSnd;                       /* the quiet sound module: what it was asked to play since the last report */
 static void botHeard(void)
 {
@@ -1597,6 +1612,30 @@ static void botReportGame(Game *g)
 		}
 	}
 	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
+	if (bot->census && g->mapOn) {                     /* everything of the player's: units i:type:sx:sy:job:hp:mana:flags (1 recruit, 2 inside, 4 aboard, 8 walking, 16 attacking, 32 flying, 64 casting or learning), buildings thing:type:sx:sy:hp */
+		int n, p;
+		printf(" all=");
+		for (i = 0, n = 0; i < g->sim.nUnit; i++) {
+			const Unit *u = &g->sim.unit[i];
+			if (u->owner != PLAYER || (u->state != UNIT_ALIVE && u->state != UNIT_ABOARD && u->state != UNIT_FLYING)) continue;
+			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->sx, u->sy, u->job, u->hp, u->mana,
+			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0));
+		}
+		printf(" mine=");
+		for (i = 0, n = 0; i < g->world.nThing; i++) {
+			const Thing *t = &g->world.thing[i];
+			if (t->kind != THING_BUILDING || t->owner != PLAYER || t->type >= 32) continue;
+			printf("%s%d:%d:%d:%d:%d", n++ ? ";" : "", i, t->type, t->x / WORLD_SQ, t->y / WORLD_SQ, g->sim.bhp[i]);
+		}
+		printf(" disc=%x pop=", (unsigned)g->sim.discovered[PLAYER]);
+		for (p = 1; p <= 8; p++) {
+			for (i = 0, n = 0; i < g->sim.nUnit; i++) n += g->sim.unit[i].owner == p && g->sim.unit[i].state == UNIT_ALIVE;
+			printf("%s%d", p > 1 ? "," : "", n);
+		}
+		printf(" size=%dx%d", g->world.gw, g->world.gh);
+	}
+	bot->census = 0;
+	if (botBad[0]) { printf(" bad="); quoted(stdout, botBad); botBad[0] = 0; }
 	botHeard();
 	printf("\n");
 	fflush(stdout);
@@ -1696,6 +1735,7 @@ static int startMap(Game *g, char *err, int errlen)
 
 static void endMap(Game *g)
 {
+	if (bot) auditFree(&botAudit);                     /* another map: other units */
 	if (!g->mapOn) return;                              /* nothing loaded, or already freed */
 	g->mapOn = 0;
 	aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
@@ -2029,7 +2069,27 @@ int main(int argc, char **argv)
 		if (bot && botOwed) botAfterFrame(&g, NULL, draw(&g, &screen, &in));   /* a command that started this game ends here */
 		while (!g.quit) {
 			uint32_t now;
-			if (bot) { if (botPoll(bot, &in)) botOwed = 1; step(&g, &in); }
+			if (bot) {
+				if (botPoll(bot, &in)) botOwed = 1;
+				if (bot->set[0] && g.mapOn) {                /* the bots' shortcuts (bot.h) */
+					if (!strcmp(bot->set, "res")) g.sim.resources[PLAYER] = bot->setTo;
+					else if (!strcmp(bot->set, "inf")) g.sim.influence[PLAYER] = bot->setTo < 0 ? 0 : bot->setTo > INFLUENCE_MAX ? INFLUENCE_MAX : bot->setTo;
+					else if (!strcmp(bot->set, "quick")) g.sim.quickWork = bot->setTo != 0;
+					else if (!strcmp(bot->set, "inn")) g.sim.innFast = bot->setTo != 0;
+					else if (!strcmp(bot->set, "disc")) g.sim.discovered[PLAYER] = 0x3ffff;
+					else if (!strcmp(bot->set, "pause")) g.paused = bot->setTo != 0;
+					else if (!strcmp(bot->set, "seen")) memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh);   /* the whole map explored: buildings may be placed anywhere open */
+					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
+					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);
+				}
+				bot->set[0] = 0;
+				if (bot->look) { bot->look = 0; if (g.mapOn) centreView(&g, bot->lookX * WORLD_SQ + WORLD_SQ / 2, bot->lookY * WORLD_SQ + WORLD_SQ / 2); }
+				step(&g, &in);
+				if (g.mapOn && !g.quit && g.sim.tick % 10 == 0 && !botBad[0]) {   /* the rules, a few times a second */
+					const char *broken = auditStep(&botAudit, &g.sim);
+					if (broken) snprintf(botBad, sizeof botBad, "%s", broken);
+				}
+			}
 			else {
 				platPoll(&in);
 				now = platMillis();

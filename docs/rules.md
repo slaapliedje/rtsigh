@@ -737,3 +737,30 @@ attacking it (it did not in 10 s at 6 squares).
 - Not done: these have no place in the options panels yet (the original's panel has no room for
   them), messages still wrap at the original view's width, and the bots play at 640 x 480 but
   for one step of the walk at 1024 x 768.
+
+## What the bots' fleet changed (ours; none of it checked against the original)
+
+The fleet (`make bot-fleet`, tools/bot/fleet.py) plays every scenario with every race and every
+campaign mission through the real program and uses every command it can reach. What it found, and
+what the engine does about it now:
+
+- A click on a unit counts anywhere in its picture's frame when no picture is under the mouse
+  exactly: thin units (the Shama'Li on foot), a worker between two frames of its work and the dark
+  parts of a vehicle let the click through to the ground before.
+- A right click meant for the selected unit opens its bar although another of the player's units
+  is drawn over it (a rider one square below covers the unit behind). Not when the unit in front
+  is another side's (that is an attack), and a vehicle in front is still got into where its own
+  picture is under the mouse.
+- A planned building whose builder stands still somewhere else: whoever stands on the middle of
+  the site steps off and the builder is sent again; if it has no way there (the site is across
+  water or forest) the plan is dropped, its price given back, and the player told in our own
+  words. Before, the price was gone and the plan stayed for ever.
+- A command bar too long for either side of its unit (a worker inside a technical facility has
+  eleven commands) stays inside the map view, over the unit if it must.
+- Nothing is said when a spell is cast on a target it is not for (Nature's Voice on anything but a
+  creature): WW.EXE's handlers do nothing then, and so does the engine.
+
+In bot mode the engine checks its own rules every ten steps (engine/audit.h): squares held by
+units that are not there, units on blocked ground (but where the map itself put them: a cloud
+over a wall on one built-in scenario), references to units, items and sites that do not exist,
+resources below nothing, and units with a way that have not moved for 45 seconds.

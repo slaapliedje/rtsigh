@@ -1208,6 +1208,22 @@ static void buildSites(Sim *s)
 		          u->sx == t->sx + b->w / 2 && u->sy == t->sy + b->h / 2;
 		if (!working) {
 			if (u && (u->state != UNIT_ALIVE || u->site != i + 1)) t->builder = 0;   /* sent elsewhere: it waits */
+			else if (u && t->state == SITE_WAITING && !u->npath && u->nx < 0 && s->tick % 30 == (uint32_t)i % 30) {
+				/* Its builder stands still somewhere else (ours; the bots found plans left for ever with their
+				 * price paid): whoever stands on the middle steps off, the builder tries again, and a site it
+				 * cannot walk to is dropped and its price given back. */
+				int cx = t->sx + b->w / 2, cy = t->sy + b->h / 2, o = s->occ[cy * w->gw + cx];
+				if (o && o - 1 != t->builder - 1) {
+					Unit *v = &s->unit[o - 1];
+					if (!v->npath && v->nx < 0) walkOutOf(s, v, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
+				}
+				else if (simPathLength(s, t->builder - 1, cx, cy) < 0) {
+					s->resources[t->owner] += b->price;
+					t->state = SITE_FREE; t->builder = 0; u->site = 0;
+					if (t->owner == s->human) event(s, SIM_EV_NOWAY, t->owner, u->x, u->y);
+				}
+				else { moveOne(s, t->builder - 1, cx, cy); u->site = (uint16_t)(i + 1); }
+			}
 			continue;
 		}
 		if (t->state == SITE_WAITING) {                         /* the builder is there: it goes up */

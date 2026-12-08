@@ -53,6 +53,9 @@ static int next(Bot *b)
 		else if (!strcmp(b->cmd, "wait")) { b->a[0] = atoi(p); b->busy = b->a[0] > 0 ? b->a[0] : 1; }
 		else if (!strcmp(b->cmd, "shot")) { snprintf(b->shot, sizeof b->shot, "%s", p); b->busy = 1; }
 		else if (!strcmp(b->cmd, "report")) b->busy = 1;
+		else if (!strcmp(b->cmd, "census")) { b->census = 1; b->busy = 1; }
+		else if (!strcmp(b->cmd, "set")) { if (sscanf(p, "%7s %ld", b->set, &b->setTo) != 2) { b->set[0] = 0; goto bad; } b->busy = 1; }
+		else if (!strcmp(b->cmd, "look")) { if (sscanf(p, "%d %d", &b->lookX, &b->lookY) != 2) goto bad; b->look = 1; b->busy = 1; }
 		else if (!strcmp(b->cmd, "quit")) return 0;
 		else goto bad;
 		b->phase = 0;

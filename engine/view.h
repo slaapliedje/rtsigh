@@ -15,4 +15,5 @@ void viewDraw(const View *v, const World *w, Surface *s);
 Rect viewThingRect(const View *v, const World *w, int i);
 /* The topmost thing of the given kind with a visible pixel at screen (x, y), or -1. */
 int  viewThingAt(const View *v, const World *w, int x, int y, int kind);
+int  viewThingHit(const View *v, const World *w, int thing, int x, int y);   /* is the point on this thing's picture? */
 #endif

@@ -12,6 +12,11 @@
  *   wait N              N frames with nothing done
  *   shot PATH           a PNG of the screen after this frame
  *   report              just the report
+ *   census              the report with every unit and building of the player's, wherever they are
+ *   look SX SY          the view centred on that square (the bots' own way to get somewhere)
+ *   set NAME N          the player's res(ources) or inf(luence) to N; quick (work in no time) or inn (fills fast) on or off;
+ *                       disc: every discovery made; pause on or off; msg: the message on screen away;
+ *                       seen: the whole map explored. For reaching every feature soon; not something a player can do.
  *   quit                ends the program
  * Lines starting with # and empty lines are skipped. The report starts with "@S " (main.c). */
 #ifndef BOT_H
@@ -27,6 +32,9 @@ typedef struct {
 	int a[4]; char b;                  /* its arguments */
 	char text[64];
 	char shot[512];                    /* write a picture here after this frame; "" none */
+	int census;                        /* the next report lists everything of the player's */
+	int look, lookX, lookY;            /* centre the view on this square before the frame */
+	char set[8]; long setTo;           /* "set": what and to what; "" none */
 	int quit;
 	unsigned long frame;               /* frames run */
 	int x, y;                          /* the mouse */

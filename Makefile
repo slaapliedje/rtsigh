@@ -16,7 +16,7 @@ MIDI_SRC   := platform/midi_none.c
 endif
 ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/sim.c engine/ww1exe.c engine/fog.c engine/minimap.c engine/ui.c engine/scenario.c engine/ai.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
              src/warmap.c src/d3gr.c src/res.c tools/png.c
-ENGINE_HDR = engine/gfx.h engine/view.h engine/world.h engine/sim.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
+ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
 
 all: $(B)/rtsigh $(TOOLS)
 
@@ -42,6 +42,10 @@ sweep: $(B)/sweep
 campaign-check: $(B)/sweep
 	$(B)/sweep "$(WW)" $(or $(MINUTES),60) $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27,SCENARIO/LEVELS.DAT:$(i)) | grep -E 'mission|lost:|open:|broken|stuck|failed'
 
+# make campaign-odds: the same played SEEDS times each with other rolls of the dice; how often each mission is won
+campaign-odds: $(B)/sweep
+	tools/campaign-odds.sh $(B)/sweep "$(WW)" $(or $(MINUTES),60) $(or $(SEEDS),8)
+
 # make test WW="path to your War Wind folder"
 WW ?= data-gog/War Wind
 test: $(B)/simtest
@@ -60,6 +64,10 @@ bot-monkey: $(B)/rtsigh-asan
 	python3 -I tools/bot/rtbot.py monkey --asan --ww "$(WW)" --out out/bot-monkey --steps $(or $(STEPS),5000) --seed $(or $(SEED),1)
 bot-scenarios: $(B)/rtsigh
 	python3 -I tools/bot/rtbot.py scenarios --ww "$(WW)" --out out/bot-scenarios --minutes $(or $(MINUTES),5)
+# The fleet (tools/bot/fleet.py): every scenario with every race and every campaign mission, each bot using
+# every command it can reach; out/fleet/report.md. ASAN=1 for the build with the checkers, GAMES=scen:8:0,camp:2:2 for some, SIZE=1024x768 for a larger screen
+bot-fleet: $(if $(ASAN),$(B)/rtsigh-asan,$(B)/rtsigh)
+	python3 -I tools/bot/fleet.py $(if $(ASAN),--asan) --ww "$(WW)" --out out/fleet --minutes $(or $(MINUTES),20) $(if $(JOBS),--jobs $(JOBS)) $(if $(GAMES),--only $(GAMES)) $(if $(SIZE),--size $(SIZE))
 
 # The engine with the address and undefined-behaviour checkers, for the bots (tools/bot)
 $(B)/rtsigh-asan: $(ENGINE_SRC) $(ENGINE_HDR) | $(B)
@@ -80,7 +88,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: movie-test campaign-check bot-walk bot-monkey bot-scenarios test sweep all clean
+.PHONY: movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

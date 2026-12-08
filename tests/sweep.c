@@ -78,6 +78,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (campaign) simHeroMission(&s, exe, slot + 1);
 	if (campaign && !getenv("SWEEP_NO_SCRIPT") && !simScriptStart(&s, exe, slot + 1))   /* the computer sides as WW.EXE's mission script runs them */
 		for (p = 1; p <= 8; p++) if (s.scripted[p] == 1) ai.on[p] = 0;
+	if (getenv("SWEEP_SEED")) s.rng += (uint32_t)atoi(getenv("SWEEP_SEED")) * 2654435761u;   /* another run of the dice: a plan that wins by luck shows */
 	memset(&mp, 0, sizeof mp); mp.verbose = getenv("SWEEP_TRACE") != NULL;
 	if (getenv("SWEEP_MAP")) {                          /* the ground, a character per 2x2 squares: . open, # forest/water/blocked, letters units by owner */
 		int x, y, n = atoi(getenv("SWEEP_MAP")) > 0 ? atoi(getenv("SWEEP_MAP")) : w.gw, x0 = getenv("SWEEP_MAP_X") ? atoi(getenv("SWEEP_MAP_X")) : 0, y0 = getenv("SWEEP_MAP_Y") ? atoi(getenv("SWEEP_MAP_Y")) : 0, st = getenv("SWEEP_MAP_X") ? 1 : 2;

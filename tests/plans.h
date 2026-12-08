@@ -159,6 +159,17 @@ static int mpTharoon1(Sim *s, MPlan *m, const Victory *v, int p)
 /* ---- Eaggra 1 (slot 14): six Obblinox stand passive among the Eaggra until the human spends or
  * hurts one; six neutral Eaggra about. Win the neutrals over, kill the Obblinox with everyone,
  * then build up. ---- */
+static void e1All(Sim *s, int p, int e)                 /* everyone, the leader and the Artisan too, as selected and sent in the original */
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != p || !simAlive(u) || u->recruit || simIsVehicle(u->type)) continue;
+		if (u->target && simAlive(&s->unit[u->target - 1])) continue;
+		simUnitAttack(s, i, e);
+	}
+}
+
 static int mpEaggra1(Sim *s, MPlan *m, const Victory *v, int p)
 {
 	static int e = -1;
@@ -170,9 +181,18 @@ static int mpEaggra1(Sim *s, MPlan *m, const Victory *v, int p)
 			const Unit *u = &s->unit[i];
 			if (u->owner == 3 && simAlive(u) && m->leader >= 0 && (e < 0 || planDist(u->sx, u->sy, s->unit[m->leader].sx, s->unit[m->leader].sy) < planDist(s->unit[e].sx, s->unit[e].sy, s->unit[m->leader].sx, s->unit[m->leader].sy))) e = i;
 		}
-		mpFocus(s, p, e);
+		e1All(s, p, e);
 		return 1;
-	case 2: if (mpHunt(s, m, p, v, mpObblinox)) { m->allIn = 0; return 1; } return 0;   /* and whoever comes */
+	case 2: {                                           /* and whoever comes, fought where they stand by everyone: that won twelve rolls of the
+	                                                       dice in twelve. With the leader and the Artisan standing by, and the army going out
+	                                                       after them, five in eight were lost. After a minute, those that stayed away */
+		int ob = 0, f = m->leader >= 0 ? planFoe(s, p, s->unit[m->leader].sx, s->unit[m->leader].sy, 12, mpActive, NULL) : -1;
+		for (i = 0; i < s->nUnit; i++) ob += s->unit[i].owner == 3 && simAlive(&s->unit[i]);
+		if (!ob) { m->allIn = 0; return 1; }
+		if (f >= 0) e1All(s, p, f);
+		else if (s->tick - m->since > 60u * SIM_HZ && mpHunt(s, m, p, v, mpObblinox)) { m->allIn = 0; return 1; }
+		return 0;
+	}
 	case 3: return mpWinOver(s, m, p, 16) && mpWinOver(s, m, p, 37);   /* the mission trains no fighters: the neutral Weeds are the army */
 	case 4: {                                           /* build; the third building sends the Tha'Roon pairs: everyone fights them at home */
 		static const int order[] = { 0, 4, 2, 2, 2, 2, 2 };   /* the mission forbids the Inn, war college and arcanery */
@@ -493,8 +513,16 @@ static int mpEaggra2(Sim *s, MPlan *m, const Victory *v, int p)
 			const Thing *t = &s->world->thing[k];
 			left += t->kind == THING_FEATURE && s->item[k] == ITEM_WEAPONS && planDist(t->x / WORLD_SQ, t->y / WORLD_SQ, LX, LY) > 4;
 		}
+		for (i = 0; i < s->nUnit; i++) {                /* the others take what it has brought at once: a unit picks up what it steps on, and the
+		                                                   Jynni going back over its own crates carried the same one to and fro for the hour */
+			Unit *u = &s->unit[i];
+			int c;
+			if (i == jy || u->owner != p || u->state != UNIT_ALIVE || simIsVehicle(u->type) || e2Busy(u) || simFreeSlots(s, u) <= 0) continue;
+			if ((c = e2Crate(s, LX, LY, 5, u->sx, u->sy)) >= 0) simOrderTake(s, p, i, c);
+		}
 		if (e2Busy(j)) return 0;
 		if (e2Weapons(s, j)) {
+			if (!left) return 1;                        /* the last one it keeps */
 			if (planDist(j->sx, j->sy, LX, LY) > 2) simUnitMove(s, jy, LX, LY);
 			else simOrderDrop(s, p, jy);
 			return 0;

@@ -157,7 +157,8 @@ enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_H
        /* for sound (WW.EXE's calls): a unit strikes or fires (a = the unit), is hit and stands (a = the unit), a job in a
         * building is done (a = the owner), an item picked up (a = the unit) or put down, a unit joins the player (a = the unit) */
        SIM_EV_ATTACK, SIM_EV_HURT, SIM_EV_DONE, SIM_EV_PICKUP, SIM_EV_DROP, SIM_EV_JOIN,
-       SIM_EV_WORK, SIM_EV_FOUND };       /* a worker's stroke at a resource (a = the unit); a building begins to rise (a = the owner) */   /* DRONE: a = the drone's sound (RES.003) */          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
+       SIM_EV_WORK, SIM_EV_FOUND, SIM_EV_NOWAY };   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
+             /* a worker's stroke at a resource (a = the unit); a building begins to rise (a = the owner) */   /* DRONE: a = the drone's sound (RES.003) */          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING };   /* ABOARD: a passenger in a vehicle, off the map; FLYING: a drone in the air, over everything and not to be hurt (WW.EXE) */
 

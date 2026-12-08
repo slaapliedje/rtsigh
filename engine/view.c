@@ -55,9 +55,18 @@ Rect viewThingRect(const View *v, const World *w, int i)
 	return (Rect){ x, y, x + f->w, y + f->h };
 }
 
+int viewThingHit(const View *v, const World *w, int k, int x, int y)
+{
+	const Thing *t = &w->thing[k];
+	const D3grFrame *f = &t->set->frame[t->frame];
+	Rect r = viewThingRect(v, w, k);
+	if (t->hidden || x < r.x0 || y < r.y0 || x >= r.x1 || y >= r.y1) return 0;
+	return f->pixels && f->pixels[(y - r.y0) * f->w + (t->mirror ? f->w - 1 - (x - r.x0) : x - r.x0)] != 0;
+}
+
 int viewThingAt(const View *v, const World *w, int x, int y, int kind)
 {
-	int i;
+	int i, near = -1, nd = 1 << 30;
 	for (i = w->nThing - 1; i >= 0; i--) {             /* front to back */
 		int k = w->order[i];
 		const Thing *t = &w->thing[k];
@@ -68,6 +77,10 @@ int viewThingAt(const View *v, const World *w, int x, int y, int kind)
 		if (x < r.x0 || y < r.y0 || x >= r.x1 || y >= r.y1) continue;
 		f = &t->set->frame[t->frame];
 		if (f->pixels && f->pixels[(y - r.y0) * f->w + (t->mirror ? f->w - 1 - (x - r.x0) : x - r.x0)]) return k;
+		if (kind == THING_UNIT) {                       /* a gap or a dark spot of its picture: still the unit, if no other's picture is there (ours; the bots' clicks missed thin and dark units) */
+			int cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2, d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+			if (d < nd) { nd = d; near = k; }
+		}
 	}
-	return -1;
+	return near;
 }

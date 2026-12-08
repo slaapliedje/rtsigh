@@ -410,6 +410,8 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	if (right && sqx + WORLD_SQ + b->n * ICON > view.x1) right = 0;
 	if (!right && sqx - b->n * ICON < view.x0) right = 1;
 	b->x = right ? sqx + WORLD_SQ : sqx - b->n * ICON;
+	if (b->x + b->n * ICON > view.x1) b->x = view.x1 - b->n * ICON;   /* too long for either side (11 commands inside a technical facility, found by the bots): it stays in the view, over the unit if it must (ours) */
+	if (b->x < view.x0) b->x = view.x0;
 	b->y = sqy; b->left = !right;
 	if (b->y + ICON > view.y1) b->y = view.y1 - ICON;     /* a unit at the view's edge: the bar stays in it (the bot found one at y -3) */
 	if (b->y < view.y0) b->y = view.y0;

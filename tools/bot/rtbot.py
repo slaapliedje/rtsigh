@@ -13,7 +13,8 @@ The engine only ever gets mouse and key commands; the bot reads the one-line rep
 with a screenshot and the last commands, and the run exits 1 if there were any. Saves and settings
 go to OUT/home, never the player's own folder.
 """
-import argparse, os, random, subprocess, sys, threading, time
+import argparse
+import re, os, random, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 VIEW = (0, 0, 518, 453)                # the map view on the screen
@@ -144,6 +145,11 @@ class Engine:
             b = bar(self.rep, key)
             if b and (b[0] < VIEW[0] or b[1] < VIEW[1] or b[0] + len(b[2]) * ICON > VIEW[2] or b[1] + ICON > VIEW[3]):
                 self.log.issue(self, "layout", "the %s is drawn at %d,%d with %d icons, outside the map view" % (key, b[0], b[1], len(b[2])), key=("layout", key))
+        if "bad" in self.rep:                           # a rule broken (engine/audit.h); once for each kind on a map
+            text = self.rep["bad"].strip('"')
+            kind = "stuck unit" if text.startswith("stuck") else "broken rule"
+            self.log.issue(self, kind, "%s (%s, tick %s)" % (text, self.rep.get("map"), self.rep.get("tick")),
+                           key=(kind, self.rep.get("map"), re.sub(r"\d+", "#", text)[:60]))
         if "err" in self.rep:
             self.log.issue(self, "protocol", "the engine did not understand: " + self.rep["err"])
         return self.rep

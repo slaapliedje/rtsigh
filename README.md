@@ -51,7 +51,7 @@ game's rules and each campaign mission's script for its computer sides come from
 simulation checks against your data (`make test WW="path to War Wind"`). `make sweep` loads every
 campaign mission and scenario map and lets the computer play all sides for 10 game minutes
 (`MINUTES=30` for longer), checking the game's rules every step; a crash or hang on one map is
-reported and the sweep goes on. `make campaign-check` runs the 28 campaign missions up to an hour each with their goals checked, the computer playing your side too, and says which were won, lost (and why) or still open; `SWEEP_TRACE=1` on the sweep prints each of player 1's losses and who stood nearest.
+reported and the sweep goes on. `make campaign-check` runs the 28 campaign missions up to an hour each with their goals checked, the computer playing your side too, and says which were won, lost (and why) or still open; `SWEEP_TRACE=1` on the sweep prints each of player 1's losses and who stood nearest. `make campaign-odds` (`SEEDS=`, 8) plays each mission that many times with other rolls of the dice (`SWEEP_SEED`) and says how often it was won: a plan that wins now and then wins by luck.
 
 The bots play the real program through `--bot` (commands on standard input, one report line
 after each; see `engine/bot.h`): `make bot-walk` goes through the menus (each race's ideology
@@ -61,3 +61,12 @@ and undefined-behaviour checkers and write what looks wrong, with screenshots, t
 `out/bot-*/issues.md`. Their saves go to a folder of their own (`RTSIGH_HOME`). `make
 bot-scenarios` starts each of the 39 scenarios and lets it run 5 game minutes with the player
 idle, flagging any that is won that way or lost within 30 seconds.
+`make bot-fleet` (`MINUTES=`, `JOBS=`, `ASAN=1`, `GAMES=scen:8:0,camp:2:2`) is the fleet: a bot for
+every scenario with each of the four races and for every campaign mission, 184 games side by
+side. Each gives itself resources, influence and quick work, then goes from unit to unit using
+every command on its bar and second rows (building, hiring, training, spells, research and
+upgrades inside the research buildings, vehicles), checks that each order has its effect, and
+half way saves, loads and compares everything of its side. The engine checks its own rules
+while they play (`engine/audit.h`). `out/fleet/report.md` has the issues of all games together,
+with pictures in each game's folder, the messages orders were answered with, and which commands
+were used.
