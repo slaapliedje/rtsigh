@@ -167,6 +167,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		for (i = 0; i < w.nThing; i++) buildings += w.thing[i].kind == THING_BUILDING && simFinished(&s, i);
 		printf("%-26s ok: %d min, %d units up, %d fallen, %d buildings, %d hits\n", map, minutes, units, fallen, buildings, (int)s.hits);
 		if (getenv("SWEEP_END_DUMP")) {                    /* what player 1 has at the end, and what its workers may train */
+			for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner > 1 && s.unit[i].owner < 9 && simAlive(&s.unit[i])) printf("  end: foe %d owner %d type %d hp %d at %d,%d target %d\n", i, s.unit[i].owner, s.unit[i].type, s.unit[i].hp, s.unit[i].sx, s.unit[i].sy, s.unit[i].target);
 			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 1) printf("  end: building type %d at %d,%d finished %d\n", w.thing[i].type, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, simFinished(&s, i));
 			for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && simAlive(&s.unit[i])) {
 				int kinds[4], n = simTrainKinds(&s, i, kinds), k, r = simOrderTrain(&s, 1, i, TRAIN_WARRIOR);
