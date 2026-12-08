@@ -689,3 +689,19 @@ attacking it (it did not in 10 s at 6 squares).
   win was seen); a built-in scenario has no mission restrictions and no heroes at the Inn (the
   code's tests name missions 1-7; not checked for these maps); the registry's "Scenario
   Victories" value is not kept.
+
+## Scenario setup (engine; ours, with the wizard's choices from docs/formats.md)
+- Accept on the scenario list opens the setup: the title, the description, and a line for each
+  slot the scenario opens. A click on a slot's player turns it: You, Computer, Closed (a
+  computer's slot: Computer, Closed); a click on its race: Map Default, then the four races.
+  Play needs you in a slot and a computer opponent, as in the original.
+- As the original: a closed slot's units, buildings and vehicles are not on the map; a chosen
+  race turns the slot's units and buildings into that race's; you may take any slot a person may
+  take (so the engine's player is no longer always player 1; Make Way's player 1 is the
+  computer's and you start as player 2).
+- Ours: a slot meant for another person starts as the computer's (the original leaves it Open,
+  for the network) and may be the computer's; slots the scenario closes are not shown; walls of
+  a closed player stay (not checked); no "Show Me" filter. A saved game keeps the setup.
+- A map started from the command line takes the first slot a person may take and the
+  scenario's own races; slots the scenario closes are dropped there too (assumed the same as a
+  slot closed in the wizard).

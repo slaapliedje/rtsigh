@@ -8,7 +8,7 @@
 #include <string.h>
 #include "save.h"
 
-#define SAVE_VERSION 10                /* 2: units and heroes carry bio-upgrades; 3: alliances; 4: the human player; 5: mission scripts; 6: wandering creatures; 7: spell effects; 8: drones; 9: the computer's barges; 10: the Inns' strategies */
+#define SAVE_VERSION 11                /* 11: a scenario's setup; 2: units and heroes carry bio-upgrades; 3: alliances; 4: the human player; 5: mission scripts; 6: wandering creatures; 7: spell effects; 8: drones; 9: the computer's barges; 10: the Inns' strategies */
 #define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 
 typedef struct { int32_t x, y; int16_t arc; uint16_t entry; uint16_t frame; uint8_t kind, type, owner, mirror, hidden; } SavedThing;
@@ -103,6 +103,8 @@ int saveReadInfo(const char *path, SaveInfo *info, Hall *hall)
 	r = get(f, TAG('I','N','F','O'), info, sizeof *info) || get(f, TAG('H','A','L','L'), hall, sizeof *hall);
 	fclose(f);
 	info->map[sizeof info->map - 1] = 0; info->clan[sizeof info->clan - 1] = 0;
+	info->tag[sizeof info->tag - 1] = 0;
+	if (info->player < 1 || info->player > 8) info->player = 1;
 	return r ? -1 : 0;
 }
 

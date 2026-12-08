@@ -618,6 +618,33 @@ static void kill(Sim *s, int p, int leadersOnly)
 	}
 }
 
+/* A closed slot (the setup screen): the player's units and buildings are not on the map and its
+ * buildings' squares are free; a race chosen for a slot makes its units that race's. */
+static int setupTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024]; Scenario sc; int i, units = 0, buildings = 0, bx = -1, by = -1, race[9], wrong = 0, mine = 0;
+	if (!scenarioFind(dir, map, &sc) || !sc.type[3]) { printf("setup: no scenario with a third player for %s, skipped\n", map); return 0; }
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	for (i = 0; i < w.nThing; i++) if (w.thing[i].owner == 3 && w.thing[i].kind == THING_BUILDING && bx < 0) { bx = w.thing[i].x / WORLD_SQ; by = w.thing[i].y / WORLD_SQ; }
+	for (i = 0; i < 9; i++) race[i] = 4;
+	race[1] = 1;                                           /* player 1 as Obblinox */
+	worldRaceSwap(&w, exe, race);
+	worldDropPlayer(&w, exe, 3);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		units += s.unit[i].owner == 3;
+		if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group >= 1 && s.stats[s.unit[i].type].group <= 10) { mine++; wrong += s.unit[i].type < 22 || s.unit[i].type > 31; }
+	}
+	for (i = 0; i < w.nThing; i++) buildings += w.thing[i].owner == 3 && w.thing[i].kind == THING_BUILDING;
+	if (units || buildings) { printf("setup: the closed player still has %d units and %d buildings\n", units, buildings); return 1; }
+	if (bx >= 0 && w.blocked[by * w.gw + bx]) { printf("setup: the closed player's building still blocks %d,%d\n", bx, by); return 1; }
+	if (!mine || wrong) { printf("setup: %d of player 1's %d units are not Obblinox\n", wrong, mine); return 1; }
+	printf("setup: the closed third player is off the map (its building's square free); player 1's %d units are Obblinox\n", mine);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* The victory rules on a scenario map (Confluence: three players, Destroy leaders). */
 static int victoryTest(const char *dir, const char *map)
 {
@@ -1555,8 +1582,9 @@ int main(int argc, char **argv)
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "setup")) return setupTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

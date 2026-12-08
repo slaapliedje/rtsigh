@@ -24,6 +24,10 @@ typedef struct {
 	char clan[64];
 	int viewX, viewY;
 	int heroesIn;                      /* the Hall's chosen heroes are on the map */
+	/* a scenario's setup: its file, the player's slot, and with setup set who plays each slot and its race */
+	char tag[16];
+	int player, setup;
+	int who[9], race[9];
 } SaveInfo;
 
 /* 0 on success. ghost: the main loop's memory of units seen, ghostSize bytes. */

@@ -261,6 +261,10 @@ class Bot:
             return r
         r = self.send("click %d %d" % b[index])
         r = self.send("click %d %d" % b[L_ACCEPT])
+        if r.get("scr") != "menu:setup":
+            self.log.issue(self.eng, "menu", "Accept on scenario %d did not open its setup (%s)" % (index, r.get("scr")))
+            return r
+        r = self.send("click %d %d" % buttons(r)[L_ACCEPT])   # as it stands: the first slot ours, the rest the computer's
         r = self.send("wait 3")
         if r.get("scr") != "play":
             self.log.issue(self.eng, "menu", "scenario %d did not start (screen %s)" % (index, r.get("scr")))
@@ -523,6 +527,103 @@ class Bot:
         r = self.to_main()
         return self.send("click %d %d" % buttons(r)[race + 1])
 
+    @staticmethod
+    def setup_state(r):
+        """the setup report 'me:who1-8:race1-8:file' -> (me, [who], [race])."""
+        v = r.get("setup", "0:00000000:44444444:").split(":")
+        return int(v[0]), [int(c) for c in v[1]], [int(c) for c in v[2]]
+
+    def walk_setup(self):
+        """every scenario's setup screen; then one changed (another slot, a closed slot, a race),
+        played, saved and loaded."""
+        r = self.to_main()
+        r = self.send("click %d %d" % buttons(r)[0])
+        n, best = int(r.get("scen", 0)), -1
+        for i in range(n):
+            r = self.send("key down")
+            r = self.send("key return")
+            if r.get("scr") != "menu:setup":
+                self.log.issue(self.eng, "setup", "Enter on scenario %d gave %s" % (i, r.get("scr")))
+                return r
+            me, who, race = self.setup_state(r)
+            if me < 1 or who[me - 1] != 1 or who.count(1) != 1:
+                self.log.issue(self.eng, "setup", "scenario %d opens with the player in slot %d of %s" % (i, me, who))
+            if best < 0 and me == 1 and len([w for w in who if w]) >= 3:
+                best = i
+            r = self.send("key esc")
+            if r.get("scr") != "menu:scenarios":
+                self.log.issue(self.eng, "setup", "Escape on the setup gave %s" % r.get("scr"))
+                return r
+        if best < 0:
+            return r
+        r = self.to_main()
+        r = self.send("click %d %d" % buttons(r)[0])
+        for _ in range(2 * n):                              # the list keeps its place: walk to the one wanted
+            pick = int(r.get("pick", -1))
+            if pick == best:
+                break
+            r = self.send("key down" if pick < best else "key up")
+        r = self.send("key return")
+        me, who, race = self.setup_state(r)
+        b = buttons(r)
+        r = self.send("click %d %d" % b[300 + me])          # the player's slot to the computer: no one plays
+        if self.setup_state(r)[0] != 0:
+            self.log.issue(self.eng, "setup", "giving the player's slot away left the player in slot %d" % self.setup_state(r)[0])
+        r = self.send("click %d %d" % b[100])
+        if r.get("scr") != "menu:setup":
+            self.log.issue(self.eng, "setup", "Play with no slot taken gave %s" % r.get("scr"))
+            return r
+        took = 0
+        for q in range(2, 9):                               # another slot a person may take
+            if 300 + q not in b:
+                continue
+            for _ in range(3):
+                r = self.send("click %d %d" % b[300 + q])
+                if self.setup_state(r)[0] == q:
+                    took = q
+                    break
+            if took:
+                break
+        if not took:
+            self.log.issue(self.eng, "setup", "no other slot could be taken in scenario %d" % best)
+            return r
+        others = [q for q in range(1, 9) if q != took and 300 + q in b]
+        for q in others:                                    # the rest the computer's, then one closed
+            for _ in range(3):
+                if self.setup_state(r)[1][q - 1] == 2:
+                    break
+                r = self.send("click %d %d" % b[300 + q])
+        closed = others[0]
+        for _ in range(3):
+            if self.setup_state(r)[1][closed - 1] == 0:
+                break
+            r = self.send("click %d %d" % b[300 + closed])
+        if self.setup_state(r)[1][closed - 1] != 0 or self.setup_state(r)[1].count(2) != len(others) - 1:
+            self.log.issue(self.eng, "setup", "closing slot %d gave %s" % (closed, self.setup_state(r)[1]))
+        for _ in range(5):
+            if self.setup_state(r)[2][took - 1] == 1:
+                break
+            r = self.send("click %d %d" % b[320 + took])
+        me, who, race = self.setup_state(r)
+        if me != took or race[took - 1] != 1 or who.count(1) != 1:
+            self.log.issue(self.eng, "setup", "after the changes: slot %d, who %s, races %s" % (me, who, race))
+        r = self.send("click %d %d" % b[100])
+        r = self.send("wait 3")
+        if r.get("scr") != "play" or r.get("me") != str(took):
+            self.log.issue(self.eng, "setup", "Play gave %s as player %s, not player %d" % (r.get("scr"), r.get("me"), took))
+            return r
+        types = [e[1] for e in entries(r.get("own"))]
+        wrong = [t for t in types if 12 <= t <= 51 and (t - 12) // 10 != 1]
+        if not types or wrong:
+            self.log.issue(self.eng, "setup", "as Obblinox in slot %d the player's unit types are %s" % (took, types))
+        self.send("key f5")
+        self.send("wait 2")
+        self.send("key f8")
+        r = self.send("wait 2")
+        if r.get("scr") != "play" or r.get("me") != str(took) or [e[1] for e in entries(r.get("own"))] != types:
+            self.log.issue(self.eng, "setup", "after save and load: %s as player %s" % (r.get("scr"), r.get("me")))
+        return r
+
     def walk_builtin(self, race):
         """the race's three built-in scenarios come in turn; one is started and won."""
         r = self.to_race(race)
@@ -623,6 +724,10 @@ class Bot:
                 r = self.walk_bars(r)
                 r = self.walk_save()
             self.eng.close()
+            self.start()
+            r = self.walk_setup()
+            print("scenario setup: %s" % ("played another slot as another race, saved and loaded" if r.get("scr") == "play" else "stopped (%s)" % r.get("scr")), flush=True)
+            self.eng.close()
             for race in range(4):
                 self.start()
                 r = self.walk_builtin(race)
@@ -653,8 +758,15 @@ class Bot:
                     r = self.send("key down")
                 if r.get("pick") != str(k):
                     self.log.issue(self.eng, "menu", "the list highlights %s after %d presses of down" % (r.get("pick"), k + 1))
+                r = self.send("key return")              # its setup, then Enter again: play as it stands
+                if r.get("scr") != "menu:setup":
+                    self.log.issue(self.eng, "menu", "Enter on scenario %d did not open its setup (%s)" % (k, r.get("scr")))
                 r = self.send("key return")
                 r = self.send("wait 2")
+                if r.get("scr") != "play":
+                    self.log.issue(self.eng, "scenario", "scenario %d did not start (%s)" % (k, r.get("scr")))
+                    self.eng.close()
+                    continue
                 start, mp = int(r.get("tick", 0)), r.get("map")
                 r = self.send("wait %d" % (30 * 30))           # lost this soon, idle: suspicious
                 if r.get("scr") == "lost":

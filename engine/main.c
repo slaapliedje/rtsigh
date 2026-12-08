@@ -55,7 +55,8 @@
 #define TICK_MS (1000 / SIM_HZ)
 #define SCROLL 12                      /* pixels per step */
 #define EDGE 4                         /* mouse this close to the window edge scrolls */
-#define PLAYER 1                       /* the human player's number on the map */
+static int thePlayer = 1;
+#define PLAYER thePlayer               /* the human player's number on the map: 1, or the slot chosen for a scenario */
 #define DRAG 4                         /* a press that moves less than this is a click */
 
 #define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
@@ -81,6 +82,9 @@ typedef struct {
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	int16_t way[4][2]; int nway;       /* way points being set with ALT (WW.EXE's "rubber band") */
+	int loaded;                        /* startMap is for a saved game: its player stands */
+	char tag[16];                      /* a scenario's file in Data/NETWORK; empty: found by the map */
+	int setup, who[9], srace[9];       /* the setup screen's choices (MENU_WHO_*, race 0-3 or 4 the map's); setup 0: the scenario's own */
 	int crace, ck;                     /* a campaign map's race and place: 0-6 the missions, 7-9 the built-in scenarios (WW.EXE's table) */
 	int builtIn;                       /* WW.EXE's "Built In Scenarios" value: which of the three comes next (0 or 7, 1, 3) */
 	int fogWas, wonAll;                /* cheats: the fog style before the map was shown; the campaign won outright */
@@ -945,6 +949,8 @@ static void saveNow(Game *g, int stage)
 	info.viewX = g->view.x; info.viewY = g->view.y;
 	snprintf(info.map, sizeof info.map, "%s", g->map);
 	snprintf(info.clan, sizeof info.clan, "%s", g->clan);
+	snprintf(info.tag, sizeof info.tag, "%s", g->tag); info.player = PLAYER; info.setup = g->setup;
+	memcpy(info.who, g->who, sizeof info.who); memcpy(info.race, g->srace, sizeof info.race);
 	quickPath(path, sizeof path);
 	if (saveWrite(path, &info, &g->hall, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
 		snprintf(g->ui.msg, sizeof g->ui.msg, "Could not save the game."); printf("could not write %s\n", path);
@@ -960,10 +966,13 @@ static int loadGame(Game *g, const char *path, char *err, int errlen)
 {
 	SaveInfo info;
 	if (saveReadInfo(path, &info, &g->hall)) { snprintf(err, (size_t)errlen, "%s is not a saved game of this version", path); return -1; }
-	g->slot = info.slot; g->carried = info.carried;
+	g->slot = info.slot; g->carried = info.carried; g->loaded = 1;
 	snprintf(g->clanBuf, sizeof g->clanBuf, "%s", info.clan); g->clan = g->clanBuf;
 	snprintf(g->map, sizeof g->map, "%s", info.map);
-	if (startMap(g, err, errlen)) return -1;
+	snprintf(g->tag, sizeof g->tag, "%s", info.tag); g->setup = info.setup; thePlayer = info.player;
+	memcpy(g->who, info.who, sizeof g->who); memcpy(g->srace, info.race, sizeof g->srace);
+	if (startMap(g, err, errlen)) { g->loaded = 0; return -1; }
+	g->loaded = 0;
 	if (info.stage == SAVE_HALL) { if (g->briefing && HALLED(g)) g->hallState = 0; return 0; }
 	if (saveReadState(path, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
 		snprintf(err, (size_t)errlen, "%s does not fit this map", path); return -1;
@@ -1335,10 +1344,11 @@ static void quoted(FILE *f, const char *s)
 
 static void botReportMenu(const Menu *m)
 {
-	static const char *const scr[3] = { "main", "race", "scenarios" };
-	printf("@S f=%lu scr=menu:%s%s%s race=%d ", bot->frame, m->screen >= 0 && m->screen < 3 ? scr[m->screen] : "?", m->optOpen ? "+options" : "",
+	static const char *const scr[4] = { "main", "race", "scenarios", "setup" };
+	printf("@S f=%lu scr=menu:%s%s%s race=%d ", bot->frame, m->screen >= 0 && m->screen < 4 ? scr[m->screen] : "?", m->optOpen ? "+options" : "",
 	       m->page == MENU_PAGE_IDEOLOGY ? "+ideology" : m->page == MENU_PAGE_CREDITS ? "+credits" : m->page == MENU_PAGE_TEAM ? "+team" : "", m->race);
 	if (m->page) printf("page=%d,%d,%d ", m->pageTop, m->pageLines, m->creditY);
+	if (m->screen == MENU_SETUP) { int p; printf("setup=%d:", m->me); for (p = 1; p <= 8; p++) printf("%d", m->who[p]); printf(":"); for (p = 1; p <= 8; p++) printf("%d", m->srace[p]); printf(":%s ", m->sc.tag); }
 	printf("leader=");
 	quoted(stdout, m->leader); printf(" clan="); quoted(stdout, m->clan);
 	printf(" editing=%d scen=%d pick=%d top=%d btn=", m->editing, m->nscen, m->scenPick, m->scenTop);
@@ -1359,7 +1369,7 @@ static void botReportGame(Game *g)
 	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? "briefing" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
 	                  g->ui.helpOn ? "help" : g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
 	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { sel++; if (first < 0) first = i; }
-	printf("@S f=%lu scr=%s map=%s slot=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, g->sim.tick,
+	printf("@S f=%lu scr=%s map=%s slot=%d me=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, PLAYER, g->sim.tick,
 	       g->mapOn ? (long)g->sim.resources[PLAYER] : 0L, g->mapOn ? (long)g->sim.influence[PLAYER] : 0L, v->x, v->y, sel);
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
@@ -1427,15 +1437,24 @@ static void botAfterFrame(Game *g, const Menu *m, const Surface *screen)
 /* Loads g->map and sets everything up for playing it; 0 on success. */
 static int startMap(Game *g, char *err, int errlen)
 {
-	char exe[1024]; int i;
+	char exe[1024]; int i, found = 0;
+	Scenario sc;
 	const char *dir = g->dir, *map = g->map;
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
-		Scenario sc;
-		worldRaceSwap(&g->world, exe, scenarioFind(dir, map, &sc) ? sc.race : NULL);
-	}
+		found = g->tag[0] ? scenarioRead(dir, g->tag, &sc) : scenarioFind(dir, map, &sc);
+		if (found && g->setup)                            /* the setup screen's choices over the scenario's */
+			for (i = 1; i <= 8; i++) { sc.race[i] = g->srace[i]; sc.type[i] = g->who[i] == MENU_WHO_CLOSED ? 0 : g->who[i] == MENU_WHO_YOU ? 1 : 2; }
+		else if (found && !g->loaded) {                   /* none made: the first slot a person may take (Make Way's player 1 is the computer's) */
+			thePlayer = 1;
+			for (i = 8; i >= 1; i--) if (sc.type[i] == 1 || sc.type[i] == 3) thePlayer = i;
+		}
+		if (!found && !g->loaded) thePlayer = 1;
+		worldRaceSwap(&g->world, exe, found ? sc.race : NULL);
+		for (i = 1; i <= 8 && found; i++) if (!sc.type[i]) worldDropPlayer(&g->world, exe, i);   /* a closed slot's side is not on the map (WW.EXE, seen) */
+	} else thePlayer = 1;
 	if (simInit(&g->sim, &g->world, exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
@@ -1451,8 +1470,6 @@ static int startMap(Game *g, char *err, int errlen)
 		snprintf(err, (size_t)errlen, "out of memory"); return -1;
 	}
 	{
-		Scenario sc;
-		int found = scenarioFind(dir, map, &sc);
 		if (found) for (i = 1; i <= 8; i++) { g->sim.resources[i] = sc.resources[i]; g->sim.influence[i] = sc.influence[i]; }
 		if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
 		/* computer players: those the scenario marks computer or either (campaign maps: every
@@ -1597,6 +1614,7 @@ int main(int argc, char **argv)
 		else if (!strncmp(menuShot, "options", 7)) { menu.race = (menuShot[7] == ':' ? atoi(menuShot + 8) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu, 0); }
 		else if (!strncmp(menuShot, "sound", 5)) { menu.race = (menuShot[5] == ':' ? atoi(menuShot + 6) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu, 1); }
 		else if (!strcmp(menuShot, "list")) menu.screen = MENU_SCENARIOS;
+		else if (!strncmp(menuShot, "setup", 5)) { menu.screen = MENU_SCENARIOS; menuSetupOpen(&menu, menuShot[5] == ':' ? atoi(menuShot + 6) : 0); }
 		else if (!strncmp(menuShot, "ideology", 8)) { const char *c = strchr(menuShot + 8, ','); menu.race = (menuShot[8] == ':' ? atoi(menuShot + 9) : 0) & 3; menu.screen = MENU_RACE; menuShowScreen(&menu); menuPageOpen(&menu, MENU_PAGE_IDEOLOGY); if (c) menu.pageTop = atoi(c + 1); }
 		else if (!strncmp(menuShot, "credits", 7)) { menuPageOpen(&menu, MENU_PAGE_CREDITS); if (menuShot[7] == ':') menu.creditY = atoi(menuShot + 8); }
 		else if (!strncmp(menuShot, "team", 4)) { menuPageOpen(&menu, MENU_PAGE_CREDITS); if (menu.page) menu.page = MENU_PAGE_TEAM; if (menuShot[4] == ':') { mi.mx = atoi(menuShot + 5); mi.my = strchr(menuShot, ',') ? atoi(strchr(menuShot, ',') + 1) : 0; } }
@@ -1767,7 +1785,7 @@ int main(int argc, char **argv)
 			endMap(&g);
 			memset(in.hit, 0, sizeof in.hit); in.ntyped = in.ntext = 0;
 			snprintf(g.clanBuf, sizeof g.clanBuf, "%s", menu.clan); g.clan = g.clanBuf;
-			g.slot = -1; g.carried = -1; g.quit = 0; g.hallState = -1; g.heroesIn = 0;
+			g.slot = -1; g.carried = -1; g.quit = 0; g.hallState = -1; g.heroesIn = 0; g.tag[0] = 0; g.setup = 0; thePlayer = 1;
 			memset(&g.hall, 0, sizeof g.hall);
 			if (r == MENU_LOAD) {
 				quickPath(g.loadPath, sizeof g.loadPath);
@@ -1786,7 +1804,11 @@ int main(int argc, char **argv)
 					}
 					hallInit(&g.hall, exe);
 					snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
-				} else snprintf(g.map, sizeof g.map, "%s", menu.map);
+				} else {                                  /* a scenario, as set up */
+					snprintf(g.map, sizeof g.map, "%s", menu.map);
+					snprintf(g.tag, sizeof g.tag, "%s", menu.sc.tag); g.setup = 1; thePlayer = menu.me;
+					memcpy(g.who, menu.who, sizeof g.who); memcpy(g.srace, menu.srace, sizeof g.srace);
+				}
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); continue; }
 				fogUpdate(&g.fog, &g.sim); applySight(&g); centreOnPlayer(&g);
 			}

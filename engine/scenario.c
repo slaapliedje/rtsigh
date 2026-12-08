@@ -14,8 +14,8 @@ static const char *base(const char *p)          /* file name after the last / or
 
 static int parse(FILE *f, const char *want, Scenario *sc)
 {
-	char line[256], section[32] = "";
-	int match = 0, i;
+	char line[1024], section[32] = "";
+	int match = !want, i;
 	memset(sc, 0, sizeof *sc);
 	for (i = 0; i < 9; i++) sc->race[i] = 4;
 	while (fgets(line, sizeof line, f)) {
@@ -23,7 +23,8 @@ static int parse(FILE *f, const char *want, Scenario *sc)
 		int n;
 		while (e > line && (e[-1] == '\n' || e[-1] == '\r' || e[-1] == ' ')) *--e = 0;
 		if (line[0] == '[') { snprintf(section, sizeof section, "%.30s", line); continue; }
-		if (!strncasecmp(line, "MapPath=", 8)) match = !strcasecmp(base(line + 8), want);
+		if (!strncasecmp(line, "MapPath=", 8)) { if (want) match = !strcasecmp(base(line + 8), want); }
+		else if (!strncasecmp(line, "Description=", 12)) snprintf(sc->description, sizeof sc->description, "%.590s", line + 12);
 		else if (!strncasecmp(line, "Title=", 6)) snprintf(sc->title, sizeof sc->title, "%.63s", line + 6);
 		else if (sscanf(line, "Player%d=", &n) == 1 && n >= 1 && n <= 8 && !strcasecmp(section, "[Resources]"))
 			sc->resources[n] = atol(strchr(line, '=') + 1);
@@ -41,38 +42,60 @@ static int parse(FILE *f, const char *want, Scenario *sc)
 	return match;
 }
 
+static int number(const char *name)     /* the digits in a file name: LEVEL82.LVL and TAG82.WSC both 82 */
+{
+	int n = -1;
+	for (; *name && *name != '.'; name++) if (*name >= '0' && *name <= '9') n = (n < 0 ? 0 : n * 10) + *name - '0';
+	return n;
+}
+
+int scenarioRead(const char *dir, const char *tag, Scenario *sc)
+{
+	char path[1024]; FILE *f; int ok;
+	snprintf(path, sizeof path, "%s/Data/NETWORK/%s", dir, tag);
+	if (!(f = fopen(path, "rb"))) return 0;
+	ok = parse(f, NULL, sc);
+	fclose(f);
+	snprintf(sc->tag, sizeof sc->tag, "%.15s", tag);
+	return ok && sc->title[0];
+}
+
 int scenarioFind(const char *dir, const char *map, Scenario *sc)
 {
-	char path[1024]; DIR *d; struct dirent *e; int found = 0;
+	char path[1024], best[16] = ""; DIR *d; struct dirent *e;
 	const char *want = base(map);
+	Scenario t;
 	if (strchr(map, ':')) return 0;                       /* an archive entry: a campaign map */
 	snprintf(path, sizeof path, "%s/Data/NETWORK", dir);
 	if (!(d = opendir(path))) return 0;
-	while (!found && (e = readdir(d))) {
+	while ((e = readdir(d))) {
 		size_t n = strlen(e->d_name);
-		FILE *f;
-		if (n < 4 || strcasecmp(e->d_name + n - 4, ".WSC")) continue;
+		FILE *f; int m;
+		if (n < 4 || n > 15 || strcasecmp(e->d_name + n - 4, ".WSC")) continue;
 		snprintf(path, sizeof path, "%s/Data/NETWORK/%s", dir, e->d_name);
 		if (!(f = fopen(path, "rb"))) continue;
-		found = parse(f, want, sc);
+		m = parse(f, want, &t);
 		fclose(f);
+		if (!m) continue;
+		if (number(e->d_name) == number(want)) { snprintf(best, sizeof best, "%.15s", e->d_name); break; }
+		if (!best[0] || strcasecmp(e->d_name, best) < 0) snprintf(best, sizeof best, "%.15s", e->d_name);
 	}
 	closedir(d);
-	return found;
+	return best[0] ? scenarioRead(dir, best, sc) : 0;
 }
 
-int scenarioList(const char *dir, char (*title)[64], char (*map)[32], int max)
+int scenarioList(const char *dir, char (*title)[64], char (*map)[32], char (*tag)[16], int max)
 {
-	char path[1024], line[256]; DIR *d; struct dirent *e; int n = 0, i, j;
+	char path[1024], line[1024]; DIR *d; struct dirent *e; int n = 0, i, j;
 	snprintf(path, sizeof path, "%s/Data/NETWORK", dir);
 	if (!(d = opendir(path))) return 0;
 	while (n < max && (e = readdir(d))) {
 		size_t len = strlen(e->d_name);
 		FILE *f;
-		if (len < 4 || strcasecmp(e->d_name + len - 4, ".WSC")) continue;
+		if (len < 4 || len > 15 || strcasecmp(e->d_name + len - 4, ".WSC")) continue;
 		snprintf(path, sizeof path, "%s/Data/NETWORK/%s", dir, e->d_name);
 		if (!(f = fopen(path, "rb"))) continue;
-		title[n][0] = map[n][0] = 0;
+		title[n][0] = map[n][0] = 0; snprintf(tag[n], 16, "%.15s", e->d_name);
 		while (fgets(line, sizeof line, f)) {
 			char *t = line + strlen(line);
 			while (t > line && (t[-1] == '\n' || t[-1] == '\r' || t[-1] == ' ')) *--t = 0;
@@ -85,7 +108,8 @@ int scenarioList(const char *dir, char (*title)[64], char (*map)[32], int max)
 	closedir(d);
 	for (i = 1; i < n; i++)                               /* by title */
 		for (j = i; j > 0 && strcasecmp(title[j - 1], title[j]) > 0; j--) {
-			char t[64], m[32];
+			char t[64], m[32], g[16];
+			memcpy(g, tag[j], 16); memcpy(tag[j], tag[j - 1], 16); memcpy(tag[j - 1], g, 16);
 			memcpy(t, title[j], 64); memcpy(title[j], title[j - 1], 64); memcpy(title[j - 1], t, 64);
 			memcpy(m, map[j], 32); memcpy(map[j], map[j - 1], 32); memcpy(map[j - 1], m, 32);
 		}

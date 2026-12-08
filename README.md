@@ -35,8 +35,9 @@ Needs a C compiler, SDL2 and zlib. `make` builds `build/rtsigh` and the tools.
 WARWIND_DIR is your War Wind folder (the one with `Data/`). With no map the game starts at the
 original's main menu: a race's emblem opens its menu (leader's and clan's names, Begin new
 campaign, Load a saved game, Load a built-in scenario: the race's three in turn, options, View
-ideology, earned cinematics, View credits), the centre figure a list of the custom scenarios, the
-diamonds load the saved game, show the credits or quit. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
+ideology, earned cinematics, View credits), the centre figure a list of the custom scenarios (Accept opens the
+setup: click a slot's player or race to change it, Accept again plays), the diamonds load the
+saved game, show the credits or quit. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
 maps are `SCENARIO/LEVELS.DAT:0` to `:27`). In play: left click or drag selects, right click
 orders, right click on a unit opens its commands; F5 saves and F8 loads (one quick save in your
 user data folder); F1 is the game's help, Tab or Pause a tactical pause (orders are still taken); F9-F12 choose who

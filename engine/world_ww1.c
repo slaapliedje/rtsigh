@@ -105,6 +105,23 @@ int worldRaceSwap(World *w, const char *exe, const int race[9])
 	return 0;
 }
 
+void worldDropPlayer(World *w, const char *exe, int player)
+{
+	uint8_t b[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE];
+	int i, x, y, have = !ww1ExeBuildings(exe, b);
+	for (i = 0; i < w->nThing; i++) {
+		Thing *t = &w->thing[i];
+		if (t->owner != player || (t->kind != THING_UNIT && t->kind != THING_BUILDING && t->kind != THING_VEHICLE)) continue;
+		if (t->kind == THING_BUILDING) {                  /* its squares are free again (the load blocked them) */
+			int bw = have && t->type < WW1_BUILDING_TYPES ? b[t->type * WW1_BUILDING_SIZE + 4] : 3, bh = have && t->type < WW1_BUILDING_TYPES ? b[t->type * WW1_BUILDING_SIZE + 3] : 3;
+			for (y = t->y / WORLD_SQ; y < t->y / WORLD_SQ + bh && y < w->gh; y++)
+				for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + bw && x < w->gw; x++)
+					if (!(w->ground[y * w->gw + x] & GROUND_WATER)) w->blocked[y * w->gw + x] = 0;
+		}
+		t->kind = THING_GONE; t->hidden = 1; t->owner = 0;
+	}
+}
+
 int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errlen)
 {
 	char path[1024]; const char *colon; const uint8_t *md; uint32_t msize, i;

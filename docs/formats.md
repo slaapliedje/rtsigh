@@ -1279,3 +1279,20 @@ black, and a caption at pen y 3: for every area of the table at 0x4b7748 (35 x {
 y1} as int32) holding the mouse, "name, title" from RES.000 1103 + 2 i and 1104 + 2 i; over none
 of them string 1173. A click there goes back to the menu. Checked: a frame of the text, the
 picture, and two captions equal the original's, pixel for pixel.
+
+### Setting up a scenario (the original's wizard, seen 2026-12-07)
+
+The centre figure's wizard ends on a Windows page (strings RES.000 556-605): the scenario list
+with the "Show Me" game-type boxes, the description, and for each of the eight slots a Player
+list and a Race list. Slots the scenario closes (Type 0) are greyed out. Player offers Closed,
+Open (for a network player), Computer (only on slots of type 2 or 3) and the player's own name;
+Race offers the four races and Map Default. Play is greyed out until a computer opponent is
+set. Seen on Confluence with player 1 as Tha'Roon, player 2 the computer and player 3 Closed:
+player 1's building and units were Tha'Roon, and player 3's building and units were not on the
+map at all. The Race lists keep what the scenario shown before set when the new one says 4
+(Confluence showed Circle of Four's races); whether those stale races are used was not checked.
+
+Seven maps are shared by two scenarios each (LEVEL57, 71, 77, 78, 82, 83, 87: TAG57 and 98, 71
+and 97, 77 and 31, 78 and 99, 82 and 96, 83 and 30, 87 and 33), so a scenario is known by its
+TAG file, not by its map. The engine's scenarioFind (a map given on the command line) takes the
+file numbered like the map.

@@ -64,6 +64,9 @@ const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game
  * role. race[p] is 0-3 as the scenario file sets it; any other value takes the race of p's leader
  * on the map, and a player without one is left alone. Returns 0, -1 if WW.EXE's tables can't be read. */
 int worldRaceSwap(World *w, const char *exe, const int race[9]);
+/* A closed slot: the player's units, buildings and vehicles are not on the map (WW.EXE, seen).
+ * Before simInit. */
+void worldDropPlayer(World *w, const char *exe, int player);
 void worldSortDepth(World *w);         /* re-sorts order after things moved; cheap when few did */
 /* A thing made during play (a building going up): its index, or -1 when there is no room. x, y in
  * squares. */

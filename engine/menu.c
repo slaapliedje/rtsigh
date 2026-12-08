@@ -74,6 +74,22 @@ static const short raceButton[R_COUNT][6] = {   /* x, y, w, h, kit frame, string
 #define LIST_LINES 15
 enum { L_NONE = -1, L_ACCEPT = 100, L_UP, L_DOWN, L_BACK };
 
+/* The setup screen (ours, on the list picture; the original's is a Windows wizard): the title,
+ * the description, then a line for each slot the scenario opens: who plays it and its race. The
+ * choices and words are the wizard's (RES.000). */
+#define SETUP_PLAYER 586               /* + slot - 1: "Player 1" ... */
+#define SETUP_HEAD_WHO 571             /* "Player:" */
+#define SETUP_HEAD_RACE 601            /* "Race:" */
+#define SETUP_CLOSED 603
+#define SETUP_COMPUTER 605
+#define SETUP_DEFAULT 559              /* "Map Default" */
+#define SETUP_RACE 421                 /* + race */
+#define SETUP_WHO_X (LIST_X + 150)
+#define SETUP_RACE_X (LIST_X + 330)
+#define SETUP_DESC_LINES 4
+#define SETUP_ROW 5                    /* the headings' line; slot p on line SETUP_ROW + p */
+enum { S_WHO = 300, S_RACE = 320 };    /* + slot */
+
 /* A name box, 9 x 3 pieces of RES.001 201 (seen on the race menu); -1 none. */
 static const signed char boxTile[3][9] = {
 	{ 0, 1, 6, 4, 6, 5, 5, 2, 3 },
@@ -315,7 +331,7 @@ int menuOpen(Menu *m, const char *dir)
 	if ((p = resEntry(&m->r4, RACE_KIT, &n)) && !d3grParse(&m->kit, p, n)) m->kitOk = 1;
 	if ((p = resEntry(&m->r1, BOX_TILES, &n)) && !d3grParse(&m->tiles, p, n)) m->tilesOk = 1;
 	if (!m->fontOk || picture(m, MAIN_PICTURE)) return -1;
-	m->nscen = scenarioList(dir, m->scenTitle, m->scenMap, MENU_MAX_SCENARIOS);
+	m->nscen = scenarioList(dir, m->scenTitle, m->scenMap, m->scenTag, MENU_MAX_SCENARIOS);
 	m->pressed = -1; m->scenPick = -1;
 	names(m);
 	return 0;
@@ -367,6 +383,82 @@ static int listAt(const Menu *m, int x, int y)
 	return L_NONE;
 }
 
+
+void menuSetupOpen(Menu *m, int pick)
+{
+	int p;
+	if (pick < 0 || pick >= m->nscen || !scenarioRead(m->dir, m->scenTag[pick], &m->sc)) return;
+	m->me = 0;
+	for (p = 1; p <= 8; p++) {
+		int t = m->sc.type[p];
+		m->srace[p] = m->sc.race[p] >= 0 && m->sc.race[p] <= 3 ? m->sc.race[p] : 4;
+		if (!t) m->who[p] = MENU_WHO_CLOSED;
+		else if (!m->me && (t == 1 || t == 3)) { m->who[p] = MENU_WHO_YOU; m->me = p; }
+		else m->who[p] = MENU_WHO_COMPUTER;            /* ours: a slot meant for another person is the computer's */
+	}
+	m->setupDescLines = wrap(&m->font, m->sc.description, 520, m->setupDesc, sizeof m->setupDesc);
+	snprintf(m->map, sizeof m->map, "%s", m->scenMap[pick]);
+	m->screen = MENU_SETUP;
+}
+
+/* Play needs the player in a slot and a computer opponent (the wizard's rule). */
+static int setupReady(const Menu *m)
+{
+	int p, computers = 0;
+	for (p = 1; p <= 8; p++) computers += m->who[p] == MENU_WHO_COMPUTER;
+	return m->me > 0 && computers > 0;
+}
+
+static int setupAt(const Menu *m, int x, int y)
+{
+	int k = y >= LIST_Y ? (y - LIST_Y) / LIST_LINE : -1, p = k - SETUP_ROW;
+	if (x >= 222 && x <= 277 && y >= 368 && y <= 423) return L_ACCEPT;
+	if (x >= 398 && x <= 455 && y >= 368 && y <= 423) return L_BACK;
+	if (p < 1 || p > 8 || !m->sc.type[p]) return L_NONE;
+	if (x >= SETUP_WHO_X && x < SETUP_RACE_X - 8) return S_WHO + p;
+	if (x >= SETUP_RACE_X && x < 604 && m->who[p] != MENU_WHO_CLOSED) return S_RACE + p;
+	return L_NONE;
+}
+
+static void setupClick(Menu *m, int here)
+{
+	if (here >= S_RACE + 1 && here <= S_RACE + 8) {
+		int p = here - S_RACE;
+		m->srace[p] = m->srace[p] == 4 ? 0 : m->srace[p] == 3 ? 4 : m->srace[p] + 1;
+	} else if (here >= S_WHO + 1 && here <= S_WHO + 8) {
+		int p = here - S_WHO, human = m->sc.type[p] == 1 || m->sc.type[p] == 3, q;
+		int next = m->who[p] == MENU_WHO_YOU ? MENU_WHO_COMPUTER : m->who[p] == MENU_WHO_COMPUTER ? MENU_WHO_CLOSED : human ? MENU_WHO_YOU : MENU_WHO_COMPUTER;
+		if (m->who[p] == MENU_WHO_YOU) m->me = 0;
+		if (next == MENU_WHO_YOU) {                    /* one player: the slot they had is the computer's */
+			for (q = 1; q <= 8; q++) if (m->who[q] == MENU_WHO_YOU) m->who[q] = MENU_WHO_COMPUTER;
+			m->me = p;
+		}
+		m->who[p] = next;
+	}
+}
+
+static void setupDraw(Menu *m, Surface *out, int here)
+{
+	char s[128]; const char *d = m->setupDesc; int k, p;
+#define ROW(k) (LIST_Y + (k) * LIST_LINE + 2)
+	text(&m->fontHi, out, LIST_X, ROW(0), m->sc.title);
+	for (k = 0; k < m->setupDescLines; k++, d += strlen(d) + 1) if (k < SETUP_DESC_LINES) text(&m->font, out, LIST_X, ROW(1 + k), d);
+	string(m, SETUP_HEAD_WHO, s, sizeof s); text(&m->font, out, SETUP_WHO_X, ROW(SETUP_ROW), s);
+	string(m, SETUP_HEAD_RACE, s, sizeof s); text(&m->font, out, SETUP_RACE_X, ROW(SETUP_ROW), s);
+	for (p = 1; p <= 8; p++) {
+		if (!m->sc.type[p]) continue;
+		string(m, SETUP_PLAYER + (unsigned)p - 1, s, sizeof s); text(&m->font, out, LIST_X, ROW(SETUP_ROW + p), s);
+		if (m->who[p] == MENU_WHO_YOU) snprintf(s, sizeof s, "You");
+		else string(m, m->who[p] == MENU_WHO_COMPUTER ? SETUP_COMPUTER : SETUP_CLOSED, s, sizeof s);
+		text(here == S_WHO + p ? &m->fontHi : &m->font, out, SETUP_WHO_X, ROW(SETUP_ROW + p), s);
+		if (m->who[p] == MENU_WHO_CLOSED) continue;
+		string(m, m->srace[p] == 4 ? SETUP_DEFAULT : SETUP_RACE + (unsigned)m->srace[p], s, sizeof s);
+		text(here == S_RACE + p ? &m->fontHi : &m->font, out, SETUP_RACE_X, ROW(SETUP_ROW + p), s);
+	}
+	if (!setupReady(m)) text(&m->fontHi, out, LIST_X, ROW(14), m->me ? "A computer opponent is needed." : "Choose your slot.");
+#undef ROW
+}
+
 int menuButtons(const Menu *m, int out[][5], int max)
 {
 	int k, n = 0;
@@ -385,6 +477,16 @@ int menuButtons(const Menu *m, int out[][5], int max)
 			if (k < R_BEGIN) { char s[64]; string(m, (unsigned)b[5], s, sizeof s); x1 = b[0] + b[2] + 5 + textWidth(&m->font, s); }
 			out[n][0] = k; out[n][1] = b[0]; out[n][2] = b[1]; out[n][3] = x1 - 1; out[n][4] = b[1] + b[3] - 1; n++;
 		}
+	} else if (m->screen == MENU_SETUP) {
+		static const short fixed[2][5] = { { L_ACCEPT, 222, 368, 277, 423 }, { L_BACK, 398, 368, 455, 423 } };
+		for (k = 0; k < 2 && n < max; k++, n++) { int j; for (j = 0; j < 5; j++) out[n][j] = fixed[k][j]; }
+		for (k = 1; k <= 8 && n + 1 < max; k++) {
+			int y = LIST_Y + (SETUP_ROW + k) * LIST_LINE;
+			if (!m->sc.type[k]) continue;
+			out[n][0] = S_WHO + k; out[n][1] = SETUP_WHO_X; out[n][2] = y; out[n][3] = SETUP_RACE_X - 9; out[n][4] = y + LIST_LINE - 1; n++;
+			if (m->who[k] == MENU_WHO_CLOSED) continue;
+			out[n][0] = S_RACE + k; out[n][1] = SETUP_RACE_X; out[n][2] = y; out[n][3] = 603; out[n][4] = y + LIST_LINE - 1; n++;
+		}
 	} else {
 		static const short fixed[4][5] = { { L_ACCEPT, 222, 368, 277, 423 }, { L_UP, 315, 376, 357, 396 }, { L_DOWN, 315, 397, 357, 418 }, { L_BACK, 398, 368, 455, 423 } };
 		for (k = 0; k < 4 && n < max; k++) { out[n][0] = fixed[k][0]; out[n][1] = fixed[k][1]; out[n][2] = fixed[k][2]; out[n][3] = fixed[k][3]; out[n][4] = fixed[k][4]; n++; }
@@ -398,7 +500,7 @@ int menuButtons(const Menu *m, int out[][5], int max)
 
 static int at(const Menu *m, int x, int y)
 {
-	return m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : listAt(m, x, y);
+	return m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
 }
 
 int menuStep(Menu *m, Input *in)
@@ -423,6 +525,7 @@ int menuStep(Menu *m, Input *in)
 	if (in->hit[KEY_ESCAPE]) {
 		in->hit[KEY_ESCAPE] = 0;
 		if (m->screen == MENU_MAIN) return MENU_QUIT;
+		if (m->screen == MENU_SETUP) { m->screen = MENU_SCENARIOS; return MENU_STAY; }
 		m->screen = MENU_MAIN; picture(m, MAIN_PICTURE);
 		return MENU_STAY;
 	}
@@ -455,18 +558,22 @@ int menuStep(Menu *m, Input *in)
 			else if (here == R_BACK) { m->optOpen = 0; m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
 			else if (here == R_LEADER) m->editing = 1;
 			else if (here == R_CLAN) m->editing = 2;
+		} else if (m->screen == MENU_SETUP) {
+			if (here == L_BACK) m->screen = MENU_SCENARIOS;
+			else if (here == L_ACCEPT) { if (setupReady(m)) r = MENU_SCENARIO; }
+			else setupClick(m, here);
 		} else {
 			if (here >= 0 && here < m->nscen) m->scenPick = here;
 			else if (here == L_UP && m->scenTop > 0) m->scenTop--;
 			else if (here == L_DOWN && m->scenTop + LIST_LINES < m->nscen) m->scenTop++;
 			else if (here == L_BACK) { m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
-			else if (here == L_ACCEPT && m->scenPick >= 0) r = MENU_SCENARIO;
+			else if (here == L_ACCEPT && m->scenPick >= 0) menuSetupOpen(m, m->scenPick);
 		}
 	}
-	if (m->screen == MENU_SCENARIOS && in->hit[KEY_RETURN] && m->scenPick >= 0) r = MENU_SCENARIO;
+	if (m->screen == MENU_SETUP && in->hit[KEY_RETURN] && setupReady(m)) r = MENU_SCENARIO;
+	else if (m->screen == MENU_SCENARIOS && in->hit[KEY_RETURN] && m->scenPick >= 0) menuSetupOpen(m, m->scenPick);
 	in->hit[KEY_RETURN] = 0;
 	if (in->released & 1) m->pressed = -1;
-	if (r == MENU_SCENARIO) snprintf(m->map, sizeof m->map, "%s", m->scenMap[m->scenPick]);
 	return r;
 }
 
@@ -509,6 +616,9 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 		}
 		if (m->optOpen) menuOptionsDraw(m, out, in);
 		if (m->page == MENU_PAGE_IDEOLOGY) pageDraw(m, out, in);
+	} else if (m->screen == MENU_SETUP) {
+		setupDraw(m, out, here);
+		text(&m->font, out, 22, 366, "CUSTOM SCENARIOS");
 	} else {
 		for (k = 0; k < LIST_LINES && m->scenTop + k < m->nscen; k++) {
 			int i = m->scenTop + k;
