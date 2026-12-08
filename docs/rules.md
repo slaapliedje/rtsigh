@@ -572,3 +572,13 @@ before casting. Casting out of range makes the caster walk into range first.
 - Inn arrival rate; crystal yields; healing and regeneration rates; spell costs, ranges and
   durations.
 - AI behaviour.
+
+## Next to the target: always melee
+
+Seen in the original (AAE Unit Test, a computer Eaggra Grenadier): an Initiate ordered onto the
+Grenadier stood beside it and hit it for about 90 s until it died, and its own health never moved.
+The Grenadier (melee 0-0, ranged 5-50 + 6, range 15) did not fire at it either while it walked up
+from 6 squares. So a unit next to its target uses its melee attack, even with none: the Grenadier
+can do nothing up close. The engine did the same only for units with a melee attack; now for all.
+Not yet known: whether the Grenadier fires at a unit that stays out of its reach without
+attacking it (it did not in 10 s at 6 squares).

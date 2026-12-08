@@ -649,7 +649,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	 * the side and object flags it tests. Melee next to the target, the ranged attack farther out. */
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
 	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) - (v->npath ? 10 : 0), max, lo, add, dmg, far;
-	int useRanged = ranged || !a->melee;
+	int useRanged = ranged;                             /* next to the target always melee: a Grenadier (melee 0-0) does nothing there (seen) */
 	max = useRanged ? a->ranged : a->melee;
 	lo = useRanged ? a->rangedMin : a->meleeMin;
 	add = useRanged ? a->rangedAdd : a->meleeAdd;
@@ -860,7 +860,7 @@ static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
 static void strikeBuilding(Sim *s, Unit *u, int k, int ranged)
 {
 	const UnitStats *a = &s->stats[u->type];
-	int useRanged = ranged || !a->melee, max = useRanged ? a->ranged : a->melee;
+	int useRanged = ranged, max = useRanged ? a->ranged : a->melee;
 	int lo = useRanged ? a->rangedMin : a->meleeMin, add = useRanged ? a->rangedAdd : a->meleeAdd, dmg;
 	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) + 10 + (useRanged ? -a->aimRanged : 10 + a->aimMelee);
 	u->struck = s->tick ? s->tick : 1;
@@ -969,11 +969,11 @@ static void fight(Sim *s, Unit *u)
 		v = u->target ? &s->unit[u->target - 1] : NULL;
 		if (u->swing + 1 == SWING_HIT && !v && u->targetB && simHostileBuilding(s, u, u->targetB - 1)) {
 			int k = u->targetB - 1;
-			if ((buildingDist(s, u, k, NULL, NULL) > 1 || !a->melee) && a->ranged) shootBuilding(s, u, k);
+			if (buildingDist(s, u, k, NULL, NULL) > 1 && a->ranged) shootBuilding(s, u, k);
 			else strikeBuilding(s, u, k, 0);
 		}
 		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) {
-			if ((squaresApart(u, v) > 1 || !a->melee) && a->ranged) shoot(s, u, v);
+			if (squaresApart(u, v) > 1 && a->ranged) shoot(s, u, v);
 			else strike(s, u, v, 0);
 		}
 		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; }

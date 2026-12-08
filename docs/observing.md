@@ -220,3 +220,5 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   loads and plays (a computer Eaggra Grenadier attacked and killed the leader inside half a minute,
   before the fight could be steered). In the engine the Grenadier (range 15, 5-50 + 6)
   kills a Cavalier and two Initiates in 12.6 s, three Cavaliers in 10.4 s.
+- Obblinox 2, after that rule: the lure plan kills 20 of the 26 Eaggra (10 before). Rushing the
+  Grenadier first kills it, but the base's Squires and Knights then beat the army; not kept.

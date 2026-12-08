@@ -117,6 +117,9 @@ def main():
         keepset = {i for i in others if rec(i)[24] == 12 and (rec(i)[1] == 1 or dist2(i) > 40 ** 2)}
         keepset.add(foe)
         drop = {i for i in others if i not in keepset}
+        if unit is not None:                   # only the computer's buildings and leader stay (its other units would come for you)
+            keepset = {i for i in keepset if i == foe or rec(i)[1] == 1 or rec(i)[0] in (12, 22, 32, 42)}
+            drop = {i for i in others if i not in keepset}
         if unit is not None:                   # the kept Biker becomes the unit asked for, with that type's picture number
             o = b4 + 32 * foe
             lv[o] = unit
