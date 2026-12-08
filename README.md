@@ -53,6 +53,8 @@ campaign mission and scenario map and lets the computer play all sides for 10 ga
 (`MINUTES=30` for longer), checking the game's rules every step; a crash or hang on one map is
 reported and the sweep goes on. `make campaign-check` runs the 28 campaign missions up to an hour each with their goals checked, the computer playing your side too, and says which were won, lost (and why) or still open; `SWEEP_TRACE=1` on the sweep prints each of player 1's losses and who stood nearest. `make campaign-odds` (`SEEDS=`, 8) plays each mission that many times with other rolls of the dice (`SWEEP_SEED`) and says how often it was won: a plan that wins now and then wins by luck.
 
+The V4 build has begun with the simulation: `make v4-check` (needs bebbo's `m68k-amigaos-gcc` on the path or in `V4CC`, Amiberry, a Kickstart ROM and UAEquit; see tools/v4/emu.sh) builds tests/v4bench.c for 68k AmigaOS, plays five games on the PC and in the emulator and checks that both play the same game. There is no V4 platform layer yet.
+
 The bots play the real program through `--bot` (commands on standard input, one report line
 after each; see `engine/bot.h`): `make bot-walk` goes through the menus (each race's ideology
 pages, credits and a built-in scenario too), every command on every unit's bar, quick save and

@@ -1,4 +1,4 @@
-# Host (PC) build: the engine (SDL2) and the inspection tools. The V4 build comes later.
+# Host (PC) build: the engine (SDL2) and the inspection tools. The V4 build has begun: see v4-check.
 CC     ?= cc
 CFLAGS ?= -O2 -g -Wall -Wextra -std=c99
 B = build
@@ -23,6 +23,22 @@ all: $(B)/rtsigh $(TOOLS)
 SIM_SRC = engine/script.c engine/sim.c engine/ai.c engine/victory.c engine/hall.c engine/save.c engine/fog.c engine/scenario.c engine/ww1exe.c engine/world_ww1.c src/warmap.c src/d3gr.c src/res.c
 $(B)/simtest: tests/simtest.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/simtest.c $(SIM_SRC)
+
+# The V4 build so far: the simulation for 68k AmigaOS (bebbo's m68k-amigaos-gcc 6.5; never -m68080,
+# always -fbbb=-), with two checks on what the compiler made: no soft float, and none of its
+# wrong bit tests on a stacked argument. make v4-check plays the same games on the PC and in the
+# emulator (tools/v4/emu.sh) and compares them.
+V4CC     ?= m68k-amigaos-gcc
+V4CFLAGS ?= -O2 -m68060 -mhard-float -noixemul -fbbb=- -Wall -std=gnu99
+$(B)/v4bench: tests/v4bench.c $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tests/v4bench.c $(SIM_SRC)
+$(B)/v4/v4bench: tests/v4bench.c $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h | $(B)
+	mkdir -p $(B)/v4
+	$(V4CC) $(V4CFLAGS) -o $@ tests/v4bench.c $(SIM_SRC) -Wl,-Map,$@.map
+	@if grep -q '__mulsf3\|__divsf3\|__addsf3\|__muldf3\|__adddf3' $@.map; then echo "soft float linked in"; exit 1; fi
+	@if $(V4CC:gcc=objdump) -d $@ | grep -E 'btst #-[0-9]+,-?[0-9]+\((a5|a7|sp)\)'; then echo "miscompiled btst found"; exit 1; fi
+v4-check: $(B)/v4bench $(B)/v4/v4bench
+	tools/v4/check.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
 
 # make movie-test WW=...: decode every cinematic to its last picture
 movie-test: $(B)/movietest
@@ -88,7 +104,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: v4-check movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

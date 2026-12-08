@@ -214,6 +214,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       until the campaigns work.
 
 ### 8. The V4 build
+- [x] The simulation builds for 68k AmigaOS and plays the same game as the PC build: `make
+      v4-check` (tests/v4bench.c, tools/v4/) plays five games on both, the 68k one in Amiberry,
+      and compares a sum of the game's state every ten game seconds. Found and fixed with it: the
+      map's things were sorted with qsort, which orders equal ones differently on the Amiga's C
+      library, so units were numbered differently there.
+- [ ] The platform layer (platform/plat.h) for the V4: screen, mouse and keys, timer, sound;
+      then the same check on the real machine, with timings.
 - [ ] SAGA 8-bit 640x480 screen, own buffers + `$DFF1EC` flip, palette writes on mode change.
 - [ ] 68080 blitters for tiles and sprites (raw, transparent, team-coloured), AMMX where it pays.
 - [ ] Arne/AHI sound back end; Intuition input; ENV:/tooltype options.

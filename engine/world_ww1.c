@@ -60,6 +60,30 @@ static int byDepth(const void *a, const void *b)
 	return p->x < q->x ? -1 : p->x > q->x;
 }
 
+/* Things by depth, those of one square in the map file's order: a merge sort of our own, because
+ * qsort leaves equal ones in an order that differs from C library to C library (seen: the PC's and
+ * the Amiga's), and the simulation numbers its units by this order. */
+static int sortThings(Thing *t, int n)
+{
+	Thing *tmp, *a = t, *b, *x;
+	int w, i;
+	if (n < 2) return 0;
+	if (!(tmp = malloc(sizeof *tmp * (size_t)n))) return -1;
+	b = tmp;
+	for (w = 1; w < n; w *= 2) {
+		for (i = 0; i < n; i += 2 * w) {
+			int l = i, m = i + w < n ? i + w : n, r = i + 2 * w < n ? i + 2 * w : n, j = m, k = i;
+			while (l < m && j < r) b[k++] = byDepth(&a[j], &a[l]) < 0 ? a[j++] : a[l++];
+			while (l < m) b[k++] = a[l++];
+			while (j < r) b[k++] = a[j++];
+		}
+		x = a; a = b; b = x;
+	}
+	if (a != t) memcpy(t, a, sizeof *t * (size_t)n);
+	free(tmp);
+	return 0;
+}
+
 static void addThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame)
 {
 	Thing *t;
@@ -237,7 +261,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 				if (o.cls == 5 && o.type == 4) w->ground[y * w->gw + x] |= GROUND_PAVED;
 			}
 		}
-	qsort(w->thing, (size_t)w->nThing, sizeof *w->thing, byDepth);
+	if (sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");
 	for (i = 0; i < (uint32_t)w->nThing; i++)             /* each square's plant, after sorting */
 		if (w->thing[i].kind == THING_PLANT) w->plant[(w->thing[i].y / WORLD_SQ) * w->gw + w->thing[i].x / WORLD_SQ] = (int32_t)i;
 	if (!(w->order = malloc(sizeof *w->order * (size_t)w->capThing))) return fail(err, errlen, "%s", "out of memory");
