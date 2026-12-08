@@ -10,6 +10,7 @@
 #include <stdint.h>
 #include "sim.h"
 
+#define AI_FERRIES 3
 typedef struct {
 	int on[9];                         /* players run by the computer */
 	int race[9];
@@ -29,6 +30,12 @@ typedef struct {
 	int keepWorkers[9];                /* workers it keeps before training the rest into fighters (0: ours, 6) */    /* start no building past the holdAt-th while it has fewer than holdFighters fighters (0 off) */
 	int upgrader[9];                   /* 1 + the unit sent into the technical facility for bio-upgrades, 0 none */
 	uint8_t *wave;                     /* per unit: 1 = out attacking */
+	uint16_t *region;                  /* per square: the piece of land it belongs to (1 up), 0 not walkable; worked out again now and then */
+	uint32_t regionTick;               /* when; 0 never */
+	struct { int unit, state, hx, hy; } ferry[9][AI_FERRIES];   /* its barges: 1 + the unit, FERRY_ state, the water square at its own shore */
+	int landX[9], landY[9]; uint32_t landTick[9];   /* where its barges land: a water square at the enemy's land */
+	int needAdv[9];                    /* it wants an advanced worker (to make a barge or drone) */
+	int ferried[9], drones[9];         /* units landed, drones sent, for tests and reports */
 	int capUnit;
 	/* counts for tests and reports */
 	int builds[9], hires[9], trains[9], researches[9], waves[9], upgrades[9], repairs[9], casts[9], learns[9];

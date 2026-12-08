@@ -41,6 +41,7 @@ test: $(B)/simtest
 	$(B)/simtest "$(WW)"
 	$(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:0
 	SIMTEST_ONLY=minebridge $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:1
+	SIMTEST_ONLY=cross $(B)/simtest "$(WW)"
 
 $(B)/rtsigh: $(ENGINE_SRC) $(ENGINE_HDR) | $(B)
 	$(CC) $(CFLAGS) -DRTSIGH_SHOT $(SDL_CFLAGS) -o $@ $(ENGINE_SRC) $(SDL_LIBS) -lz -lm

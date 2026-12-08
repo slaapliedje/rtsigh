@@ -345,6 +345,7 @@ int  simHasRole(const Sim *s, int owner, int role);
 int  simCountRank(const Sim *s, int owner, int race, int rank);
 /* Orders for one unit, leaving everyone's selection alone (for the computer players). */
 void simUnitMove(Sim *s, int unit, int sx, int sy);
+int  simUnitLaunch(Sim *s, int unit, int sx, int sy);   /* a drone on the ground off at the square: 0, or SIM_CANNOT */
 /* The mission script (engine/script.h) of the game's mission number `mission`, read from WW.EXE
  * and set going: which sides it runs, unit flags, squads and triggers. 0 done, -1 none. */
 int  simScriptStart(Sim *s, const char *exePath, int mission);

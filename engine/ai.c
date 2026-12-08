@@ -31,10 +31,11 @@ int aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *producti
 	}
 	ai->capUnit = s->capUnit;
 	ai->wave = calloc((size_t)s->capUnit, 1);
-	return ai->wave ? 0 : -1;
+	ai->region = calloc((size_t)s->world->gw * s->world->gh, sizeof *ai->region);
+	return ai->wave && ai->region ? 0 : -1;
 }
 
-void aiFree(Ai *ai) { free(ai->wave); memset(ai, 0, sizeof *ai); }
+void aiFree(Ai *ai) { free(ai->wave); free(ai->region); memset(ai, 0, sizeof *ai); }
 
 static const Unit *kept;                               /* the unit a plan keeps for itself, for idle() */
 static int idle(const Unit *u)
@@ -413,6 +414,230 @@ static int buildingNear(const Sim *s, int p, int x, int y, int reach)
 	return best;
 }
 
+/* The land in pieces: squares one can walk between get one number (water, forest and buildings
+ * part them; a bridge joins them). Worked out again every REGION_EVERY, as forests are cut and
+ * bridges laid. */
+#define REGION_EVERY (30 * SIM_HZ)
+static void regions(Ai *ai, const Sim *s)
+{
+	const World *w = s->world;
+	int n = w->gw * w->gh, k, next = 0, *stack;
+	if (ai->regionTick && s->tick - ai->regionTick < REGION_EVERY) return;
+	if (!(stack = malloc(sizeof *stack * (size_t)n))) return;
+	memset(ai->region, 0, sizeof *ai->region * (size_t)n);
+	for (k = 0; k < n; k++) {
+		int top = 0;
+		if (ai->region[k] || w->blocked[k]) continue;
+		if (next == 65535) break;
+		ai->region[k] = (uint16_t)++next; stack[top++] = k;
+		while (top) {
+			int q = stack[--top], x = q % w->gw, y = q / w->gw, dx, dy;
+			for (dy = -1; dy <= 1; dy++)
+				for (dx = -1; dx <= 1; dx++) {
+					int nx = x + dx, ny = y + dy, j = ny * w->gw + nx;
+					if (nx < 0 || ny < 0 || nx >= w->gw || ny >= w->gh || ai->region[j] || w->blocked[j]) continue;
+					ai->region[j] = (uint16_t)next; stack[top++] = j;
+				}
+		}
+	}
+	free(stack);
+	ai->regionTick = s->tick ? s->tick : 1;
+}
+
+static int regionAt(const Ai *ai, const Sim *s, int x, int y)    /* of the square, or of the land right round it (a building's) */
+{
+	const World *w = s->world;
+	int d, dx, dy;
+	for (d = 0; d <= 3; d++)
+		for (dy = -d; dy <= d; dy++)
+			for (dx = -d; dx <= d; dx++) {
+				int nx = x + dx, ny = y + dy;
+				if (nx >= 0 && ny >= 0 && nx < w->gw && ny < w->gh && ai->region[ny * w->gw + nx]) return ai->region[ny * w->gw + nx];
+			}
+	return 0;
+}
+
+/* The nearest enemy unit or building to (x, y) on the land `region` (0: any land); *b set for a
+ * building. -1: none. */
+static int enemyOn(const Ai *ai, const Sim *s, int p, int region, int x, int y, int *b, int *ex, int *ey)
+{
+	int i, best = -1; long bd = 0;
+	*b = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		long d;
+		if (v->state != UNIT_ALIVE || v->owner < 1 || v->owner > 8 || simAllied(s, p, v->owner) || v->recruit || simSeenAs(s, p, v) == 4) continue;
+		if (region && regionAt(ai, s, v->sx, v->sy) != region) continue;
+		d = (long)(v->sx - x) * (v->sx - x) + (long)(v->sy - y) * (v->sy - y);
+		if (best < 0 || d < bd) { best = i; bd = d; *ex = v->sx; *ey = v->sy; }
+	}
+	for (i = 0; i < s->world->nThing; i++) {
+		const Thing *t = &s->world->thing[i];
+		long dx, dy, d;
+		if (t->kind != THING_BUILDING || simAllied(s, p, t->owner) || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;
+		if (region && regionAt(ai, s, t->x / WORLD_SQ, t->y / WORLD_SQ) != region) continue;
+		dx = t->x / WORLD_SQ - x; dy = t->y / WORLD_SQ - y; d = dx * dx + dy * dy;
+		if (best < 0 || d < bd) { best = i; bd = d; *b = 1; *ex = t->x / WORLD_SQ; *ey = t->y / WORLD_SQ; }
+	}
+	return best;
+}
+
+static int shoreOf(const Ai *ai, const Sim *s, int x, int y, int region)   /* a water square with land of the region beside it */
+{
+	const World *w = s->world;
+	int dx, dy;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || !(w->ground[y * w->gw + x] & GROUND_WATER) || !w->blocked[y * w->gw + x]) return 0;
+	for (dy = -1; dy <= 1; dy++)
+		for (dx = -1; dx <= 1; dx++) {
+			int nx = x + dx, ny = y + dy;
+			if (nx >= 0 && ny >= 0 && nx < w->gw && ny < w->gh && ai->region[ny * w->gw + nx] == region) return 1;
+		}
+	return 0;
+}
+
+static int cargoOf(const Unit *b) { int k, n = 0; for (k = 0; k < SIM_CARGO; k++) n += !!b->cargo[k]; return n; }
+
+/* Across the water (ours; WW.EXE's computer is not read): when no enemy stands on its own land it
+ * makes barges at its shore (an advanced worker and whatever its race needs for one), fills them
+ * with idle fighters four at a time, sails them to the nearest shore of the enemy's land it can
+ * reach, lets them out there as a wave, and comes back for more. Returns 1 while it is at it. */
+enum { FERRY_HOME, FERRY_OVER, FERRY_BACK };
+#define FERRY_LAND_EVERY (60 * SIM_HZ)
+static int cross(Ai *ai, Sim *s, int p, int hx, int hy)
+{
+	const World *w = s->world;
+	int homeR, b, ex = 0, ey = 0, enemyR, i, k, nb = 0, slot;
+	regions(ai, s);
+	int under = 0;
+	for (k = 0; k < AI_FERRIES; k++) under |= ai->ferry[p][k].unit != 0;
+	if (!under && (s->tick / THINK) % 5) return 0;        /* with no barge: a look every 5 seconds */
+	under = 0;
+	homeR = regionAt(ai, s, hx, hy);                       /* 0: all it has is afloat */
+	for (k = 0; k < AI_FERRIES; k++) {                      /* a crossing under way is seen through */
+		int u = ai->ferry[p][k].unit - 1;
+		under |= u >= 0 && (ai->ferry[p][k].state == FERRY_OVER || cargoOf(&s->unit[u]));
+	}
+	for (i = 0; i < s->nUnit && !under; i++) under = s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && s->unit[i].type == SIM_VEHICLE + 1 && cargoOf(&s->unit[i]);
+	if (!under && homeR && enemyOn(ai, s, p, homeR, hx, hy, &b, &ex, &ey) >= 0) return 0;      /* someone to fight on foot */
+	if (enemyOn(ai, s, p, 0, hx, hy, &b, &ex, &ey) < 0) return 0;
+	if (!(enemyR = regionAt(ai, s, ex, ey))) return 0;
+	for (k = 0; k < AI_FERRIES; k++) {                      /* its barges: drop the lost, take in the new */
+		int u = ai->ferry[p][k].unit - 1;
+		if (u >= 0 && (s->unit[u].owner != p || !simAlive(&s->unit[u]) || s->unit[u].type != SIM_VEHICLE + 1)) ai->ferry[p][k].unit = 0;
+		nb += ai->ferry[p][k].unit != 0;
+	}
+	for (i = 0; i < s->nUnit && nb < AI_FERRIES; i++) {
+		const Unit *u = &s->unit[i];
+		int known = 0;
+		if (u->owner != p || u->state != UNIT_ALIVE || u->type != SIM_VEHICLE + 1) continue;
+		for (k = 0; k < AI_FERRIES; k++) known |= ai->ferry[p][k].unit == i + 1;
+		if (known) continue;                                /* wherever it is: that is where it comes back to */
+		for (k = 0; k < AI_FERRIES; k++) if (!ai->ferry[p][k].unit) break;
+		ai->ferry[p][k].unit = i + 1; ai->ferry[p][k].state = cargoOf(u) ? FERRY_OVER : FERRY_HOME; ai->ferry[p][k].hx = u->sx; ai->ferry[p][k].hy = u->sy;
+		nb++;
+	}
+	if (nb < 2 && homeR) {                                  /* another barge: the nearest shore of its land to home */
+		int wk = -1, r = SIM_CANNOT, making = 0;
+		for (i = 0; i < s->nUnit; i++) making |= s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && s->unit[i].job == JOB_VEHICLE;
+		for (i = 0; i < s->nUnit && !making; i++) {
+			const Unit *u = &s->unit[i];
+			int g = s->stats[u->type].group, c;
+			if (u->owner != p || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || u->job == JOB_TRAIN || u->site) continue;
+			c = simVehicleCheck(s, i, 1);
+			if (c == 0 && (wk < 0 || r)) { wk = i; r = 0; }
+			else if (wk < 0 || (r && c == SIM_NEED_RESOURCES)) { wk = i; r = c; }
+		}
+		if (!making && wk >= 0 && r == SIM_NEED_BUILDER - 3) ai->needAdv[p] = 1;
+		if (!making && wk >= 0 && r == 0) {
+			int d, x, y, done = 0;
+			for (d = 1; d <= 60 && !done; d++)
+				for (y = hy - d; y <= hy + d && !done; y++)
+					for (x = hx - d; x <= hx + d && !done; x += (y == hy - d || y == hy + d) ? 1 : 2 * d)
+						if (shoreOf(ai, s, x, y, homeR) && simCanPlaceVehicle(s, 1, x, y) && simOrderVehicle(s, p, wk, 1, x, y) == 0) done = 1;
+		}
+	}
+	if (!nb) return 1;
+	if (!ai->landTick[p] || s->tick - ai->landTick[p] > FERRY_LAND_EVERY) {   /* the landing: a shore of their land a barge can sail to, the nearest to them */
+		int bu = -1, x, y, tries = 0; long bd = 0;
+		for (k = 0; k < AI_FERRIES; k++) if (ai->ferry[p][k].unit) { bu = ai->ferry[p][k].unit - 1; break; }
+		ai->landTick[p] = s->tick ? s->tick : 1; ai->landX[p] = -1;
+		for (;;) {
+			int cx = -1, cy = -1; long cd = 0;
+			for (y = 0; y < w->gh; y++)
+				for (x = 0; x < w->gw; x++) {
+					long d = (long)(x - ex) * (x - ex) + (long)(y - ey) * (y - ey);
+					if (d <= bd || (cx >= 0 && d >= cd) || !shoreOf(ai, s, x, y, enemyR) || s->occ[y * w->gw + x]) continue;
+					cx = x; cy = y; cd = d;
+				}
+			if (cx < 0 || ++tries > 12) break;
+			bd = cd + 24;                                   /* the next try a little further off */
+			if (simPathLength(s, bu, cx, cy) >= 0) { ai->landX[p] = cx; ai->landY[p] = cy; break; }
+		}
+	}
+	if (ai->landX[p] < 0) return 1;
+	for (slot = 0; slot < AI_FERRIES; slot++) {
+		int bi = ai->ferry[p][slot].unit - 1, cargo, boarding = 0, moving;
+		Unit *bu;
+		if (bi < 0) continue;
+		bu = &s->unit[bi]; cargo = cargoOf(bu); moving = bu->npath || bu->nx >= 0;
+		for (i = 0; i < s->nUnit; i++) boarding += s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && s->unit[i].job == JOB_BOARD && s->unit[i].aboard == bi + 1;
+		switch (ai->ferry[p][slot].state) {
+		case FERRY_HOME:
+			if (moving) break;
+			if (abs(bu->sx - ai->ferry[p][slot].hx) > 2 || abs(bu->sy - ai->ferry[p][slot].hy) > 2) { simUnitMove(s, bi, ai->ferry[p][slot].hx, ai->ferry[p][slot].hy); break; }
+			for (i = 0; i < s->nUnit && cargo + boarding < SIM_CARGO; i++) {
+				const Unit *u = &s->unit[i];
+				if (u->owner != p || !fighter(s, u) || !idle(u) || ai->wave[i] || regionAt(ai, s, u->sx, u->sy) != homeR) continue;
+				if (simOrderBoard(s, p, i, bi) == 0) boarding++;
+			}
+			if (cargo == SIM_CARGO || (cargo >= 2 && !boarding)) { simUnitMove(s, bi, ai->landX[p], ai->landY[p] + (slot ? (slot & 1 ? 1 : -1) : 0)); ai->ferry[p][slot].state = FERRY_OVER; }
+			break;
+		case FERRY_OVER:
+			if (moving) break;
+			if (abs(bu->sx - ai->landX[p]) > 3 || abs(bu->sy - ai->landY[p]) > 3) { simUnitMove(s, bi, ai->landX[p], ai->landY[p]); break; }
+			for (k = 0; k < SIM_CARGO; k++) if (bu->cargo[k] && bu->cargo[k] - 1 < ai->capUnit) ai->wave[bu->cargo[k] - 1] = 1;   /* out as a wave */
+			simOrderUnload(s, p, bi);
+			ai->ferried[p] += cargo - cargoOf(bu);
+			if (!cargoOf(bu)) { ai->ferry[p][slot].state = FERRY_BACK; simUnitMove(s, bi, ai->ferry[p][slot].hx, ai->ferry[p][slot].hy); }
+			break;
+		case FERRY_BACK:
+			if (!moving) ai->ferry[p][slot].state = FERRY_HOME;
+			break;
+		}
+	}
+	return 1;
+}
+
+/* An attack drone when it can make one and is rich: beside the worker, then off at the nearest
+ * enemy building or unit within its 48 squares (ours). */
+static void drone(Ai *ai, Sim *s, int p, int hx, int hy, int reserve)
+{
+	int i, b, ex, ey, e, has = 0;
+	for (i = 0; i < s->nUnit && !has; i++) has = s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && s->unit[i].type == SIM_DRONE;
+	if (!has && (s->resources[p] < reserve + 6000 || !(s->discovered[p] >> (ai->race[p] == 0 ? 17 : 15) & 1))) return;   /* nothing to send or make */
+	if ((e = enemyOn(ai, s, p, 0, hx, hy, &b, &ex, &ey)) < 0) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != p || u->state != UNIT_ALIVE) continue;
+		if (u->type == SIM_DRONE) {                         /* one on the ground: off with it */
+			int far = abs(ex - u->sx) > abs(ey - u->sy) ? abs(ex - u->sx) : abs(ey - u->sy);
+			if (far > 48) continue;
+			if (simUnitLaunch(s, i, ex, ey) == 0) ai->drones[p]++;
+			return;
+		}
+	}
+	if (s->resources[p] < reserve + 6000) return;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int x, y;
+		if (u->owner != p || !idle(u) || s->stats[u->type].group != 3 || simVehicleCheck(s, i, 6)) continue;
+		if ((abs(ex - u->sx) > abs(ey - u->sy) ? abs(ex - u->sx) : abs(ey - u->sy)) > 44) continue;
+		for (y = u->sy - 2; y <= u->sy + 2; y++)
+			for (x = u->sx - 2; x <= u->sx + 2; x++)
+				if ((x != u->sx || y != u->sy) && simCanPlaceVehicle(s, 6, x, y) && simOrderVehicle(s, p, i, 6, x, y) == 0) return;
+	}
+}
+
 static void fight(Ai *ai, Sim *s, int p, int hx, int hy)
 {
 	int i, n = 0, target;
@@ -428,10 +653,16 @@ static void fight(Ai *ai, Sim *s, int p, int hx, int hy)
 		if (!idle(u)) continue;
 		if ((target = enemyNear(s, p, u->sx, u->sy, CHASE, 0)) >= 0) simUnitAttack(s, i, target);
 		else if ((target = buildingNear(s, p, u->sx, u->sy, CHASE)) >= 0) simUnitAttackBuilding(s, i, target);   /* then the town */
+		else if (regionAt(ai, s, u->sx, u->sy) != regionAt(ai, s, hx, hy)) {   /* landed over the water: on to whoever is on that land, or hold */
+			int b, ex, ey, e = enemyOn(ai, s, p, regionAt(ai, s, u->sx, u->sy), u->sx, u->sy, &b, &ex, &ey);
+			if (e >= 0) { if (b) simUnitAttackBuilding(s, i, e); else simUnitAttack(s, i, e); }
+		}
 		else { ai->wave[i] = 0; simUnitMove(s, i, hx, hy); }
 	}
 	/* a new wave */
-	if (!waveSize[ai->stance[p]] || s->tick - ai->lastWave[p] < WAVE_GAP) return;
+	if (!waveSize[ai->stance[p]]) return;
+	if (cross(ai, s, p, hx, hy)) return;                   /* nobody to walk to: by barge */
+	if (s->tick - ai->lastWave[p] < WAVE_GAP) return;
 	for (i = 0; i < s->nUnit; i++) n += s->unit[i].owner == p && fighter(s, &s->unit[i]) && idle(&s->unit[i]) && !ai->wave[i];
 	if (n < waveSize[ai->stance[p]] || (target = enemyNear(s, p, hx, hy, 1000, 0)) < 0) return;
 	for (i = 0; i < s->nUnit; i++)
@@ -451,11 +682,14 @@ void aiStep(Ai *ai, Sim *s)
 		if (reserve) reserve = reserve > RESERVE ? reserve : RESERVE;
 		if (at == 2) gather(s, p, hx, hy);
 		hire(ai, s, p, reserve);
+		if (ai->needAdv[p]) { wantAdv = 1; ai->needAdv[p] = 0; }
 		train(ai, s, p, reserve, wantAdv);
 		research(ai, s, p);
 		upgrade(ai, s, p, reserve);
 		repair(ai, s, p, hx, hy, reserve);
 		cast(ai, s, p, reserve);
+		regions(ai, s);
+		if (waveSize[ai->stance[p]]) drone(ai, s, p, hx, hy, reserve);
 		fight(ai, s, p, hx, hy);
 	}
 }

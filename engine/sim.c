@@ -3851,6 +3851,7 @@ static void dropAll(Sim *s, Unit *u)                      /* a fallen unit's ite
  * in and out is assumed: walking up to it, and Unload onto the squares round it) ---- */
 
 int simIsVehicle(int type) { return type >= SIM_VEHICLE && type < SIM_VEHICLE + 6; }
+int simUnitLaunch(Sim *s, int unit, int sx, int sy) { return unit >= 0 && unit < s->nUnit ? launch(s, &s->unit[unit], sx, sy) : SIM_CANNOT; }
 int simIsDrone(int type) { return type == SIM_DRONE || type == SIM_DRONE + 1; }
 int simAlive(const Unit *u) { return u->state == UNIT_ALIVE || u->state == UNIT_ABOARD; }
 

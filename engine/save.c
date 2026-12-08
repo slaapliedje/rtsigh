@@ -8,7 +8,7 @@
 #include <string.h>
 #include "save.h"
 
-#define SAVE_VERSION 8                 /* 2: units and heroes carry bio-upgrades; 3: alliances; 4: the human player; 5: mission scripts; 6: wandering creatures; 7: spell effects; 8: drones */
+#define SAVE_VERSION 9                 /* 2: units and heroes carry bio-upgrades; 3: alliances; 4: the human player; 5: mission scripts; 6: wandering creatures; 7: spell effects; 8: drones; 9: the computer's barges */
 #define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 
 typedef struct { int32_t x, y; int16_t arc; uint16_t entry; uint16_t frame; uint8_t kind, type, owner, mirror, hidden; } SavedThing;
@@ -144,7 +144,7 @@ int saveReadState(const char *path, World *w, Sim *s, Fog *fg, Ai *ai, Victory *
 	    get(f, TAG('I','A','M','T'), s->itemAmt, (size_t)w->nThing * sizeof *s->itemAmt)) goto out;
 	akeep = *ai;
 	if (get(f, TAG('A','I',' ',' '), ai, sizeof *ai)) { *ai = akeep; goto out; }
-	ai->wave = akeep.wave; ai->capUnit = akeep.capUnit;
+	ai->wave = akeep.wave; ai->capUnit = akeep.capUnit; ai->region = akeep.region; ai->regionTick = 0;
 	if (get(f, TAG('W','A','V','E'), ai->wave, (size_t)ai->capUnit) ||
 	    get(f, TAG('F','O','G',' '), fg->explored, sq) ||
 	    get(f, TAG('V','I','C','T'), v, sizeof *v) ||

@@ -881,6 +881,42 @@ static int droneTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* The computer crosses water (ours): on Eaggra 2, every enemy over the lake and two barges at hand,
+ * the computer playing player 1 lands units on the enemy's land. */
+static int crossTest(const char *dir)
+{
+	static World w; static Sim s; static Ai ai; char err[256], exe[1024];
+	uint32_t k;
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:15", err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) exit(2);
+	for (k = 2; k <= 8; k++) ai.on[k] = 0;                 /* only player 1 plays */
+	for (k = 0; k < SIM_HZ * 600 && !ai.ferried[1]; k++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (!ai.ferried[1]) { printf("crossing: nobody landed in 10 minutes (landing %d,%d, barges %d %d)\n", ai.landX[1], ai.landY[1], ai.ferry[1][0].unit, ai.ferry[1][1].unit); return 1; }
+	printf("crossing: the computer landed %d units over the lake after %.0f s; ", ai.ferried[1], (double)s.tick / SIM_HZ);
+	aiFree(&ai); simFree(&s); worldFree(&w);
+	{                                                      /* Shama'Li 2: every enemy over the water and no barge: it makes one */
+		int i, wk = -1, made = 0;
+		if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:22", err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+		if (simInit(&s, &w, exe)) exit(2);
+		if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) exit(2);
+		for (k = 2; k <= 8; k++) ai.on[k] = 0;
+		for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) wk = i;
+		if (wk < 0) { printf("no worker on Shama'Li 2, skipped\n"); return 0; }
+		s.unit[wk].type = 14; w.thing[s.unit[wk].thing].type = 14;   /* a Tha'Roon Architect: a barge needs only the discovery */
+		s.discovered[1] |= 1u << 4; s.resources[1] = 20000;
+		for (k = 0; k < SIM_HZ * 600 && !made; k++) {
+			aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
+			for (i = 0; i < s.nUnit; i++) made |= s.unit[i].owner == 1 && s.unit[i].type == SIM_VEHICLE + 1;
+		}
+		if (!made) { printf("no barge made in 10 minutes (worker job %d at %d,%d, check %d)\n", s.unit[wk].job, s.unit[wk].sx, s.unit[wk].sy, simVehicleCheck(&s, wk, 1)); return 1; }
+		printf("with none, it made a barge after %.0f s\n", (double)s.tick / SIM_HZ);
+		aiFree(&ai); simFree(&s); worldFree(&w);
+	}
+	return 0;
+}
+
 /* Eaggra 2 starts its six units in two barges: aboard, they count (the leader is not lost); a
  * barge sails to the nearest shore and lets them out onto land; one gets back in. */
 static int vehicleTest(const char *dir)
@@ -1388,6 +1424,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;

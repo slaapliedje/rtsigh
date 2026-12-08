@@ -615,3 +615,12 @@ attacking it (it did not in 10 s at 6 squares).
   one of its own; whether WW.EXE hits it once per square was not checked.
 - A drone in the air can't be selected or given orders again; WW.EXE's rule for that not found.
 - Map-placed drones (class 8 objects) are not loaded yet; the computer players don't build drones.
+
+## Computer players over water, and drones (ours; WW.EXE's computer not read for these)
+- With no enemy on its own land it makes up to two barges at its nearest shore, loads idle
+  fighters four at a time, lands them at the nearest shore of the enemy's land a barge can reach,
+  and goes back for more. Those landed fight on as a wave. Barges it already has are used.
+- What a barge needs (advanced worker, research, building) it waits for: it trains the advanced
+  worker, but does not hunt creatures for the influence research costs.
+- It makes an attack drone when it has the discovery and 6000 to spare, and sends it at the
+  nearest enemy within 48 squares. It lays no mines or bridges and makes no scout drones.
