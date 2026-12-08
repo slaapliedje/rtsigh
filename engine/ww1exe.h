@@ -65,6 +65,10 @@ int ww1ExeObjectives(const char *path, uint8_t out[WW1_OBJECTIVES * WW1_OBJECTIV
  * built-in scenarios). Player 1 from the per-race table, the computer players from the game's
  * list by mission; others 0. Same returns. */
 int ww1ExeCampaignStart(const char *path, int race, int map, long resources[9], long influence[9]);
+/* 0x4b2774: the game's mission number (LEVELS.DAT slot + 1) of each race's maps 0-9. */
+int ww1ExeMissionIds(const char *path, int id[4][10]);
+/* 0x4b7748: the 35 areas (x0, y0, x1, y1) of the credits' closing picture, one per name. */
+int ww1ExeTeam(const char *path, short rect[35][4]);
 /* Spells (docs/formats.md "Spells"): who may learn what, per race 6 records of 9 bytes (u32
  * discoveries needed, u16 the spell's job number 29-48 = spell 0-19, the bit it sets in the unit's
  * learned spells, 1 = advanced mages only, the full mana a unit needs), and per spell 18 bytes

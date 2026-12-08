@@ -678,3 +678,14 @@ attacking it (it did not in 10 s at 6 squares).
   engine orders with the right button. Not decided.
 - Not in: naming a unit (the original does it in the Hall of Heroes: 39 characters), the "Did you
   select units?" message.
+
+## The race menu's built-in scenarios, ideology and credits (engine status)
+- In, by WW.EXE's rules (docs/formats.md): "Load a built-in scenario" gives the race's three in
+  turn and goes straight to the briefing; "View ideology" with its two pages; "View credits"
+  (also on the main menu) with the rising text and the closing picture's captions.
+- Ours or assumed: Escape leaves the credits at once (the original was only tried with clicks);
+  Enter and Space count as a click there; the arrow keys turn the ideology's pages and Escape or
+  Enter close it; a lost built-in scenario goes back to the race menu like a won one (only the
+  win was seen); a built-in scenario has no mission restrictions and no heroes at the Inn (the
+  code's tests name missions 1-7; not checked for these maps); the registry's "Scenario
+  Victories" value is not kept.

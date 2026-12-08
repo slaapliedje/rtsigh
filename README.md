@@ -34,8 +34,9 @@ Needs a C compiler, SDL2 and zlib. `make` builds `build/rtsigh` and the tools.
 
 WARWIND_DIR is your War Wind folder (the one with `Data/`). With no map the game starts at the
 original's main menu: a race's emblem opens its menu (leader's and clan's names, Begin new
-campaign, Load a saved game), the centre figure a list of the custom scenarios, the diamonds load
-the saved game or quit. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
+campaign, Load a saved game, Load a built-in scenario: the race's three in turn, options, View
+ideology, earned cinematics, View credits), the centre figure a list of the custom scenarios, the
+diamonds load the saved game, show the credits or quit. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
 maps are `SCENARIO/LEVELS.DAT:0` to `:27`). In play: left click or drag selects, right click
 orders, right click on a unit opens its commands; F5 saves and F8 loads (one quick save in your
 user data folder); F1 is the game's help, Tab or Pause a tactical pause (orders are still taken); F9-F12 choose who
@@ -52,9 +53,9 @@ campaign mission and scenario map and lets the computer play all sides for 10 ga
 reported and the sweep goes on. `make campaign-check` runs the 28 campaign missions up to an hour each with their goals checked, the computer playing your side too, and says which were won, lost (and why) or still open; `SWEEP_TRACE=1` on the sweep prints each of player 1's losses and who stood nearest.
 
 The bots play the real program through `--bot` (commands on standard input, one report line
-after each; see `engine/bot.h`): `make bot-walk` goes through the menus, every command on every
-unit's bar, quick save and load, and all four campaigns won mission by mission with the test
-cheat; `make bot-monkey` (`STEPS=`, `SEED=`) plays at random. Both use a build with the address
+after each; see `engine/bot.h`): `make bot-walk` goes through the menus (each race's ideology
+pages, credits and a built-in scenario too), every command on every unit's bar, quick save and
+load, and all four campaigns won mission by mission with the test cheat; `make bot-monkey` (`STEPS=`, `SEED=`) plays at random. Both use a build with the address
 and undefined-behaviour checkers and write what looks wrong, with screenshots, to
 `out/bot-*/issues.md`. Their saves go to a folder of their own (`RTSIGH_HOME`). `make
 bot-scenarios` starts each of the 39 scenarios and lets it run 5 game minutes with the player

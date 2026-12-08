@@ -125,7 +125,7 @@ void uiHelpDraw(Ui *ui, World *w, Surface *out, int mx, int my, int held);
 
 /* The briefing before a campaign mission (seen on Tha'Roon 1 and Obblinox 1): the race's
  * menu kit, the text with the clan's name, Accept and Back. pal: the menu palette. */
-int  uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768]);
+int  uiBriefingOpen(Ui *ui, World *w, int race, int k, const char *clan, uint8_t pal[768]);   /* k: 0-6 the missions, 7-9 the built-in scenarios */
 void uiBriefingDraw(Ui *ui, World *w, Surface *out, int mx, int my, int held);   /* held: left button down */
 enum { BRIEF_NONE, BRIEF_ACCEPT, BRIEF_BACK, BRIEF_UP, BRIEF_DOWN };
 int  uiBriefingAt(const Ui *ui, int x, int y);      /* which button is at x, y */

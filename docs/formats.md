@@ -1242,3 +1242,40 @@ in bands under 5 / 7 / 10 / 13 / 16 / 19 (strings 962-968, 0x42b0d4); armour 0-4
 held: the rank names (strings 492-503) of own units waiting in Inns, or "No units." (0x456eb4).
 "]" or the button at x 531-569 shows the projects: a line for each running timer of kinds 5 and
 11-14 with the unit's name and a 47-pixel bar (0x456f7c). Both from about 530, 139, five lines.
+
+### The race menu's other buttons (WW.EXE, 2026-12-07)
+
+**Load a built-in scenario** (0x46f74c). Sets the game mode (0x4b66ec) to 2 and picks the map by
+a value kept in the registry, "Built In Scenarios" (0x46edc8): 0 or 7 gives the race's map index
+7 and stores 1; 1 gives index 8 and stores 3; 3 gives index 9 and stores 7. So the three come in
+turn, one for each press, whatever the race. The slot is the mission number table's (0x4b2774)
+entry less one; briefing, objectives record and starting resources by the index as for a mission.
+It goes straight to the briefing: no Hall of Heroes, no cinematic before or after. Seen: the
+first press on a new install gives the Tha'Roon slot 54 with 4500 resources and the same
+units and objective line as the engine shows; the second press the next one; winning (by the
+cheat) shows the end screen and then the race menu again. The briefing wraps its text at 588
+pixels (seen: a line 587 wide stays whole, one of 590 is broken). The engine keeps the value in
+its own earned.cfg (second line).
+
+**View ideology** (0x46d65b, set up at 0x470d2d). Over the race menu's picture, with the menu's
+rows and names not drawn: a box of 36 x 25 inner pieces (the menu's pieces, RES.001 201) at
+16,25; the race's text, RES.000 1175 + race, in font RES.001 251 + race, pen 40,43, a line every
+20 pixels, wrapped at 560; the button strip (menu kit frame 6) at 208,363 with the arrows (frame
+9; 10 and 11 pressed) at 313,374 and frames 7 and 8 for the pressed tick and back. 16 lines
+show. The arrows move a whole page (seen: one press shows lines 16 on, more presses nothing, up
+goes back); tick and back both close it. In the text 0x01 ends a line and 0x02 (before the
+signature) shows as nothing. A gap that no longer fits the line ends it as well: the first
+paragraph's last line is nearly full, its two closing spaces start a new line, and the two 0x01
+that follow leave two empty lines where the other paragraphs get one. Checked: both pages of
+the Tha'Roon text equal the original's picture, pixel for pixel.
+
+**View credits** (0x4718fc; the main menu's button 6 too). Reads Data/credits.txt up to its ESC
+byte (0x1b); LF ends a line, CR becomes a space. Palette RES.004 93 (entry 0 shows black), a
+black screen, font RES.001 253. The first line starts at y 480 and everything rises 2 pixels a
+frame (seen: 50 pixels a second); a line every 13 pixels, each centred on 320 (x = 320 - (width
++ 1) / 2), drawn while its y is from -12 to 479. Music track 12. When -(y / 12) reaches the
+line count + 40, or at a click (seen), the closing picture comes: RES.004 92, its top 20 rows
+black, and a caption at pen y 3: for every area of the table at 0x4b7748 (35 x {x0, y0, x1,
+y1} as int32) holding the mouse, "name, title" from RES.000 1103 + 2 i and 1104 + 2 i; over none
+of them string 1173. A click there goes back to the menu. Checked: a frame of the text, the
+picture, and two captions equal the original's, pixel for pixel.

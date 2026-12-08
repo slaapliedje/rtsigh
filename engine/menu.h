@@ -9,7 +9,8 @@
 #include "../platform/plat.h"
 
 enum { MENU_MAIN, MENU_RACE, MENU_SCENARIOS };
-enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO };   /* menuStep's answer */
+enum { MENU_PAGE_NONE, MENU_PAGE_IDEOLOGY, MENU_PAGE_CREDITS, MENU_PAGE_TEAM };   /* shown over a menu */
+enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO, MENU_BUILTIN };   /* menuStep's answer */
 #define MENU_MAX_SCENARIOS 64
 
 #include "optpanel.h"
@@ -33,6 +34,19 @@ typedef struct {
 	int optOpen;                       /* the options panel is open over the race menu */
 	int wantMovie;                     /* set by a click: 1 the opening cinematic, 2 the race's earned cinematics; the caller plays and clears it */
 	OptPanel panel;
+	/* the ideology page and the credits (WW.EXE 0x46d65b and 0x4718fc) */
+	char dir[1024];
+	int page;                          /* MENU_PAGE_* */
+	D3gr pageFont; int pageFontOk;     /* RES.001 251 + race (ideology), 253 (credits) */
+	char *pageText; int pageLines, pageTop;   /* the ideology's wrapped lines, each ending in 0 */
+	char *credits; int creditLines;    /* credits.txt's lines, each ending in 0 */
+	int creditY;                       /* the first line's y: 480, then 2 less each 1/25 s */
+	uint32_t creditStart;              /* platMillis() when they started */
+	int lockStep;                      /* set by the caller: a frame of the credits each menuStep (the bot) */
+	uint8_t creditPal[768];            /* RES.004 93 */
+	int palChanged;                    /* the caller shows menuPalette() and clears it */
+	D3gr teamPic; int teamPicOk;       /* RES.004 92 */
+	short team[35][4]; int teamOk;
 } Menu;
 
 int  menuOpen(Menu *m, const char *dir);  /* 0 on success */
@@ -40,6 +54,8 @@ void menuFree(Menu *m);
 int  menuStep(Menu *m, Input *in);         /* once a frame; MENU_STAY or what to do */
 void menuDraw(Menu *m, Surface *out, const Input *in);
 void menuShowScreen(Menu *m);
+const uint8_t *menuPalette(const Menu *m);   /* the palette of what is shown now */
+void menuPageOpen(Menu *m, int page);       /* MENU_PAGE_IDEOLOGY or MENU_PAGE_CREDITS */
 /* The buttons on the screen now, for the bot: id (main: what it does; race: R_*; list: 100 Accept,
  * 101 up, 102 down, 103 Back, else the scenario number), then x0, y0, x1, y1 inclusive. */
 int  menuButtons(const Menu *m, int out[][5], int max);

@@ -703,7 +703,7 @@ void uiHelpDraw(Ui *ui, World *w, Surface *out, int mx, int my, int held)
 #define BRIEF_X 26                         /* text: font 231 + 4 x race, lines every 20 px (seen) */
 #define BRIEF_Y 26
 #define BRIEF_DY 20
-#define BRIEF_WIDTH 561
+#define BRIEF_WIDTH 588                     /* seen: a line 587 wide stays whole, one of 590 is broken (a built-in scenario's briefing) */
 #define BRIEF_ROWS 14                      /* lines that fit */
 #define BRIEF_HINT_X 26                    /* the hint under the box (assumed: the race's hint font) */
 #define BRIEF_HINT_Y 313
@@ -716,9 +716,9 @@ static void briefFree(Ui *ui)
 	free(ui->brief); ui->brief = NULL; ui->briefLines = ui->briefTop = 0;
 }
 
-int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768])
+int uiBriefingOpen(Ui *ui, World *w, int race, int k, const char *clan, uint8_t pal[768])
 {
-	uint32_t n; const uint8_t *p; int i, race = slot / 7, len;
+	uint32_t n; const uint8_t *p; int i, len;
 	const D3gr *f = worldSet(w, 0, END_FONT + 4 * race);
 	char *raw, *src, *out, word[256];
 	briefFree(ui);
@@ -743,7 +743,7 @@ int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768
 	if (!(raw = malloc(8192)) || !(ui->brief = malloc(8192))) { free(raw); return -1; }
 	{
 		char fmt[4096];
-		if (!string(ui, BRIEF_STRINGS + 20 * (unsigned)race + 2 * (unsigned)(slot % 7), fmt, sizeof fmt)) fmt[0] = 0;
+		if (!string(ui, BRIEF_STRINGS + 20 * (unsigned)race + 2 * (unsigned)k, fmt, sizeof fmt)) fmt[0] = 0;
 		snprintf(raw, 8192, fmt, clan);
 	}
 	out = ui->brief; src = raw; len = 0;
@@ -760,7 +760,7 @@ int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768
 			while (src[wl] && src[wl] != ' ' && src[wl] != 1 && wl < 255) wl++;
 			memcpy(word, src, (size_t)wl); word[wl] = 0;
 			if (wl) {
-				char test[768];
+				char test[1100];
 				int lead = line[0] && line[strspn(line, " ")] == 0;
 				char gapS[8] = " ";
 				if (gapN > 1 && gapN < 8) { memset(gapS, ' ', (size_t)gapN); gapS[gapN] = 0; }   /* the text's own gaps (two after a full stop) */
@@ -768,7 +768,7 @@ int uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768
 				if (line[0] && textWidth(f, test) > BRIEF_WIDTH) {
 					len += snprintf(out + len, (size_t)(8192 - len), "%s", line) + 1; ui->briefLines++;
 					snprintf(line, sizeof line, "%s", word);
-				} else snprintf(line, sizeof line, "%s", test);
+				} else snprintf(line, sizeof line, "%.760s", test);
 				src += wl;
 			}
 			if (*src == 1 || !*src) {

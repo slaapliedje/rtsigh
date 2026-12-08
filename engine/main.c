@@ -81,6 +81,8 @@ typedef struct {
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	int16_t way[4][2]; int nway;       /* way points being set with ALT (WW.EXE's "rubber band") */
+	int crace, ck;                     /* a campaign map's race and place: 0-6 the missions, 7-9 the built-in scenarios (WW.EXE's table) */
+	int builtIn;                       /* WW.EXE's "Built In Scenarios" value: which of the three comes next (0 or 7, 1, 3) */
 	int fogWas, wonAll;                /* cheats: the fog style before the map was shown; the campaign won outright */
 	int paused;                        /* the tactical pause (ours): the game waits, orders are still taken */
 	int ctrl, alt, space;              /* the keys held with this frame's click */
@@ -236,7 +238,7 @@ static void soundFollow(Game *g, int inMenu)
 {
 	static int lastFx = -1, lastMusic = -1;
 	const int *v = g->opt.v;
-	int track = !v[OPT_MUSIC] ? -1 : inMenu ? 10 : g->briefing ? 1 : v[OPT_TRACK];
+	int track = !v[OPT_MUSIC] ? -1 : inMenu == 2 ? 12 : inMenu ? 10 : g->briefing ? 1 : v[OPT_TRACK];   /* WW.EXE: the credits ask for 12 */
 	char path[1400];
 	if (!g->snd) return;
 	if (v[OPT_MIDI] && !g->midi.open && g->midiWanted == 0) {
@@ -477,28 +479,40 @@ static void movieQueue(Game *g, const char *fmt, int race, int n)
 	snprintf(g->movie[g->nmovie++], sizeof g->movie[0], fmt, movieRace[race], movieRace[race], n);
 }
 
+#define HALLED(g) ((g)->ck > 0 && (g)->ck < 7)        /* the Hall of Heroes comes before missions 2-7 */
+
+/* The race and place of campaign map g->slot, by WW.EXE's table of mission numbers. */
+static void campaignPlace(Game *g, const char *exe)
+{
+	int id[4][10], r, k;
+	g->crace = g->slot >= 0 ? g->slot / 7 : 0; g->ck = g->slot >= 0 ? g->slot % 7 : 0;
+	if (g->slot < 28 || ww1ExeMissionIds(exe, id)) return;
+	for (r = 0; r < 4; r++) for (k = 7; k < 10; k++) if (id[r][k] == g->slot + 1) { g->crace = r; g->ck = k; }
+}
+
 static void earnedSave(const Game *g)
 {
 	FILE *f = g->earnedPath[0] ? fopen(g->earnedPath, "w") : NULL;
 	if (!f) return;
-	fprintf(f, "%d %d %d %d\n", g->earned[0], g->earned[1], g->earned[2], g->earned[3]);
+	fprintf(f, "%d %d %d %d\n%d\n", g->earned[0], g->earned[1], g->earned[2], g->earned[3], g->builtIn);
 	fclose(f);
 }
 
 static void earnedLoad(Game *g)
 {
 	FILE *f = g->earnedPath[0] ? fopen(g->earnedPath, "r") : NULL;
-	memset(g->earned, 0, sizeof g->earned);
+	memset(g->earned, 0, sizeof g->earned); g->builtIn = 0;
 	if (!f) return;
 	if (fscanf(f, "%d %d %d %d", &g->earned[0], &g->earned[1], &g->earned[2], &g->earned[3]) != 4) memset(g->earned, 0, sizeof g->earned);
+	if (fscanf(f, "%d", &g->builtIn) != 1) g->builtIn = 0;
 	fclose(f);
 }
 
 /* After a campaign mission's end screen. */
 static void movieAfter(Game *g)
 {
-	int race = g->slot / 7, n = g->slot % 7 + 1, i, pm = 0;
-	if (g->slot < 0 || race > 3) return;
+	int race = g->crace, n = g->ck + 1, i, pm = 0;
+	if (g->slot < 0 || race > 3 || g->ck > 6) return;      /* none for the built-in scenarios */
 	if (g->ended == GAME_LOST) { movieQueue(g, "%s/%sBAD", race, 0); g->earned[race] |= 64; }
 	else if (n < 7 && !g->wonAll) { movieQueue(g, "%s/%s%dCH", race, n); g->earned[race] |= 1 << (n - 1); }
 	else {
@@ -950,7 +964,7 @@ static int loadGame(Game *g, const char *path, char *err, int errlen)
 	snprintf(g->clanBuf, sizeof g->clanBuf, "%s", info.clan); g->clan = g->clanBuf;
 	snprintf(g->map, sizeof g->map, "%s", info.map);
 	if (startMap(g, err, errlen)) return -1;
-	if (info.stage == SAVE_HALL) { if (g->briefing && g->slot % 7) g->hallState = 0; return 0; }
+	if (info.stage == SAVE_HALL) { if (g->briefing && HALLED(g)) g->hallState = 0; return 0; }
 	if (saveReadState(path, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
 		snprintf(err, (size_t)errlen, "%s does not fit this map", path); return -1;
 	}
@@ -977,7 +991,7 @@ static void heroesIn(Game *g)
 static void hallStep(Game *g, Input *in, unsigned pressed)
 {
 	int at = (pressed & 1) ? uiHallAt(g->hallState, in->pmx, in->pmy) : HALL_NONE, k;
-	int race = g->slot / 7, mission = g->slot % 7, limit = race >= 0 && race < 4 ? g->hall.limit[race][mission] : 0;
+	int race = g->crace, mission = g->ck, limit = race >= 0 && race < 4 && mission < 7 ? g->hall.limit[race][mission] : 0;
 	for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r') at = HALL_ACCEPT;
 	if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; at = HALL_ACCEPT; }
 	in->ntyped = 0;
@@ -1055,7 +1069,7 @@ static void step(Game *g, Input *in)
 		case GM_RESUME: g->gmenu = 0; break;
 		case GM_GOAL:
 			g->gmenu = 0;
-			if (g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->slot, g->clan, g->briefPalette) == 0) { g->briefing = g->reviewing = 1; g->newPalette = 1; }
+			if (g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->crace, g->ck, g->clan, g->briefPalette) == 0) { g->briefing = g->reviewing = 1; g->newPalette = 1; }
 			break;
 		case GM_OPTIONS: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 0); break;
 		case GM_SOUND: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 1); break;
@@ -1065,7 +1079,7 @@ static void step(Game *g, Input *in)
 	}
 	if (g->briefing) {                                  /* Accept (or Enter) starts, Back (or Escape) quits */
 		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE, k;
-		if (g->hallState < 0 && g->slot % 7 && (at == BRIEF_BACK || in->key[KEY_ESCAPE]) && !in->quit) { g->hallState = 1; in->key[KEY_ESCAPE] = 0; return; }   /* back to choosing heroes */
+		if (g->hallState < 0 && HALLED(g) && (at == BRIEF_BACK || in->key[KEY_ESCAPE]) && !in->quit) { g->hallState = 1; in->key[KEY_ESCAPE] = 0; return; }   /* back to choosing heroes */
 		if (g->hallState >= 0) { hallStep(g, in, pressed); return; }
 		if (in->quit || in->key[KEY_ESCAPE] || at == BRIEF_BACK) { g->quit = 1; return; }
 		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r' || in->typed[k] == ' ') at = BRIEF_ACCEPT;
@@ -1073,13 +1087,13 @@ static void step(Game *g, Input *in)
 		in->ntyped = 0;
 		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
 		if (at == BRIEF_DOWN || in->key[KEY_DOWN]) uiBriefingScroll(&g->ui, 1);
-		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; heroesIn(g); if (g->slot >= 0) movieQueue(g, "%s/%s%dMS", g->slot / 7, g->slot % 7 + 1); }
+		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; heroesIn(g); if (g->slot >= 0 && g->ck < 7) movieQueue(g, "%s/%s%dMS", g->crace, g->ck + 1); }
 		return;
 	}
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
 		if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 		else if (pressed || in->ntyped) {               /* in a campaign: on to the next mission, or this one again */
-			g->next = g->slot < 0 ? 3 : g->ended == GAME_LOST ? 2 : g->slot % 7 < 6 && !g->wonAll ? 1 : 3;
+			g->next = g->slot < 0 || g->ck > 6 ? 3 : g->ended == GAME_LOST ? 2 : g->ck < 6 && !g->wonAll ? 1 : 3;   /* a built-in scenario: back to the race menu (seen after a win; assumed after a loss) */
 			movieAfter(g);
 		}
 		in->ntyped = 0;
@@ -1211,7 +1225,7 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 static void draw(Game *g, Surface *s, const Input *in)
 {
 	int i;
-	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->slot % 7 + 1, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
+	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->ck + 1, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->briefing) { uiBriefingDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->ui.helpOn) { uiHelpDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return; }
@@ -1322,7 +1336,10 @@ static void quoted(FILE *f, const char *s)
 static void botReportMenu(const Menu *m)
 {
 	static const char *const scr[3] = { "main", "race", "scenarios" };
-	printf("@S f=%lu scr=menu:%s%s race=%d leader=", bot->frame, m->screen >= 0 && m->screen < 3 ? scr[m->screen] : "?", m->optOpen ? "+options" : "", m->race);
+	printf("@S f=%lu scr=menu:%s%s%s race=%d ", bot->frame, m->screen >= 0 && m->screen < 3 ? scr[m->screen] : "?", m->optOpen ? "+options" : "",
+	       m->page == MENU_PAGE_IDEOLOGY ? "+ideology" : m->page == MENU_PAGE_CREDITS ? "+credits" : m->page == MENU_PAGE_TEAM ? "+team" : "", m->race);
+	if (m->page) printf("page=%d,%d,%d ", m->pageTop, m->pageLines, m->creditY);
+	printf("leader=");
 	quoted(stdout, m->leader); printf(" clan="); quoted(stdout, m->clan);
 	printf(" editing=%d scen=%d pick=%d top=%d btn=", m->editing, m->nscen, m->scenPick, m->scenTop);
 	{
@@ -1449,27 +1466,28 @@ static int startMap(Game *g, char *err, int errlen)
 		if (g->slot >= 0) {
 			static uint8_t objectives[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
 			long res[9], inf[9];
-			int race = g->slot / 7, ok = !ww1ExeObjectives(exe, objectives);
-			g->sim.mission = g->slot % 7;                 /* its restrictions (the human's race: that of the slot) */
-			if (!ww1ExeCampaignStart(exe, race, g->slot % 7, res, inf)) {   /* the mission's starting resources */
+			int race, ok = !ww1ExeObjectives(exe, objectives);
+			campaignPlace(g, exe); race = g->crace;
+			g->sim.mission = g->ck < 7 ? g->ck : -1;                 /* its restrictions (the human's race: that of the slot) */
+			if (!ww1ExeCampaignStart(exe, race, g->ck, res, inf)) {   /* the mission's starting resources */
 				for (i = 1; i <= 8; i++) { g->sim.resources[i] = res[i]; g->sim.influence[i] = inf[i]; }
-				if (g->slot % 7 && g->carried >= 0) g->sim.influence[PLAYER] = g->carried;   /* set at mission 1, then carried over (WW.EXE) */
+				if (g->ck && g->ck < 7 && g->carried >= 0) g->sim.influence[PLAYER] = g->carried;   /* set at mission 1, then carried over (WW.EXE) */
 				if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
 			}
 			victoryCampaign(&g->victory, &g->sim, g->slot, g->world.markX, g->world.markY,
-			                ok ? objectives + (race * 10 + g->slot % 7) * WW1_OBJECTIVE_SIZE : NULL);
-			if (!g->victory.goals.playable) printf("mission %d: its goal can't be checked yet; it can only be lost\n", g->slot % 7 + 1);
+			                ok ? objectives + (race * 10 + g->ck) * WW1_OBJECTIVE_SIZE : NULL);
+			if (!g->victory.goals.playable) printf("mission %d: its goal can't be checked yet; it can only be lost\n", g->ck + 1);
 			simHeroMission(&g->sim, exe, g->slot + 1);
 			if (!simScriptStart(&g->sim, exe, g->slot + 1))           /* the computer sides as WW.EXE's mission script runs them */
 				for (i = 1; i <= 8; i++) if (g->sim.scripted[i] == 1) g->ai.on[i] = 0;
-			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->slot / 7) + 2 * (g->slot % 7));
+			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->crace) + 2 * (g->ck));
 			g->ui.msgTicks = OBJECTIVE_TICKS;
 		} else victoryInit(&g->victory, &g->sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);
 		for (i = 1; i <= 8; i++) if (g->ai.on[i]) printf("player %d: computer (race %d, stance %d, production %d)\n", i, g->ai.race[i], g->ai.stance[i], g->ai.production[i]);
 	}
 	fogUpdate(&g->fog, &g->sim); applySight(g);
 	centreOnPlayer(g);
-	g->briefing = g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->slot, g->clan, g->briefPalette) == 0;
+	g->briefing = g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->crace, g->ck, g->clan, g->briefPalette) == 0;
 	g->mapOn = 1;
 	return 0;
 }
@@ -1484,6 +1502,7 @@ static void endMap(Game *g)
 
 int main(int argc, char **argv)
 {
+	int builtR = -1, builtK = 0;
 	const char *midiArg = NULL;
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
@@ -1511,8 +1530,8 @@ int main(int argc, char **argv)
 			for (r = 0; r < 4 && strncmp(argv[a + 1], races[r], strlen(races[r])); r++) {}
 			if (r == 4) r = atoi(argv[a + 1]) & 3;
 			if (c) m = atoi(c + 1);
-			if (m < 1 || m > 7) m = 1;
-			g.slot = r * 7 + m - 1;
+			if (m < 1 || m > 10) m = 1;                  /* 8-10: the race's built-in scenarios */
+			g.slot = r * 7 + m - 1; builtR = m > 7 ? r : -1; builtK = m - 1;
 			a += 2;
 		}
 		else if (!strcmp(argv[a], "--end") && a + 1 < argc) {   /* shot of the end screen: won|lost[:6 counts] */
@@ -1554,6 +1573,7 @@ int main(int argc, char **argv)
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
 	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
 	menu.opt = &g.opt; g.menu = &menu;
+	menu.lockStep = bot != NULL;
 	if (!shot) {                                       /* shots use the defaults and save nothing */
 		char od[400];
 		platSaveDir(od, sizeof od);
@@ -1577,14 +1597,23 @@ int main(int argc, char **argv)
 		else if (!strncmp(menuShot, "options", 7)) { menu.race = (menuShot[7] == ':' ? atoi(menuShot + 8) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu, 0); }
 		else if (!strncmp(menuShot, "sound", 5)) { menu.race = (menuShot[5] == ':' ? atoi(menuShot + 6) : 0) & 3; menu.screen = MENU_RACE; menuOptionsOpen(&menu, 1); }
 		else if (!strcmp(menuShot, "list")) menu.screen = MENU_SCENARIOS;
+		else if (!strncmp(menuShot, "ideology", 8)) { const char *c = strchr(menuShot + 8, ','); menu.race = (menuShot[8] == ':' ? atoi(menuShot + 9) : 0) & 3; menu.screen = MENU_RACE; menuShowScreen(&menu); menuPageOpen(&menu, MENU_PAGE_IDEOLOGY); if (c) menu.pageTop = atoi(c + 1); }
+		else if (!strncmp(menuShot, "credits", 7)) { menuPageOpen(&menu, MENU_PAGE_CREDITS); if (menuShot[7] == ':') menu.creditY = atoi(menuShot + 8); }
+		else if (!strncmp(menuShot, "team", 4)) { menuPageOpen(&menu, MENU_PAGE_CREDITS); if (menu.page) menu.page = MENU_PAGE_TEAM; if (menuShot[4] == ':') { mi.mx = atoi(menuShot + 5); mi.my = strchr(menuShot, ',') ? atoi(strchr(menuShot, ',') + 1) : 0; } }
 		if (gfxInit(&screen, SCREEN_W, SCREEN_H)) return 1;
 		menuShowScreen(&menu);
 		menuDraw(&menu, &screen, &mi);
-		if (writeShot(shot, &screen, menu.pal)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
+		if (writeShot(shot, &screen, menuPalette(&menu))) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		printf("wrote %s (menu)\n", shot);
 		return 0;
 	}
 #endif
+	if (builtR >= 0) {
+		char exe[1024]; int id[4][10];
+		snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+		if (ww1ExeMissionIds(exe, id)) { fprintf(stderr, "rtsigh: no built-in scenarios in this WW.EXE\n"); return 1; }
+		g.slot = id[builtR][builtK] - 1;
+	}
 	if (g.slot >= 0) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
 	else snprintf(g.map, sizeof g.map, "%s", map);
 	if (gfxInit(&screen, SCREEN_W, SCREEN_H)) { fprintf(stderr, "rtsigh: out of memory\n"); return 1; }
@@ -1593,7 +1622,7 @@ int main(int argc, char **argv)
 		char exe[1024];
 		snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 		hallInit(&g.hall, exe);
-		if (hallShot >= 0 && g.slot % 7) {             /* the last mission's units as they started, for the Hall */
+		if (hallShot >= 0 && g.slot >= 0 && g.slot < 28 && g.slot % 7) {             /* the last mission's units as they started, for the Hall */
 			static World pw; static Sim ps; char pm[64];
 			snprintf(pm, sizeof pm, "SCENARIO/LEVELS.DAT:%d", g.slot - 1);
 			if (!worldLoadWW1(&pw, dir, pm, err, sizeof err) && !simInit(&ps, &pw, exe)) {
@@ -1604,7 +1633,7 @@ int main(int argc, char **argv)
 		}
 	}
 	if (loadFile ? loadGame(&g, loadFile, err, sizeof err) : startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); return 1; }
-	if (hallShot >= 0 && g.briefing && g.slot % 7) g.hallState = hallShot;
+	if (hallShot >= 0 && g.briefing && g.ck && g.ck < 7) g.hallState = hallShot;
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
 	else if (!loadFile) centreOnPlayer(&g);
@@ -1726,8 +1755,9 @@ int main(int argc, char **argv)
 					menu.wantMovie = 0;
 					if (g.nmovie) { moviesPlay(&g, &screen, &in); setPalette(menu.pal); if (g.exitAll) r = MENU_QUIT; }
 				}
+				if (menu.palChanged) { setPalette(menuPalette(&menu)); menu.palChanged = 0; }
 				if (bot && bot->quit) r = MENU_QUIT;
-				soundFollow(&g, 1);
+				soundFollow(&g, menu.page >= MENU_PAGE_CREDITS ? 2 : 1);
 				in.pressed = in.released = 0; in.ntext = 0; in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
 				menuDraw(&menu, &screen, &in);
 				if (bot) { if (r == MENU_STAY) botAfterFrame(&g, &menu, &screen); }
@@ -1743,10 +1773,17 @@ int main(int argc, char **argv)
 				quickPath(g.loadPath, sizeof g.loadPath);
 				if (loadGame(&g, g.loadPath, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); continue; }
 			} else {
-				if (r == MENU_CAMPAIGN) {
-					char exe[1024];
+				if (r == MENU_CAMPAIGN || r == MENU_BUILTIN) {
+					char exe[1024]; int id[4][10];
 					g.slot = menu.race * 7;
 					snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+					if (r == MENU_BUILTIN) {                  /* the next of the race's three, by WW.EXE's stored value (0x46edc8): 0 or 7 the first, 1 the second, 3 the third */
+						int k = g.builtIn == 1 ? 8 : g.builtIn == 3 ? 9 : 7;
+						if (ww1ExeMissionIds(exe, id)) { fprintf(stderr, "rtsigh: no built-in scenarios in this WW.EXE\n"); continue; }
+						g.slot = id[menu.race & 3][k] - 1;
+						g.builtIn = k == 7 ? 1 : k == 8 ? 3 : 7;
+						earnedSave(&g);
+					}
 					hallInit(&g.hall, exe);
 					snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
 				} else snprintf(g.map, sizeof g.map, "%s", menu.map);
@@ -1784,8 +1821,9 @@ int main(int argc, char **argv)
 				if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);   /* 4: restart this map */
 				endMap(&g);
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
-				if (g.briefing && g.slot % 7) g.hallState = 0;   /* the Hall comes before the briefing */
+				if (g.briefing && g.ck && g.ck < 7) g.hallState = 0;   /* the Hall comes before the briefing */
 			}
+			if (bot && g.quit && fromMenu && !g.exitAll && !in.quit) continue;   /* the bot's answer comes from the menu it leads to, not from the game just left */
 			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
 			draw(&g, &screen, &in);
 			if (bot) { botAfterFrame(&g, NULL, &screen); continue; }

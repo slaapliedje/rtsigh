@@ -130,6 +130,29 @@ int ww1ExeCampaignStart(const char *path, int race, int map, long resources[9], 
 	return 0;
 }
 
+int ww1ExeMissionIds(const char *path, int id[4][10])
+{
+	uint8_t buf[4 * 44]; FILE *f; int r, k;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, DATA_FILE + MISSION_ID_VA - DATA_VA, SEEK_SET) || fread(buf, 1, sizeof buf, f) != sizeof buf) { fclose(f); return -1; }
+	fclose(f);
+	for (r = 0; r < 4; r++) for (k = 0; k < 10; k++) { id[r][k] = (int)le32(buf + r * 44 + k * 4); if (id[r][k] < 1 || id[r][k] > 80) return -2; }
+	return id[0][0] == 1 && id[3][6] == 28 ? 0 : -2;
+}
+
+int ww1ExeTeam(const char *path, short rect[35][4])
+{
+	uint8_t buf[35 * 16]; FILE *f; int i, k;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b7748 - DATA_VA), SEEK_SET) || fread(buf, 1, sizeof buf, f) != sizeof buf) { fclose(f); return -1; }
+	fclose(f);
+	for (i = 0; i < 35; i++) {
+		for (k = 0; k < 4; k++) { long v = le32(buf + 16 * i + 4 * k); if (v < 0 || v > 639) return -2; rect[i][k] = (short)v; }
+		if (rect[i][0] >= rect[i][2] || rect[i][1] >= rect[i][3] || rect[i][3] > 479) return -2;
+	}
+	return 0;
+}
+
 int ww1ExeItemIcons(const char *path, uint8_t icon[16])
 {
 	FILE *f;

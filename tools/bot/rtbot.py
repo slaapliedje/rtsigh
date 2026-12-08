@@ -24,6 +24,8 @@ REPLY_SECONDS = 60                     # no report this long: hung
 SLOW_FRAME = 0.25                      # seconds a frame, on average over a command
 RACE_BUTTONS = {1: 0, 2: 1, 3: 2, 4: 3}   # main menu button -> race
 R_BEGIN, R_BACK = 8, 9                 # race menu buttons (engine/menu.c)
+R_BUILTIN, R_IDEOLOGY, R_CREDITS = 1, 4, 6
+P_TICK, P_UP, P_DOWN, P_BACK = 200, 201, 202, 203   # the ideology page's own
 L_ACCEPT = 100                         # scenario list's Accept
 
 
@@ -478,6 +480,86 @@ class Bot:
             self.log.issue(self.eng, "save", "quick load went to step %s, the save was made at step %s" % (r.get("tick"), tick))
         return r
 
+    def walk_pages(self, r, race):
+        """on a race menu: the ideology page, the credits and their closing picture."""
+        r = self.send("click %d %d" % buttons(r)[R_IDEOLOGY])
+        if r.get("scr") != "menu:race+ideology":
+            self.log.issue(self.eng, "menu", "View ideology on race %d gave %s" % (race, r.get("scr")))
+            return self.to_race(race)
+        top, lines = [int(v) for v in r.get("page", "0,0,0").split(",")[:2]]
+        if lines < 17 or top:
+            self.log.issue(self.eng, "menu", "race %d's ideology has %d lines from %d" % (race, lines, top))
+        b = buttons(r)
+        r = self.send("click %d %d" % b[P_DOWN])
+        if r.get("page", "").split(",")[0] != "16":
+            self.log.issue(self.eng, "menu", "the ideology's down arrow gave line %s, not 16" % r.get("page"))
+        r = self.send("click %d %d" % b[P_DOWN])            # no third page: stays
+        r = self.send("click %d %d" % b[P_UP])
+        if r.get("page", "").split(",")[0] != ("16" if lines > 32 else "0"):
+            self.log.issue(self.eng, "menu", "the ideology's up arrow gave line %s" % r.get("page"))
+        r = self.send("click %d %d" % b[P_TICK])
+        if r.get("scr") != "menu:race":
+            self.log.issue(self.eng, "menu", "the ideology's tick gave %s" % r.get("scr"))
+            return self.to_race(race)
+        r = self.send("click %d %d" % buttons(r)[R_CREDITS])
+        if r.get("scr") != "menu:race+credits":
+            self.log.issue(self.eng, "menu", "View credits on race %d gave %s" % (race, r.get("scr")))
+            return self.to_race(race)
+        y0 = int(r.get("page", "0,0,0").split(",")[2])
+        r = self.send("wait 10")
+        y1 = int(r.get("page", "0,0,0").split(",")[2])
+        if not (y1 < y0 <= 480):
+            self.log.issue(self.eng, "menu", "the credits did not rise (%d then %d)" % (y0, y1))
+        r = self.send("click 320 240")
+        if r.get("scr") != "menu:race+team":
+            self.log.issue(self.eng, "menu", "a click on the credits gave %s, not the closing picture" % r.get("scr"))
+        r = self.send("click 320 240")
+        if r.get("scr") != "menu:race":
+            self.log.issue(self.eng, "menu", "a click on the closing picture gave %s" % r.get("scr"))
+            return self.to_race(race)
+        return r
+
+    def to_race(self, race):
+        r = self.to_main()
+        return self.send("click %d %d" % buttons(r)[race + 1])
+
+    def walk_builtin(self, race):
+        """the race's three built-in scenarios come in turn; one is started and won."""
+        r = self.to_race(race)
+        slots = []
+        for k in range(4):
+            r = self.send("click %d %d" % buttons(r)[R_BUILTIN])
+            if r.get("scr") != "briefing" or int(r.get("slot", -1)) < 28:
+                self.log.issue(self.eng, "built-in", "race %d: Load a built-in scenario gave %s slot %s" % (race, r.get("scr"), r.get("slot")))
+                return r
+            slots.append(int(r.get("slot")))
+            if k < 3:
+                r = self.send("key esc")
+                if r.get("scr") != "menu:race":
+                    self.log.issue(self.eng, "built-in", "Escape on a built-in scenario's briefing gave %s" % r.get("scr"))
+                    r = self.to_race(race)
+        if len(set(slots[:3])) != 3 or slots[3] != slots[0]:
+            self.log.issue(self.eng, "built-in", "race %d's built-in scenarios came as slots %s" % (race, slots))
+        r = self.send("key return")
+        if r.get("movie"):
+            self.log.issue(self.eng, "built-in", "a cinematic (%s) before a built-in scenario" % r.get("movie"))
+        r = self.send("wait 3")
+        if r.get("scr") != "play":
+            self.log.issue(self.eng, "built-in", "race %d slot %d did not start (%s)" % (race, slots[3], r.get("scr")))
+            return r
+        self.send("key return")
+        self.send("type " + CHEAT)
+        r = self.send("key return")
+        r = self.send("wait 80")
+        if r.get("scr") != "won":
+            self.log.issue(self.eng, "built-in", "the cheat did not win race %d slot %d (%s)" % (race, slots[3], r.get("scr")))
+            return r
+        r = self.send("click 320 240")
+        r = self.send("wait 3")
+        if r.get("scr") != "menu:race" or r.get("movie"):
+            self.log.issue(self.eng, "built-in", "after a built-in scenario: %s (cinematic %s), not the race menu" % (r.get("scr"), r.get("movie")))
+        return r
+
     def walk_campaign(self, race, missions):
         r = self.start_campaign(race)
         for m in range(missions):
@@ -526,6 +608,8 @@ class Bot:
                 r = self.send("click %d %d" % b[btn])
                 if r.get("scr") != "menu:race" or r.get("race") != str(race):
                     self.log.issue(self.eng, "menu", "race button %d gave %s race %s" % (btn, r.get("scr"), r.get("race")))
+                else:
+                    r = self.walk_pages(r, race)
                 r = self.send("click %d %d" % buttons(r)[R_BACK])
                 if r.get("scr") != "menu:main":
                     self.log.issue(self.eng, "menu", "Previous screen from race %d gave %s" % (race, r.get("scr")))
@@ -539,6 +623,11 @@ class Bot:
                 r = self.walk_bars(r)
                 r = self.walk_save()
             self.eng.close()
+            for race in range(4):
+                self.start()
+                r = self.walk_builtin(race)
+                print("built-in scenario race %d: %s" % (race, "won, back at the race menu" if r.get("scr") == "menu:race" else "stopped (%s)" % r.get("scr")), flush=True)
+                self.eng.close()
             for race in range(4):
                 self.start()
                 r = self.walk_campaign(race, 7)

@@ -4,6 +4,9 @@
 #include <string.h>
 #include "menu.h"
 #include "scenario.h"
+#include "ww1exe.h"
+#include <dirent.h>
+#include <strings.h>
 
 #define MAIN_PICTURE 5                 /* RES.004; palette RES.001 entry 1 for every menu here */
 #define RACE_PICTURE 6                 /* + race */
@@ -15,6 +18,34 @@
 #define MAIN_HINTS 606                 /* RES.000: the main menu's hints, by button */
 #define DEFAULT_LEADER 1077            /* + race: "Druk Angrak" ... */
 #define DEFAULT_CLAN 1081              /* + race: "House Mondra" ... */
+
+/* The ideology page (WW.EXE 0x46d65b): a box over the race menu, the race's text in its own font,
+ * a page of 16 lines at a time (seen: the arrows move a whole page). */
+#define PAGE_FONT 251                  /* RES.001: + race */
+#define IDEOLOGY 1175                  /* RES.000: + race */
+#define PAGE_BOX_X 16
+#define PAGE_BOX_Y 25
+#define PAGE_X 40
+#define PAGE_Y 43
+#define PAGE_DY 20
+#define PAGE_WIDTH 560
+#define PAGE_ROWS 16
+#define PAGE_STRIP_X 208               /* kit frame 6; the arrows (frame 9) at 313,374 */
+#define PAGE_STRIP_Y 363
+enum { P_NONE = -1, P_TICK = 200, P_UP, P_DOWN, P_BACK };
+
+/* The credits (WW.EXE 0x4718fc): Data/credits.txt up to its ESC, a line every 13 px in font 253,
+ * centred, rising 2 px a frame from the bottom of a black screen in palette RES.004 93; when
+ * the last line is 40 lines gone, picture RES.004 92 with a name for the area under the mouse. */
+#define CREDIT_FONT 253
+#define CREDIT_PALETTE 93
+#define CREDIT_DY 13
+#define CREDIT_FRAME_MS 40             /* seen: 50 px a second */
+#define TEAM_PICTURE 92
+#define TEAM_NAMES 1103                /* RES.000: name, title for each area; 1173 for none */
+#define TEAM_ALL 1173
+#define TEAM_STRIP 20                  /* rows cleared to black for the caption (seen) */
+#define TEAM_Y 3                       /* the caption's pen (seen: letters from y 4) */
 
 /* The main menu's buttons (WW.EXE 0x4b6ea6: x0, y0, x1, y1, button): 0 custom and multiplayer
  * games, 1-4 the races, 5 opening cinematic, 6 credits, 7 load a campaign game, 8 quit. */
@@ -98,10 +129,179 @@ static void names(Menu *m)
 	string(m, DEFAULT_CLAN + (unsigned)m->race, m->clan, sizeof m->clan);
 }
 
+/* Wraps a text for a page: 0x01 ends a line, words wrap at the width, the text's own gaps stay
+ * (two spaces after a full stop). A gap that no longer fits ends the line too, which is how
+ * the original comes to two empty lines after a full line. out: the lines, each ending in 0. */
+static int wrap(const D3gr *f, const char *src, int width, char *out, int max)
+{
+	char line[768] = "", test[1024]; int len = 0, lines = 0;
+#define FLUSH() do { int l_ = (int)strlen(line); if (len + l_ + 1 < max) { memcpy(out + len, line, (size_t)l_ + 1); len += l_ + 1; lines++; } line[0] = 0; } while (0)
+	while (1) {
+		int gap = 0, wl = 0;
+		while (src[gap] == ' ') gap++;
+		src += gap;
+		while (*src == 2) src++;                       /* before the signature: shows as nothing */
+		while (src[wl] && src[wl] != ' ' && src[wl] != 1 && wl < 200) wl++;
+		snprintf(test, sizeof test, "%.500s%*s%.*s", line, line[0] && gap < 16 ? gap : 0, "", wl, src);
+		if (line[0] && textWidth(f, test) > width) { FLUSH(); snprintf(line, sizeof line, "%.*s", wl, src); }
+		else snprintf(line, sizeof line, "%.760s", test);
+		src += wl;
+		if (*src == 1) { FLUSH(); src++; }
+		else if (!*src) { if (line[0]) FLUSH(); break; }
+	}
+#undef FLUSH
+	return lines;
+}
+
+static void pageClose(Menu *m)
+{
+	if (m->pageFontOk) { d3grFree(&m->pageFont); m->pageFontOk = 0; }
+	if (m->teamPicOk) { d3grFree(&m->teamPic); m->teamPicOk = 0; }
+	free(m->pageText); m->pageText = NULL; free(m->credits); m->credits = NULL;
+	if (m->page >= MENU_PAGE_CREDITS) m->palChanged = 1;
+	m->page = MENU_PAGE_NONE; m->pageLines = m->pageTop = m->creditLines = 0;
+}
+
+/* Data/credits.txt, whatever its case: the bytes up to the ESC, a line at each LF, CR a space. */
+static int creditsLoad(Menu *m)
+{
+	char path[1400], data[1100]; DIR *d; struct dirent *e; FILE *f = NULL; long n; int i;
+	snprintf(data, sizeof data, "%s/Data", m->dir);
+	if (!(d = opendir(data))) return -1;
+	while ((e = readdir(d)))
+		if (!strcasecmp(e->d_name, "credits.txt")) { snprintf(path, sizeof path, "%s/%s", data, e->d_name); f = fopen(path, "rb"); break; }
+	closedir(d);
+	if (!f) return -1;
+	if (!(m->credits = malloc(65536))) { fclose(f); return -1; }
+	n = (long)fread(m->credits, 1, 65535, f); fclose(f);
+	m->credits[n] = 27;
+	for (i = 0, m->creditLines = 0; m->credits[i] != 27; i++) {
+		if (m->credits[i] == '\n') { m->credits[i] = 0; m->creditLines++; }
+		else if (m->credits[i] == '\r') m->credits[i] = ' ';
+		else if (!m->credits[i]) m->credits[i] = ' ';
+	}
+	m->credits[i] = 0;                                 /* what follows the last LF is not shown */
+	return m->creditLines ? 0 : -1;
+}
+
+void menuPageOpen(Menu *m, int page)
+{
+	uint32_t n; const uint8_t *p; char exe[1100]; int i;
+	pageClose(m);
+	if (page == MENU_PAGE_IDEOLOGY) {
+		char raw[4096];
+		if (!(p = resEntry(&m->r1, PAGE_FONT + (uint32_t)m->race, &n)) || d3grParse(&m->pageFont, p, n)) return;
+		m->pageFontOk = 1;
+		string(m, IDEOLOGY + (unsigned)m->race, raw, sizeof raw);
+		if (!(m->pageText = malloc(8192))) { pageClose(m); return; }
+		m->pageLines = wrap(&m->pageFont, raw, PAGE_WIDTH, m->pageText, 8192);
+		m->page = page;
+	} else if (page == MENU_PAGE_CREDITS) {
+		D3gr pal;
+		if (!(p = resEntry(&m->r1, CREDIT_FONT, &n)) || d3grParse(&m->pageFont, p, n)) return;
+		m->pageFontOk = 1;
+		if (creditsLoad(m)) { pageClose(m); return; }
+		if ((p = resEntry(&m->r4, CREDIT_PALETTE, &n)) && !d3grParse(&pal, p, n)) {
+			if (pal.palette) for (i = 0; i < 768; i++) m->creditPal[i] = (uint8_t)(pal.palette[i] << 2);
+			d3grFree(&pal);
+		} else if (p && n >= 800) for (i = 0; i < 768; i++) m->creditPal[i] = (uint8_t)(p[32 + i] << 2);
+		m->creditPal[0] = m->creditPal[1] = m->creditPal[2] = 0;   /* entry 0 is Windows' black whatever the file says (seen) */
+		if ((p = resEntry(&m->r4, TEAM_PICTURE, &n)) && !d3grParse(&m->teamPic, p, n)) m->teamPicOk = 1;
+		snprintf(exe, sizeof exe, "%s/WW.EXE", m->dir);
+		m->teamOk = !ww1ExeTeam(exe, m->team);
+		m->creditY = 480; m->creditStart = platMillis();
+		m->page = page; m->palChanged = 1; m->optOpen = 0;
+	}
+}
+
+const uint8_t *menuPalette(const Menu *m) { return m->page >= MENU_PAGE_CREDITS ? m->creditPal : m->pal; }
+
+static int pageAt(int x, int y)
+{
+	int dx, dy = y - (PAGE_STRIP_Y + 35);
+	dx = x - (PAGE_STRIP_X + 38); if (dx * dx + dy * dy <= 24 * 24) return P_TICK;
+	dx = x - (PAGE_STRIP_X + 220); if (dx * dx + dy * dy <= 24 * 24) return P_BACK;
+	dx = x - (PAGE_STRIP_X + 125); if (dx * dx + dy * dy <= 21 * 21) return dy < 0 ? P_UP : P_DOWN;
+	return P_NONE;
+}
+
+/* A step of an open page; 1: it took the input. */
+static int pageStep(Menu *m, Input *in)
+{
+	int here, k, click = (in->released & 1) != 0;
+	if (m->page == MENU_PAGE_NONE) return 0;
+	if (m->page == MENU_PAGE_IDEOLOGY) {
+		here = pageAt(in->mx, in->my);
+		if (in->pressed & 1) m->pressed = here;
+		if (click && m->pressed == here) {
+			if (here == P_UP && m->pageTop >= PAGE_ROWS) m->pageTop -= PAGE_ROWS;
+			else if (here == P_DOWN && m->pageTop + PAGE_ROWS < m->pageLines) m->pageTop += PAGE_ROWS;
+			else if (here == P_TICK || here == P_BACK) pageClose(m);
+		}
+		if (m->page && in->hit[KEY_UP] && m->pageTop >= PAGE_ROWS) m->pageTop -= PAGE_ROWS;
+		if (m->page && in->hit[KEY_DOWN] && m->pageTop + PAGE_ROWS < m->pageLines) m->pageTop += PAGE_ROWS;
+		if (m->page && (in->hit[KEY_ESCAPE] || in->hit[KEY_RETURN])) pageClose(m);
+	} else {
+		if (m->page == MENU_PAGE_CREDITS) {
+			if (m->lockStep) m->creditY -= 2;
+			else m->creditY = 480 - 2 * (int)((platMillis() - m->creditStart) / CREDIT_FRAME_MS);
+			if (-(m->creditY / 12) >= m->creditLines + 40) m->page = MENU_PAGE_TEAM;
+		}
+		if (in->hit[KEY_ESCAPE]) pageClose(m);                    /* ours: Escape leaves at once */
+		else if (click || in->hit[KEY_RETURN] || in->hit[KEY_SPACE]) {   /* seen: a click during the text goes to the picture, one on the picture leaves */
+			if (m->page == MENU_PAGE_CREDITS) m->page = MENU_PAGE_TEAM; else pageClose(m);
+		}
+	}
+	if (in->released & 1) m->pressed = -1;
+	for (k = 0; k < KEY_COUNT; k++) in->hit[k] = 0;
+	in->ntext = in->ntyped = 0;
+	return 1;
+}
+
+static void pageDraw(Menu *m, Surface *out, const Input *in)
+{
+	Rect all = { 0, 0, out->w, out->h };
+	const char *p; int k, y;
+	if (m->page == MENU_PAGE_IDEOLOGY) {
+		int here = pageAt(in->mx, in->my), held = (in->buttons & 1) && m->pressed == here ? here : P_NONE;
+		if (m->tilesOk) optPanelBox(&m->tiles, out, PAGE_BOX_X, PAGE_BOX_Y, 36, 25);
+		for (k = 0, p = m->pageText; k < m->pageLines; k++, p += strlen(p) + 1)
+			if (k >= m->pageTop && k < m->pageTop + PAGE_ROWS) text(&m->pageFont, out, PAGE_X, PAGE_Y + PAGE_DY * (k - m->pageTop), p);
+		if (m->kitOk) {
+			const D3gr *kit = &m->kit;
+#define KIT(fr, px, py) do { if ((fr) < kit->count && kit->frame[fr].pixels) gfxBlit(out, all, &kit->frame[fr], (px) + kit->frame[fr].x, (py) + kit->frame[fr].y, 0); } while (0)
+			KIT(6, PAGE_STRIP_X, PAGE_STRIP_Y);
+			if (held == P_TICK) KIT(7, PAGE_STRIP_X, PAGE_STRIP_Y);
+			if (held == P_BACK) KIT(8, PAGE_STRIP_X, PAGE_STRIP_Y);
+			KIT(held == P_UP ? 10 : held == P_DOWN ? 11 : 9, 313, 374);
+#undef KIT
+		}
+		return;
+	}
+	gfxFill(out, all, 0);
+	if (m->page == MENU_PAGE_CREDITS) {
+		for (k = 0, p = m->credits, y = m->creditY; k < m->creditLines; k++, p += strlen(p) + 1, y += CREDIT_DY)
+			if (y > -13 && y < 480) text(&m->pageFont, out, 320 - (textWidth(&m->pageFont, p) + 1) / 2, y, p);
+	} else {
+		char s[160], a[64], b[64]; int found = 0;
+		if (m->teamPicOk && m->teamPic.count) gfxBlit(out, all, &m->teamPic.frame[0], 0, 0, 1);
+		{ Rect top = { 0, 0, out->w, TEAM_STRIP }; gfxFill(out, top, 0); }
+		for (k = 0; k < 35 && m->teamOk; k++)
+			if (in->mx >= m->team[k][0] && in->mx <= m->team[k][2] && in->my >= m->team[k][1] && in->my <= m->team[k][3]) {
+				string(m, TEAM_NAMES + 2 * (unsigned)k, a, sizeof a); string(m, TEAM_NAMES + 1 + 2 * (unsigned)k, b, sizeof b);
+				snprintf(s, sizeof s, "%s, %s", a, b);
+				text(&m->pageFont, out, 320 - (textWidth(&m->pageFont, s) + 1) / 2, TEAM_Y, s);
+				found = 1;
+			}
+		if (!found) { string(m, TEAM_ALL, s, sizeof s); text(&m->pageFont, out, 320 - (textWidth(&m->pageFont, s) + 1) / 2, TEAM_Y, s); }
+	}
+}
+
 int menuOpen(Menu *m, const char *dir)
 {
 	char path[1024]; uint32_t n; const uint8_t *p; D3gr pal; int i;
 	memset(m, 0, sizeof *m);
+	snprintf(m->dir, sizeof m->dir, "%s", dir);
 	snprintf(path, sizeof path, "%s/Data/RES.001", dir); if (resOpen(&m->r1, path)) return -1;
 	snprintf(path, sizeof path, "%s/Data/RES.004", dir); if (resOpen(&m->r4, path)) return -1;
 	snprintf(path, sizeof path, "%s/Data/RES.000", dir); if (resOpen(&m->text, path)) return -1;
@@ -123,6 +323,7 @@ int menuOpen(Menu *m, const char *dir)
 
 void menuFree(Menu *m)
 {
+	pageClose(m);
 	if (m->picOk) d3grFree(&m->pic);
 	if (m->kitOk) d3grFree(&m->kit);
 	if (m->tilesOk) d3grFree(&m->tiles);
@@ -169,6 +370,12 @@ static int listAt(const Menu *m, int x, int y)
 int menuButtons(const Menu *m, int out[][5], int max)
 {
 	int k, n = 0;
+	if (m->page == MENU_PAGE_IDEOLOGY) {              /* the page's own: 200 tick, 201 up, 202 down, 203 back */
+		static const short pb[4][5] = { { P_TICK, 230, 382, 262, 414 }, { P_UP, 320, 380, 346, 396 }, { P_DOWN, 320, 400, 346, 416 }, { P_BACK, 412, 382, 444, 414 } };
+		for (k = 0; k < 4 && n < max; k++, n++) { int j; for (j = 0; j < 5; j++) out[n][j] = pb[k][j]; }
+		return n;
+	}
+	if (m->page) return 0;                             /* the credits: any click leaves */
 	if (m->screen == MENU_MAIN) {
 		for (k = 0; k < 9 && n < max; k++) { out[n][0] = mainButton[k][4]; out[n][1] = mainButton[k][0]; out[n][2] = mainButton[k][1]; out[n][3] = mainButton[k][2]; out[n][4] = mainButton[k][3]; n++; }
 	} else if (m->screen == MENU_RACE) {
@@ -211,6 +418,7 @@ int menuStep(Menu *m, Input *in)
 	}
 	in->ntyped = in->ntext = 0;
 	if (in->quit) return MENU_QUIT;
+	if (pageStep(m, in)) return MENU_STAY;
 	if (m->optOpen && menuOptionsStep(m, in)) return MENU_STAY;   /* it took the input */
 	if (in->hit[KEY_ESCAPE]) {
 		in->hit[KEY_ESCAPE] = 0;
@@ -231,14 +439,18 @@ int menuStep(Menu *m, Input *in)
 			if (here >= 1 && here <= 4) { m->race = here - 1; names(m); m->screen = MENU_RACE; picture(m, RACE_PICTURE + m->race); }
 			else if (here == 0) { m->screen = MENU_SCENARIOS; picture(m, LIST_PICTURE); }
 			else if (here == 5) m->wantMovie = 1;
+			else if (here == 6) menuPageOpen(m, MENU_PAGE_CREDITS);
 			else if (here == 7) r = MENU_LOAD;
 			else if (here == 8) r = MENU_QUIT;
 		} else if (m->screen == MENU_RACE) {
 			if (here == R_BEGIN) r = MENU_CAMPAIGN;
+			else if (here == R_BUILTIN) r = MENU_BUILTIN;
 			else if (here == R_LOAD) r = MENU_LOAD;
 			else if (here == R_OPTIONS) menuOptionsOpen(m, 0);
 			else if (here == R_SOUND) menuOptionsOpen(m, 1);
 			else if (here == R_CINEMATICS) m->wantMovie = 2;
+			else if (here == R_IDEOLOGY) { m->optOpen = 0; menuPageOpen(m, MENU_PAGE_IDEOLOGY); }
+			else if (here == R_CREDITS) menuPageOpen(m, MENU_PAGE_CREDITS);
 			else if (here == R_QUIT) r = MENU_QUIT;
 			else if (here == R_BACK) { m->optOpen = 0; m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
 			else if (here == R_LEADER) m->editing = 1;
@@ -263,6 +475,8 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	Rect all = { 0, 0, out->w, out->h };
 	int here = at(m, in->mx, in->my), held = (in->buttons & 1) && m->pressed >= 0 && m->pressed == here, k;
 	char s[128];
+	if (m->page >= MENU_PAGE_CREDITS) { pageDraw(m, out, in); return; }
+	if (m->page) here = -1;
 	if (m->picOk && m->pic.count) gfxBlit(out, all, &m->pic.frame[0], 0, 0, 1);
 	if (m->screen == MENU_MAIN) {
 		if (here >= 0) {                               /* the hint, centred at the bottom */
@@ -273,7 +487,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 		for (k = m->optOpen ? R_BEGIN : 0; k < R_COUNT; k++) {
 			const short *b = raceButton[k];
 			int hi = k == here || (k == R_LEADER && m->editing == 1) || (k == R_CLAN && m->editing == 2);
-			if (m->optOpen && m->panel.sound) continue;      /* WW.EXE: the sound panel hides the rest */
+			if ((m->optOpen && m->panel.sound) || m->page) continue;      /* WW.EXE: the sound panel hides the rest; so does the ideology page (seen) */
 			if (b[4] >= 0 && m->kitOk && b[4] + 1 < m->kit.count)
 				gfxBlit(out, all, &m->kit.frame[b[4] + (k == here && held)], b[0], b[1], 0);
 			string(m, (unsigned)b[5], s, sizeof s);
@@ -294,6 +508,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 			}
 		}
 		if (m->optOpen) menuOptionsDraw(m, out, in);
+		if (m->page == MENU_PAGE_IDEOLOGY) pageDraw(m, out, in);
 	} else {
 		for (k = 0; k < LIST_LINES && m->scenTop + k < m->nscen; k++) {
 			int i = m->scenTop + k;
