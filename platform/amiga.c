@@ -37,6 +37,8 @@
 struct IntuitionBase *IntuitionBase;
 struct GfxBase *GfxBase;
 struct Library *KeymapBase;
+static struct Library *CyberGfxBase;   /* cybergraphics.library, if there and wanted: the screen's memory itself (direct, below) */
+static char nodirect[4];
 struct Device *TimerBase;
 
 #define STACK_SIZE (512 * 1024)
@@ -146,6 +148,7 @@ int platInit(int w, int h, int scale, const char *title)
 	if (!IntuitionBase) IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 39);
 	if (!GfxBase) GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 40);   /* 40: WriteChunkyPixels */
 	if (!KeymapBase) KeymapBase = OpenLibrary((STRPTR)"keymap.library", 37);
+	if (!CyberGfxBase && GetVar((STRPTR)"RTSIGH_NODIRECT", (STRPTR)nodirect, sizeof nodirect, 0) < 0) CyberGfxBase = OpenLibrary((STRPTR)"cybergraphics.library", 40);
 	if (!IntuitionBase || !GfxBase || !KeymapBase) { fprintf(stderr, "rtsigh: needs AmigaOS 3.1\n"); return -1; }
 	if ((id = findMode(w, h, &mw, &mh)) == INVALID_ID) { fprintf(stderr, "rtsigh: no screen mode with 256 colours\n"); return -1; }
 	scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_Depth, 8, SA_Title, (ULONG)title, SA_ShowTitle, FALSE, SA_Quiet, TRUE,
@@ -190,6 +193,42 @@ static int trigger(const char *name)     /* is the file there? */
 	return 1;
 }
 
+/* A graphics card's screen is plain memory, a byte a pixel, and cybergraphics.library says where:
+ * the picture is copied there, a tenth of the time WriteChunkyPixels takes for it (measured on
+ * the V4: 9.7 ms). The library's calls by their offsets: no header for it comes with the
+ * compiler. Not used with RTSIGH_NODIRECT set, on a chipset screen, or if the lock fails. */
+#include <inline/macros.h>
+#define CGX_ISCYBERGFX  0x80000008UL
+#define CGX_ISLINEARMEM 0x80000009UL
+#define CGX_DEPTH       0x80000007UL
+#define CGX_BYTESPERROW 0x84001006UL
+#define CGX_BASEADDRESS 0x84001007UL
+static unsigned long directs;
+
+static int direct(const uint8_t *src, int x, int y, int w, int h, int pitch)
+{
+	struct BitMap *bm = scr->RastPort.BitMap;
+	ULONG base = 0, bpr = 0;
+	struct TagItem tags[3];
+	APTR lock;
+	int j;
+	if (!CyberGfxBase) return 0;
+	if (!LP2(0x60, ULONG, GetCyberMapAttr, struct BitMap *, bm, a0, ULONG, CGX_ISCYBERGFX, d0, , CyberGfxBase) ||
+	    !LP2(0x60, ULONG, GetCyberMapAttr, struct BitMap *, bm, a0, ULONG, CGX_ISLINEARMEM, d0, , CyberGfxBase) ||
+	    LP2(0x60, ULONG, GetCyberMapAttr, struct BitMap *, bm, a0, ULONG, CGX_DEPTH, d0, , CyberGfxBase) != 8) return 0;
+	tags[0].ti_Tag = CGX_BASEADDRESS; tags[0].ti_Data = (ULONG)&base;
+	tags[1].ti_Tag = CGX_BYTESPERROW; tags[1].ti_Data = (ULONG)&bpr;
+	tags[2].ti_Tag = TAG_DONE; tags[2].ti_Data = 0;
+	lock = LP2(0xa8, APTR, LockBitMapTagList, APTR, bm, a0, struct TagItem *, tags, a1, , CyberGfxBase);
+	if (!lock) return 0;
+	if (base && bpr >= (ULONG)sw)
+		for (j = 0; j < h; j++) memcpy((uint8_t *)base + (size_t)(y + j) * bpr + x, src + (size_t)j * pitch, (size_t)w);
+	LP1NR(0xae, UnLockBitMap, APTR, lock, a0, , CyberGfxBase);
+	if (!base || bpr < (ULONG)sw) return 0;
+	directs++;
+	return 1;
+}
+
 static unsigned long shown, shownMs; static uint32_t shownFrom;   /* pictures put on the screen, the time that took, and when the first went */
 
 void platPresent(const Surface *s)
@@ -220,7 +259,8 @@ void platPresent(const Surface *s)
 	{
 		uint32_t t = platMillis();
 		if (!shown++) shownFrom = t;
-		WriteChunkyPixels(&scr->RastPort, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
+		if (!direct(src, x, y, w, h, pitch))
+			WriteChunkyPixels(&scr->RastPort, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
 		shownMs += platMillis() - t;
 	}
 }
@@ -344,12 +384,13 @@ void platPoll(Input *in)
 
 void platQuit(void)
 {
-	if (shown) printf("rtsigh: %lu pictures in %lu ms, %lu ms of it writing them to the screen\n", shown, (unsigned long)(platMillis() - shownFrom), shownMs);
+	if (shown) printf("rtsigh: %lu pictures in %lu ms, %lu ms of it writing them to the screen (%lu of them into its memory)\n", shown, (unsigned long)(platMillis() - shownFrom), shownMs, directs);
 	shown = 0;                                           /* said once: this runs again at exit */
 	if (win) { CloseWindow(win); win = NULL; }
 	if (scr) { CloseScreen(scr); scr = NULL; }
 	if (scaled) { FreeVec(scaled); scaled = NULL; }
 	if (noPointer) { FreeVec(noPointer); noPointer = NULL; }
+	if (CyberGfxBase) { CloseLibrary(CyberGfxBase); CyberGfxBase = NULL; }
 	if (KeymapBase) { CloseLibrary(KeymapBase); KeymapBase = NULL; }
 	if (GfxBase) { CloseLibrary((struct Library *)GfxBase); GfxBase = NULL; }
 	if (IntuitionBase) { CloseLibrary((struct Library *)IntuitionBase); IntuitionBase = NULL; }

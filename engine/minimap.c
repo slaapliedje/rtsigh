@@ -43,6 +43,15 @@ void minimapDraw(const Minimap *m, const World *w, const Sim *s, const Fog *f, c
 {
 	int aw = m->area.x1 - m->area.x0, ah = m->area.y1 - m->area.y0, x, y, i;
 	static uint16_t cxOf[MM_COLS], qxOf[MM_COLS];        /* each column's terrain cell and square: no division a pixel */
+	/* the map under the dots changes only when what is in sight does (fogUpdate): kept till then */
+	static struct { uint8_t *px; int w, h, style; unsigned seen, made; const uint8_t *cell; } kept;
+	if (!kept.px || kept.w != aw || kept.h != ah) {
+		uint8_t *px = aw > 0 && ah > 0 ? realloc(kept.px, (size_t)aw * (size_t)ah) : NULL;
+		if (px) { kept.px = px; kept.w = aw; kept.h = ah; kept.cell = NULL; }
+	}
+	if (kept.px && kept.w == aw && kept.h == ah && kept.cell == m->cell && kept.made == w->made && kept.seen == f->seen && kept.style == f->style)
+		for (y = 0; y < ah; y++) memcpy(out->px + (m->area.y0 + y) * out->pitch + m->area.x0, kept.px + (size_t)y * aw, (size_t)aw);
+	else {
 	for (x = 0; x < aw && x < MM_COLS; x++) { cxOf[x] = (uint16_t)(x * w->cw / aw); qxOf[x] = (uint16_t)(x * w->gw / aw); }
 	for (y = 0; y < ah; y++) {
 		int cy = y * w->ch / ah, qy = y * w->gh / ah;       /* terrain cell, and a square in it */
@@ -57,6 +66,9 @@ void minimapDraw(const Minimap *m, const World *w, const Sim *s, const Fog *f, c
 			else c = f->black;
 			o[x] = c;
 		}
+		if (kept.px && kept.w == aw && kept.h == ah) memcpy(kept.px + (size_t)y * aw, o, (size_t)aw);
+	}
+	if (kept.px && kept.w == aw && kept.h == ah) { kept.cell = m->cell; kept.made = w->made; kept.seen = f->seen; kept.style = f->style; }
 	}
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];

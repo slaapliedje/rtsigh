@@ -298,7 +298,9 @@ void worldSortDepth(World *w)
 	int i, j;
 	for (i = 1; i < w->nThing; i++) {                  /* insertion sort: nearly sorted already */
 		int k = w->order[i];
-		for (j = i; j > 0 && before(&w->thing[k], &w->thing[w->order[j - 1]]); j--) w->order[j] = w->order[j - 1];
+		const Thing *p = &w->thing[k], *q = &w->thing[w->order[i - 1]];
+		if (q->y < p->y || (q->y == p->y && q->x <= p->x)) continue;   /* in its place, as nearly all are: said here, without a call each */
+		for (j = i; j > 0 && before(p, &w->thing[w->order[j - 1]]); j--) w->order[j] = w->order[j - 1];
 		w->order[j] = k;
 	}
 }
