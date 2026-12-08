@@ -198,6 +198,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	w->cell = calloc((size_t)w->cw * w->ch, sizeof *w->cell);
 	w->capThing = (int)m.block[WARMAP_OBJECTS].count + WARMAP_GW * WARMAP_GH + WORLD_SPARE;
 	w->thing = calloc((size_t)w->capThing, sizeof *w->thing);
+	w->building = calloc((size_t)w->capThing, sizeof *w->building);
 	if (!w->cell || !w->thing) return fail(err, errlen, "%s", "out of memory");
 	for (y = 0; y < w->ch; y++)
 		for (x = 0; x < w->cw; x++) {
@@ -261,7 +262,8 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 				if (o.cls == 5 && o.type == 4) w->ground[y * w->gw + x] |= GROUND_PAVED;
 			}
 		}
-	if (sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");
+	if (!w->building || sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");
+	worldIndexBuildings(w);
 	for (i = 0; i < (uint32_t)w->nThing; i++)             /* each square's plant, after sorting */
 		if (w->thing[i].kind == THING_PLANT) w->plant[(w->thing[i].y / WORLD_SQ) * w->gw + w->thing[i].x / WORLD_SQ] = (int32_t)i;
 	if (!(w->order = malloc(sizeof *w->order * (size_t)w->capThing))) return fail(err, errlen, "%s", "out of memory");
@@ -269,11 +271,18 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	return 0;
 }
 
+void worldIndexBuildings(World *w)
+{
+	int i;
+	for (w->nBuilding = 0, i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING) w->building[w->nBuilding++] = i;
+}
+
 int worldAddThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame)
 {
 	int n = w->nThing;
 	if (n >= w->capThing || !set || !set->count) return -1;
 	addThing(w, x, y, kind, type, owner, set, frame);
+	if (kind == THING_BUILDING) w->building[w->nBuilding++] = n;
 	w->order[n] = n;                                   /* worldSortDepth puts it in place */
 	return n;
 }
@@ -302,6 +311,6 @@ void worldFree(World *w)
 		if (w->res[a].data) resClose(&w->res[a]);
 	}
 	if (w->mapArchive.data) resClose(&w->mapArchive);
-	free(w->mapFile); free(w->cell); free(w->thing); free(w->blocked); free(w->ground); free(w->plant); free(w->order);
+	free(w->mapFile); free(w->cell); free(w->thing); free(w->building); free(w->blocked); free(w->ground); free(w->plant); free(w->order);
 	memset(w, 0, sizeof *w);
 }

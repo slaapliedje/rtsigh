@@ -328,7 +328,8 @@ int simInit(Sim *s, World *w, const char *exe)
 	return 0;
 }
 
-void simFree(Sim *s) { free(s->unit); free(s->occ); free(s->detect); free(s->left); free(s->btimer); free(s->bhp); free(s->item); free(s->itemAmt); memset(s, 0, sizeof *s); }
+static void stealthForget(const uint8_t *buf);
+void simFree(Sim *s) { stealthForget(s->detect); free(s->unit); free(s->occ); free(s->detect); free(s->left); free(s->btimer); free(s->bhp); free(s->item); free(s->itemAmt); memset(s, 0, sizeof *s); }
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
@@ -429,7 +430,7 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 {
 	const World *w = s->world;
 	static const int dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
-	int n = w->gw * w->gh, best, bestH, k, budget = 20000, i;
+	int n = w->gw * w->gh, best, bestH, k, budget = 20000, i, floorH;
 	if (S.n != n || S.gw != w->gw) {                    /* the first search, or a map of another size */
 		free(S.g); free(S.from); free(S.f); free(S.heap); free(S.state); free(S.stand); free(S.bite); free(S.x); free(S.y);
 		S.g = malloc(sizeof *S.g * (size_t)n); S.from = malloc(sizeof *S.from * (size_t)n);
@@ -446,6 +447,22 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 #define STAND(X, Y) ((X) < 0 || (Y) < 0 || (X) >= w->gw || (Y) >= w->gh ? 0 : S.stand[(Y) * w->gw + (X)] ? S.stand[(Y) * w->gw + (X)] == 1 : (S.stand[(Y) * w->gw + (X)] = (uint8_t)(canStand(w, u, (X), (Y)) ? 1 : 2)) == 1)
 	S.nheap = 0;
 	best = sy * w->gw + sx; bestH = dist(sx, sy, tx, ty);
+	/* The nearest to the goal any square of this search can be: the start, or a square the search
+	 * may step on (rings round the goal, till none further out can be nearer). A search whose goal
+	 * is taken or walled in then stops at the first square that near, which is the one the whole
+	 * search would have ended with: most of the path finder's time went into such searches running
+	 * to their limit. */
+	floorH = bestH;
+	for (i = 0; 10 * i < floorH; i++) {
+		int x, y;
+		for (y = ty - i; y <= ty + i; y++)
+			for (x = tx - i; x <= tx + i; x += (y == ty - i || y == ty + i) ? 1 : 2 * i > 0 ? 2 * i : 1) {
+				int h = dist(x, y, tx, ty);
+				if (h >= floorH || !STAND(x, y) || (avoid && standing(s, u, x, y))) continue;
+				if (avoid == 2 && abs(x - sx) <= 2 && abs(y - sy) <= 2 && s->occ[y * w->gw + x] && &s->unit[s->occ[y * w->gw + x] - 1] != u) continue;
+				floorH = h;
+			}
+	}
 	S.g[best] = 0; S.f[best] = bestH; S.from[best] = -1; S.state[best] = 1;
 	heapPush(best);
 	while (S.nheap && budget--) {
@@ -454,7 +471,7 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 		S.state[cur] = 2;
 		h = dist(cx, cy, tx, ty);
 		if (h < bestH) { bestH = h; best = cur; }
-		if (!h) break;
+		if (h <= floorH) break;
 		for (k = 0; k < 8; k++) {
 			int nx = cx + dx[k], ny = cy + dy[k], nb, g;
 			if (!STAND(nx, ny) || (avoid && standing(s, u, nx, ny))) continue;
@@ -1483,7 +1500,7 @@ static int finished(const Sim *s, int i)
 static int hasRole(const Sim *s, int owner, int role)
 {
 	int i;
-	for (i = 0; i < s->world->nThing; i++)
+	EACH_BUILDING(s->world, i)
 		if (s->world->thing[i].owner == owner && s->world->thing[i].type % 6 == role && finished(s, i)) return 1;
 	return 0;
 }
@@ -1492,7 +1509,7 @@ int simHousing(const Sim *s, int owner)
 {
 	static const int perHome[4] = { 4, 3, 4, 5 };      /* units a home houses, per race (help) */
 	int i, n = 0;
-	for (i = 0; i < s->world->nThing; i++) {
+	EACH_BUILDING(s->world, i) {
 		const Thing *t = &s->world->thing[i];
 		if (t->owner == owner && t->type % 6 == 2 && finished(s, i)) n += perHome[t->type / 6];
 	}
@@ -2107,12 +2124,41 @@ int simStealth(const Sim *s, const Unit *u)
 
 /* Each player's units paint the levels they find over their sight (WW.EXE keeps five bit maps a
  * player); remade every step from the units, so it holds no state of its own. */
+/* What the last findStealth wrote into which detect grid: only that is wiped the next time
+ * (the whole grid, a third of a megabyte for the largest map, was most of a quiet step's cost). */
+static struct { const uint8_t *buf; size_t sq; uint8_t any[9]; int16_t box[9][4]; } wrote;
+
+static void wroteBox(const World *w, int p, int x0, int y0, int x1, int y1)
+{
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x1 >= w->gw) x1 = w->gw - 1;
+	if (y1 >= w->gh) y1 = w->gh - 1;
+	if (x0 > x1 || y0 > y1) return;
+	if (!wrote.any[p]) { wrote.any[p] = 1; wrote.box[p][0] = (int16_t)x0; wrote.box[p][1] = (int16_t)y0; wrote.box[p][2] = (int16_t)x1; wrote.box[p][3] = (int16_t)y1; return; }
+	if (x0 < wrote.box[p][0]) wrote.box[p][0] = (int16_t)x0;
+	if (y0 < wrote.box[p][1]) wrote.box[p][1] = (int16_t)y0;
+	if (x1 > wrote.box[p][2]) wrote.box[p][2] = (int16_t)x1;
+	if (y1 > wrote.box[p][3]) wrote.box[p][3] = (int16_t)y1;
+}
+
+static void stealthForget(const uint8_t *buf) { if (wrote.buf == buf) memset(&wrote, 0, sizeof wrote); }
+
 static void findStealth(Sim *s)
 {
 	const World *w = s->world;
 	size_t sq = (size_t)w->gw * w->gh;
 	int i, x, y;
-	memset(s->detect, 0, 9 * sq);
+	if (wrote.buf != s->detect || wrote.sq != sq) {      /* another game's grid: all of it, once */
+		memset(s->detect, 0, 9 * sq);
+		memset(&wrote, 0, sizeof wrote); wrote.buf = s->detect; wrote.sq = sq;
+	} else
+		for (i = 0; i < 9; i++) {
+			if (!wrote.any[i]) continue;
+			for (y = wrote.box[i][1]; y <= wrote.box[i][3]; y++)
+				memset(s->detect + (size_t)i * sq + (size_t)y * w->gw + wrote.box[i][0], 0, (size_t)(wrote.box[i][2] - wrote.box[i][0] + 1));
+			wrote.any[i] = 0;
+		}
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		int lvl, r, p = u->owner, mines;
@@ -2124,6 +2170,7 @@ static void findStealth(Sim *s)
 		if (!lvl) continue;
 		r = simSight(s, u); d = s->detect + (size_t)p * sq;
 		mines = u->effect == EFF_LANDVISION || u->effect == EFF_QUEST ? DETECT_MINES : 0;   /* the spells that find mines (help) */
+		wroteBox(w, p, u->sx - r, u->sy - r, u->sx + r, u->sy + r);
 		for (y = u->sy - r; y <= u->sy + r; y++)
 			for (x = u->sx - r; x <= u->sx + r; x++)
 				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy) <= r * r) {
@@ -2135,6 +2182,7 @@ static void findStealth(Sim *s)
 	for (i = 0; i < SIM_MAXEYES; i++) {                     /* Clairvoyance and Seer find them too */
 		const Eye *e = &s->eye[i];
 		if (!e->until || s->tick >= e->until || e->owner < 1 || e->owner > 8) continue;
+		wroteBox(w, e->owner, e->x0, e->y0, e->x1, e->y1);
 		for (y = e->y0; y <= e->y1; y++)
 			for (x = e->x0; x <= e->x1; x++)
 				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh) { uint8_t *q = &s->detect[(size_t)e->owner * sq + y * w->gw + x]; *q = (uint8_t)(DETECT_MINES | ((*q & DETECT_LEVEL) > 4 ? (*q & DETECT_LEVEL) : 4)); }

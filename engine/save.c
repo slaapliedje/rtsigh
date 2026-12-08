@@ -131,6 +131,7 @@ int saveReadState(const char *path, World *w, Sim *s, Fog *fg, Ai *ai, Victory *
 		if (i >= w->nThing) w->order[i] = i;
 	}
 	w->nThing = dims[2];
+	worldIndexBuildings(w);
 	worldSortDepth(w);
 	keep = *s;
 	if (get(f, TAG('S','I','M',' '), s, sizeof *s)) { *s = keep; goto out; }

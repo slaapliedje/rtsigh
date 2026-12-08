@@ -54,7 +54,7 @@ static int home(const Sim *s, int p, int *hx, int *hy)
 {
 	const World *w = s->world; int i;
 	*hx = *hy = 0;
-	for (i = 0; i < w->nThing; i++) {
+	EACH_BUILDING(w, i) {
 		const Thing *t = &w->thing[i];
 		if (t->owner == p && t->type < 24 && t->type % 6 == 0 && simFinished(s, i)) {
 			*hx = t->x / WORLD_SQ + s->bstats[t->type].w / 2; *hy = t->y / WORLD_SQ + s->bstats[t->type].h / 2;
@@ -161,7 +161,7 @@ static int buildNext(Ai *ai, Sim *s, int p, int hx, int hy, int *wantAdv)
 	if (building(s, p)) return 0;
 	if (ai->holdAt[p]) {                                    /* hold back until it has an army (a plan's choice) */
 		int nb = 0, nf = 0;
-		for (i = 0; i < s->world->nThing; i++) nb += s->world->thing[i].kind == THING_BUILDING && s->world->thing[i].owner == p;
+		EACH_BUILDING(s->world, i) nb += s->world->thing[i].kind == THING_BUILDING && s->world->thing[i].owner == p;
 		for (i = 0; i < s->nUnit; i++) nf += s->unit[i].owner == p && fighter(s, &s->unit[i]);
 		if (nb >= ai->holdAt[p] && nf < ai->holdFighters[p]) return 0;
 	}
@@ -170,7 +170,7 @@ static int buildNext(Ai *ai, Sim *s, int p, int hx, int hy, int *wantAdv)
 		if (ai->nOrder[p]) {                                /* a given order: each entry is one more of that role */
 			int want = 0, got = 0, j;
 			for (j = 0; j <= k; j++) want += ai->order[p][j] == role;
-			for (j = 0; j < s->world->nThing; j++) got += s->world->thing[j].kind == THING_BUILDING && s->world->thing[j].owner == p && s->world->thing[j].type == type;
+			EACH_BUILDING(s->world, j) got += s->world->thing[j].kind == THING_BUILDING && s->world->thing[j].owner == p && s->world->thing[j].type == type;
 			for (j = 0; j < SIM_MAXSITES; j++) got += s->site[j].owner == p && s->site[j].type == type && (s->site[j].state == SITE_WAITING || s->site[j].state == SITE_RISING);
 			if (got >= want) continue;
 		} else if (role == 2 ? simHousing(s, p) > simPopulation(s, p) + 1 || (has(s, p, 1) == 0 && simHasRole(s, p, 2)) : has(s, p, role)) continue;
@@ -273,7 +273,7 @@ static void research(Ai *ai, Sim *s, int p)
 	}
 	if (ai->noResearch[p] || s->resources[p] < 3000 || s->influence[p] < RESEARCH_INFLUENCE) return;
 	if (ai->barren[p] && s->tick - ai->barrenTick[p] > 180 * SIM_HZ) ai->barren[p] = 0;   /* try again later (ours) */
-	for (i = 0; i < w->nThing; i++) {
+	EACH_BUILDING(w, i) {
 		const Thing *t = &w->thing[i];
 		int role = t->type % 6, j;
 		if (t->owner != p || t->type >= 24 || role < 3 || (ai->barren[p] >> role & 1) || !simFinished(s, i)) continue;
@@ -310,7 +310,7 @@ static void upgrade(Ai *ai, Sim *s, int p, int reserve)
 		return;
 	}
 	if (s->resources[p] < reserve + 1500) return;
-	for (i = 0; i < w->nThing; i++) {
+	EACH_BUILDING(w, i) {
 		const Thing *t = &w->thing[i];
 		int j;
 		if (t->owner != p || t->type >= 24 || t->type % 6 != 4 || !simFinished(s, i)) continue;
@@ -329,7 +329,7 @@ static void repair(Ai *ai, Sim *s, int p, int hx, int hy, int reserve)
 	int i, j;
 	(void)reserve;
 	if (s->resources[p] < 200) return;                      /* before anything else (ours) */
-	for (i = 0; i < w->nThing; i++) {
+	EACH_BUILDING(w, i) {
 		const Thing *t = &w->thing[i];
 		int busy = 0, wk;
 		if (t->owner != p || t->type >= 24 || !simFinished(s, i) || s->bhp[i] * 4 >= s->bstats[t->type].hp * 3) continue;
@@ -406,7 +406,7 @@ static int enemyNear(const Sim *s, int p, int x, int y, int reach, int creatures
 static int buildingNear(const Sim *s, int p, int x, int y, int reach)
 {
 	int i, best = -1; long bd = 0;
-	for (i = 0; i < s->world->nThing; i++) {
+	EACH_BUILDING(s->world, i) {
 		const Thing *t = &s->world->thing[i];
 		long dx, dy, d;
 		if (t->kind != THING_BUILDING || simAllied(s, p, t->owner) || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;
@@ -473,7 +473,7 @@ static int enemyOn(const Ai *ai, const Sim *s, int p, int region, int x, int y, 
 		d = (long)(v->sx - x) * (v->sx - x) + (long)(v->sy - y) * (v->sy - y);
 		if (best < 0 || d < bd) { best = i; bd = d; *ex = v->sx; *ey = v->sy; }
 	}
-	for (i = 0; i < s->world->nThing; i++) {
+	EACH_BUILDING(s->world, i) {
 		const Thing *t = &s->world->thing[i];
 		long dx, dy, d;
 		if (t->kind != THING_BUILDING || simAllied(s, p, t->owner) || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;

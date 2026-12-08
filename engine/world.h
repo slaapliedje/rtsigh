@@ -41,6 +41,7 @@ typedef struct {
 	Thing *thing;                      /* fixed order: indexes into it stay valid */
 	int nThing, capThing;              /* things made during play are added at the end */
 	int *order;                        /* thing indexes back to front (worldSortDepth) */
+	int *building; int nBuilding;      /* the things made as buildings, by rising index (one may be gone since: look at its kind) */
 	uint8_t palette[768];              /* 8-bit RGB */
 	Res res[2];                        /* the game's RES.001, the editor's RES.005 */
 	D3gr *set[2];                      /* parsed on first use, one per archive entry */
@@ -74,4 +75,8 @@ int  worldAddThing(World *w, int x, int y, int kind, unsigned type, unsigned own
 /* The sprite set unit type `type` is drawn with (from WW.EXE's unit table, as measured). */
 const D3gr *worldUnitSet(World *w, unsigned type);
 #define WORLD_SPARE 512                /* room for things made during play */
+/* Each thing made as a building, in the order of their indexes: for the many searches that
+ * would otherwise walk every plant on the map. i is the thing's index; the body tests what it needs. */
+#define EACH_BUILDING(w, i) for (int i##_n = 0; i##_n < (w)->nBuilding && ((i) = (w)->building[i##_n], 1); i##_n++)
+void worldIndexBuildings(World *w);    /* after things were sorted or their kinds rewritten (a saved game) */
 #endif
