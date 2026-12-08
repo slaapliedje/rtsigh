@@ -19,12 +19,15 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == 
 #define CRYSTAL_LOADS 4
 #define FOREST_LOADS  8
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
-/* Inns (seen on the Shama'Li Hostel: townspeople gathered one about every 20-30 s, 9 by 305 s,
- * Initiates and, with a Temple, Cavaliers). Assumed: the first comes 20-30 s after it is done,
- * at most RECRUIT_MAX wait, and of every ten 3 are mercenaries where the race may have them. */
-#define ARRIVE_MIN    (20 * SIM_HZ)
-#define ARRIVE_SPREAD (10 * SIM_HZ)
+/* Inns, by WW.EXE's rules (docs/formats.md): every INN_EVERY steps a player with a leader rolls
+ * for a newcomer, the chance rising with each miss; on one, each of its Inns rolls who comes.
+ * Seen on the Shama'Li Hostel: one about every 20-30 s, 9 waiting by 305 s (so more than the six
+ * inner squares hold: we take any free square of the footprint, at most RECRUIT_MAX). */
+#define INN_EVERY     384
+#define INN_FAST      30               /* with the cheat */
 #define RECRUIT_MAX   10
+static const uint8_t innChance[4][5] = { { 45, 65, 100, 100, 100 }, { 25, 40, 60, 80, 100 }, { 25, 40, 60, 80, 100 }, { 15, 30, 45, 60, 85 } };
+static const uint8_t innKind[4][2] = { { 85, 10 }, { 10, 85 }, { 30, 35 }, { 10, 30 } };   /* worker, mercenary per cent; the rest heroes */
 
 static void newMage(Sim *s, Unit *u);
 
@@ -52,6 +55,11 @@ static int loadStats(Sim *s, const char *exe)
 		if ((r = ww1ExeTimes(exe, times))) return r;
 		if ((r = ww1ExePieces(exe, s->piecePrice))) return r;
 		if ((r = ww1ExeItemIcons(exe, s->itemIcon))) return r;
+		{
+			uint8_t v[6]; int k;
+			if ((r = ww1ExeSpecials(exe, s->special, v))) return r;
+			for (k = 0; k < 6; k++) s->special[SIM_VEHICLE + k] = v[k];
+		}
 		{
 			uint8_t v[WW1_VEHICLES * WW1_VEHICLE_SIZE]; int k, q;
 			if ((r = ww1ExeVehicles(exe, v))) return r;
@@ -474,7 +482,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (simIsDrone(u->type)) { launch(s, u, tx, ty); continue; }   /* any order sends a drone off (WW.EXE) */
-		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
 		for (k = next; k < MAXK && tries < 8; k++) {
@@ -603,9 +611,17 @@ void simOrderAttack(Sim *s, int owner, int target)
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (simIsDrone(u->type)) { launch(s, u, s->unit[target].sx, s->unit[target].sy); continue; }
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
-		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
+		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
+}
+
+void simOrderAttackClose(Sim *s, int owner, int target)
+{
+	int i;
+	simOrderAttack(s, owner, target);
+	for (i = 0; i < s->nUnit; i++)
+		if (s->unit[i].selected && s->unit[i].owner == owner && s->unit[i].target == target + 1) s->unit[i].close = 1;
 }
 
 void simOrderStop(Sim *s, int owner)
@@ -614,7 +630,7 @@ void simOrderStop(Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
-		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
+		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
 }
@@ -930,14 +946,16 @@ void simOrderAttackBuilding(Sim *s, int owner, int k)
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (simIsDrone(u->type)) { launch(s, u, s->world->thing[k].x / WORLD_SQ, s->world->thing[k].y / WORLD_SQ); continue; }
 		if (!simHostileBuilding(s, u, k)) continue;
-		u->target = 0; u->targetB = (uint16_t)(k + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0;
+		u->target = 0; u->targetB = (uint16_t)(k + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
 }
 
 static void fight(Sim *s, Unit *u);
+static void wayStep(Sim *s, Unit *u);
 static int reach(const Unit *u, const UnitStats *a)   /* attack range; Vision Quest +4 for a shooter (WW.EXE) */
 {
+	if (u->close) return 1;                               /* ordered in hand to hand (SPACE + click, WW.EXE) */
 	return (a->range ? a->range : 1) + (u->effect == EFF_QUEST && a->range > 1 ? 4 : 0);
 }
 /* An attack on a building under way: walk up until it is in reach, then strike or shoot. */
@@ -1208,7 +1226,7 @@ static void buildSites(Sim *s)
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
 		if (++t->work % b->step == 0) s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
-		if (t->work >= b->need) {                              /* done: the builder walks out below it (assumed) */
+		if (t->work >= b->need || s->quickWork) {              /* done: the builder walks out below it (assumed) */
 			s->bhp[t->thing] = b->hp;
 			t->state = SITE_DONE; u->site = 0; s->built[t->owner]++;
 			walkOut(s, u);
@@ -1439,7 +1457,13 @@ int simPopulation(const Sim *s, int owner)
 	return n;
 }
 
-int simHirePrice(const Sim *s, int unit) { return s->stats[s->unit[unit].type].price; }
+/* A hero's price is the resources its coming asks for (WW.EXE 0x4569fc); the others' their type's. */
+int simHirePrice(const Sim *s, int unit)
+{
+	static const uint16_t hero[14] = { 1000, 1500, 2000, 900, 0, 1200, 600, 0, 0, 0, 1750, 1500, 0, 0 };
+	int t = s->unit[unit].type;
+	return t >= 52 && t <= 65 && hero[t - 52] ? hero[t - 52] : s->stats[t].price;
+}
 
 /* A new unit of `type` for `owner` on square (sx, sy): its index, or -1 when there is no room. */
 static int raceOf(const Unit *u);
@@ -1480,25 +1504,67 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	return s->nUnit - 1;
 }
 
+/* Whether hero `type` (52-65) may come to player p's Inn now (WW.EXE 0x4563b8, 0x4562e8). */
+static int heroComes(const Sim *s, int p, int type, int race)
+{
+	long r = s->resources[p];
+	int i, units = 0, scouts = 0, q;
+	if (!s->heroMission || !(s->heroMask[type - 52] >> ((s->heroMission - 1) & 31) & 1)) return 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->state == UNIT_DEAD) continue;
+		if (u->type == type) return 0;                       /* one of each */
+		if (u->owner == p && simAlive(u) && !u->recruit) { units++; scouts += u->type == 12 + race * 10 + 4; }
+	}
+	switch (type) {
+	case 52: return r >= 1000;
+	case 53: return r >= 1500 && s->killed[p] >= 10;
+	case 54: return r >= 2000;
+	case 55: return r >= 900 && units >= 30;
+	case 56: return units < 20;
+	case 57: return r >= 1200;
+	case 58: return r >= 600 && scouts <= 2;
+	case 59: return units < 10;
+	case 61: return units <= 5 && s->clan[p] >= 25;
+	case 62: return r >= 1750 && s->gathered[p] >= 5000 && hasRole(s, p, 5);
+	case 63:
+		for (q = 1; q <= 8; q++) if (q != p && s->lost[q] > s->lost[p]) return 0;
+		return race == 1 && (s->heroMission - 1) % 7 == 6 && r >= 1500;
+	}
+	return 0;
+}
+
+/* Someone comes to this Inn: a worker, a mercenary or a hero by its owner's strategy. */
 static void arrive(Sim *s, int inn)
 {
 	World *w = s->world;
 	const Thing *t = &w->thing[inn];
 	const BuildingStats *b = &s->bstats[t->type];
-	int race = t->type / 6, x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, i, n = 0, merc, k, start, u;
+	int race = t->type / 6, x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, i, n = 0, k, start, u, type, roll;
+	const uint8_t *kind = innKind[s->recruitPlan[t->owner] & 3];
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *v = &s->unit[i];
 		n += v->recruit && v->state == UNIT_ALIVE && v->sx >= x0 && v->sy >= y0 && v->sx < x0 + b->w && v->sy < y0 + b->h;
 	}
+	roll = (int)rnd(s, 100);
 	if (n >= RECRUIT_MAX) return;
-	/* mercenaries: Tha'Roon and Obblinox with the Inn alone, Eaggra with a Garrison (war college),
-	 * Shama'Li with a Temple (arcanery), from the dependency chart */
-	merc = rnd(s, 10) < 3 && (race < 2 || hasRole(s, t->owner, race == 2 ? 3 : 5));
+	type = 12 + race * 10 + 1;
+	if (roll >= kind[0] && roll < kind[0] + kind[1]) {
+		/* mercenaries: the Eaggra need a Garrison (role 3), the Shama'Li a Temple (role 5); without
+		 * it nobody comes this time */
+		if (race >= 2 && !hasRole(s, t->owner, race == 2 ? 3 : 5)) return;
+		type = 12 + race * 10 + 3;
+	} else if (roll >= kind[0] + kind[1]) {                /* a hero: the first of a shuffled list that may come, else a worker */
+		int order[14];
+		for (i = 0; i < 14; i++) order[i] = 52 + i;
+		for (i = 13; i > 0; i--) { int j = (int)rnd(s, (uint32_t)i + 1), x = order[i]; order[i] = order[j]; order[j] = x; }
+		for (i = 0; i < 14; i++) if (heroComes(s, t->owner, order[i], race)) { type = order[i]; break; }
+	}
 	start = (int)rnd(s, (uint32_t)(b->w * b->h));
 	for (k = 0; k < b->w * b->h; k++) {                    /* a free square inside */
 		int q = (start + k) % (b->w * b->h), x = x0 + q % b->w, y = y0 + q / b->w;
 		if (s->occ[y * w->gw + x]) continue;
-		if ((u = addUnit(s, 12 + race * 10 + (merc ? 3 : 1), t->owner, x, y)) < 0) return;
+		if ((u = addUnit(s, type, t->owner, x, y)) < 0) return;
 		s->unit[u].recruit = 1;
 		s->unit[u].in[0] = (int16_t)x0; s->unit[u].in[1] = (int16_t)y0;
 		s->unit[u].in[2] = (int16_t)(x0 + b->w); s->unit[u].in[3] = (int16_t)(y0 + b->h);
@@ -1510,12 +1576,24 @@ static void arrive(Sim *s, int inn)
 
 static void inns(Sim *s)
 {
-	int i;
-	for (i = 0; i < s->world->nThing; i++) {
-		if (s->world->thing[i].type % 6 != 1 || !finished(s, i)) continue;
-		if (!s->btimer[i]) s->btimer[i] = (uint16_t)(ARRIVE_MIN + rnd(s, ARRIVE_SPREAD + 1));
-		else if (!--s->btimer[i]) { arrive(s, i); s->btimer[i] = (uint16_t)(ARRIVE_MIN + rnd(s, ARRIVE_SPREAD + 1)); }
+	int i, p;
+	if (!s->tick || s->tick % (uint32_t)(s->innFast ? INN_FAST : INN_EVERY)) return;
+	for (p = 1; p <= 8; p++) {
+		int plan = s->recruitPlan[p] & 3, miss = s->innMiss[p], leader = 0;
+		for (i = 0; i < s->nUnit && !leader; i++) leader = s->unit[i].owner == p && simAlive(&s->unit[i]) && !s->unit[i].recruit && s->stats[s->unit[i].type].group == 1;
+		if (!leader) continue;                              /* the timer is the leader's */
+		if ((int)rnd(s, 100) >= innChance[plan][miss]) { s->innMiss[p] = (uint8_t)(miss + 1 < 5 ? miss + 1 : plan == RECRUIT_HERO ? 0 : 4); continue; }
+		s->innMiss[p] = 0;
+		for (i = 0; i < s->world->nThing; i++)
+			if (s->world->thing[i].kind == THING_BUILDING && s->world->thing[i].owner == p && s->world->thing[i].type % 6 == 1 && finished(s, i)) arrive(s, i);
 	}
+}
+
+void simSetRecruitPlan(Sim *s, int player, int plan) { if (player >= 1 && player <= 8 && plan >= 0 && plan <= 3) s->recruitPlan[player] = (uint8_t)plan; }
+
+void simHeroMission(Sim *s, const char *exe, int mission)
+{
+	s->heroMission = !ww1ExeHeroMasks(exe, s->heroMask) ? mission : 0;
 }
 
 int simHire(Sim *s, int owner, int r)
@@ -1677,7 +1755,7 @@ int simOrderEnter(Sim *s, int owner, int sx, int sy)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
-		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
 		if (!insideThing(s, u, k)) enter(s, u, k);
 	}
 	return 1;
@@ -2047,7 +2125,7 @@ static void study(Sim *s, Unit *u)
 {
 	int idle = !u->npath && u->nx < 0;
 	if (u->job == JOB_RESEARCH) {
-		if (++u->jobt >= RESEARCH_STEPS) { u->job = JOB_NONE; discover(s, u); }
+		if (++u->jobt >= RESEARCH_STEPS || s->quickWork) { u->job = JOB_NONE; discover(s, u); }
 		return;
 	}
 	if (!u->in[2] || u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3]) {
@@ -2056,7 +2134,7 @@ static void study(Sim *s, Unit *u)
 	}
 	if (!idle) return;
 	u->entering = 0;
-	if (++u->jobt < TRAIN_STEPS) return;
+	if (++u->jobt < TRAIN_STEPS && !s->quickWork) return;
 	becomes(s, u, 12 + raceOf(u) * 10 + u->trainTo - 1);
 	u->job = JOB_NONE;
 	walkOut(s, u);                                          /* walks out by itself (seen) */
@@ -3542,6 +3620,7 @@ void simStep(Sim *s)
 			if (u->cast) castStep(s, u);
 			if (!u->afraidUntil) fight(s, u);
 		}
+		if (u->wayN && u->state == UNIT_ALIVE && (s->tick & 7) == 0) wayStep(s, u);
 		if (!u->dormant && !u->waking && u->state == UNIT_ALIVE) {
 			int ox = u->sx, oy = u->sy;
 			moveUnit(s, u);
@@ -3608,6 +3687,143 @@ void simStep(Sim *s)
 		    (u->nx < 0 || !(u->nx >= u->out[0] && u->ny >= u->out[1] && u->nx < u->out[2] && u->ny < u->out[3]))) u->out[2] = 0;
 	}
 	s->tick++;
+}
+
+/* ---- the sidebar's lists ---- */
+
+int simInnList(const Sim *s, int owner, uint8_t *rank, int max)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit && n < max; i++)
+		if (s->unit[i].owner == owner && s->unit[i].recruit && s->unit[i].state == UNIT_ALIVE) rank[n++] = s->stats[s->unit[i].type].group;
+	return n;
+}
+
+int simProjects(const Sim *s, int owner, int *unit, int *done, int *of, int max)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit && n < max; i++) {
+		const Unit *u = &s->unit[i];
+		long d = -1, t = 1;
+		if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
+		if (u->job == JOB_TRAIN) { d = u->jobt; t = TRAIN_STEPS; }
+		else if (u->job == JOB_RESEARCH) { d = u->jobt; t = RESEARCH_STEPS; }
+		else if (u->job == JOB_UPGRADE) { d = u->jobt; t = s->upgradeSteps ? s->upgradeSteps : 1; }
+		else if (u->job == JOB_VEHICLE) { d = u->jobt; t = (s->stats[SIM_VEHICLE + u->vehType].hp / 2) * (WORK_SWING + 1); }
+		else if (u->site && s->site[u->site - 1].state == SITE_RISING) { d = (long)s->site[u->site - 1].work; t = (long)s->bstats[s->site[u->site - 1].type].need; }
+		if (d < 0) continue;
+		if (t < 1) t = 1;
+		unit[n] = i; done[n] = (int)(d > t ? t : d); of[n] = (int)t; n++;
+	}
+	return n;
+}
+
+/* ---- way points and the group move (WW.EXE, docs/formats.md) ---- */
+
+static int ordered(const Unit *u, int owner) { return u->selected && u->owner == owner && u->state == UNIT_ALIVE && !u->recruit; }
+
+int simWayLimit(const Sim *s, int owner)
+{
+	int i, best = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int g, n;
+		if (!ordered(u, owner)) continue;
+		g = s->stats[u->type].group;
+		n = g == 1 || g == 5 || g == 6 ? 4 : g == 4 || (g >= 7 && g <= 10) || g == 12 || simIsVehicle(u->type) ? 3 : 2;
+		if (n > best) best = n;
+	}
+	return best;
+}
+
+int simWayCheck(const Sim *s, int owner)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (!ordered(u, owner)) continue;
+		if (simIsDrone(u->type) || s->stats[u->type].group == 11) return SIM_WAY_TYPES;   /* (which types the original refuses was not read: ours, drones and creatures) */
+		if (u->npath || u->nx >= 0) return SIM_WAY_MOVING;
+		n++;
+	}
+	return n > 4 ? SIM_WAY_MANY : n ? 0 : SIM_WAY_TYPES;
+}
+
+int simOrderWay(Sim *s, int owner, const int16_t (*pts)[2], int n, int loop)
+{
+	int i, k, r = simWayCheck(s, owner), limit = simWayLimit(s, owner);
+	if (r) return r;
+	if (n < 1) return 0;
+	if (n > limit) n = limit;
+	for (k = 1; k < n; k++) {
+		long dx = pts[k][0] - pts[k - 1][0], dy = pts[k][1] - pts[k - 1][1];
+		if (dx * dx + dy * dy > 50L * 50) return SIM_WAY_FAR;
+	}
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (!ordered(u, owner)) continue;
+		u->target = 0; u->targetB = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->close = 0; u->npath = 0;
+		for (k = 0; k < n; k++) { u->way[k][0] = pts[k][0]; u->way[k][1] = pts[k][1]; }
+		u->wayN = (uint8_t)n; u->wayAt = 0; u->wayLoop = (uint8_t)(loop != 0);
+		if (loop) { u->way[n - 1][0] = u->sx; u->way[n - 1][1] = u->sy; }   /* a patrol ends where each began */
+	}
+	return 0;
+}
+
+/* A unit with way points and nothing else to do heads for the next one; a patrol starts over. */
+static void wayStep(Sim *s, Unit *u)
+{
+	int gx, gy;
+	if (u->job != JOB_NONE || u->site || u->cast) { u->wayN = 0; return; }
+	if (u->target || u->targetB || u->npath || u->nx >= 0 || u->swing) return;
+	if (u->wayAt >= u->wayN) {
+		if (!u->wayLoop) { u->wayN = 0; return; }
+		u->wayAt = 0;
+	}
+	gx = u->way[u->wayAt][0]; gy = u->way[u->wayAt][1]; u->wayAt++;
+	if (gx != u->sx || gy != u->sy) findPath(s, u, u->sx, u->sy, gx, gy, 0);
+}
+
+int simOrderFormation(Sim *s, int owner, int tx, int ty, int anchor, int *allowed, int *had)
+{
+	World *w = s->world;
+	int i, lead = 0, adv = 0, n = 0, room, ax, ay, bd = 1 << 30;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int g;
+		if (!ordered(u, owner)) continue;
+		g = s->stats[u->type].group; n++;
+		lead += g == 1; adv += g == 6 || g == 8;
+	}
+	if (!lead && !adv) return SIM_FORM_NONE;
+	room = 4 * adv + 3 * lead;
+	if (allowed) *allowed = room;
+	if (had) *had = n;
+	for (i = s->nUnit - 1; i >= 0 && n > room; i--) {        /* too many: the others leave the selection */
+		Unit *u = &s->unit[i];
+		int g = s->stats[u->type].group;
+		if (!ordered(u, owner) || g == 1 || g == 6 || g == 8) continue;
+		u->selected = 0; n--;
+	}
+	if (anchor < 0 || anchor >= s->nUnit || !ordered(&s->unit[anchor], owner))
+		for (i = 0, anchor = -1; i < s->nUnit; i++) {          /* the selected unit nearest the place */
+			const Unit *u = &s->unit[i];
+			int d;
+			if (!ordered(u, owner)) continue;
+			d = (u->sx - tx) * (u->sx - tx) + (u->sy - ty) * (u->sy - ty);
+			if (d < bd) { bd = d; anchor = i; }
+		}
+	if (anchor < 0) return SIM_FORM_NONE;
+	ax = s->unit[anchor].sx; ay = s->unit[anchor].sy;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int gx, gy;
+		if (!ordered(u, owner)) continue;
+		gx = tx + u->sx - ax; gy = ty + u->sy - ay;
+		gx = gx < 0 ? 0 : gx >= w->gw ? w->gw - 1 : gx; gy = gy < 0 ? 0 : gy >= w->gh ? w->gh - 1 : gy;
+		simUnitMove(s, i, gx, gy);
+	}
+	return 0;
 }
 
 /* ---- for the computer players ---- */

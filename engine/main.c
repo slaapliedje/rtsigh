@@ -80,7 +80,8 @@ typedef struct {
 	int midiTrack, midiWanted;         /* the track the MIDI player has, -1 none; the port opened for */
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
-	char cheat[24];                    /* the last letters typed */
+	int16_t way[4][2]; int nway;       /* way points being set with ALT (WW.EXE's "rubber band") */
+	int fogWas, wonAll;                /* cheats: the fog style before the map was shown; the campaign won outright */
 	int paused;                        /* the tactical pause (ours): the game waits, orders are still taken */
 	int ctrl, alt, space;              /* the keys held with this frame's click */
 	char say[48]; int saying;          /* the message line (Enter): what is typed so far */
@@ -271,6 +272,7 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 	if (add) {                                       /* keep a selection of the player's own units only */
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected && g->sim.unit[i].owner != PLAYER) add = 0;
 	}
+	g->nway = 0;
 	if (!add) for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
 	g->selB = -1;
 	if (abs(x1 - x0) < DRAG && abs(y1 - y0) < DRAG) {          /* click: the unit under the mouse, else the building */
@@ -377,15 +379,32 @@ static void answerSound(Game *g)
  * else would go to the other players; here it is only shown. */
 static void centreView(Game *g, int mx, int my);
 static void applySight(Game *g);
+/* The message line's cheats, as WW.EXE takes them (docs/formats.md): a line starting with "!",
+ * the rest in capitals hashed, and the hash chooses. Anything else is shown as a message. */
 static void said(Game *g)
 {
-	char t[48]; int i;
-	for (i = 0; g->say[i]; i++) t[i] = (char)(g->say[i] >= 'A' && g->say[i] <= 'Z' ? g->say[i] + 32 : g->say[i]);
-	t[i] = 0;
-	if (!strcmp(t, "!i am the bishop of battle")) victoryWin(&g->victory, &g->sim);
-	else if (!strcmp(t, "!golden boy")) g->sim.resources[PLAYER] += 10000;
-	else if (!strcmp(t, "!the sun also rises")) { g->fog.style = FOG_OFF; fogUpdate(&g->fog, &g->sim); applySight(g); }
-	else if (t[0]) uiMessageText(&g->ui, g->say);
+	uint32_t h = 0; int i, on = -1;
+	if (g->say[0] != '!') { if (g->say[0]) uiMessageText(&g->ui, g->say); return; }
+	for (i = 1; g->say[i]; i++) {
+		uint32_t c = (uint8_t)(g->say[i] >= 'a' && g->say[i] <= 'z' ? g->say[i] - 32 : g->say[i]);
+		h += c * (uint32_t)i; h ^= c; h |= (uint32_t)i;
+	}
+	switch (h) {
+	case 0xf7e: g->sim.resources[PLAYER] += 5000; g->sim.gathered[PLAYER] += 5000; break;   /* golden boy */
+	case 0x145d: g->sim.influence[PLAYER] = 5000; break;
+	case 0x2f3a:                                         /* the sun also rises: the map shown, or back */
+		if (g->fog.style != FOG_OFF) { g->fogWas = g->fog.style; g->fog.style = FOG_OFF; on = 1; }
+		else { g->fog.style = g->fogWas; on = 0; }
+		fogUpdate(&g->fog, &g->sim); applySight(g);
+		break;
+	case 0x44f7: on = g->sim.quickWork = !g->sim.quickWork; break;   /* building, training and research in no time */
+	case 0x495f: on = g->sim.innFast = !g->sim.innFast; break;       /* the Inns fill fast */
+	case 0x2cdb: g->wonAll = 1;                          /* the great pumpkin: the campaign won */
+		/* fall through */
+	case 0x549d: victoryWin(&g->victory, &g->sim); break;    /* i am the bishop of battle */
+	default: return;                                     /* (the debug line, the CD tray and the Boncas' other picture are left out) */
+	}
+	if (on >= 0) uiMessageString(&g->ui, on ? 927 : 928);   /* "Enabled A Cheat." / "Disabled A Cheat." */
 }
 
 static int leaderSquare(const Game *g, int *x, int *y)
@@ -402,6 +421,7 @@ static int leaderSquare(const Game *g, int *x, int *y)
  * group and the number alone selects it and centres on it; Home centres on the leader, End on the
  * last fight; Backspace selects every unit of the player's on the screen; + and - change the game
  * speed, < and > the music track. */
+static void recruitPlan(Game *g, int plan);
 static void playKeys(Game *g, Input *in)
 {
 	int d, i, x, y;
@@ -430,6 +450,11 @@ static void playKeys(Game *g, Input *in)
 		for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
 		selectAt(g, g->view.screen.x0, g->view.screen.y0, g->view.screen.x1 - 1, g->view.screen.y1 - 1, 0);
 	}
+	if (in->hit[KEY_F9]) recruitPlan(g, RECRUIT_NORMAL);  /* WW.EXE 0x47b3a5: F9 Normal, F10 War, F11 Balanced, F12 Hero */
+	if (in->hit[KEY_F10]) recruitPlan(g, RECRUIT_WAR);
+	if (in->hit[KEY_F11]) recruitPlan(g, RECRUIT_BALANCED);
+	if (in->hit[KEY_F12]) recruitPlan(g, RECRUIT_HERO);
+	in->hit[KEY_F9] = in->hit[KEY_F10] = in->hit[KEY_F11] = in->hit[KEY_F12] = 0;
 	if (in->hit[KEY_PAUSE] || in->hit[KEY_TAB]) g->paused = !g->paused;   /* ours: the tactical pause (Pause or Tab) */
 	in->hit[KEY_PAUSE] = in->hit[KEY_TAB] = 0;
 	if (in->hit[KEY_PLUS] && g->opt.v[OPT_SPEED] < 5) { g->opt.v[OPT_SPEED]++; uiMessageText(&g->ui, "Faster"); }   /* the words seen in the game */
@@ -475,7 +500,7 @@ static void movieAfter(Game *g)
 	int race = g->slot / 7, n = g->slot % 7 + 1, i, pm = 0;
 	if (g->slot < 0 || race > 3) return;
 	if (g->ended == GAME_LOST) { movieQueue(g, "%s/%sBAD", race, 0); g->earned[race] |= 64; }
-	else if (n < 7) { movieQueue(g, "%s/%s%dCH", race, n); g->earned[race] |= 1 << (n - 1); }
+	else if (n < 7 && !g->wonAll) { movieQueue(g, "%s/%s%dCH", race, n); g->earned[race] |= 1 << (n - 1); }
 	else {
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].type == 54 && simAlive(&g->sim.unit[i])) pm = 1;
 		if (race == 0 && !pm) { movieQueue(g, "%s/%sGOODA", race, 0); g->earned[race] |= 256; }
@@ -494,6 +519,45 @@ static void movieEarned(Game *g, int race)
 	if (e & 128) movieQueue(g, race == 0 ? "%s/%sGOODB" : "%s/%sGOOD", race, 0);
 }
 
+static int firstSelected(Game *g);
+/* Why an order was refused, in the game's words (RES.000 1034-1037). */
+static int wayRefused(Game *g, int r)
+{
+	if (r == SIM_WAY_MOVING) uiMessageString(&g->ui, 1034);       /* "Can't rubber band when units are moving" */
+	else if (r == SIM_WAY_MANY) uiMessageString(&g->ui, 1035);    /* "... with a group larger than four units" */
+	else if (r == SIM_WAY_FAR) uiMessageString(&g->ui, 1036);     /* "Too far for a rubber band way point" */
+	else if (r == SIM_WAY_TYPES) uiMessageString(&g->ui, 1037);   /* "... with those unit types" */
+	if (r) g->nway = 0;
+	return r;
+}
+
+/* A way point at square (sx, sy): with ALT held it joins the list, which goes off when it is as
+ * long as the selection may have; without ALT it is the last one. Ending on a selected unit makes
+ * it a patrol (WW.EXE). */
+static void wayPoint(Game *g, int sx, int sy, int last, int onSelected)
+{
+	int limit = simWayLimit(&g->sim, PLAYER), px, py, i;
+	if (!limit) { g->nway = 0; return; }
+	if (!g->nway && wayRefused(g, simWayCheck(&g->sim, PLAYER))) return;
+	if (g->nway) { px = g->way[g->nway - 1][0]; py = g->way[g->nway - 1][1]; }
+	else { i = firstSelected(g); px = i >= 0 ? g->sim.unit[i].sx : sx; py = i >= 0 ? g->sim.unit[i].sy : sy; }
+	if ((long)(sx - px) * (sx - px) + (long)(sy - py) * (sy - py) > 50L * 50) { wayRefused(g, SIM_WAY_FAR); return; }
+	if (g->nway < 4) { g->way[g->nway][0] = (int16_t)sx; g->way[g->nway][1] = (int16_t)sy; g->nway++; }
+	if (last || g->nway >= limit) {
+		wayRefused(g, simOrderWay(&g->sim, PLAYER, (const int16_t (*)[2])g->way, g->nway, onSelected));
+		g->nway = 0;
+	}
+}
+
+/* The group move to square (sx, sy): the selection keeps its shape (WW.EXE). 1 when it was one. */
+static int groupMove(Game *g, int sx, int sy, int anchor)
+{
+	int allowed = 0, had = 0, r = simOrderFormation(&g->sim, PLAYER, sx, sy, anchor, &allowed, &had);
+	if (r) return 0;
+	if (had > allowed) uiMessageNumbers(&g->ui, 1033, allowed, had);   /* "%d units allowed / %d current" */
+	return 1;
+}
+
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
@@ -503,7 +567,13 @@ static void orderAt(Game *g, int x, int y)
 		answerSound(g);                                                                /* on another side's unit: attack it */
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
-		if (v && v->owner != PLAYER && !(v->owner == 0 && simIsVehicle(v->type))) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); return; }
+		if (g->alt || g->nway) { wayPoint(g, mx / WORLD_SQ, my / WORLD_SQ, !g->alt, v && v->selected); return; }   /* ALT: way points */
+		if (v && v->owner != PLAYER && !(v->owner == 0 && simIsVehicle(v->type))) {
+			if (g->space) simOrderAttackClose(&g->sim, PLAYER, (int)(v - g->sim.unit));   /* SPACE: hand to hand */
+			else simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit));
+			return;
+		}
+		if (g->ctrl && !(v && v->selected) && groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, -1)) return;   /* CTRL on ground: the group move */
 		if (v && !v->selected && simIsVehicle(v->type)) {                  /* an own vehicle: the selected units get in */
 			int i, any = 0;
 			for (i = 0; i < g->sim.nUnit; i++)
@@ -541,6 +611,13 @@ static void orderAt(Game *g, int x, int y)
 		if (simOrderEnter(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ)) return;   /* on an own building: in */
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
+}
+
+/* The Inns' package: "'War' recruiting package selected." (RES.000 946 + package). */
+static void recruitPlan(Game *g, int plan)
+{
+	simSetRecruitPlan(&g->sim, PLAYER, plan);
+	uiMessageString(&g->ui, 946 + plan);
 }
 
 static int firstSelected(Game *g)
@@ -598,6 +675,17 @@ static void command(Game *g, int cmd)
 		g->ui.bar.open = 0; g->pending = -1;
 		if (r) { report(g, r); g->ui.hint = -1; return; }
 		g->placing = PLACE_VEHICLE + kind; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
+		return;
+	}
+	if (cmd == CMD_RECRUIT) {                           /* the leader's four recruiting packages */
+		static const int cmds[4] = { CMD_RECRUITS, CMD_RECRUITS + 1, CMD_RECRUITS + 2, CMD_RECRUITS + 3 };
+		if (g->ui.bar.open) uiSubRow(&g->ui, CMD_RECRUIT, cmds, 4);
+		return;
+	}
+	if (cmd >= CMD_RECRUITS && cmd < CMD_RECRUITS + 4) {
+		static const int plan[4] = { RECRUIT_WAR, RECRUIT_BALANCED, RECRUIT_HERO, RECRUIT_NORMAL };   /* WW.EXE 0x44c990 */
+		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
+		recruitPlan(g, plan[cmd - CMD_RECRUITS]);
 		return;
 	}
 	if (cmd == CMD_BIO) {                               /* the row of upgrades it may still have */
@@ -686,7 +774,8 @@ static void command(Game *g, int cmd)
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderReturn(&g->sim, PLAYER, i);
 		g->pending = -1; g->ui.hint = -1; return;
 	}
-	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK || cmd == CMD_WORKLAND || cmd == CMD_REPAIR ? cmd : -1;
+	if (cmd == CMD_GROUP) g->caster = g->ui.bar.unit;                     /* the unit whose bar it was is the anchor */
+	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK || cmd == CMD_GROUP || cmd == CMD_WORKLAND || cmd == CMD_REPAIR ? cmd : -1;
 	g->ui.hint = g->pending;
 }
 
@@ -706,6 +795,7 @@ static void pendingAt(Game *g, int x, int y)
 			else if (v) report(g, simOrderCast(&g->sim, PLAYER, g->caster, spell, (int)(v - g->sim.unit), 0, 0));
 			goto done;                                  /* no target there: nothing happens */
 		}
+		if (g->pending == CMD_GROUP) { groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, g->caster); goto done; }
 		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
 		if (g->pending == CMD_REPAIR) { repairAt(g, mx, my, 0); goto done; }
 	}
@@ -989,7 +1079,7 @@ static void step(Game *g, Input *in)
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
 		if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 		else if (pressed || in->ntyped) {               /* in a campaign: on to the next mission, or this one again */
-			g->next = g->slot < 0 ? 3 : g->ended == GAME_LOST ? 2 : g->slot % 7 < 6 ? 1 : 3;
+			g->next = g->slot < 0 ? 3 : g->ended == GAME_LOST ? 2 : g->slot % 7 < 6 && !g->wonAll ? 1 : 3;
 			movieAfter(g);
 		}
 		in->ntyped = 0;
@@ -1024,12 +1114,6 @@ static void step(Game *g, Input *in)
 	}
 	{                                                   /* typed command letters */
 		int k, u = firstSelected(g);
-		for (k = 0; k < in->ntyped; k++) {               /* the original's win cheat, letters only (testing) */
-			size_t n = strlen(g->cheat);
-			if (n == sizeof g->cheat - 1) memmove(g->cheat, g->cheat + 1, n--);
-			g->cheat[n] = in->typed[k]; g->cheat[n + 1] = 0;
-			if (strstr(g->cheat, "iamthebishopofbattle") && g->slot >= 0) victoryWin(&g->victory, &g->sim);
-		}
 		for (k = 0; k < in->ntyped && u >= 0; k++) {
 			int cmd = uiCommandKey(&g->ui, &g->sim, u, in->typed[k]);
 			if (cmd < 0 && in->typed[k] == 's') cmd = CMD_STOP;
@@ -1081,6 +1165,14 @@ static void step(Game *g, Input *in)
 		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, y, in->key[KEY_SHIFT]);
 	}
 	g->ctrl = in->key[KEY_CTRL]; g->alt = in->key[KEY_ALT]; g->space = in->key[KEY_SPACE];
+	{	/* the unit's numbers while the right button is held on its picture, with one own unit selected; the two lists while their key or button is held (WW.EXE) */
+		int i, n = 0, own = 0;
+		Rect a = UI_INFO_SPOT, b = UI_INN_BUTTON, c = UI_PROJECTS_BUTTON;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { n++; own += g->sim.unit[i].owner == PLAYER; }
+		g->ui.info = (in->buttons & 2) && n == 1 && own == 1 && in->mx >= a.x0 && in->mx < a.x1 && in->my >= a.y0 && in->my < a.y1;
+		g->ui.list = in->key[KEY_LBRACKET] || ((in->buttons & 1) && in->mx >= b.x0 && in->mx < b.x1 && in->my >= b.y0 && in->my < b.y1) ? 1 :
+		             in->key[KEY_RBRACKET] || ((in->buttons & 1) && in->mx >= c.x0 && in->mx < c.x1 && in->my >= c.y0 && in->my < c.y1) ? 2 : 0;
+	}
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	{
 		/* Game Speed (WW.EXE divides its delays by setting + 1; we measured at the default, 4):
@@ -1132,12 +1224,17 @@ static void draw(Game *g, Surface *s, const Input *in)
 	for (i = 0; i < SIM_MAXSHOTS; i++)
 		if (g->sim.shot[i].to) drawSpark(g, s, g->sim.shot[i].sprite, 0, g->sim.shot[i].x >> 8, g->sim.shot[i].y >> 8);
 	fogDraw(&g->fog, &g->view, s);
+	for (i = 0; i < g->nway; i++) {                     /* way points set so far: a small box on each square (ours: the original's marks not seen) */
+		int x = g->view.screen.x0 - g->view.x + g->way[i][0] * WORLD_SQ + WORLD_SQ / 2, y = g->view.screen.y0 - g->view.y + g->way[i][1] * WORLD_SQ + WORLD_SQ / 2;
+		gfxRect(s, g->view.screen, x - 3 - i, y - 3 - i, x + 3 + i, y + 3 + i, g->selColour);
+	}
 	{                                                   /* the sidebar shows the first selected unit */
 		int sel = -1;
 		for (i = 0; i < g->sim.nUnit && sel < 0; i++) if (g->sim.unit[i].selected) sel = i;
 		uiDraw(&g->ui, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, g->sim.resources[PLAYER], s);
 	}
 	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, s);
+	uiListDraw(&g->ui, &g->world, &g->sim, s);
 	if (g->selB >= 0) {                                 /* the selected building: a box round its picture (seen) */
 		Rect r = viewThingRect(&g->view, &g->world, g->selB);
 		gfxRect(s, g->view.screen, r.x0, r.y0, r.x1 - 1, r.y1 - 1, g->selColour);
@@ -1251,6 +1348,10 @@ static void botReportGame(Game *g)
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
 	if (g->gmenu) printf(" ask=%d", g->gask);
 	if (g->paused) printf(" paused=1");
+	if (g->ui.info) printf(" info=1");
+	if (g->ui.list) printf(" list=%d", g->ui.list);
+	if (g->nway) printf(" way=%d", g->nway);
+	printf(" plan=%d", g->sim.recruitPlan[PLAYER]);
 	if (botMovie[0]) { printf(" movie=%s", botMovie); botMovie[0] = 0; }
 	if (g->ui.helpOn) printf(" page=%d lines=%d links=%d", g->ui.helpPage, g->ui.helpLines, g->ui.nHelpLink);
 	if (g->ui.bar.open) {
@@ -1311,7 +1412,7 @@ static int startMap(Game *g, char *err, int errlen)
 {
 	char exe[1024]; int i;
 	const char *dir = g->dir, *map = g->map;
-	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
+	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
@@ -1358,6 +1459,7 @@ static int startMap(Game *g, char *err, int errlen)
 			victoryCampaign(&g->victory, &g->sim, g->slot, g->world.markX, g->world.markY,
 			                ok ? objectives + (race * 10 + g->slot % 7) * WW1_OBJECTIVE_SIZE : NULL);
 			if (!g->victory.goals.playable) printf("mission %d: its goal can't be checked yet; it can only be lost\n", g->slot % 7 + 1);
+			simHeroMission(&g->sim, exe, g->slot + 1);
 			if (!simScriptStart(&g->sim, exe, g->slot + 1))           /* the computer sides as WW.EXE's mission script runs them */
 				for (i = 1; i <= 8; i++) if (g->sim.scripted[i] == 1) g->ai.on[i] = 0;
 			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->slot / 7) + 2 * (g->slot % 7));

@@ -128,10 +128,17 @@ More measured in the test scenario [seen]:
   load is worth 100, 150, 200 or now and then 250 (two loads: 200-500, about 350 on average,
   against 300 measured); a forest load 100. A crystal holds 4 loads, a forest square 8, then
   leaves bare ground; crystals do not block (the maps start units on them; the sweep found it). With no Courthouse the worker waits, loaded.
-- Engine rule for Inns (seen where marked): a finished Inn draws a recruit every 20-30 s [seen],
-  the first 20-30 s after it is done, at most 10 waiting (assumed). Of every ten, 3 are the
-  race's mercenary where it may have one (Rover, Biker: the Inn alone; Weed: a Garrison too;
-  Cavalier: a Temple too [chart]), the rest its worker; heroes are left out for now. Hiring costs
+- Engine rule for Inns, now WW.EXE's (docs/formats.md, "Inn recruiting"): every 384 steps
+  (12.8 s) a player with a leader rolls for a newcomer, the chance rising with each miss by its
+  recruiting package (Normal, War, Balanced, Hero: F9-F12, or the leader's "change recruitment
+  strategy" row); on one, each of its Inns rolls who comes (worker, mercenary or hero by the
+  package). Under Normal that is a newcomer about every 24 s (46 workers and 4 mercenaries in 20
+  minutes in the test), which fits the 20-30 s seen. Heroes come only in campaign missions, by
+  WW.EXE's mission table and their own conditions, and cost what their condition asks for.
+  Ours or assumed: up to 10 wait anywhere in the Inn's footprint (WW.EXE: six inner squares; 9
+  were seen waiting); the leader's bar shows the command only once there is an Inn; its icons;
+  computer players choose War once they have the workers they keep, else Normal.
+  Hiring costs
   the unit table's price, taken at the click [seen]; it is refused, with nothing taken, while the
   player's units (leader included, recruits not) fill its homes [seen]: one home per 4, 3, 4, 5
   units by race [help]. The hired unit walks out below the Inn (assumed). Buildings show open,
@@ -629,13 +636,45 @@ attacking it (it did not in 10 s at 6 squares).
 - In: F1 help; Shift + number keeps a group, the number selects it and centres on it; Home the
   leader, End the last fight; Backspace selects every unit of yours on the screen; + and - the
   game speed ("Faster", "Slower", the words seen in the game); < and > the music track; Enter
-  the message line (the cheats: `!i am the bishop of battle`, `!golden boy` - 10000, the amount
-  ours - and `!the sun also rises`).
-- Ours: F5 quick save, F8 quick load (F9-F12 are the game's recruiting keys).
+  the message line.
+- The cheats, by WW.EXE's own test (a line starting with "!", hashed): `!golden boy` 5000
+  resources (and 5000 on the income count), `!the sun also rises` the map shown or hidden again,
+  `!i am the bishop of battle` wins the mission, `!the great pumpkin` the campaign, and three
+  whose phrases we know only as hashes besides "pump an ahrn" (influence 5000), "on a mission
+  from gawd" (building, training and research at once) and "oh come all ye faithful" (the Inns
+  fill fast). The toggles say "Enabled A Cheat." / "Disabled A Cheat.". Left out: the debug
+  line, the CD tray and the Boncas' other picture. Typing the letters without the message line
+  no longer does anything.
+- F9-F12: the Inns' recruiting package (Normal, War, Balanced, Hero), also on the leader's bar.
+- ALT + right click: way points (WW.EXE's "rubber band"), at most 4 for a leader or scouts, 3 for
+  fighters, mages, heroes and vehicles, 2 for workers; the list goes off when full or with a click
+  without ALT. Ending on a selected unit makes it a patrol: each unit's last point is its own
+  square and it goes round for ever. Refused with the game's messages: more than four units,
+  units moving, a leg over 50 squares, wrong types (ours: drones and creatures; the original's
+  list was not read). Ours: the small boxes that mark the points set so far; a patrol waits
+  while its unit fights and then goes on; Stop or any other order ends it.
+- CTRL + right click on the ground, or "Group move" on the bar: the selection moves keeping its
+  shape round the unit nearest the place (or the one whose bar it was). Only with a leader,
+  advanced scout or advanced warrior selected: 3 units for a leader, 4 for each of the others,
+  the rest leave the selection ("%d units allowed / %d current"). Without one, CTRL + right click
+  is a plain move.
+- SPACE + right click on an enemy: the attack hand to hand (range taken as 1, WW.EXE).
+- The unit's numbers: hold the right button on the selected unit's picture in the sidebar
+  (x 531-585, y 302-372), one own unit or vehicle selected: Melee Dmg, Range Dmg, Armor, Special
+  and for units Stealth and HitPoints, in the game's words and places (WW.EXE; the panel is the
+  sidebar kit's frame 21). The damage word leaves out carried items' bonuses.
+- "[" or the mug button: the Inn list (who waits in your Inns, by rank, or "No units.") over the
+  minimap while held; "]" or the tools button: the projects (training, research, upgrades,
+  vehicles and buildings under way, with a bar). The lists' line pitch, the bar's place and which
+  jobs count as projects are ours (WW.EXE: timers of kinds 5 and 11-14).
+- Ours: F5 quick save, F8 quick load.
   Pause or Tab: the tactical pause - the game waits ("Paused" in the view's corner) while units
   can still be selected and given orders.
 - Ctrl + right click on a selected unit: its bar with only the commands every selected unit has
   (help: "brings up shared icons by units in party"; which commands the original keeps is not
   checked).
 - The original orders with the left button (left click on the ground moves the selected units, a
-  right click on empty ground unselects); the engine orders with the right button. Not decided.
+  right click on empty ground unselects, ALT / CTRL / SPACE + left click for the above); the
+  engine orders with the right button. Not decided.
+- Not in: naming a unit (the original does it in the Hall of Heroes: 39 characters), the "Did you
+  select units?" message.

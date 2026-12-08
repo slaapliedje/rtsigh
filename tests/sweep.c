@@ -75,6 +75,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		goalText(&v.goals, goal, sizeof goal);
 	}
 	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-26s computer players would not start\n", map); return 1; }
+	if (campaign) simHeroMission(&s, exe, slot + 1);
 	if (campaign && !getenv("SWEEP_NO_SCRIPT") && !simScriptStart(&s, exe, slot + 1))   /* the computer sides as WW.EXE's mission script runs them */
 		for (p = 1; p <= 8; p++) if (s.scripted[p] == 1) ai.on[p] = 0;
 	memset(&mp, 0, sizeof mp); mp.verbose = getenv("SWEEP_TRACE") != NULL;

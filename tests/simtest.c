@@ -1387,6 +1387,135 @@ static uint32_t stateHash(const Sim *s, const World *w)
 	return (h ^ s->rng ^ s->tick) * 16777619u;
 }
 
+/* WW.EXE's Inn strategies, way points, patrol, group move and hand-to-hand order. */
+static int ordersTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, worker = -1, leader = -1, race, plan, kinds[2][3] = { { 0 } }, mine[8], n = 0, x0, y0, far = -1, ranged = -1, allowed, had;
+	int16_t pts[4][2];
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *u = &s.unit[i];
+		if (u->owner != 1 || u->state != UNIT_ALIVE) continue;
+		if (s.stats[u->type].group == 2 && worker < 0) worker = i;
+		if (s.stats[u->type].group == 1) leader = i;
+		if (n < 8 && s.stats[u->type].group >= 1 && s.stats[u->type].group <= 10) mine[n++] = i;   /* the race's units, not its creatures */
+	}
+	if (worker < 0 || leader < 0 || n < 3) { printf("orders: no leader, worker and a third unit for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	race = (s.unit[worker].type - 12) / 10;
+
+	/* way points: two, then a patrol back to where it began */
+	x0 = s.unit[worker].sx; y0 = s.unit[worker].sy;
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == worker;
+	if (simWayLimit(&s, 1) != 2) { printf("FAIL: a worker's way points: %d, not 2\n", simWayLimit(&s, 1)); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == leader;
+	if (simWayLimit(&s, 1) != 4) { printf("FAIL: a leader's way points: %d, not 4\n", simWayLimit(&s, 1)); return 1; }
+	pts[0][0] = (int16_t)(s.unit[leader].sx + 60); pts[0][1] = s.unit[leader].sy; pts[1][0] = pts[0][0]; pts[1][1] = pts[0][1];
+	pts[0][0] = s.unit[leader].sx; pts[1][0] = (int16_t)(s.unit[leader].sx + 60);
+	if (simOrderWay(&s, 1, (const int16_t (*)[2])pts, 2, 0) != SIM_WAY_FAR) { printf("FAIL: a way point 60 squares on was taken\n"); return 1; }
+	x0 = s.unit[leader].sx; y0 = s.unit[leader].sy;
+	{	/* two free squares near the leader */
+		int k = 0, dx, dy;
+		for (dy = -6; dy <= 6 && k < 2; dy += 3)
+			for (dx = 4; dx <= 8 && k < 2; dx++)
+				if (simPathLength(&s, leader, x0 + dx, y0 + dy) > 0 && (!k || abs(pts[0][1] - (y0 + dy)) > 2)) { pts[k][0] = (int16_t)(x0 + dx); pts[k][1] = (int16_t)(y0 + dy); k++; }
+		if (k < 2) { printf("orders: no room for way points near the leader on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	}
+	pts[2][0] = pts[0][0]; pts[2][1] = pts[0][1];             /* the last, on the unit itself: a patrol */
+	if (simOrderWay(&s, 1, (const int16_t (*)[2])pts, 3, 1)) { printf("FAIL: way points refused\n"); return 1; }
+	{
+		int seen[3] = { 0, 0, 0 }, laps = 0, at = 0;
+		for (t = 0; t < SIM_HZ * 120 && laps < 2; t++) {
+			const Unit *u = &s.unit[leader];
+			simStep(&s); if (check(&s, s.tick)) return 1;
+			if (at < 2 && abs(u->sx - pts[at][0]) <= 1 && abs(u->sy - pts[at][1]) <= 1) { seen[at]++; at++; }
+			else if (at == 2 && abs(u->sx - x0) <= 1 && abs(u->sy - y0) <= 1) { seen[2]++; at = 0; laps++; }
+		}
+		if (laps < 2) { printf("FAIL: the patrol made %d laps in 2 minutes (points seen %d %d %d)\n", laps, seen[0], seen[1], seen[2]); return 1; }
+		printf("orders: a patrol over 2 way points and home, twice round in %.0f s; ", t / (double)SIM_HZ);
+	}
+	simOrderStop(&s, 1);
+	for (t = 0; t < SIM_HZ * 5; t++) simStep(&s);
+	if (s.unit[leader].wayN || s.unit[leader].npath) { printf("FAIL: Stop did not end the patrol\n"); return 1; }
+
+	/* the group move: not without a leader; with one, 3 units keep their places round it */
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == worker;
+	if (simOrderFormation(&s, 1, x0 + 5, y0, -1, &allowed, &had) != SIM_FORM_NONE) { printf("FAIL: a group move without a leader\n"); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = 0;
+	for (i = 0; i < n; i++) s.unit[mine[i]].selected = 1;
+	if (simOrderFormation(&s, 1, pts[0][0], pts[0][1], leader, &allowed, &had) || allowed != 3) { printf("FAIL: the group move with a leader (allowed %d)\n", allowed); return 1; }
+	for (i = 0, had = 0; i < s.nUnit; i++) had += s.unit[i].selected && s.unit[i].owner == 1;
+	if (had > 3) { printf("FAIL: %d units stayed selected for a leader's group move\n", had); return 1; }
+	{
+		int dx[8], dy[8], k = 0, sel[8], off = 0;
+		for (i = 0; i < n; i++) if (s.unit[mine[i]].selected) { sel[k] = mine[i]; dx[k] = s.unit[mine[i]].sx - s.unit[leader].sx; dy[k] = s.unit[mine[i]].sy - s.unit[leader].sy; k++; }
+		for (t = 0; t < SIM_HZ * 40; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+		for (i = 0; i < k; i++) {
+			int ex = abs(s.unit[sel[i]].sx - (pts[0][0] + dx[i])), ey = abs(s.unit[sel[i]].sy - (pts[0][1] + dy[i]));
+			if (getenv("SIMTEST_VERBOSE")) printf("\n  unit %d type %d: wanted %d,%d (free %d) got %d,%d", sel[i], s.unit[sel[i]].type, pts[0][0] + dx[i], pts[0][1] + dy[i], !w.blocked[(pts[0][1] + dy[i]) * w.gw + pts[0][0] + dx[i]], s.unit[sel[i]].sx, s.unit[sel[i]].sy);
+			if (ex > off) off = ex;
+			if (ey > off) off = ey;
+		}
+		if (off > 3) { printf("FAIL: after the group move a unit is %d squares from its place\n", off); return 1; }
+		printf("group move: %d units kept their places (at most %d off); ", k, off);
+	}
+
+	/* hand to hand: a shooter ordered so ends next to its target */
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *u = &s.unit[i];
+		if (u->state != UNIT_ALIVE) continue;
+		if (u->owner == 1 && s.stats[u->type].range > 1 && s.stats[u->type].melee) ranged = i;
+	}
+	if (ranged >= 0) {
+		int bd = 1 << 30;
+		for (i = 0; i < s.nUnit; i++) {
+			const Unit *u = &s.unit[i];
+			int d = abs(u->sx - s.unit[ranged].sx) + abs(u->sy - s.unit[ranged].sy);
+			if (u->state == UNIT_ALIVE && u->owner != 1 && simHostile(&s, &s.unit[ranged], u) && d < bd && simPathLength(&s, ranged, u->sx, u->sy) > 0) { bd = d; far = i; }
+		}
+	}
+	if (ranged >= 0 && far >= 0) {
+		int dist = 99;
+		for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == ranged;
+		s.unit[far].hp = s.stats[s.unit[far].type].hp = 30000; s.unit[ranged].hp = 30000;
+		simOrderAttackClose(&s, 1, far);
+		for (t = 0; t < SIM_HZ * 180; t++) {
+			simStep(&s);
+			if (s.unit[ranged].swing) { dist = abs(s.unit[ranged].sx - s.unit[far].sx) > abs(s.unit[ranged].sy - s.unit[far].sy) ? abs(s.unit[ranged].sx - s.unit[far].sx) : abs(s.unit[ranged].sy - s.unit[far].sy); break; }
+		}
+		if (dist != 1) { printf("FAIL: ordered hand to hand, a shooter (range %d) struck from %d squares\n", s.stats[s.unit[ranged].type].range, dist); return 1; }
+		printf("a shooter ordered hand to hand struck from the next square; ");
+	} else printf("(no shooter with a foe in reach: hand to hand not tried) ");
+	simFree(&s); worldFree(&w);
+
+	/* the Inns: who comes under Normal and under War, 20 minutes each */
+	for (plan = 0; plan < 2; plan++) {
+		if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+		if (simInit(&s, &w, exe)) exit(2);
+		for (i = 0, worker = -1; i < s.nUnit && worker < 0; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) worker = i;
+		s.resources[1] = 100000;
+		if (buildNear(&s, worker, race * 6 + 1) < 0) { printf("FAIL: could not build the Inn\n"); return 1; }
+		if (race >= 2 && buildNear(&s, worker, race * 6 + (race == 2 ? 3 : 5)) < 0) { printf("FAIL: could not build the mercenaries' building\n"); return 1; }
+		simSetRecruitPlan(&s, 1, plan ? RECRUIT_WAR : RECRUIT_NORMAL);
+		for (t = 0; t < SIM_HZ * 60 * 20; t++) {
+			simStep(&s);
+			for (i = 0; i < s.nUnit; i++)
+				if (s.unit[i].recruit && s.unit[i].state == UNIT_ALIVE) {
+					int g = s.stats[s.unit[i].type].group;
+					kinds[plan][g == 2 ? 0 : g == 4 ? 1 : 2]++;
+					simSendAway(&s, 1, i);
+				}
+		}
+		simFree(&s); worldFree(&w);
+	}
+	printf("Inn in 20 min: Normal %d workers, %d mercenaries, %d others; War %d, %d, %d\n", kinds[0][0], kinds[0][1], kinds[0][2], kinds[1][0], kinds[1][1], kinds[1][2]);
+	if (kinds[0][0] <= kinds[0][1] * 3 || kinds[1][1] <= kinds[1][0] * 3 || kinds[0][0] + kinds[0][1] < 25) { printf("FAIL: the Inn's strategies\n"); return 1; }
+	return 0;
+}
+
 static int saveTest(const char *dir, const char *map)
 {
 	static World w, w2; static Sim s, s2; static Ai ai, ai2; static Fog f, f2; static Victory v, v2; static Hall hall;
@@ -1425,8 +1554,9 @@ int main(int argc, char **argv)
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

@@ -139,6 +139,17 @@ int ww1ExeItemIcons(const char *path, uint8_t icon[16])
 	return icon[1] == 1 && icon[11] == 12 ? 0 : -2;
 }
 
+int ww1ExeSpecials(const char *path, uint8_t unit[71], uint8_t vehicle[6])
+{
+	FILE *f; int i;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b4798 - DATA_VA), SEEK_SET) || fread(unit, 1, 71, f) != 71 || fread(vehicle, 1, 6, f) != 6) { fclose(f); return -1; }
+	fclose(f);
+	for (i = 0; i < 71; i++) if (unit[i] > 12) return -2;
+	for (i = 0; i < 6; i++) if (vehicle[i] > 12) return -2;
+	return unit[1] == 1 && unit[70] == 12 && vehicle[0] == 7 ? 0 : -2;
+}
+
 int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE])
 {
 	FILE *f;
@@ -168,6 +179,22 @@ int ww1ExeHeroLimits(const char *path, int out[4][8])
 	fclose(f);
 	for (r = 0; r < 4; r++) for (m = 0; m < 8; m++) out[r][m] = b[32 * r + 4 * m] | b[32 * r + 4 * m + 1] << 8;
 	return out[0][0] == 0 && out[0][6] == 8 && out[2][1] == 2 ? 0 : -2;   /* no heroes into mission 1; 8 into the last */
+}
+
+int ww1ExeHeroMasks(const char *path, uint32_t mask[14])
+{
+	uint8_t b[140]; FILE *f; int i, seen = 0;
+	memset(mask, 0, 14 * sizeof *mask);
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b6594 - DATA_VA), SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b) { fclose(f); return -1; }
+	fclose(f);
+	for (i = 0; i < 14; i++) {
+		int t = b[10 * i] | b[10 * i + 1] << 8;
+		if (t < 52 || t > 65) return -2;
+		mask[t - 52] = (uint32_t)b[10 * i + 2] | (uint32_t)b[10 * i + 3] << 8 | (uint32_t)b[10 * i + 4] << 16 | (uint32_t)b[10 * i + 5] << 24;
+		seen |= 1 << (t - 52);
+	}
+	return seen == 0x3fff ? 0 : -2;
 }
 
 int ww1ExeMapLabels(const char *path, int16_t x[84], int16_t y[84])

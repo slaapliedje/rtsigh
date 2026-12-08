@@ -144,6 +144,66 @@ static void draw(World *w, Surface *out, unsigned set, int f, int x, int y)   /*
  * college 2, technical facility 3, arcanery 1; seen: Shelter 0, Temple 1, Hostel 5). */
 static const uint8_t BUILDING_FRAME[6] = { 4, 5, 0, 2, 3, 1 };
 
+/* The unit's numbers (WW.EXE 0x417280): the kit's frame 21, then from x 531 a label and under it
+ * its word: Melee Dmg 283 / 294, Range Dmg 316 / 327, Armor 349 / 360, Special 382 / 393 and for
+ * units Stealth 415 / 426 and "HitPoints: n" at 437. Damage is worded from (low + high + bonus) / 2
+ * (the original adds carried items' bonuses, which we don't have). */
+static int damageWord(int lo, int hi, int add)
+{
+	int v = (lo + hi + add) / 2;
+	if (!hi) return 961;                                  /* "None" (assumed for no attack) */
+	return v < 5 ? 962 : v < 7 ? 963 : v < 10 ? 964 : v < 13 ? 965 : v < 16 ? 966 : v < 19 ? 967 : 968;
+}
+
+static void unitNumbers(Ui *ui, World *w, const Sim *s, const Unit *u, Surface *out)
+{
+	const UnitStats *st = &s->stats[u->type];
+	const D3gr *font = worldSet(w, 0, FONT + 4 * ui->race);
+	char buf[64], f[32];
+	int word[4], k, veh = simIsVehicle(u->type) || simIsDrone(u->type);
+	draw(w, out, SET_FRAME + ui->race, 21, -1, 0);
+	word[0] = damageWord(st->meleeMin, st->melee, st->meleeAdd + ((u->bio & SIM_BIO_STRENGTH) ? 3 : 0));
+	word[1] = damageWord(st->rangedMin, st->ranged, st->rangedAdd);
+	word[2] = 951 + (st->armour > 4 ? 4 : st->armour);
+	word[3] = 969 + (u->type < (int)sizeof s->special ? s->special[u->type] : 0);
+	for (k = 0; k < 4; k++) {
+		if (string(ui, 1039 + (unsigned)k, buf, sizeof buf)) text(font, out, 531, 283 + 33 * k, buf);
+		if (string(ui, (unsigned)word[k], buf, sizeof buf)) text(font, out, 531, 294 + 33 * k, buf);
+	}
+	if (veh) return;
+	if (string(ui, 1043, buf, sizeof buf)) text(font, out, 531, 415, buf);
+	if (string(ui, 956 + (unsigned)(simStealth(s, u) > 4 ? 4 : simStealth(s, u)), buf, sizeof buf)) text(font, out, 531, 426, buf);
+	if (string(ui, 1044, f, sizeof f) && strstr(f, "%d") && !strchr(strstr(f, "%d") + 1, '%')) { snprintf(buf, sizeof buf, f, u->hp); text(font, out, 531, 437, buf); }
+}
+
+/* The sidebar's two lists (WW.EXE 0x456eb4, 0x456f7c), over the minimap's place while held: the
+ * ranks of the recruits waiting in the player's Inns, or "No units."; its projects, a line each
+ * with the unit's name and a 47-pixel bar. Five lines; their pitch and the bar's place are ours. */
+void uiListDraw(Ui *ui, World *w, const Sim *s, Surface *out)
+{
+	const D3gr *font = worldSet(w, 0, FONT + 4 * ui->race);
+	char buf[48]; int i, n;
+	if (!ui->list) return;
+	gfxFill(out, UI_MINIMAP, 0);
+	if (ui->list == 1) {
+		uint8_t rank[30];
+		n = simInnList(s, ui->player, rank, 30);
+		if (!n && string(ui, 491, buf, sizeof buf)) text(font, out, 530, 139, buf);
+		for (i = 0; i < n && i < 5; i++)
+			if (string(ui, 491 + rank[i], buf, sizeof buf)) text(font, out, 530, 139 + 18 * i, buf);
+	} else {
+		int unit[5], done[5], of[5];
+		n = simProjects(s, ui->player, unit, done, of, 5);
+		if (!n && string(ui, 491, buf, sizeof buf)) text(font, out, 530, 139, buf);
+		for (i = 0; i < n; i++) {
+			const Unit *u = &s->unit[unit[i]];
+			Rect bar = { 578, 143 + 18 * i, 578 + 47 * done[i] / of[i], 148 + 18 * i };
+			if (string(ui, simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) { buf[9] = 0; text(font, out, 530, 139 + 18 * i, buf); }
+			if (bar.x1 > bar.x0) gfxFill(out, bar, ui->health);
+		}
+	}
+}
+
 void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, Surface *out)
 {
 	char buf[32];
@@ -160,6 +220,7 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, S
 	gfxFill(out, LEADER_BAR, ui->health);           /* full until the leader is tracked */
 	snprintf(buf, sizeof buf, "%ld", resources);
 	uiTextCentred(ui, w, out, COUNT_X, COUNT_Y, buf);
+	if (sel >= 0 && sel < s->nUnit && ui->info && s->unit[sel].owner == ui->player) { unitNumbers(ui, w, s, &s->unit[sel], out); return; }
 	if (sel >= 0 && sel < s->nUnit) {
 		const Unit *u = &s->unit[sel];
 		int full = s->stats[u->type].hp ? s->stats[u->type].hp : 1;
@@ -214,6 +275,8 @@ static int icon(int cmd)
 	case CMD_SPELL: return 14;
 	case CMD_BATTLECRY: return 16;
 	case CMD_OPTIONS: return 42;
+	case CMD_RECRUIT: return 46;                             /* 2 x the command (assumed), and its row's four */
+	case CMD_RECRUITS: case CMD_RECRUITS + 1: case CMD_RECRUITS + 2: case CMD_RECRUITS + 3: return 2 * cmd;
 	case CMD_BUILD: return 6;                                /* seen: the worker's bar and Build row */
 	case CMD_DROP: return 8;
 	case CMD_UNLOAD: return 10;                              /* 2 x the command, as all the others seen */
@@ -272,7 +335,11 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 	}
 	if (u->recruit) { cmd[n++] = CMD_SENDAWAY; cmd[n++] = CMD_HIRE; return n; }   /* seen, in this order */
 	cmd[n++] = CMD_MOVE; cmd[n++] = CMD_ATTACK;
-	if (group == 1) { cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY; cmd[n++] = CMD_OPTIONS; }
+	if (group == 1) {
+		cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY;
+		if (simHasRole(s, u->owner, 1)) cmd[n++] = CMD_RECRUIT;   /* WW.EXE's command 23; shown once there is an Inn (assumed: not on the bar seen without one) */
+		cmd[n++] = CMD_OPTIONS;
+	}
 	if (group == 2 || group == 3) {                         /* workers; advanced workers too (assumed: they build) */
 		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN;
 	}
@@ -422,6 +489,17 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 void uiMessageString(Ui *ui, int index)
 {
 	if (string(ui, (unsigned)index, ui->msg, sizeof ui->msg)) ui->msgTicks = UI_MSG_TICKS;
+}
+
+/* RES.000 string `index` with two numbers put in ("%d units allowed / %d current"); its line
+ * break becomes a space on the one-line message. */
+void uiMessageNumbers(Ui *ui, int index, int a, int b)
+{
+	char f[96], *p; int pct = 0;
+	if (!string(ui, (unsigned)index, f, sizeof f)) return;
+	for (p = f; *p; p++) { if (*p == 1) *p = ' '; if (*p == '%') { if (p[1] != 'd') return; pct++; } }
+	if (pct != 2) return;
+	snprintf(ui->msg, sizeof ui->msg, f, a, b); ui->msgTicks = UI_MSG_TICKS;
 }
 
 void uiMessage(Ui *ui, int k) { uiMessageString(ui, MESSAGES + 28 * ui->race + k); }

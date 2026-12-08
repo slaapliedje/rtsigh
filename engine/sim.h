@@ -105,6 +105,9 @@ typedef struct {
 	uint32_t struck;                   /* step of its last attack: stealth is off for a while after (help) */
 	uint8_t bio;                       /* bio-upgrades had, WW.EXE's bits: 1 Strength, 2 Stealth, 4 Vision, 8 Resilience, 16 Speed */
 	uint8_t upKind;                    /* JOB_UPGRADE: the upgrade being given, 0-4 (Strength, Stealth, Vision, Speed, Resilience) */
+	int16_t way[4][2];                 /* way points ("rubber band"): squares to walk to in turn */
+	uint8_t wayN, wayAt, wayLoop;      /* how many (0 none), the next, and whether it starts over (a patrol) */
+	uint8_t close;                     /* its attack was ordered hand to hand (SPACE + click): range taken as 1 */
 	uint8_t fly, nway;                 /* UNIT_FLYING: 1 taking off, 2 flying, 3 hovering (the scout, until its fuel is gone), 4 diving or falling; waypoints left */
 	int16_t wayX[3], wayY[3];          /* the drone's waypoints, the last its end */
 	uint32_t flyT;                     /* steps in the present stage */
@@ -218,6 +221,13 @@ typedef struct {
 	 * destroyed of others', buildings finished */
 	long clan[9], lost[9], killed[9], built[9];
 	long gathered[9];
+	/* the Inns (WW.EXE, docs/formats.md): each player's strategy, the misses since its last
+	 * newcomer, the cheat that hurries them, and for heroes the game's mission number (0: none
+	 * come) with the missions each may come in */
+	uint8_t recruitPlan[9], innMiss[9], innFast;
+	uint8_t special[96];               /* per unit type: its "Special" (RES.000 969 + it), WW.EXE's tables */
+	uint8_t quickWork;                 /* the cheat: building, training and research take one step */
+	int heroMission; uint32_t heroMask[14];
 	int mission;                       /* a campaign mission 0-6 (the human's race's), -1 none: its restrictions apply */                  /* resources brought in by its workers */
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
@@ -248,6 +258,23 @@ void simOrderMove(Sim *s, int owner, int sx, int sy);
 void simOrderAttack(Sim *s, int owner, int target);
 /* Orders: the selected units of player `owner` stop (finishing the step under way). */
 void simOrderStop(Sim *s, int owner);
+void simOrderAttackClose(Sim *s, int owner, int target);   /* attack, closing to the next square whatever its range */
+/* Way points (WW.EXE's "rubber band"): the selected units walk to each square in turn; with
+ * loop each ends on its own square and starts over for ever (a patrol). simWayLimit: how many
+ * points the selection may have (its highest member's: 4, 3 or 2). 0, or why not. */
+enum { SIM_WAY_MOVING = -40, SIM_WAY_MANY = -41, SIM_WAY_FAR = -42, SIM_WAY_TYPES = -43, SIM_FORM_NONE = -44 };
+/* The sidebar's lists (WW.EXE): the ranks (1-12) of the player's recruits waiting in its Inns,
+ * and its projects under way: the unit and how far along (done of `of` steps). Each: how many. */
+int  simInnList(const Sim *s, int owner, uint8_t *rank, int max);
+int  simProjects(const Sim *s, int owner, int *unit, int *done, int *of, int max);
+int  simWayLimit(const Sim *s, int owner);
+int  simWayCheck(const Sim *s, int owner);
+int  simOrderWay(Sim *s, int owner, const int16_t (*pts)[2], int n, int loop);
+/* The group move: each selected unit keeps its place relative to `anchor` (a unit, or -1 for
+ * the one nearest the place). Only with a leader, advanced scout or advanced warrior selected
+ * (SIM_FORM_NONE without); 4 units for each of the latter two and 3 for a leader, the rest
+ * leave the selection (*allowed, *had say so). */
+int  simOrderFormation(Sim *s, int owner, int tx, int ty, int anchor, int *allowed, int *had);
 /* May player `owner` put building `type` (0-23) with its top-left at square (sx, sy)? builder:
  * the unit that will build it (it may stand there), or -1. Squares must be on the map, open
  * ground (not water, forest, walls or buildings) and free of other units; whether the player
@@ -311,6 +338,11 @@ enum { SIM_NEED_RESOURCES = -2, SIM_NEED_HOME = -3 };
 int  simHire(Sim *s, int owner, int recruit);
 int  simSendAway(Sim *s, int owner, int recruit);
 int  simHirePrice(const Sim *s, int unit);
+enum { RECRUIT_NORMAL, RECRUIT_WAR, RECRUIT_BALANCED, RECRUIT_HERO };
+void simSetRecruitPlan(Sim *s, int player, int plan);
+/* A campaign mission: heroes may come to the Inns as WW.EXE's table says (mission: the game's
+ * number, LEVELS.DAT slot + 1). */
+void simHeroMission(Sim *s, const char *exe, int mission);
 int  simPopulation(const Sim *s, int owner);     /* own units that need housing */
 int  simHousing(const Sim *s, int owner);        /* how many the player's finished homes house */
 

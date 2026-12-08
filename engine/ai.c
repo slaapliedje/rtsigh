@@ -209,6 +209,8 @@ static void gather(Sim *s, int p, int hx, int hy)          /* idle workers mine 
 static void hire(Ai *ai, Sim *s, int p, int reserve)
 {
 	int i;
+	/* the Inns' package (ours): mercenaries once it has the workers it keeps, or when only fighters are wanted */
+	simSetRecruitPlan(s, p, ai->hireRank[p] > 2 || simCountRank(s, p, ai->race[p], 2) >= (ai->keepWorkers[p] ? ai->keepWorkers[p] : WORKERS) ? RECRUIT_WAR : RECRUIT_NORMAL);
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (u->owner != p || !u->recruit || u->state != UNIT_ALIVE) continue;

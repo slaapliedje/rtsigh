@@ -33,12 +33,18 @@ int ww1ExeBuildingRoles(const char *path, uint8_t role[WW1_BUILDING_TYPES]);
 int ww1ExePieces(const char *path, uint16_t price[8][4]);   /* mine, walls, rock and paved road, bridge, attack and scout drone */
 /* 0x4b33e3: per item kind, 1 + its picture in RES.001 225 (the inventory slots), 0 none. */
 int ww1ExeItemIcons(const char *path, uint8_t icon[16]);
+/* 0x4b4798: a byte per unit type 0-70, 0x4b47df: per vehicle 0-5: its "Special" on the unit's
+ * numbers, RES.000 969 + the byte (None, Destruction, Item Theft ... Weak Mind). */
+int ww1ExeSpecials(const char *path, uint8_t unit[71], uint8_t vehicle[6]);
 /* 0x4b4804, 6 records of 28 bytes, one per vehicle (map class 3 subtype: 0 Truck, 1 Barge,
  * 2 Cruiser, 3 Ferry, 4 the monument Truck, 5 Mondra Harth): +0 u16 hit points, +3 sight?,
  * +4 u16 RES.001 sprite, +8 4 x u16 price by race, +16 speed, +18 melee, +21 ranged, +23 delay,
  * +26 range?, +27 armour (docs/formats.md). */
 /* 0x4b74d0: int32 [race 0-3][mission 0-7], heroes the Hall may send into each campaign mission. */
 int ww1ExeHeroLimits(const char *path, int out[4][8]);
+/* 0x4b6594, 14 records of 10 bytes (u16 hero type 52-65, u32 mask, 4 bytes): bit (mission
+ * number - 1) set where the hero may come to an Inn; mask[type - 52]. */
+int ww1ExeHeroMasks(const char *path, uint32_t mask[14]);
 /* 0x4b755e: the campaign maps' place names, 3 per race x mission (21 per race): x, y as two
  * 4-byte steps apart (x at +4 i, y at +4 i + 2). */
 int ww1ExeMapLabels(const char *path, int16_t x[84], int16_t y[84]);

@@ -17,13 +17,15 @@
 /* Commands, numbered as their hint strings in RES.000 (2 + 75 * race + command). */
 enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, CMD_UNLOAD = 5, CMD_GROUP = 6,
        CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_TAKERES = 12, CMD_RETURN = 13,
-       CMD_RESEARCH = 14, CMD_BIO = 15, CMD_TRAIN = 16, CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_TREAT = 19, CMD_OPTIONS = 21, CMD_LEARN = 24,
+       CMD_RESEARCH = 14, CMD_BIO = 15, CMD_TRAIN = 16, CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_TREAT = 19, CMD_OPTIONS = 21, CMD_RECRUIT = 23, CMD_LEARN = 24,
        CMD_BUILDING = 25,              /* + the race's building 0-5: Courthouse ... Arcanery */
        CMD_MINE = 31, CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34, CMD_PAVEDROAD = 35, CMD_BRIDGE = 39,
        CMD_TRUCK = 36, CMD_BARGE = 37, CMD_CRUISER = 38, CMD_SCOUTDRONE = 40, CMD_ATTACKDRONE = 41,
        CMD_SPELLS = 42,                /* + spell 0-19: Clairvoyance ... Summoning */
        CMD_UPGRADES = 62,              /* + kind 0-4: Strength, Stealth, Vision, Speed, Resilience */
-       CMD_TRAINWARRIOR = 67, CMD_TRAINSCOUT = 68, CMD_TRAINMAGE = 69, CMD_TRAINADV = 70, CMD_COUNT = 75 };
+       CMD_TRAINWARRIOR = 67, CMD_TRAINSCOUT = 68, CMD_TRAINMAGE = 69, CMD_TRAINADV = 70,
+       CMD_RECRUITS = 71,              /* + 0-3: War (pamphlets for mercenaries), Balanced (all are welcome), Hero, Normal (laborers wanted) */
+       CMD_COUNT = 75 };
 #define UI_BARMAX 16
 
 typedef struct {                       /* a unit's command bar, open beside it on the map */
@@ -54,6 +56,8 @@ typedef struct {
 	char hire[64];                     /* the Hire hint of the open bar's recruit: "Hire NAME (nR)" */
 	char msg[256]; int msgTicks;        /* a message at the top left of the view, and steps left */
 	/* the help (F1): the page shown (a RES.000 string), the pages come from, its lines and links */
+	int info;                          /* the unit's numbers are shown in place of its picture (right button held on it) */
+	int list;                          /* 1 the Inn list, 2 the projects, over the minimap while held */
 	int helpOn, helpPage, helpStack[32], helpDepth, helpLines, nHelpLink;
 	char helpText[6144];               /* the lines, each ended by 0 */
 	struct { int16_t line, x0, x1; int16_t page; } helpLink[64];
@@ -84,7 +88,8 @@ void uiMessage(Ui *ui, int k);
 /* Any RES.000 string as the message. */
 #define UI_STR_BUILD_RESOURCES 926     /* "More resources needed to construct buildings." */
 void uiMessageString(Ui *ui, int index);
-void uiMessageText(Ui *ui, const char *text);   /* our own words (the engine's additions) */
+void uiMessageText(Ui *ui, const char *text);
+void uiMessageNumbers(Ui *ui, int index, int a, int b);   /* our own words (the engine's additions) */
 void uiLine(Ui *ui, World *w, Surface *out, const char *text);
 void uiTextAt(Ui *ui, World *w, Surface *out, int x, int y, const char *text);   /* a line of text in the hint line's place */
 #define UI_MSG_TICKS (5 * SIM_HZ)      /* how long it stays (seen: at least 4 s; assumed 5) */
@@ -95,6 +100,11 @@ void uiBarShare(Ui *ui, const Sim *s);
 int  uiBarAt(const Ui *ui, int x, int y);
 /* The bar and the hint line; mx, my: the mouse, for the highlighted icon. */
 void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my);
+/* The Inn list or the projects (ui->list) over the minimap's place; call after the minimap. */
+void uiListDraw(Ui *ui, World *w, const Sim *s, Surface *out);
+#define UI_INFO_SPOT ((Rect){ 531, 302, 586, 373 })    /* WW.EXE: right button held here shows the unit's numbers */
+#define UI_INN_BUTTON ((Rect){ 588, 237, 627, 276 })
+#define UI_PROJECTS_BUTTON ((Rect){ 531, 237, 570, 276 })
 /* The command a key letter (a-z) gives the unit's bar, or -1. */
 int  uiCommandKey(Ui *ui, const Sim *s, int u, char key);
 /* The end of a game (seen on the Tha'Roon victory): the race's picture, RES.004 19 + race for a

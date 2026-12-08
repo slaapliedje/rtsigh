@@ -31,7 +31,7 @@ typedef struct {
 	unsigned long frame;               /* frames run */
 	int x, y;                          /* the mouse */
 	char error[128];                   /* the last line not understood */
-	unsigned char held[16];            /* keys held down by "hold" until "release" (KEY_*) */
+	unsigned char held[KEY_COUNT];            /* keys held down by "hold" until "release" (KEY_*) */
 } Bot;
 
 void botOpen(Bot *b, FILE *in);

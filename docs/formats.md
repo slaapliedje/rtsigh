@@ -1172,3 +1172,73 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
 - The engine shows the pictures in 256 colours as the game did: a 6 x 6 x 6 colour cube with an
   ordered dither (ours; the original used the codec's own palette). Escape, Return, Space or a
   mouse button ends a cinematic (the original: Escape, seen).
+
+### Interface rules read from WW.EXE (2026-12-07)
+**Inn recruiting.**
+- A strategy per owner, dword at 0x4b6560 + 4 x owner: 0 Normal, 1 War, 2 Balanced, 3 Hero
+  (messages RES.000 946-949), set by order 0x7b (0x48bc67). Keys (0x47b3a5): F9 Normal, F10 War,
+  F11 Balanced, F12 Hero. The leader's command 23 row maps through bytes 1, 2, 3, 0 at 0x44c990:
+  command 71 (pamphlets for mercenaries) War, 72 (all are welcome) Balanced, 73 (heroes) Hero,
+  74 (laborers wanted) Normal.
+- A repeating timer on each leader (kind 0xf, 0x455f38, reload 0x42709f) fires every 384 ticks
+  from the game's start and sends order 0x71 (0x4566f8). (384 engine steps = 12.8 s; with the
+  Normal list below that gives a newcomer about every 22 s, which fits what was timed.)
+- Each firing rolls 0-99 against a list for the strategy (0x4b6620), indexed by the misses since
+  the last arrival (0x57f1f0); a miss moves to the next entry:
+  Normal 45, 65, 100; War 25, 40, 60, 80, 100; Balanced 25, 40, 60, 80, 100;
+  Hero 15, 30, 45, 60, 85, then from the start again.
+- On an arrival every standing Inn of the player rolls its own kind (0x4b6680), worker /
+  mercenary / hero per cent: Normal 85 / 10 / 5, War 10 / 85 / 5, Balanced 30 / 35 / 35,
+  Hero 10 / 30 / 60. (The help's 60 / 30 / 10 is not what the code does.) Worker = type race x
+  10 + 13, mercenary race x 10 + 15. A mercenary needs, for the Eaggra, a role-3 building and for
+  the Shama'Li a role-5 building; without it nobody comes to that Inn that time. The newcomer
+  takes a free inner square of the Inn's 5 x 4 footprint (0x455fc4): six an Inn.
+- Heroes (0x4563b8, 0x4562e8): never in multiplayer. Types 52-65 are shuffled and the first that
+  passes comes; if none does, a worker. Common tests: the mission's bit in the table 0x4b6594,
+  both flag bytes of that record zero, no unit of the type on the map. Own tests (R = resources,
+  also the hire price, 0x4569fc): 52 R >= 1000; 53 R >= 1500 and kills >= 10; 54 R >= 2000;
+  55 R >= 900 and units >= 30; 56 units < 20; 57 R >= 1200; 58 R >= 600 and at most 2 own scouts;
+  59 units < 10; 61 units <= 5 and 25 units ever had; 62 R >= 1750, total income >= 5000 and a
+  role-5 building; 63 race 1, mission index 6, R >= 1500 and nobody has lost more units.
+  54, 57, 60, 64, 65 have empty mission masks (never come). No influence test at arrival.
+
+**Way points ("rubber band").** ALT + left click adds a point (0x41e6ba); the path is sent when
+the limit is reached or by a click without ALT, which is the last point. Limits (0x41d894):
+leader, scout, advanced scout 4; mercenary, warrior, mages, heroes, vehicles 3; workers and the
+rest 2; a group gets its highest member's (0x41d8f4). Refused (0x41d948): more than 4 units
+(string 1035), a unit moving (1034), wrong types (1037), a leg over 50 squares in a straight line
+(1036). Patrol (0x41d35c): when the last point's square holds a selected object, each unit's last
+point is its own square and the list repeats from point 1 for ever (0x41d4e4); otherwise it stops
+at the end.
+
+**Group move (order 0x6b).** CTRL + left click on ground, only when the selection holds a
+leader, advanced scout or advanced warrior (0x428764). Size allowed (0x427ba8): 4 x (advanced
+scouts + advanced warriors) + 3 x leaders; other units beyond that leave the selection. The
+anchor is the selected unit nearest the click (0x4288b5), or with the bar's command 6 the unit
+whose bar it was. Each unit goes to the click + (its square - the anchor's square), kept on the
+map. How the units move differently from a plain move was not read.
+
+**SPACE + click.** Turns the attack order into order 0x72 (0x428e35), which sets bit 0x8000 of
+the object's flags (0x42b344); with it the attack range is taken as 1 (0x434772, 0x43e00c), so
+the unit closes to a next square (and there strikes hand to hand, by the next-square rule).
+
+**Cheats (message line).** The line starts with "!"; the rest in capitals is hashed, i from 1:
+h += c x i; h ^= c; h |= i (0x4218fc), and the hash chooses (0x421a50): 0xf7e ("golden boy")
++5000 resources and +5000 total income; 0x145d influence = 5000; 0x2f3a ("the sun also rises")
+map shown, a toggle; 0x44f7 building, training and research take 1, a toggle; 0x495f the Inn
+timer 30 ticks instead of 384, a toggle; 0x549d ("i am the bishop of battle") wins the mission;
+0x2cdb ("the great pumpkin") wins the campaign; 0x205f a debug line, 0xcbf the CD tray, 0x11bb
+another picture for Boncas. Toggles print "Enabled A Cheat." / "Disabled A Cheat.".
+
+**Names and the unit's numbers.** No naming in play: the name (39 characters, under 96 pixels) is
+typed in the Hall of Heroes for the unit shown (0x46bee8); the sidebar shows it in place of the
+type's name. Holding the right button at x 531-585, y 302-372 with one own unit or vehicle
+selected (0x41fcb4) shows, from x 531, y 283 (0x417280): Melee Dmg, Range Dmg, Armor, Special,
+and for units Stealth and "HitPoints: n". Damage is worded from (low + high + bonus + items) / 2
+in bands under 5 / 7 / 10 / 13 / 16 / 19 (strings 962-968, 0x42b0d4); armour 0-4 is strings
+951-955, stealth 956-960.
+
+**The sidebar's two lists.** "[" or the button at x 588-626, y 237-275 shows the Inn list while
+held: the rank names (strings 492-503) of own units waiting in Inns, or "No units." (0x456eb4).
+"]" or the button at x 531-569 shows the projects: a line for each running timer of kinds 5 and
+11-14 with the unit's name and a 47-pixel bar (0x456f7c). Both from about 530, 139, five lines.

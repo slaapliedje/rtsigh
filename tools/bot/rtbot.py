@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 VIEW = (0, 0, 518, 453)                # the map view on the screen
 MINIMAP = (530, 136, 626, 232)
 ICON = 24                              # bar icons are 24 pixels apart (engine/ui.c)
-CHEAT = "iamthebishopofbattle"         # the original's win cheat, which the engine also takes
+CHEAT = "!i am the bishop of battle"   # the original's win cheat, typed on the message line
 REPLY_SECONDS = 60                     # no report this long: hung
 SLOW_FRAME = 0.25                      # seconds a frame, on average over a command
 RACE_BUTTONS = {1: 0, 2: 1, 3: 2, 4: 3}   # main menu button -> race
@@ -294,9 +294,15 @@ class Bot:
         at = self.where(unit)
         if not at:
             return None
-        if not self.eng.rep.get("selu", "").startswith("%d:" % unit) or self.eng.rep.get("sel") != "1":
-            self.send("click %d %d" % at)                # select it alone first
+        for tries in range(4):                           # select it alone first; another unit walking over it may take the click
+            if self.eng.rep.get("selu", "").startswith("%d:" % unit) and self.eng.rep.get("sel") == "1":
+                break
+            self.send("click %d %d" % at)
+            if not self.eng.rep.get("selu", "").startswith("%d:" % unit):
+                self.send("wait 30")
             at = self.where(unit) or at
+        if not self.eng.rep.get("selu", "").startswith("%d:" % unit):
+            return None
         r = self.send("click %d %d R" % at)
         return bar(r) if r.get("bar", "").startswith("%d@" % unit) else None
 
@@ -360,7 +366,7 @@ class Bot:
             b = self.open_bar(unit)
             if not b:
                 r = self.eng.rep
-                if r.get("scr") == "play" and self.where(unit):
+                if r.get("scr") == "play" and self.where(unit) and r.get("selu", "").startswith("%d:" % unit):
                     self.log.issue(self.eng, "bar", "right-click on own unit type %d opened no bar" % typ, key=("nobar", typ))
                 continue
             for c in list(b[2]):
@@ -423,8 +429,40 @@ class Bot:
         res = int(r.get("res", 0))
         r = self.send("key return")
         r = self.send("wait 2")
-        if int(r.get("res", 0)) < res + 10000 - 500:
+        if int(r.get("res", 0)) < res + 5000 - 500:
             self.log.issue(self.eng, "keys", "the message line's resources cheat gave %d" % (int(r.get("res", 0)) - res))
+        for key, plan in (("f10", "1"), ("f11", "2"), ("f12", "3"), ("f9", "0")):     # the Inns' packages
+            r = self.send("key " + key)
+            if r.get("plan") != plan:
+                self.log.issue(self.eng, "keys", "%s left the recruiting package at %s, not %s" % (key, r.get("plan"), plan))
+        for key, want in (("lbracket", "1"), ("rbracket", "2")):                       # the two lists, while held
+            self.send("hold " + key)
+            r = self.send("wait 1")
+            if r.get("list") != want:
+                self.log.issue(self.eng, "keys", "holding %s showed list %s" % (key, r.get("list")))
+            self.send("release " + key)
+            r = self.send("wait 1")
+            if r.get("list"):
+                self.log.issue(self.eng, "keys", "the list stayed after %s was let go" % key)
+        own = [(e[2], e[3]) for e in entries(r.get("own", "")) if in_view(e[2], e[3])] if r.get("own") else []
+        if own:                                                                        # one unit's numbers, and way points
+            self.send("click %d %d" % (own[0][0], own[0][1]))
+            self.send("move 558 330")
+            r = self.send("down R")
+            if r.get("info") != "1":
+                self.log.issue(self.eng, "keys", "the right button held on the unit's picture showed no numbers")
+            r = self.send("up R")
+            if r.get("info"):
+                self.log.issue(self.eng, "keys", "the unit's numbers stayed after the button was let go")
+            self.send("hold alt")
+            r = self.send("click %d %d R" % (own[0][0] + 40, own[0][1]))
+            if r.get("way") != "1" and not r.get("msg"):
+                self.log.issue(self.eng, "keys", "ALT + right click set no way point and gave no message")
+            self.send("release alt")
+            r = self.send("click %d %d R" % (own[0][0] + 40, own[0][1] + 40))
+            if r.get("way"):
+                self.log.issue(self.eng, "keys", "the way points were not sent by the click without ALT")
+            r = self.send("key esc") if r.get("bar") else r
         return r
 
     def walk_save(self):
@@ -450,8 +488,9 @@ class Bot:
             if r.get("scr") != "play":
                 self.log.issue(self.eng, "campaign", "walking the bars left race %d mission %d (%s)" % (race, m + 1, r.get("scr")))
                 return r
-            for ch in CHEAT:
-                r = self.send("key " + ch)
+            self.send("key return")
+            self.send("type " + CHEAT)
+            r = self.send("key return")
             r = self.send("wait 80")
             if r.get("scr") != "won":
                 self.log.issue(self.eng, "campaign", "the cheat did not win race %d mission %d (%s)" % (race, m + 1, r.get("scr")))
