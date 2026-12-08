@@ -59,7 +59,7 @@ int main(int argc, char **argv)
 	printf("%s: %dx%d squares, %d units, loaded in %ld ms\n", map, w.gw, w.gh, s.nUnit, (long)((c1 - c0) * 1000 / CLOCKS_PER_SEC));
 	fflush(stdout);
 	c0 = clock();
-	for (t = 0; t < SIM_HZ * secs; t++) {
+	for (t = 0; t < SIM_HZ * secs && (!getenv("V4BENCH_STEPS") || t < atoi(getenv("V4BENCH_STEPS"))); t++) {   /* V4BENCH_STEPS=N: stop after N steps (to look at one step with a profiler) */
 		if (withAi) aiStep(&ai, &s);
 		if (!withAi && t % 90 == 0) {                   /* every 3 s a player orders a group somewhere near, or at the nearest other */
 			int owner = 1 + rnd(8), cx = -1, cy = -1, n = 0;
@@ -79,7 +79,13 @@ int main(int argc, char **argv)
 				if (best >= 0) simOrderAttack(&s, owner, best);
 			}
 		}
-		simStep(&s);
+		{	/* V4BENCH_SLOW=N: say which steps (with the computer players' part) took more than N microseconds */
+			static long slow = -1; clock_t s0 = 0;
+			if (slow < 0) slow = getenv("V4BENCH_SLOW") ? atol(getenv("V4BENCH_SLOW")) : 0;
+			if (slow) s0 = clock();
+			simStep(&s);
+			if (slow && (long)((clock() - s0) * 1000000 / CLOCKS_PER_SEC) > slow) printf("slow step %d: %ld us\n", t, (long)((clock() - s0) * 1000000 / CLOCKS_PER_SEC));
+		}
 		if (getenv("V4BENCH_TRACE") && t < atoi(getenv("V4BENCH_TRACE"))) {   /* every step's sum, to find where two machines part */
 			printf("t %d sum %08lx rng %08lx\n", t, (unsigned long)sum(&s), (unsigned long)s.rng);
 			if (getenv("V4BENCH_AT") && t == atoi(getenv("V4BENCH_AT")))

@@ -358,6 +358,8 @@ typedef struct {
 	uint8_t *stand;                    /* this search's answers of canStand: 0 not asked, 1 yes, 2 no */
 	uint8_t *bite;                     /* how many biting plants stand on or beside each square (zero between searches) */
 	int16_t *x, *y;                    /* a square's column and row (no divisions in the search) */
+	uint32_t *pk; uint32_t gen;        /* sealed(): the search's number x 4 + 1 being looked at, 2 sealed off, 3 not */
+	int32_t *q;                        /* its queue */
 	int n, gw;                         /* what the buffers were made for */
 } Search;
 static Search S;                                        /* reused between searches */
@@ -426,58 +428,112 @@ static void biteMark(const Sim *s, const Unit *u, int d)
 	}
 }
 
+static uint8_t lookAt(const Sim *s, const Unit *u, int x, int y, int avoid, int sx, int sy)   /* findPath's LOOK */
+{
+	const World *w = s->world;
+	uint16_t o;
+	if (!canStand(w, u, x, y)) return 2;
+	if (avoid && standing(s, u, x, y)) return 3;
+	o = s->occ[y * w->gw + x];
+	return avoid == 2 && abs(x - sx) <= 2 && abs(y - sy) <= 2 && o && &s->unit[o - 1] != u ? 3 : 1;
+}
+
+#define LOOK_AGAIN 1500                 /* squares a search may take before it asks whether its goal is sealed off */
+#define SEAL_MAX 512                    /* a place of more squares than this is not looked through to its end */
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
 {
 	const World *w = s->world;
 	static const int dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
-	int n = w->gw * w->gh, best, bestH, k, budget = 20000, i, floorH;
+	int n = w->gw * w->gh, best, bestH, k, budget = 20000, i, floorH, exact, cur = 0, cx = 0, cy = 0, h = 0;
 	if (S.n != n || S.gw != w->gw) {                    /* the first search, or a map of another size */
-		free(S.g); free(S.from); free(S.f); free(S.heap); free(S.state); free(S.stand); free(S.bite); free(S.x); free(S.y);
+		free(S.g); free(S.from); free(S.f); free(S.heap); free(S.state); free(S.stand); free(S.bite); free(S.x); free(S.y); free(S.pk); free(S.q);
 		S.g = malloc(sizeof *S.g * (size_t)n); S.from = malloc(sizeof *S.from * (size_t)n);
 		S.f = malloc(sizeof *S.f * (size_t)n); S.heap = malloc(sizeof *S.heap * (size_t)n);
 		S.state = malloc((size_t)n); S.stand = malloc((size_t)n); S.bite = calloc(1, (size_t)n);
 		S.x = malloc(sizeof *S.x * (size_t)n); S.y = malloc(sizeof *S.y * (size_t)n);
-		if (!S.g || !S.from || !S.f || !S.heap || !S.state || !S.stand || !S.bite || !S.x || !S.y) { S.n = 0; return 0; }
+		S.pk = calloc((size_t)n, sizeof *S.pk); S.q = malloc(sizeof *S.q * (size_t)n); S.gen = 0;
+		if (!S.g || !S.from || !S.f || !S.heap || !S.state || !S.stand || !S.bite || !S.x || !S.y || !S.pk || !S.q) { S.n = 0; return 0; }
 		for (i = 0; i < n; i++) { S.x[i] = (int16_t)(i % w->gw); S.y[i] = (int16_t)(i / w->gw); }
 		S.n = n; S.gw = w->gw;
 	}
 	memset(S.state, 0, (size_t)n);
 	memset(S.stand, 0, (size_t)n);
 	if (u->owner) biteMark(s, u, 1);                    /* the plants that bite, once for the search */
-#define STAND(X, Y) ((X) < 0 || (Y) < 0 || (X) >= w->gw || (Y) >= w->gh ? 0 : S.stand[(Y) * w->gw + (X)] ? S.stand[(Y) * w->gw + (X)] == 1 : (S.stand[(Y) * w->gw + (X)] = (uint8_t)(canStand(w, u, (X), (Y)) ? 1 : 2)) == 1)
+	/* a square for this search, asked once: 1 open, 2 cannot be stood on, 3 can be but is shut to the
+	 * search (a unit standing still there when it goes round them, any unit by the start for avoid 2) */
+#define LOOK(X, Y) ((X) < 0 || (Y) < 0 || (X) >= w->gw || (Y) >= w->gh ? 2 : S.stand[(Y) * w->gw + (X)] ? S.stand[(Y) * w->gw + (X)] : (S.stand[(Y) * w->gw + (X)] = lookAt(s, u, (X), (Y), avoid, sx, sy)))
+#define STAND(X, Y) (LOOK(X, Y) != 2)
+#define OPEN(X, Y) (LOOK(X, Y) == 1)
 	S.nheap = 0;
 	best = sy * w->gw + sx; bestH = dist(sx, sy, tx, ty);
 	/* The nearest to the goal any square of this search can be: the start, or a square the search
 	 * may step on (rings round the goal, till none further out can be nearer). A search whose goal
 	 * is taken or walled in then stops at the first square that near, which is the one the whole
 	 * search would have ended with: most of the path finder's time went into such searches running
-	 * to their limit. */
-	floorH = bestH;
+	 * to their limit. A search that has still not ended after LOOK_AGAIN squares asks again, and
+	 * this time leaves out squares that nothing can walk onto (a goal inside a pen: six units
+	 * sent there at once cost the V4 over a second). */
+	exact = 0;
+floor:
+	floorH = dist(sx, sy, tx, ty);
 	for (i = 0; 10 * i < floorH; i++) {
 		int x, y;
 		for (y = ty - i; y <= ty + i; y++)
 			for (x = tx - i; x <= tx + i; x += (y == ty - i || y == ty + i) ? 1 : 2 * i > 0 ? 2 * i : 1) {
 				int h = dist(x, y, tx, ty);
-				if (h >= floorH || !STAND(x, y) || (avoid && standing(s, u, x, y))) continue;
-				if (avoid == 2 && abs(x - sx) <= 2 && abs(y - sy) <= 2 && s->occ[y * w->gw + x] && &s->unit[s->occ[y * w->gw + x] - 1] != u) continue;
+				if (h >= floorH || !OPEN(x, y)) continue;
+				if (exact) {
+					/* Can anything walk onto this square? Looked for backwards from it, by the search's own
+					 * rules (a step onto an open square, a diagonal one past two squares that can be stood
+					 * on): the start found, or SEAL_MAX squares and still going, and it is taken for
+					 * reachable as before; the squares running out first, and they are sealed off (a pen,
+					 * a hole between buildings) and no search will end on them. */
+					uint32_t *pk = S.pk, mine = S.gen * 4;
+					int c = y * w->gw + x, head = 0, tail = 0, open = pk[c] == mine + 3, j;
+					if (pk[c] == mine + 2) continue;
+					if (!open) { S.q[tail++] = c; pk[c] = mine + 1; }
+					while (!open && head < tail) {
+						int q = S.q[head++], qx = S.x[q], qy = S.y[q];
+						for (k = 0; k < 8 && !open; k++) {
+							int px = qx + dx[k], py = qy + dy[k], pq;
+							if (px < 0 || py < 0 || px >= w->gw || py >= w->gh) continue;
+							if (k >= 4 && (!STAND(px, qy) || !STAND(qx, py))) continue;
+							pq = py * w->gw + px;
+							if ((px == sx && py == sy) || pk[pq] == mine + 3) { open = 1; break; }
+							if (pk[pq] == mine + 1 || pk[pq] == mine + 2 || !OPEN(px, py)) continue;
+							pk[pq] = mine + 1; S.q[tail++] = pq;
+							if (tail > SEAL_MAX) open = 1;
+						}
+					}
+					for (j = 0; j < tail; j++) pk[S.q[j]] = mine + (open ? 3 : 2);
+					if (!open) continue;
+				}
 				floorH = h;
 			}
 	}
+	if (exact) goto floored;
 	S.g[best] = 0; S.f[best] = bestH; S.from[best] = -1; S.state[best] = 1;
 	heapPush(best);
 	while (S.nheap && budget--) {
-		int cur = heapPop(), cx = S.x[cur], cy = S.y[cur], h;
+		cur = heapPop(); cx = S.x[cur]; cy = S.y[cur];   /* (declared above: the look at the floor leaves this block and comes back) */
 		if (S.state[cur] == 2) continue;
 		S.state[cur] = 2;
 		h = dist(cx, cy, tx, ty);
 		if (h < bestH) { bestH = h; best = cur; }
 		if (h <= floorH) break;
+		if (!exact && budget < 20000 - LOOK_AGAIN) {       /* a long search: is the square it is after sealed off? (floor, above) */
+			exact = 1;
+			if (!++S.gen || S.gen >= 0x3fffffff) { memset(S.pk, 0, sizeof *S.pk * (size_t)n); S.gen = 1; }
+			goto floor;
+floored:
+			if (bestH <= floorH) break;                     /* nothing nearer can be reached: the square the whole search would end with */
+		}
 		for (k = 0; k < 8; k++) {
 			int nx = cx + dx[k], ny = cy + dy[k], nb, g;
-			if (!STAND(nx, ny) || (avoid && standing(s, u, nx, ny))) continue;
-			if (avoid == 2 && abs(nx - sx) <= 2 && abs(ny - sy) <= 2 && s->occ[ny * w->gw + nx] && &s->unit[s->occ[ny * w->gw + nx] - 1] != u) continue;
-			if (k >= 4 && (!STAND(nx, cy) || !STAND(cx, ny))) continue;
+			if (nx < 0 || ny < 0 || nx >= w->gw || ny >= w->gh) continue;
 			nb = ny * w->gw + nx;
+			if (!OPEN(nx, ny)) continue;
+			if (k >= 4 && (!STAND(nx, cy) || !STAND(cx, ny))) continue;
 			g = S.g[cur] + (k < 4 ? 10 : 14);
 			if (w->ground[nb] & GROUND_OFFWALL) {             /* another side's offensive wall: worth a long way round (ours, not WW.EXE's: not looked for) */
 				int pc = pieceAt(w, nx, ny);
@@ -489,7 +545,9 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 			heapPush(nb);
 		}
 	}
+#undef OPEN
 #undef STAND
+#undef LOOK
 	if (u->owner) biteMark(s, u, -1);                   /* the marks off again */
 	u->npath = 0;
 	for (k = best; k >= 0 && S.from[k] >= 0; k = S.from[k]) {        /* walks back: last step first */

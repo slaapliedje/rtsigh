@@ -233,9 +233,18 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       what it wrote, and searches for a side's buildings walk a list of buildings. On the V4
       the ten-minute eight-player game now costs 29 s (5 % of the machine; 162 s at first),
       Eaggra 1's first minute 2.6 s (23 s), a quiet opening 0.3 s for ten game seconds.
-- [ ] Left: single spikes (one of 1.9 s for ten game seconds at the end of that game), and
-      orders to places that cannot be reached at all (Shama'Li 2 with made-up orders: 1.4 s
-      for ten game seconds), where a search walks the whole land it can reach.
+- [x] The spike at the end of that game was one step: six units sent at once to a place
+      inside a pen, each search walking 20000 squares. A search still going after 1500
+      squares now asks again how near its goal it can get and leaves out squares nothing can
+      walk onto (found backwards from them, by the search's own rules), and it asks about a
+      square once a search. Every game unchanged (six games' sums, the campaign check line
+      for line); that step costs 2.5 times less (on the PC 2.2 ms for 5.6).
+- [ ] Left: such a step is still six searches of some 8000 squares across the map, about
+      half a second on the V4, and a player's order to a large group far away costs the
+      same. Nothing that keeps every game unchanged removes that: the searches have to be
+      spread over several steps (units think before a long walk), which changes play and is
+      a decision to make. Also orders to places that cannot be reached at all behind more
+      than 512 open squares (Shama'Li 2 with made-up orders: 1.4 s for ten game seconds).
 - [x] The whole engine as a 68k program (`make build/v4/rtsigh`, platform/amiga.c): in its bot
       mode it shows the same as the PC build. `make v4-tour` plays a recorded tour (menus, a
       scenario, the game menu, help, a command bar, scrolling, quick save and load) on both,
@@ -254,6 +263,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Every stage gives the same pixels as the first (pictures compared with the build before
       the work). Of the 15 ms: the game's step 4.5, the changed squares 2.6, the side panel
       2.5, the depth order and the fog's lights 2.2, the list of pictures 2.0, the minimap 0.6.
+- [x] A battle on the V4 (the last Obblinox mission, the army marched into the Tha'Roon:
+      some 25 units fighting in view for 500 frames, by `set time` in the bot's commands):
+      24 ms a frame, 53 drawn whole. The game's step 6.8, the changed squares 9.3, the side
+      panel 4.4 (a unit selected), the rest 3.7. With the copy to the screen some 29 ms: 30
+      pictures a second is just held there.
 - [x] On the V4's screen (2026-12-08): the picture goes into the screen's own memory
       (cybergraphics.library's LockBitMap; WriteChunkyPixels where that cannot be), and the
       system's ReadPixel gave back every one of the 307,200 pixels, at the start and after
@@ -273,9 +287,9 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [x] Test rig: off-screen runs over rsh with scripted input, reports and pictures compared
       against the PC build (`make v4-hw`, the tour). One program on the V4 at a time
       (RAM:v4-busy).
-- [ ] Performance: 30 fps minimum with a full army on screen (reached in the scenes measured:
-      a battle with both sides' armies in view is still to be timed); memory under the V4's
-      512 MB with room to spare.
+- [ ] Performance: 30 fps minimum with a full army on screen: held in a battle of 25 units
+      (29 ms a picture), with nothing to spare; a larger one is not timed. Memory under the
+      V4's 512 MB with room to spare.
 - [ ] Installer: copies War Wind data from the player's CD/GOG folder and runs the importer.
 
 ### 9. Release

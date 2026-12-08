@@ -2174,6 +2174,7 @@ int main(int argc, char **argv)
 					else if (!strcmp(bot->set, "inn")) g.sim.innFast = bot->setTo != 0;
 					else if (!strcmp(bot->set, "disc")) g.sim.discovered[PLAYER] = 0x3ffff;
 					else if (!strcmp(bot->set, "pause")) g.paused = bot->setTo != 0;
+					else if (!strcmp(bot->set, "time")) { botPlayFrames = 0; memset(lapMs, 0, sizeof lapMs); }   /* RTSIGH_TIME counts from the next frame */
 					else if (!strcmp(bot->set, "seen")) { memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh); g.fog.seen++; }   /* the whole map explored: buildings may be placed anywhere open */
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
 					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);
