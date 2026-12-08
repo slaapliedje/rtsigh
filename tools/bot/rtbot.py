@@ -409,6 +409,15 @@ class Bot:
         r = self.send("key 1")
         if int(r.get("sel", 0)) != n:
             self.log.issue(self.eng, "keys", "group 1 gave %s units, %d were kept" % (r.get("sel"), n))
+        r = self.send("key tab")
+        t0 = r.get("tick")
+        r = self.send("wait 20")
+        if r.get("paused") != "1" or r.get("tick") != t0:
+            self.log.issue(self.eng, "keys", "the pause let the game run: step %s to %s" % (t0, r.get("tick")))
+        self.send("key tab")
+        r = self.send("wait 20")
+        if r.get("paused") or r.get("tick") == t0:
+            self.log.issue(self.eng, "keys", "the game stayed paused at step %s" % r.get("tick"))
         r = self.send("key return")
         r = self.send("type !golden boy")
         res = int(r.get("res", 0))
@@ -448,6 +457,10 @@ class Bot:
                 self.log.issue(self.eng, "campaign", "the cheat did not win race %d mission %d (%s)" % (race, m + 1, r.get("scr")))
                 return r
             r = self.send("click 320 240")
+            pre = "THOBEASH"[race * 2:race * 2 + 2]
+            want = "%s/%s%dCH" % (pre, pre, m + 1) if m < 6 else "%s/%sGOOD" % (pre, pre)
+            if not r.get("movie", "").startswith(want):
+                self.log.issue(self.eng, "cinematics", "after winning race %d mission %d the cinematic was %s, not %s" % (race, m + 1, r.get("movie"), want))
             r = self.send("wait 3")
             if r.get("scr", "").startswith("hall"):
                 r = self.send("key return")             # add no one: on to choosing
@@ -455,6 +468,9 @@ class Bot:
                 r = self.send("wait 2")
             if r.get("scr") == "briefing":
                 r = self.send("key return")
+                want = "%s/%s%dMS" % (pre, pre, m + 2)
+                if r.get("movie") != want:
+                    self.log.issue(self.eng, "cinematics", "after race %d mission %d's briefing the cinematic was %s, not %s" % (race, m + 2, r.get("movie"), want))
                 r = self.send("wait 3")
             if int(r.get("slot", -1)) != race * 7 + m + 1 and m + 1 < 7:
                 self.log.issue(self.eng, "campaign", "after winning mission %d the slot is %s" % (m + 1, r.get("slot")))

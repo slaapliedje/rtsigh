@@ -74,6 +74,8 @@ static int keyIndex(SDL_Keycode k)
 	case SDLK_F8: return KEY_F8;
 	case SDLK_F10: return KEY_F10;
 	case SDLK_F11: return KEY_F11;
+	case SDLK_PAUSE: return KEY_PAUSE;
+	case SDLK_TAB: return KEY_TAB;
 	default: return k >= SDLK_0 && k <= SDLK_9 ? KEY_0 + (int)(k - SDLK_0) : -1;
 	}
 }

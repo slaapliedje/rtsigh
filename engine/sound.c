@@ -47,6 +47,10 @@ static void fill(void *ctx, int16_t *out, int frames)
 			s->mpos += s->mstep;
 			if ((int)(s->mpos >> 16) >= s->music.len) s->mpos = 0;   /* tracks loop */
 		}
+		if (s->mv) {
+			if ((int)(s->mvPos >> 16) < s->mvLen) acc += s->mv[s->mvPos >> 16] * (s->fxGain > s->musicGain ? s->fxGain : s->musicGain) >> 8;
+			s->mvPos += s->mvStep;
+		}
 		out[i] = (int16_t)(acc > 32767 ? 32767 : acc < -32768 ? -32768 : acc);
 	}
 }
@@ -102,6 +106,23 @@ void soundPlay(Sound *s, int id)
 	s->voice[best].c = c; s->voice[best].pos = 0; s->voice[best].gain = s->fxGain;
 	s->voice[best].step = (uint32_t)(((uint64_t)c->rate << 16) / SOUND_RATE);
 	platAudioLock(0);
+}
+
+void soundMovie(Sound *s, const int16_t *pcm, int len, int rate)
+{
+	if (!s->on) return;
+	platAudioLock(1);
+	s->mv = pcm; s->mvLen = pcm ? len : 0; s->mvPos = 0;
+	s->mvStep = rate > 0 ? (uint32_t)(((uint64_t)rate << 16) / SOUND_RATE) : 1u << 16;
+	platAudioLock(0);
+}
+
+long soundMovieAt(Sound *s)
+{
+	long at;
+	if (!s->on || !s->mv) return -1;
+	platAudioLock(1); at = (long)(s->mvPos >> 16); platAudioLock(0);
+	return at;
 }
 
 void soundMusic(Sound *s, int track)

@@ -31,6 +31,7 @@ typedef struct {
 	Options *opt;                      /* the settings the options panel changes (set by the caller) */
 	char optPath[1024];                /* where Accept saves them; empty: not saved */
 	int optOpen;                       /* the options panel is open over the race menu */
+	int wantMovie;                     /* set by a click: 1 the opening cinematic, 2 the race's earned cinematics; the caller plays and clears it */
 	OptPanel panel;
 } Menu;
 

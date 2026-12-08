@@ -1146,3 +1146,29 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   differs from the menu palette, RES.004 24, in 15 colours they do not use).
 - Up and down show the string before and after (seen: from a topic list to its neighbour), back
   the page come from, the tick closes.
+
+### Cinematics (Data/VIDS, Data/VIDS.CAP)
+- 63 AVI files: Cinepak pictures, 320 x 240 at 15 a second, with 16-bit mono sound at 22050 Hz.
+  `engine/movie.c` reads and decodes them (our own code from the formats' published
+  descriptions); `make movie-test` decodes every picture of every file under the sanitizer.
+  Three pictures were compared with ffmpeg's: the same to the last bit.
+- When each plays (WW.EXE 0x4787c0, kinds 1-5): OPEN/LOGOS then OPEN/WWOPEN as the game starts
+  and from the main menu's top diamond; `<R>/<R><n>MS` after mission n's briefing is accepted
+  (R = TH, OB, EA, SH; not for the built-in scenarios); after the end screen `<R>/<R><n>CH` for
+  a won mission 1-6, `<R>/<R>GOOD` for a won 7th, `<R>/<R>BAD` for a lost mission. The Tha'Roon
+  have two endings: THGOODA when the Prime Minister's (type 54) death won mission 7 (0x42c38a),
+  else THGOODB. Music stops for a cinematic and the menu's or game's track starts again after.
+- "View earned cinematics" (race menu, 0x47174c): the race's CH cinematics already seen, in
+  order, then BAD, then GOOD if seen. The game keeps the bits in the registry ("Scenario
+  Victories", a byte a race); we keep `earned.cfg` in the save folder.
+- Seen in the game: with "Full Screen Cinematics" on, the screen goes to 320 x 240, the picture
+  fills it and no subtitle shows (we double the picture instead). With it off the picture stands
+  at 160, 120 on black and the subtitle is under it: font RES.001 250 (capitals only) in its own
+  fixed colours 255, 7, 248 (white, 192, 128) with outline colour 10 (2, 2, 2), lines centred on
+  x 320 and broken at spaces (608 wide at most: assumed; a 600 line was seen), pen y 400, 20 a
+  line. Compared with a capture: the same to the pixel.
+- VIDS.CAP: `[NAME]` then `CAPTION = from to text ...`, any number of triples: the pictures the
+  subtitle shows over, and its text, RES.000 746 + text (66 texts).
+- The engine shows the pictures in 256 colours as the game did: a 6 x 6 x 6 colour cube with an
+  ordered dither (ours; the original used the codec's own palette). Escape, Return, Space or a
+  mouse button ends a cinematic (the original: Escape, seen).

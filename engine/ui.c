@@ -352,6 +352,27 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	}
 }
 
+void uiBarShare(Ui *ui, const Sim *s)
+{
+	UiBar *b = &ui->bar;
+	int i, k, j, n = 0, other[UI_BARMAX], no, owner;
+	if (!b->open || b->sub) return;
+	owner = s->unit[b->unit].owner;
+	for (k = 0; k < b->n; k++) {
+		int all = 1;
+		for (i = 0; i < s->nUnit && all; i++) {
+			const Unit *u = &s->unit[i];
+			if (i == b->unit || !u->selected || u->owner != owner || u->state != UNIT_ALIVE) continue;
+			no = commands(s, u, other);
+			for (j = 0; j < no && other[j] != b->cmd[k]; j++) ;
+			if (j == no) all = 0;
+		}
+		if (all) b->cmd[n++] = b->cmd[k];
+	}
+	if (b->left) b->x += (b->n - n) * ICON;                  /* it stays against the unit */
+	b->n = n; b->open = n > 0;
+}
+
 int uiBarAt(const Ui *ui, int x, int y)
 {
 	const UiBar *b = &ui->bar;
@@ -422,6 +443,8 @@ int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 void uiMessageText(Ui *ui, const char *t) { snprintf(ui->msg, sizeof ui->msg, "%s", t); ui->msgTicks = UI_MSG_TICKS; }
 void uiLine(Ui *ui, World *w, Surface *out, const char *t) { text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, t); }
 
+void uiTextAt(Ui *ui, World *w, Surface *out, int x, int y, const char *t) { text(worldSet(w, 0, FONT + 4 * ui->race), out, x, y, t); }
+
 /* ---- the help ---- */
 
 static void gameBox(World *w, Surface *out, int race, int x0, int y0, int bw, int bh);
@@ -483,7 +506,7 @@ static void helpShow(Ui *ui, World *w, int page)
 		} else while (i < n && src[i] && src[i] != ' ' && src[i] != 1 && src[i] != '[' && wl < 255) word[wl++] = (char)src[i++];
 		word[wl] = 0;
 		if (!pic && ll) {                                    /* wrapped at word gaps; a line's leading spaces stay */
-			char test[512];
+			char test[1024];
 			snprintf(test, sizeof test, "%s%*s%s", line, sp, "", word);
 			if (textWidth(f, test) > HELP_WIDTH) { ENDLINE(); sp = 0; }
 		}

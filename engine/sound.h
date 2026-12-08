@@ -20,6 +20,7 @@ typedef struct {
 	struct { const SoundClip *c; uint64_t pos; uint32_t step; int gain; } voice[SOUND_VOICES];
 	SoundClip music; uint64_t mpos; uint32_t mstep; int track;
 	int fxGain, musicGain;             /* 0-256 */
+	const int16_t *mv; int mvLen; uint64_t mvPos; uint32_t mvStep;   /* a cinematic's sound: once through, then silence while its clock runs on */
 	int on;                            /* the platform plays it */
 } Sound;
 
@@ -28,4 +29,9 @@ void soundClose(Sound *s);
 void soundPlay(Sound *s, int id);               /* an effect; ignored when its number is not there */
 void soundMusic(Sound *s, int track);           /* -1 stops; the same track again keeps playing */
 void soundVolume(Sound *s, int fx, int music);  /* 0-64 each, the original's sliders */
+/* A cinematic's sound (the samples stay the caller's; NULL stops it), at the louder of the two
+ * volumes. soundMovieAt(): how many of its samples have gone to the platform, the cinematic's
+ * clock; -1 when no sound device runs. */
+void soundMovie(Sound *s, const int16_t *pcm, int len, int rate);
+long soundMovieAt(Sound *s);
 #endif

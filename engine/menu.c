@@ -230,6 +230,7 @@ int menuStep(Menu *m, Input *in)
 		if (m->screen == MENU_MAIN) {
 			if (here >= 1 && here <= 4) { m->race = here - 1; names(m); m->screen = MENU_RACE; picture(m, RACE_PICTURE + m->race); }
 			else if (here == 0) { m->screen = MENU_SCENARIOS; picture(m, LIST_PICTURE); }
+			else if (here == 5) m->wantMovie = 1;
 			else if (here == 7) r = MENU_LOAD;
 			else if (here == 8) r = MENU_QUIT;
 		} else if (m->screen == MENU_RACE) {
@@ -237,6 +238,7 @@ int menuStep(Menu *m, Input *in)
 			else if (here == R_LOAD) r = MENU_LOAD;
 			else if (here == R_OPTIONS) menuOptionsOpen(m, 0);
 			else if (here == R_SOUND) menuOptionsOpen(m, 1);
+			else if (here == R_CINEMATICS) m->wantMovie = 2;
 			else if (here == R_QUIT) r = MENU_QUIT;
 			else if (here == R_BACK) { m->optOpen = 0; m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
 			else if (here == R_LEADER) m->editing = 1;

@@ -85,9 +85,13 @@ void uiMessage(Ui *ui, int k);
 #define UI_STR_BUILD_RESOURCES 926     /* "More resources needed to construct buildings." */
 void uiMessageString(Ui *ui, int index);
 void uiMessageText(Ui *ui, const char *text);   /* our own words (the engine's additions) */
-void uiLine(Ui *ui, World *w, Surface *out, const char *text);   /* a line of text in the hint line's place */
+void uiLine(Ui *ui, World *w, Surface *out, const char *text);
+void uiTextAt(Ui *ui, World *w, Surface *out, int x, int y, const char *text);   /* a line of text in the hint line's place */
 #define UI_MSG_TICKS (5 * SIM_HZ)      /* how long it stays (seen: at least 4 s; assumed 5) */
 /* The command of the icon at screen (x, y) on the open bar, or -1. */
+/* Ctrl + right click (the help): the open bar keeps only the commands every selected unit of the
+ * bar's owner has. */
+void uiBarShare(Ui *ui, const Sim *s);
 int  uiBarAt(const Ui *ui, int x, int y);
 /* The bar and the hint line; mx, my: the mouse, for the highlighted icon. */
 void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my);

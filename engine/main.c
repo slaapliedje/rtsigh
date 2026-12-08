@@ -39,6 +39,7 @@
 #include "hall.h"
 #include "save.h"
 #include "menu.h"
+#include "cinema.h"
 #include "ww1exe.h"
 #include "../platform/plat.h"
 #include <stdio.h>
@@ -80,6 +81,8 @@ typedef struct {
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	char cheat[24];                    /* the last letters typed */
+	int paused;                        /* the tactical pause (ours): the game waits, orders are still taken */
+	int ctrl, alt, space;              /* the keys held with this frame's click */
 	char say[48]; int saying;          /* the message line (Enter): what is typed so far */
 	int group[10][32], ngroup[10];     /* the number keys' groups: unit indices */
 	int battleX, battleY;              /* the square of the last fight near the player's units, -1 none */
@@ -91,6 +94,10 @@ typedef struct {
 	int gmenu, gask;                   /* the game menu is open; its question (RES.000 string), 0 none */
 	int reviewing;                     /* the briefing reopened from the game menu */
 	int exitAll;                       /* Quit game: leave the program, not just the map */
+	Cinema cin;                        /* the cinematics */
+	char movie[10][24]; int nmovie;    /* those to show before the game goes on ("TH/TH1MS") */
+	int earned[4];                     /* per race: bits 0-5 the cinematics after missions 1-6, 6 the defeat, 7 and 8 the endings (8: the Tha'Roon's other one) */
+	char earnedPath[420];
 	char clanBuf[64];                  /* the clan's name, when it came from a saved game */
 	char loadPath[512]; int wantLoad;  /* a saved game to load at the end of this frame */
 	uint8_t briefPalette[768];
@@ -423,11 +430,68 @@ static void playKeys(Game *g, Input *in)
 		for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
 		selectAt(g, g->view.screen.x0, g->view.screen.y0, g->view.screen.x1 - 1, g->view.screen.y1 - 1, 0);
 	}
+	if (in->hit[KEY_PAUSE] || in->hit[KEY_TAB]) g->paused = !g->paused;   /* ours: the tactical pause (Pause or Tab) */
+	in->hit[KEY_PAUSE] = in->hit[KEY_TAB] = 0;
 	if (in->hit[KEY_PLUS] && g->opt.v[OPT_SPEED] < 5) { g->opt.v[OPT_SPEED]++; uiMessageText(&g->ui, "Faster"); }   /* the words seen in the game */
 	if (in->hit[KEY_MINUS] && g->opt.v[OPT_SPEED] > 0) { g->opt.v[OPT_SPEED]--; uiMessageText(&g->ui, "Slower"); }
 	if (in->hit[KEY_GREATER]) g->opt.v[OPT_TRACK] = (g->opt.v[OPT_TRACK] + 1) % 10;
 	if (in->hit[KEY_LESS]) g->opt.v[OPT_TRACK] = (g->opt.v[OPT_TRACK] + 9) % 10;
 	in->hit[KEY_HOME] = in->hit[KEY_END] = in->hit[KEY_BACKSPACE] = in->hit[KEY_PLUS] = in->hit[KEY_MINUS] = in->hit[KEY_GREATER] = in->hit[KEY_LESS] = 0;
+}
+
+/* The cinematics (WW.EXE 0x4787c0): <race><n>MS after mission n's briefing, <race><n>CH after
+ * winning missions 1-6, <race>GOOD after winning the 7th (the Tha'Roon have two: A when the Prime
+ * Minister's death won it, 0x42c38a, else B), <race>BAD after a lost mission. What was shown after
+ * a mission is kept for the race menu's "View earned cinematics" (the game keeps it in the
+ * registry, "Scenario Victories"). */
+static const char *const movieRace[4] = { "TH", "OB", "EA", "SH" };
+
+static void movieQueue(Game *g, const char *fmt, int race, int n)
+{
+	if (g->nmovie >= 10 || race < 0 || race > 3) return;
+	snprintf(g->movie[g->nmovie++], sizeof g->movie[0], fmt, movieRace[race], movieRace[race], n);
+}
+
+static void earnedSave(const Game *g)
+{
+	FILE *f = g->earnedPath[0] ? fopen(g->earnedPath, "w") : NULL;
+	if (!f) return;
+	fprintf(f, "%d %d %d %d\n", g->earned[0], g->earned[1], g->earned[2], g->earned[3]);
+	fclose(f);
+}
+
+static void earnedLoad(Game *g)
+{
+	FILE *f = g->earnedPath[0] ? fopen(g->earnedPath, "r") : NULL;
+	memset(g->earned, 0, sizeof g->earned);
+	if (!f) return;
+	if (fscanf(f, "%d %d %d %d", &g->earned[0], &g->earned[1], &g->earned[2], &g->earned[3]) != 4) memset(g->earned, 0, sizeof g->earned);
+	fclose(f);
+}
+
+/* After a campaign mission's end screen. */
+static void movieAfter(Game *g)
+{
+	int race = g->slot / 7, n = g->slot % 7 + 1, i, pm = 0;
+	if (g->slot < 0 || race > 3) return;
+	if (g->ended == GAME_LOST) { movieQueue(g, "%s/%sBAD", race, 0); g->earned[race] |= 64; }
+	else if (n < 7) { movieQueue(g, "%s/%s%dCH", race, n); g->earned[race] |= 1 << (n - 1); }
+	else {
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].type == 54 && simAlive(&g->sim.unit[i])) pm = 1;
+		if (race == 0 && !pm) { movieQueue(g, "%s/%sGOODA", race, 0); g->earned[race] |= 256; }
+		else { movieQueue(g, race == 0 ? "%s/%sGOODB" : "%s/%sGOOD", race, 0); g->earned[race] |= 128; }
+	}
+	earnedSave(g);
+}
+
+/* The race menu's "View earned cinematics": those after the missions, then the defeat, then the ending. */
+static void movieEarned(Game *g, int race)
+{
+	int k, e = g->earned[race & 3];
+	for (k = 0; k < 6; k++) if (e >> k & 1) movieQueue(g, "%s/%s%dCH", race, k + 1);
+	if (e & 64) movieQueue(g, "%s/%sBAD", race, 0);
+	if (e & 256) movieQueue(g, "%s/%sGOODA", race, 0);
+	if (e & 128) movieQueue(g, race == 0 ? "%s/%sGOODB" : "%s/%sGOOD", race, 0);
 }
 
 static void orderAt(Game *g, int x, int y)
@@ -450,6 +514,7 @@ static void orderAt(Game *g, int x, int y)
 			Thing *th = &g->world.thing[v->thing];
 			uiBarOpen(&g->ui, &g->sim, (int)(v - g->sim.unit), g->view.screen.x0 - g->view.x + th->x,
 			          g->view.screen.y0 - g->view.y + th->y, g->view.screen);
+			if (g->ctrl) uiBarShare(&g->ui, &g->sim);
 			return;
 		}
 		if ((t = enemyBuildingAt(g, mx, my, 0)) >= 0 && g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ]) { simOrderAttackBuilding(&g->sim, PLAYER, t); return; }   /* another's building: attack it */
@@ -918,13 +983,15 @@ static void step(Game *g, Input *in)
 		in->ntyped = 0;
 		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
 		if (at == BRIEF_DOWN || in->key[KEY_DOWN]) uiBriefingScroll(&g->ui, 1);
-		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; heroesIn(g); }
+		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; heroesIn(g); if (g->slot >= 0) movieQueue(g, "%s/%s%dMS", g->slot / 7, g->slot % 7 + 1); }
 		return;
 	}
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
 		if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
-		else if (pressed || in->ntyped)                 /* in a campaign: on to the next mission, or this one again */
+		else if (pressed || in->ntyped) {               /* in a campaign: on to the next mission, or this one again */
 			g->next = g->slot < 0 ? 3 : g->ended == GAME_LOST ? 2 : g->slot % 7 < 6 ? 1 : 3;
+			movieAfter(g);
+		}
 		in->ntyped = 0;
 		return;
 	}
@@ -1013,6 +1080,7 @@ static void step(Game *g, Input *in)
 		int y = in->rmy < g->view.screen.y1 ? in->rmy : g->view.screen.y1 - 1;
 		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, y, in->key[KEY_SHIFT]);
 	}
+	g->ctrl = in->key[KEY_CTRL]; g->alt = in->key[KEY_ALT]; g->space = in->key[KEY_SPACE];
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	{
 		/* Game Speed (WW.EXE divides its delays by setting + 1; we measured at the default, 4):
@@ -1020,6 +1088,7 @@ static void step(Game *g, Input *in)
 		int p;
 		for (p = 0; p < 9; p++) g->sim.hitChance[p] = (uint8_t)optionsHitChance(&g->opt, p == PLAYER);
 		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
+		if (g->paused) g->speedAcc = 0;
 		while (g->speedAcc >= 4 && !g->ended) {
 			g->speedAcc -= 4;
 			aiStep(&g->ai, &g->sim);
@@ -1098,6 +1167,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
+	if (g->paused) uiTextAt(&g->ui, &g->world, s, g->view.screen.x0 + 8, g->view.screen.y0 + 6, "Paused");
 	if (g->saying) { char line[64]; snprintf(line, sizeof line, "%s_", g->say); uiLine(&g->ui, &g->world, s, line); }
 	if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, s, g->gask, in ? in->mx : -1, in ? in->my : -1);
 	if (g->ui.opt.open) optPanelDraw(&g->ui.opt, s, in);
@@ -1124,6 +1194,22 @@ static int writeShot(const char *path, const Surface *s, const uint8_t *pal)
 /* ---- bot mode (bot.h): one report line after each command ---- */
 
 static Bot *bot;                       /* --bot: input from commands, a report after each */
+
+static char botMovie[24];              /* the last cinematic shown, for the bot's next report */
+
+/* Show the cinematics that wait. The bot only hears their names. */
+static void moviesPlay(Game *g, Surface *screen, Input *in)
+{
+	int k, quit = 0;
+	for (k = 0; k < g->nmovie && !quit; k++) {
+		snprintf(botMovie, sizeof botMovie, "%s", g->movie[k]);
+		if (!bot) cinemaPlay(&g->cin, g->movie[k], g->snd, screen, g->opt.v[OPT_CINEMA], g->opt.v[OPT_SUBTITLES], &quit);
+	}
+	g->nmovie = 0;
+	if (quit) { g->quit = g->exitAll = 1; in->quit = 1; }
+	in->buttons = 0; in->pressed = in->released = 0; in->ntyped = in->ntext = 0;
+	memset(in->key, 0, sizeof in->key); memset(in->hit, 0, sizeof in->hit);
+}
 static int botOwed;                    /* a report is due after the next frame drawn */
 static const uint8_t *botPal;          /* the palette shown, for the bot's pictures */
 
@@ -1146,6 +1232,7 @@ static void botReportMenu(const Menu *m)
 		int b[32][5], n = menuButtons(m, b, 32), k;
 		for (k = 0; k < n; k++) printf("%s%d:%d,%d,%d,%d", k ? ";" : "", b[k][0], b[k][1], b[k][2], b[k][3], b[k][4]);
 	}
+	if (botMovie[0]) { printf(" movie=%s", botMovie); botMovie[0] = 0; }
 	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
 	printf("\n");
 	fflush(stdout);
@@ -1163,6 +1250,8 @@ static void botReportGame(Game *g)
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
 	if (g->gmenu) printf(" ask=%d", g->gask);
+	if (g->paused) printf(" paused=1");
+	if (botMovie[0]) { printf(" movie=%s", botMovie); botMovie[0] = 0; }
 	if (g->ui.helpOn) printf(" page=%d lines=%d links=%d", g->ui.helpPage, g->ui.helpLines, g->ui.nHelpLink);
 	if (g->ui.bar.open) {
 		printf(" bar=%d@%d,%d:", g->ui.bar.unit, g->ui.bar.x, g->ui.bar.y);
@@ -1222,7 +1311,7 @@ static int startMap(Game *g, char *err, int errlen)
 {
 	char exe[1024]; int i;
 	const char *dir = g->dir, *map = g->map;
-	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0; g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
+	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
@@ -1299,7 +1388,8 @@ int main(int argc, char **argv)
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
 	const char *loadFile = NULL, *menuShot = NULL;
 	int fromMenu; static Menu menu;
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
+	const char *movieShot = NULL;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
@@ -1312,6 +1402,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
 		else if (!strcmp(argv[a], "--row") && a + 1 < argc) bar = 1, row = atoi(argv[a + 1]), a += 2;   /* --bar, then that bar command (shots of the rows) */
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
+		else if (!strcmp(argv[a], "--no-intro")) noIntro = 1, a++;   /* straight to the menu */
 		else if (!strcmp(argv[a], "--campaign") && a + 1 < argc) {   /* RACE[:MISSION], race by name or 0-3 */
 			static const char *races[4] = { "tharoon", "obblinox", "eaggra", "shamali" };
 			int r, m = 1; const char *c = strchr(argv[a + 1], ':');
@@ -1328,6 +1419,8 @@ int main(int argc, char **argv)
 			if (c) sscanf(c + 1, "%ld,%ld,%ld,%ld,%ld,%ld", &endStats[0], &endStats[1], &endStats[2], &endStats[3], &endStats[4], &endStats[5]);
 			a += 2;
 		}
+		else if (!strcmp(argv[a], "--movie") && a + 2 < argc) movieShot = argv[a + 1], movieFrame = atoi(argv[a + 2]), a += 3;   /* shot: picture N of the cinematic NAME ("TH/TH1MS") */
+		else if (!strcmp(argv[a], "--movie-full")) movieFull = 1, a++;
 		else if (!strcmp(argv[a], "--help-page") && a + 1 < argc) helpShot = atoi(argv[a + 1]), a += 2;   /* shot: the help at RES.000 string N */
 		else if (!strcmp(argv[a], "--game-menu") && a + 1 < argc) gmenuShot = atoi(argv[a + 1]), a += 2;   /* shot: 0 the game menu, or a question 1053-1055 */
 		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
@@ -1367,6 +1460,15 @@ int main(int argc, char **argv)
 	} else optionsDefault(&g.opt);
 	if (midiArg) { g.opt.v[OPT_MIDI] = 1; snprintf(g.opt.midiPort, sizeof g.opt.midiPort, "%s", midiArg); }
 #ifdef RTSIGH_SHOT
+	if (shot && movieShot) {
+		static Cinema cin;
+		cinemaOpen(&cin, dir);
+		if (gfxInit(&screen, SCREEN_W, SCREEN_H)) return 1;
+		if (cinemaStill(&cin, movieShot, movieFrame, &screen, movieFull, 1)) { fprintf(stderr, "rtsigh: cannot show %s\n", movieShot); return 1; }
+		if (writeShot(shot, &screen, cin.pal)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
+		printf("wrote %s (cinematic %s, picture %d)\n", shot, movieShot, movieFrame);
+		return 0;
+	}
 	if (shot && menuShot) {
 		Input mi; memset(&mi, 0, sizeof mi); mi.mx = shotMx; mi.my = shotMy;
 		if (!strncmp(menuShot, "race", 4)) { menu.race = (menuShot[4] == ':' ? atoi(menuShot + 5) : 0) & 3; menu.screen = MENU_RACE; }
@@ -1495,7 +1597,19 @@ int main(int argc, char **argv)
 		if (!snd.on) fprintf(stderr, "rtsigh: no sound\n");
 	}
 	memset(&in, 0, sizeof in);
+	cinemaOpen(&g.cin, dir);
+	{
+		char od[400];
+		platSaveDir(od, sizeof od);
+		snprintf(g.earnedPath, sizeof g.earnedPath, "%searned.cfg", od);
+		earnedLoad(&g);
+	}
+	if (fromMenu && !bot && !noIntro) {                 /* the game opens with its two (WW.EXE 0x478784) */
+		snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2;
+		moviesPlay(&g, &screen, &in);
+	}
 	for (;;) {
+		if (fromMenu && g.exitAll) break;
 		if (fromMenu) {                                 /* the menus, until a game is chosen */
 			int r = MENU_STAY;
 			setPalette(menu.pal);
@@ -1504,6 +1618,12 @@ int main(int argc, char **argv)
 			while (r == MENU_STAY) {
 				if (bot) { if (botPoll(bot, &in)) botOwed = 1; } else platPoll(&in);
 				r = menuStep(&menu, &in);
+				if (menu.wantMovie) {
+					if (menu.wantMovie == 1) { snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2; }
+					else movieEarned(&g, menu.race);
+					menu.wantMovie = 0;
+					if (g.nmovie) { moviesPlay(&g, &screen, &in); setPalette(menu.pal); if (g.exitAll) r = MENU_QUIT; }
+				}
 				if (bot && bot->quit) r = MENU_QUIT;
 				soundFollow(&g, 1);
 				in.pressed = in.released = 0; in.ntext = 0; in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
@@ -1543,6 +1663,7 @@ int main(int argc, char **argv)
 				now = platMillis();
 				while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
 			}
+			if (g.nmovie) { moviesPlay(&g, &screen, &in); g.newPalette = 1; next = platMillis(); }
 			soundFollow(&g, 0);
 			in.ntext = 0;
 			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */

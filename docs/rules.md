@@ -632,5 +632,10 @@ attacking it (it did not in 10 s at 6 squares).
   the message line (the cheats: `!i am the bishop of battle`, `!golden boy` - 10000, the amount
   ours - and `!the sun also rises`).
 - Ours: F5 quick save, F8 quick load (F9-F12 are the game's recruiting keys).
+  Pause or Tab: the tactical pause - the game waits ("Paused" in the view's corner) while units
+  can still be selected and given orders.
+- Ctrl + right click on a selected unit: its bar with only the commands every selected unit has
+  (help: "brings up shared icons by units in party"; which commands the original keeps is not
+  checked).
 - The original orders with the left button (left click on the ground moves the selected units, a
   right click on empty ground unselects); the engine orders with the right button. Not decided.
