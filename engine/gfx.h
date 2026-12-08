@@ -22,4 +22,11 @@ void gfxBlit(Surface *s, Rect r, const D3grFrame *f, int x, int y, int opaque);
 void gfxBlitMirror(Surface *s, Rect r, const D3grFrame *f, int x, int y);   /* left-right flipped, colour 0 transparent */
 void gfxBlitFaint(Surface *s, Rect r, const D3grFrame *f, int x, int y, int mirror);   /* every other pixel, as a checkerboard */
 void gfxRect(Surface *s, Rect clip, int x0, int y0, int x1, int y1, uint8_t c);   /* outline */
+/* Summing: between gfxSumBegin and gfxSumEnd the calls above draw nothing; they fold what they
+ * were asked to draw (which picture, where, cut to what, which colour) into two sums. The same
+ * sums mean the same pixels, so a caller can keep what a piece of drawing made and put it back
+ * while its sums stay the same (the side panel: ui.c). gfxSumEnd gives 0 if any of it would have
+ * drawn inside `hole`, the part of the surface the caller does not keep. */
+void gfxSumBegin(Rect hole);
+int  gfxSumEnd(uint32_t sums[2]);
 #endif

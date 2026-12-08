@@ -76,8 +76,11 @@ int uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player)
 
 static void briefFree(Ui *ui);
 
+static struct { uint8_t *px; int w, h, ok; uint32_t sum[2]; unsigned made; const void *sets; } kept;   /* the panel's pixels (uiDraw) */
+
 void uiFree(Ui *ui)
 {
+	free(kept.px); memset(&kept, 0, sizeof kept);
 	briefFree(ui);
 	if (ui->endOk) d3grFree(&ui->end);
 	if (ui->text.data) resClose(&ui->text);
@@ -204,7 +207,7 @@ void uiListDraw(Ui *ui, World *w, const Sim *s, Surface *out)
 	}
 }
 
-void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, Surface *out)
+static void panelDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, Surface *out)
 {
 	char buf[32];
 	gfxFill(out, (Rect){ UI_VIEW_W, 0, out->w, out->h }, 0);
@@ -260,6 +263,36 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, S
 			bar.x1 = bar.x0 + (bar.x1 - bar.x0) * s->bhp[selB] / full;
 			if (bar.x1 > bar.x0) gfxFill(out, bar, ui->health);
 		}
+	}
+}
+
+/* The panel changes seldom and costs much to draw (the frame's pictures are large): what it was
+ * asked to draw is summed first (gfx.h), and while the sums stay the same its pixels, the strip
+ * right of the view and the one under it, are put back from a copy. */
+void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, Surface *out)
+{
+	uint32_t sum[2];
+	int rw = out->w - UI_VIEW_W, bh = out->h - UI_VIEW_H, y, whole;
+	if (rw <= 0 || bh <= 0) { panelDraw(ui, w, s, sel, selB, resources, out); return; }
+	gfxSumBegin((Rect){ 0, 0, UI_VIEW_W, UI_VIEW_H });
+	panelDraw(ui, w, s, sel, selB, resources, out);
+	whole = gfxSumEnd(sum);                               /* 0: something reaches into the view, so nothing is kept */
+	if (kept.w != out->w || kept.h != out->h || !kept.px) {
+		uint8_t *px = realloc(kept.px, (size_t)rw * (size_t)out->h + (size_t)UI_VIEW_W * (size_t)bh);
+		kept.ok = 0;
+		if (px) { kept.px = px; kept.w = out->w; kept.h = out->h; }
+	}
+	if (whole && kept.ok && kept.w == out->w && kept.h == out->h && kept.sum[0] == sum[0] && kept.sum[1] == sum[1] && kept.made == w->made && kept.sets == (const void *)w->set[0]) {
+		for (y = 0; y < out->h; y++) memcpy(out->px + (size_t)y * out->pitch + UI_VIEW_W, kept.px + (size_t)y * rw, (size_t)rw);
+		for (y = 0; y < bh; y++) memcpy(out->px + (size_t)(UI_VIEW_H + y) * out->pitch, kept.px + (size_t)rw * out->h + (size_t)y * UI_VIEW_W, (size_t)UI_VIEW_W);
+		return;
+	}
+	panelDraw(ui, w, s, sel, selB, resources, out);
+	kept.ok = 0;
+	if (whole && kept.px && kept.w == out->w && kept.h == out->h) {
+		for (y = 0; y < out->h; y++) memcpy(kept.px + (size_t)y * rw, out->px + (size_t)y * out->pitch + UI_VIEW_W, (size_t)rw);
+		for (y = 0; y < bh; y++) memcpy(kept.px + (size_t)rw * out->h + (size_t)y * UI_VIEW_W, out->px + (size_t)(UI_VIEW_H + y) * out->pitch, (size_t)UI_VIEW_W);
+		kept.sum[0] = sum[0]; kept.sum[1] = sum[1]; kept.made = w->made; kept.sets = (const void *)w->set[0]; kept.ok = 1;
 	}
 }
 

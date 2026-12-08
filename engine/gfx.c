@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,10 +21,37 @@ static Rect clipTo(const Surface *s, Rect r)
 	return r;
 }
 
+/* Summing (gfx.h): while on, the drawing calls draw nothing and fold what they were asked for into
+ * two sums, and note whether any of it would have touched the hole. */
+static struct { int on, holed; uint32_t a, b; Rect hole; } sum;
+
+static void sumAdd(uint32_t v) { sum.a = (sum.a ^ v) * 0x01000193u; sum.b = (sum.b + v) * 0x85EBCA77u ^ sum.b >> 15; }
+static void sumRect(Rect r)                              /* r: what would be drawn on, cut to the surface */
+{
+	sumAdd((uint32_t)r.x0); sumAdd((uint32_t)r.y0); sumAdd((uint32_t)r.x1); sumAdd((uint32_t)r.y1);
+	if (r.x0 < r.x1 && r.y0 < r.y1 && r.x0 < sum.hole.x1 && r.x1 > sum.hole.x0 && r.y0 < sum.hole.y1 && r.y1 > sum.hole.y0) sum.holed = 1;
+}
+static void sumPicture(int op, const Surface *s, Rect r, const D3grFrame *f, int x, int y, int how)
+{
+	Rect at = { x, y, x + f->w, y + f->h };
+	r = clipTo(s, r);
+	if (at.x0 < r.x0) at.x0 = r.x0;
+	if (at.y0 < r.y0) at.y0 = r.y0;
+	if (at.x1 > r.x1) at.x1 = r.x1;
+	if (at.y1 > r.y1) at.y1 = r.y1;
+	sumAdd((uint32_t)op); sumAdd((uint32_t)(uintptr_t)f); sumAdd((uint32_t)((uint64_t)(uintptr_t)f >> 32));
+	sumAdd((uint32_t)x); sumAdd((uint32_t)y); sumAdd((uint32_t)how);
+	sumRect(at);
+}
+
+void gfxSumBegin(Rect hole) { sum.on = 1; sum.holed = 0; sum.a = 0x811C9DC5u; sum.b = 0x7F4A7C15u; sum.hole = hole; }
+int gfxSumEnd(uint32_t out[2]) { sum.on = 0; out[0] = sum.a; out[1] = sum.b; return !sum.holed; }
+
 void gfxFill(Surface *s, Rect r, uint8_t c)
 {
 	int y;
 	r = clipTo(s, r);
+	if (sum.on) { sumAdd(1); sumAdd(c); sumRect(r); return; }
 	for (y = r.y0; y < r.y1; y++) memset(s->px + y * s->pitch + r.x0, c, (size_t)(r.x1 - r.x0 > 0 ? r.x1 - r.x0 : 0));
 }
 
@@ -33,6 +61,7 @@ void gfxFillClip(Surface *s, Rect clip, Rect r, uint8_t c)
 	if (r.y0 < clip.y0) r.y0 = clip.y0;
 	if (r.x1 > clip.x1) r.x1 = clip.x1;
 	if (r.y1 > clip.y1) r.y1 = clip.y1;
+	if (sum.on) { sumAdd(2); sumAdd(c); sumRect(clipTo(s, r)); return; }
 	if (r.x1 > r.x0 && r.y1 > r.y0) gfxFill(s, r, c);
 }
 
@@ -75,6 +104,7 @@ void gfxBlit(Surface *s, Rect r, const D3grFrame *f, int x, int y, int opaque)
 	int sx0 = 0, sy0 = 0, sx1, sy1, j;
 	const uint32_t *runs = NULL;
 	if (!f || !f->pixels) return;
+	if (sum.on) { sumPicture(3, s, r, f, x, y, opaque); return; }
 	r = clipTo(s, r);
 	sx1 = f->w; sy1 = f->h;
 	if (x < r.x0) sx0 = r.x0 - x;
@@ -108,6 +138,11 @@ void gfxRect(Surface *s, Rect clip, int x0, int y0, int x1, int y1, uint8_t c)
 {
 	int i;
 	clip = clipTo(s, clip);
+	if (sum.on) {
+		Rect at = { x0 < clip.x0 ? clip.x0 : x0, y0 < clip.y0 ? clip.y0 : y0, x1 + 1 > clip.x1 ? clip.x1 : x1 + 1, y1 + 1 > clip.y1 ? clip.y1 : y1 + 1 };
+		sumAdd(4); sumAdd(c); sumAdd((uint32_t)x0); sumAdd((uint32_t)y0); sumAdd((uint32_t)x1); sumAdd((uint32_t)y1); sumRect(at);
+		return;
+	}
 	for (i = x0; i <= x1; i++) {
 		if (i < clip.x0 || i >= clip.x1) continue;
 		if (y0 >= clip.y0 && y0 < clip.y1) s->px[y0 * s->pitch + i] = c;
@@ -124,6 +159,7 @@ void gfxBlitFaint(Surface *s, Rect r, const D3grFrame *f, int x, int y, int mirr
 {
 	int i, j;
 	if (!f || !f->pixels) return;
+	if (sum.on) { sumPicture(5, s, r, f, x, y, mirror); return; }
 	r = clipTo(s, r);
 	for (j = 0; j < f->h; j++) {
 		const uint8_t *src = f->pixels + j * f->w;
@@ -141,6 +177,7 @@ void gfxBlitMirror(Surface *s, Rect r, const D3grFrame *f, int x, int y)
 	int i, j, i0, i1;
 	const uint32_t *runs;
 	if (!f || !f->pixels) return;
+	if (sum.on) { sumPicture(6, s, r, f, x, y, 0); return; }
 	r = clipTo(s, r);
 	i0 = x + f->w - r.x1; i1 = x + f->w - r.x0;            /* the frame's columns that land inside r: column i goes to x + w - 1 - i */
 	if (i0 < 0) i0 = 0;
