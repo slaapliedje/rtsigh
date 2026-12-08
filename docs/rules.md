@@ -604,3 +604,14 @@ attacking it (it did not in 10 s at 6 squares).
 - Bridges are not yet damaged by attacks (their 50 hit points are set); Crumbling's hit on them
   is not wired either.
 - Enemy mines are drawn only where Clairvoyance, Seer, Land Vision or Vision Quest find them.
+
+## Drones (engine; WW.EXE's rules in docs/formats.md)
+- Flying speed: a square every 4 steps (WW.EXE moves one every second update; the rate of updates
+  was not found). Take-off: 2 frames every 2 steps.
+- The scout's zig-zag: waypoints a third and two thirds of the way, a quarter of the distance off
+  to either side. The shape is our guess; WW.EXE only says three waypoints.
+- Scout fuel: 120 steps, WW.EXE's value at the usual game speed.
+- A building in the blast is hit once (half a roll), plus a full roll if the drone's square is
+  one of its own; whether WW.EXE hits it once per square was not checked.
+- A drone in the air can't be selected or given orders again; WW.EXE's rule for that not found.
+- Map-placed drones (class 8 objects) are not loaded yet; the computer players don't build drones.

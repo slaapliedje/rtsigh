@@ -803,6 +803,84 @@ static int mineBridgeTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Drones (WW.EXE's rules): an advanced worker who has found the drone builds an attack drone, which
+ * flies to an enemy unit, can't be hurt on the way and blows up there (11 .. 50 on the square, half
+ * a roll round it); a scout drone flies off, hovers until its fuel is gone and falls. */
+static int droneTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, wk = -1, foe = -1, x, y, dx = -1, dy = -1, d, before, n0;
+	uint32_t k;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *u = &s.unit[i];
+		if (u->state != UNIT_ALIVE || u->type < 12 || u->type >= 52) continue;
+		if (u->owner == 1 && wk < 0 && s.stats[u->type].group != 1) wk = i;
+		else if (u->owner != 1 && u->owner >= 2 && u->owner <= 8 && foe < 0) foe = i;
+	}
+	if (wk < 0 || foe < 0) { printf("drones: no worker or enemy, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	s.unit[wk].type = 24; w.thing[s.unit[wk].thing].type = 24; s.resources[1] = 20000;   /* an Obblinox Engineer */
+	if (simVehicleCheck(&s, wk, 6) != SIM_NEED_RESEARCH - 4) { printf("drones: built without the discovery (%d)\n", simVehicleCheck(&s, wk, 6)); return 1; }
+	s.discovered[1] |= 1u << 15;
+	for (y = s.unit[wk].sy - 3; y <= s.unit[wk].sy + 3 && dx < 0; y++)
+		for (x = s.unit[wk].sx - 3; x <= s.unit[wk].sx + 3 && dx < 0; x++)
+			if ((x != s.unit[wk].sx || y != s.unit[wk].sy) && simCanPlaceVehicle(&s, 6, x, y)) { dx = x; dy = y; }
+	if (dx < 0 || simOrderVehicle(&s, 1, wk, 6, dx, dy)) { printf("drones: no attack drone ordered\n"); return 1; }
+	n0 = s.nUnit;
+	for (k = 0; k < SIM_HZ * 60 && s.nUnit == n0; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.nUnit == n0 || s.unit[n0].type != SIM_DRONE) { printf("drones: no attack drone made\n"); return 1; }
+	d = n0;
+	{                                                      /* the enemy within reach: 10 squares off */
+		Unit *f = &s.unit[foe]; int fx = -1, fy = -1;
+		for (y = s.unit[d].sy - 12; y <= s.unit[d].sy + 12 && fx < 0; y++)
+			for (x = s.unit[d].sx - 12; x <= s.unit[d].sx + 12 && fx < 0; x++)
+				if (x >= 0 && y >= 0 && x < w.gw && y < w.gh && abs(x - s.unit[d].sx) + abs(y - s.unit[d].sy) >= 10 && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x] && !(w.ground[y * w.gw + x] & GROUND_WATER)) { fx = x; fy = y; }
+		if (fx < 0) { printf("drones: no room near the drone, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+		s.occ[f->sy * w.gw + f->sx] = 0; f->npath = 0; f->nx = f->ny = -1;
+		f->sx = (int16_t)fx; f->sy = (int16_t)fy; f->x = (fx * WORLD_SQ) << 8; f->y = (fy * WORLD_SQ) << 8;
+		w.thing[f->thing].x = fx * WORLD_SQ; w.thing[f->thing].y = fy * WORLD_SQ;
+		s.occ[fy * w.gw + fx] = (uint16_t)(foe + 1);
+	}
+	s.unit[foe].hp = 200; s.unit[foe].target = 0; before = s.unit[foe].hp;
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == d;
+	simOrderAttack(&s, 1, foe);
+	if (s.unit[d].state != UNIT_FLYING) { printf("drones: not launched\n"); return 1; }
+	for (k = 0; k < SIM_HZ / 2; k++) simStep(&s);
+	if (s.unit[d].state == UNIT_FLYING) {                  /* in the air: nothing hurts it */
+		int hp = s.unit[d].hp;
+		s.unit[foe].selected = 0;
+		for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == s.unit[foe].owner) s.unit[i].selected = 1;
+		simOrderAttack(&s, s.unit[foe].owner, d);
+		for (k = 0; k < SIM_HZ / 2; k++) simStep(&s);
+		if (s.unit[d].state == UNIT_FLYING && s.unit[d].hp != hp) { printf("drones: hurt in the air\n"); return 1; }
+		for (i = 0; i < s.nUnit; i++) s.unit[i].selected = 0;
+	}
+	for (k = 0; k < SIM_HZ * 60 && s.unit[d].state == UNIT_FLYING; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.unit[d].state != UNIT_DEAD) { printf("drones: the attack drone never blew up\n"); return 1; }
+	if (s.unit[foe].state == UNIT_ALIVE && s.unit[foe].hp == before) { printf("drones: the blast missed the target (drone ended at %d,%d, target at %d,%d)\n", s.unit[d].sx, s.unit[d].sy, s.unit[foe].sx, s.unit[foe].sy); return 1; }
+	printf("drones: attack drone made, flew and hit its target for %d; ", before - (s.unit[foe].state == UNIT_ALIVE ? s.unit[foe].hp : 0));
+	s.unit[wk].job = JOB_NONE;
+	n0 = s.nUnit; dx = -1;
+	for (y = s.unit[wk].sy - 2; y <= s.unit[wk].sy + 2 && dx < 0; y++)
+		for (x = s.unit[wk].sx - 2; x <= s.unit[wk].sx + 2 && dx < 0; x++)
+			if ((x != s.unit[wk].sx || y != s.unit[wk].sy) && simCanPlaceVehicle(&s, 7, x, y)) { dx = x; dy = y; }
+	if (dx < 0 || (i = simOrderVehicle(&s, 1, wk, 7, dx, dy))) { printf("drones: no scout ordered (%d, worker %s)\n", dx < 0 ? 0 : i, s.unit[wk].state == UNIT_ALIVE ? "alive" : "fallen"); return 1; }
+	for (k = 0; k < SIM_HZ * 60 && s.nUnit == n0; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.nUnit == n0 || s.unit[n0].type != SIM_DRONE + 1) { printf("drones: no scout made (worker job %d, %s, at %d,%d, spot %d,%d)\n", s.unit[wk].job, s.unit[wk].state == UNIT_ALIVE ? "alive" : "fallen", s.unit[wk].sx, s.unit[wk].sy, dx, dy); return 1; }
+	d = n0;
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == d;
+	simOrderMove(&s, 1, s.unit[d].sx + 30 < w.gw ? s.unit[d].sx + 30 : s.unit[d].sx - 30, s.unit[d].sy);
+	for (k = 0; k < SIM_HZ * 60 && s.unit[d].state == UNIT_FLYING && s.unit[d].fly != 3; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.unit[d].fly != 3) { printf("drones: the scout never hovered\n"); return 1; }
+	for (k = 0; k < SIM_HZ * 30 && s.unit[d].state == UNIT_FLYING; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.unit[d].state != UNIT_DEAD) { printf("drones: the scout never fell\n"); return 1; }
+	printf("scout drone flew 30 squares, hovered and fell\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Eaggra 2 starts its six units in two barges: aboard, they count (the leader is not lost); a
  * barge sails to the nearest shore and lets them out onto land; one gets back in. */
 static int vehicleTest(const char *dir)
@@ -1311,7 +1389,7 @@ int main(int argc, char **argv)
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

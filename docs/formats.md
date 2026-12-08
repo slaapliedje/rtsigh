@@ -1121,3 +1121,15 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   a frame; the bar sets ((mouse - (x+208)) x 64 + 28) / 57, 0 left of x+208, 64 right of x+265.
   While the effects slider moves the game plays effect 486 at the new volume. Settings: "Sound FX
   Status", "Music Status" (on/off), "Sound FX Volume", "Music Volume", "Music Selection".
+
+### Drones once built (WW.EXE 0x45d7d4-0x45e4fc)
+- Command bar: the scout Move only, the attack drone Attack only. Any order launches it at the
+  clicked square, pulled back to 48 squares (attack) or 96 (scout) on the longer axis.
+- Never lands or returns. Damage only applies while it is on the ground (0x45abbd): in the air it
+  can't be hurt. Not drawn on the minimap (0x4214c0).
+- Sets: on the ground RES.001 106 (attack) / 107 (scout); flying 108 / 109; diving or falling
+  110 / 111. Sounds: launch 0x6b / 0x6c, arrival 0x6d / 0x6e, blast 0x6f / crash 0x70 (+0x80020000).
+- Attack drone: blows up at the end of its path. Everything on its square takes 11-50, everything
+  in the 5 x 5 round it (that square too) half a roll, units less armour, at least 1, every side.
+- Scout drone: after its zig-zag it hovers for 240 steps divided by ceil((game speed + 1) / 2),
+  then falls: 2-12 on its square, 1-2 round it.

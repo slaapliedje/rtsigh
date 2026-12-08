@@ -29,6 +29,9 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
  * 4 the monument Truck, 5 Mondra Harth), group SIM_VEHICLE_GROUP; each carries up to 4 units. */
 #define SIM_VEHICLE 80
 #define SIM_VEHICLE_GROUP 14
+/* Drones: SIM_DRONE the attack drone, SIM_DRONE + 1 the scout drone, group SIM_DRONE_GROUP. */
+#define SIM_DRONE (SIM_VEHICLE + 6)
+#define SIM_DRONE_GROUP 15
 #define SIM_CARGO 4
 /* A unit kept in the Hall of Heroes between campaign missions (WW.EXE): what it brings to the next
  * mission. It comes back at full hit points and mana; of its items only the kinds the game keeps. */
@@ -102,6 +105,9 @@ typedef struct {
 	uint32_t struck;                   /* step of its last attack: stealth is off for a while after (help) */
 	uint8_t bio;                       /* bio-upgrades had, WW.EXE's bits: 1 Strength, 2 Stealth, 4 Vision, 8 Resilience, 16 Speed */
 	uint8_t upKind;                    /* JOB_UPGRADE: the upgrade being given, 0-4 (Strength, Stealth, Vision, Speed, Resilience) */
+	uint8_t fly, nway;                 /* UNIT_FLYING: 1 taking off, 2 flying, 3 hovering (the scout, until its fuel is gone), 4 diving or falling; waypoints left */
+	int16_t wayX[3], wayY[3];          /* the drone's waypoints, the last its end */
+	uint32_t flyT;                     /* steps in the present stage */
 	uint8_t vehType, amphib;           /* JOB_VEHICLE: the vehicle being made (0 Truck, 1 Barge, 2 Cruiser); goes on land and water (the Cruiser) */
 	int16_t vehX, vehY;                /* JOB_VEHICLE: where it will stand */
 	int8_t layDx, layDy;               /* and the way the line runs */
@@ -144,9 +150,9 @@ typedef struct {                       /* a mission script's trigger, made at th
 } SimTrigger;
 
 enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_HIT, SIM_EV_RAZED, SIM_EV_WALL_BROKEN,
-       SIM_EV_SAY, SIM_EV_MINE };          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
+       SIM_EV_SAY, SIM_EV_MINE, SIM_EV_DRONE };   /* DRONE: a = the drone's sound (RES.003) */          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
-enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD };   /* ABOARD: a passenger in a vehicle, off the map */
+enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING };   /* ABOARD: a passenger in a vehicle, off the map; FLYING: a drone in the air, over everything and not to be hurt (WW.EXE) */
 
 /* A ranged attack in flight, and the sparks it leaves behind (seen in the game: the Shaman's bolt
  * is frame 0 of RES.001 set 269, its trail and the burst on the target frames 1-3). */
@@ -191,7 +197,7 @@ typedef struct {
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
 	uint16_t *bhp;                     /* per World.thing: a building's hit points */
 	uint8_t *item;                     /* per World.thing: an item's kind (ITEM_*), 0 not an item; carried items are THING_GONE */
-	uint16_t vehicleSprite[6], vehiclePrice[6][4];   /* from WW.EXE */
+	uint16_t vehicleSprite[8], vehiclePrice[8][4];   /* from WW.EXE; 6 and 7 the drones */
 	int16_t heroX[SIM_HERO_PLACES], heroY[SIM_HERO_PLACES];   /* the map's hero places, -1 none */
 	uint8_t itemIcon[16];              /* per kind: 1 + its slot picture (RES.001 225), from WW.EXE */
 	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
@@ -293,6 +299,7 @@ int  simHallMay(const Sim *s, int owner, int unit);
 void simHeroOf(const Sim *s, int unit, SimHero *out);
 int  simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int n);
 int  simIsVehicle(int type);
+int  simIsDrone(int type);
 int  simAlive(const Unit *u);
 int  simPassengers(const Unit *v);
 int  simOrderBoard(Sim *s, int owner, int unit, int vehicle);

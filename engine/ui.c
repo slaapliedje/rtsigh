@@ -165,7 +165,7 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, S
 		Rect bar = BAR;
 		if (u->type >= 12 && u->type < 52)
 			draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);
-		if (string(ui, simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
+		if (string(ui, simIsDrone(u->type) ? VEHICLE_NAMES + (u->type == SIM_DRONE ? 7 : 6) : simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
 		bar.x1 = bar.x0 + (bar.x1 - bar.x0) * (u->hp > 0 ? u->hp : 0) / full;
 		gfxFill(out, bar, ui->health);
 		if (s->stats[u->type].mana) {                    /* its mana now, out of its full */
@@ -235,6 +235,8 @@ static int icon(int cmd)
 	case CMD_TRUCK: return 72;                               /* 2 x the command (assumed, as the walls) */
 	case CMD_BARGE: return 74;
 	case CMD_CRUISER: return 76;
+	case CMD_SCOUTDRONE: return 80;
+	case CMD_ATTACKDRONE: return 82;
 	case CMD_OFFWALL: return 66;
 	case CMD_ROCKROAD: return 68;
 	case CMD_MINE: return 62;                                /* 2 x the command (assumed, as the walls) */
@@ -256,6 +258,10 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 {
 	int n = 0, group = s->stats[u->type].group;
 	if (group == 11 || group == 0) return 0;                 /* creatures */
+	if (group == SIM_DRONE_GROUP) {                         /* the scout Move only, the attack drone Attack only (WW.EXE 0x44d6a7) */
+		cmd[n++] = u->type == SIM_DRONE ? CMD_ATTACK : CMD_MOVE;
+		return u->state == UNIT_ALIVE ? n : 0;
+	}
 	if (group == SIM_VEHICLE_GROUP) {                       /* vehicles (assumed): move, attack if armed, let them out */
 		cmd[n++] = CMD_MOVE;
 		if (s->stats[u->type].melee || s->stats[u->type].ranged) cmd[n++] = CMD_ATTACK;
@@ -315,6 +321,8 @@ void uiBuildRow(Ui *ui, const Sim *s)
 	{ int r = simMayLay(s, ui->bar.unit, PIECE_PAVEDROAD); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_PAVEDROAD; }
 	{ int r = simMayLay(s, ui->bar.unit, PIECE_BRIDGE); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_BRIDGE; }
 	for (i = 0; i < 3; i++) { int r = simVehicleCheck(s, ui->bar.unit, i); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_TRUCK + i; }
+	{ int r = simVehicleCheck(s, ui->bar.unit, 7); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_SCOUTDRONE; }
+	{ int r = simVehicleCheck(s, ui->bar.unit, 6); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_ATTACKDRONE; }
 	uiSubRow(ui, CMD_BUILD, cmds, n);
 }
 

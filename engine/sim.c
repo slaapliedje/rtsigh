@@ -68,6 +68,14 @@ static int loadStats(Sim *s, const char *exe)
 				for (q = 0; q < 4; q++) s->vehiclePrice[k][q] = (uint16_t)(e[8 + 2 * q] | e[9 + 2 * q] << 8);
 				st->price = s->vehiclePrice[k][0];
 			}
+			for (k = 0; k < 2; k++) {                      /* the drones (WW.EXE): 80 hit points, sight 5 and 15 */
+				UnitStats *st = &s->stats[SIM_DRONE + k];
+				memset(st, 0, sizeof *st);
+				st->group = SIM_DRONE_GROUP; st->hp = 80; st->sight = k ? 15 : 5; st->known = 1;
+				s->vehicleSprite[6 + k] = (uint16_t)(106 + k);
+				for (q = 0; q < 4; q++) s->vehiclePrice[6 + k][q] = s->piecePrice[PIECES + k][q];
+				st->price = s->vehiclePrice[6 + k][0];
+			}
 		}
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) s->bstats[t].hp = hp[t];
 		for (t = 0; t < WW1_BUILDING_TYPES; t++) {
@@ -128,6 +136,7 @@ static int loadStats(Sim *s, const char *exe)
 #define SHOT_OTHER    270
 
 static void event(Sim *s, int kind, int a, int32_t x, int32_t y);
+static int launch(Sim *s, Unit *u, int tx, int ty);
 static uint16_t shotSprite(int type)       /* unit types 12-51: ten per race, in race order */
 {
 	return type >= 12 && type < 52 ? (uint16_t)(SHOT_SPRITE + (type - 12) / 10) : SHOT_OTHER;
@@ -464,6 +473,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
+		if (simIsDrone(u->type)) { launch(s, u, tx, ty); continue; }   /* any order sends a drone off (WW.EXE) */
 		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
@@ -587,10 +597,11 @@ int simHostile(const Sim *s, const Unit *a, const Unit *b)
 void simOrderAttack(Sim *s, int owner, int target)
 {
 	int i;
-	if (target < 0 || target >= s->nUnit) return;
+	if (target < 0 || target >= s->nUnit || s->unit[target].state != UNIT_ALIVE) return;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
+		if (simIsDrone(u->type)) { launch(s, u, s->unit[target].sx, s->unit[target].sy); continue; }
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
 		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->targetB = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
@@ -686,6 +697,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
  * influence change). */
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 {
+	if (v->state != UNIT_ALIVE) return;                /* a drone in the air is never hurt (WW.EXE 0x45abbd) */
 	if (v->dormant) {                                   /* anything that hurts it wakes it */
 		v->dormant = 0; v->waking = 1;
 		if (u) { v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }
@@ -915,7 +927,9 @@ void simOrderAttackBuilding(Sim *s, int owner, int k)
 	int i;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
-		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || !simHostileBuilding(s, u, k)) continue;
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
+		if (simIsDrone(u->type)) { launch(s, u, s->world->thing[k].x / WORLD_SQ, s->world->thing[k].y / WORLD_SQ); continue; }
+		if (!simHostileBuilding(s, u, k)) continue;
 		u->target = 0; u->targetB = (uint16_t)(k + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
@@ -1449,7 +1463,7 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	World *w = s->world;
 	Unit *u; int k;
 	if (s->nUnit >= s->capUnit) return -1;
-	const D3gr *set = simIsVehicle(type) ? worldSet(w, 0, s->vehicleSprite[type - SIM_VEHICLE]) : worldUnitSet(w, (unsigned)type);
+	const D3gr *set = simIsVehicle(type) || simIsDrone(type) ? worldSet(w, 0, s->vehicleSprite[type - SIM_VEHICLE]) : worldUnitSet(w, (unsigned)type);
 	if ((k = worldAddThing(w, sx, sy, THING_UNIT, (unsigned)type, (unsigned)owner, set, 0)) < 0) return -1;
 	u = &s->unit[s->nUnit];
 	memset(u, 0, sizeof *u);
@@ -2633,10 +2647,16 @@ int simVehicleCheck(const Sim *s, int wi, int kind)
 {
 	const Unit *u;
 	int race, g, adv, owner, disc;
-	if (wi < 0 || wi >= s->nUnit || kind < 0 || kind > 2) return SIM_CANNOT;
+	if (wi < 0 || wi >= s->nUnit || kind < 0 || (kind > 2 && kind < 6) || kind > 7) return SIM_CANNOT;
 	u = &s->unit[wi]; race = raceOf(u); g = s->stats[u->type].group; owner = u->owner;
 	if (race < 0 || (g != 2 && g != 3) || u->state != UNIT_ALIVE) return SIM_CANNOT;
 	adv = g == 3; disc = (int)s->discovered[owner];
+	if (kind >= 6) {                                              /* the drones: an advanced worker and the discovery (17 Tha'Roon, 15 others) */
+		if (!adv) return SIM_NEED_BUILDER - 3;
+		if (!(disc >> (race == 0 ? 17 : 15) & 1)) return SIM_NEED_RESEARCH - 4;
+		if (s->resources[owner] < s->vehiclePrice[kind][race]) return SIM_NEED_RESOURCES;
+		return 0;
+	}
 #define NEED_ADV() do { if (!adv) return SIM_NEED_BUILDER - 3; } while (0)
 #define NEED_ROLE(r) do { if (!hasRole(s, owner, r)) return SIM_NEED_BUILDING - (r); } while (0)
 #define NEED_BIT(b) do { if (!(disc >> (b) & 1)) return SIM_NEED_RESEARCH - 4; } while (0)
@@ -2734,10 +2754,11 @@ static void makeVehicle(Sim *s, Unit *u)
 		Unit *v = &s->unit[vi];
 		Thing *t = &w->thing[v->thing];
 		v->swims = kind == 1; v->amphib = kind == 2; v->facing = 0;
-		v->animates = t->set && t->set->count >= 21;
-		setFrame(s, v);
+		v->animates = kind < 6 && t->set && t->set->count >= 21;
+		if (kind >= 6) t->frame = 0;
+		else setFrame(s, v);
 	}
-	s->vehiclesMade[u->owner]++;
+	if (kind < 6) s->vehiclesMade[u->owner]++;
 }
 
 /* A bridge going up: within 2 squares of the block, the work (three times a wall's: WW.EXE's time
@@ -3383,6 +3404,118 @@ static void listCreatures(Sim *s)
 	}
 }
 
+/* Drones (WW.EXE 0x45d7d4-0x45e4fc). Any order sends a drone on the ground off at the square, no
+ * further than 48 squares (the attack drone) or 96 (the scout) on the longer axis; it leaves the
+ * map's squares and can't be hurt from then on. It takes off (frames 2-9 of its ground set, 2 a
+ * stage), flies a square every DRONE_SQ steps over everything, the attack drone straight, the
+ * scout by three waypoints; the attack drone dives and blows up at the end, the scout hovers for
+ * its fuel (240 steps at the slowest game speeds, 120 at the usual: we take 120) and falls. */
+#define DRONE_SQ 4                       /* steps a square (assumed: WW.EXE's two updates a square, the rate not found) */
+#define DRONE_FUEL 120
+static int launch(Sim *s, Unit *u, int tx, int ty)
+{
+	World *w = s->world;
+	int scout = u->type == SIM_DRONE + 1, far = scout ? 96 : 48, dx = tx - u->sx, dy = ty - u->sy, m = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+	if (u->state != UNIT_ALIVE || !simIsDrone(u->type)) return SIM_CANNOT;
+	if (m > far) { dx = dx * far / m; dy = dy * far / m; }
+	tx = u->sx + dx; ty = u->sy + dy;
+	tx = tx < 0 ? 0 : tx >= w->gw ? w->gw - 1 : tx;
+	ty = ty < 0 ? 0 : ty >= w->gh ? w->gh - 1 : ty;
+	if (scout && m > 3) {                                  /* the zig-zag: off to either side at a third and two thirds (the shape assumed) */
+		int px = -(ty - u->sy) / 4, py = (tx - u->sx) / 4, k;
+		u->wayX[0] = (int16_t)(u->sx + (tx - u->sx) / 3 + px); u->wayY[0] = (int16_t)(u->sy + (ty - u->sy) / 3 + py);
+		u->wayX[1] = (int16_t)(u->sx + 2 * (tx - u->sx) / 3 - px); u->wayY[1] = (int16_t)(u->sy + 2 * (ty - u->sy) / 3 - py);
+		for (k = 0; k < 2; k++) {
+			u->wayX[k] = (int16_t)(u->wayX[k] < 0 ? 0 : u->wayX[k] >= w->gw ? w->gw - 1 : u->wayX[k]);
+			u->wayY[k] = (int16_t)(u->wayY[k] < 0 ? 0 : u->wayY[k] >= w->gh ? w->gh - 1 : u->wayY[k]);
+		}
+		u->wayX[2] = (int16_t)tx; u->wayY[2] = (int16_t)ty; u->nway = 3;
+	} else { u->wayX[2] = (int16_t)tx; u->wayY[2] = (int16_t)ty; u->nway = 1; }
+	if (s->occ[u->sy * w->gw + u->sx] == (uint16_t)(u - s->unit + 1)) s->occ[u->sy * w->gw + u->sx] = 0;
+	u->state = UNIT_FLYING; u->fly = 1; u->flyT = 0; u->selected = 0; u->npath = 0; u->nx = u->ny = -1;
+	w->thing[u->thing].frame = 2;
+	event(s, SIM_EV_DRONE, scout ? 108 : 107, u->x, u->y);  /* WW.EXE 0x8002006c, 0x8002006b */
+	return 0;
+}
+
+/* The blast (WW.EXE 0x45df5c): everything on the drone's square takes low+1 .. high, everything in
+ * the 5 x 5 round it (that square too) half a roll, units less their armour, at least 1; every
+ * side's, the attack drone 10 .. 50, the scout 1 .. 12 and 1 .. 5. A building is hit once however
+ * many of its squares are in the blast (ours: not checked). */
+static void blast(Sim *s, Unit *d)
+{
+	World *w = s->world;
+	int scout = d->type == SIM_DRONE + 1, lo = scout ? 1 : 10, hi = scout ? 12 : 50, lo2 = scout ? 1 : 10, hi2 = scout ? 5 : 50;
+	int x = d->sx, y = d->sy, i, k;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *v = &s->unit[i];
+		int dmg = 0, arm;
+		if (v->state != UNIT_ALIVE || abs(v->sx - x) > 2 || abs(v->sy - y) > 2) continue;
+		arm = simIsVehicle(v->type) || simIsDrone(v->type) ? 0 : s->stats[v->type].armour;
+		if (v->sx == x && v->sy == y) { int h = lo + 1 + (int)rnd(s, (uint32_t)(hi - lo)) - arm; dmg += h < 1 ? 1 : h; }
+		{ int h = (lo2 + 1 + (int)rnd(s, (uint32_t)(hi2 - lo2))) / 2 - arm; dmg += h < 1 ? 1 : h; }
+		hurt(s, d, v, dmg);
+	}
+	for (k = 0; k < (int)w->nThing; k++) {
+		const Thing *t = &w->thing[k];
+		int bx = t->x / WORLD_SQ, by = t->y / WORLD_SQ, bw = 1, bh = 1, dmg;
+		if ((t->kind != THING_BUILDING && !isWall(t)) || !s->bhp[k]) continue;
+		if (t->kind == THING_BUILDING && t->type < 32) { bw = s->bstats[t->type].w; bh = s->bstats[t->type].h; }
+		if (bx > x + 2 || by > y + 2 || bx + bw - 1 < x - 2 || by + bh - 1 < y - 2) continue;
+		dmg = (lo2 + 1 + (int)rnd(s, (uint32_t)(hi2 - lo2))) / 2;
+		if (x >= bx && y >= by && x < bx + bw && y < by + bh) dmg += lo + 1 + (int)rnd(s, (uint32_t)(hi - lo));
+		hurtBuilding(s, d, k, dmg < 1 ? 1 : dmg);
+	}
+}
+
+static void droneStep(Sim *s, Unit *u)
+{
+	World *w = s->world;
+	Thing *t = &w->thing[u->thing];
+	int scout = u->type == SIM_DRONE + 1;
+	u->flyT++;
+	switch (u->fly) {
+	case 1:                                                /* taking off: 2 frames a stage to 9 (a stage 2 steps, assumed) */
+		if (u->flyT % 2) return;
+		if (t->frame + 2 <= 9) { t->frame = (uint16_t)(t->frame + 2); return; }
+		{ const D3gr *set = worldSet(w, 0, scout ? 109 : 108); if (set) t->set = set; }
+		t->frame = 0; u->fly = 2; u->flyT = 0;
+		return;
+	case 2: {                                              /* flying, a straight line to each waypoint */
+		int k = 3 - u->nway, tx = u->wayX[k], ty = u->wayY[k], dx, dy;
+		int32_t gx, gy, step = (WORLD_SQ << 8) / DRONE_SQ;
+		gx = (tx * WORLD_SQ) << 8; gy = (ty * WORLD_SQ) << 8;
+		dx = gx > u->x ? 1 : gx < u->x ? -1 : 0; dy = gy > u->y ? 1 : gy < u->y ? -1 : 0;
+		if (dx || dy) u->facing = (uint8_t)facingOf(dx, dy);
+		u->x += dx * (abs(gx - u->x) < step ? abs(gx - u->x) : step);
+		u->y += dy * (abs(gy - u->y) < step ? abs(gy - u->y) : step);
+		u->sx = (int16_t)((u->x >> 8) / WORLD_SQ); u->sy = (int16_t)((u->y >> 8) / WORLD_SQ);
+		t->x = u->x >> 8; t->y = u->y >> 8;
+		if (u->x != gx || u->y != gy) return;
+		if (--u->nway) return;
+		event(s, SIM_EV_DRONE, scout ? 110 : 109, u->x, u->y);   /* arrived: 0x8002006e, 0x8002006d */
+		u->fly = scout ? 3 : 4; u->flyT = 0;
+		return;
+	}
+	case 3:                                                /* the scout hovers until its fuel is gone */
+		if (u->flyT < DRONE_FUEL) return;
+		u->fly = 4; u->flyT = 0;
+		return;
+	case 4:                                                /* diving or falling: the blast set, then the blast */
+		if (u->flyT == 1) {
+			const D3gr *set = worldSet(w, 0, scout ? 111 : 110);
+			if (set) { t->set = set; t->frame = 0; }
+			event(s, SIM_EV_DRONE, scout ? 112 : 111, u->x, u->y);   /* 0x80020070, 0x8002006f */
+			return;
+		}
+		if (u->flyT % 2 == 0 && t->set && t->frame + 1 < t->set->count && t->frame < 3) { t->frame++; return; }
+		if (u->flyT < 8) return;
+		blast(s, u);
+		u->state = UNIT_DEAD; u->hp = 0; t->hidden = 1;
+		return;
+	}
+}
+
 void simStep(Sim *s)
 {
 	int i;
@@ -3398,6 +3531,7 @@ void simStep(Sim *s)
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
 		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD) continue;
+		if (u->state == UNIT_FLYING) { droneStep(s, u); continue; }
 		if (u->state == UNIT_DYING) {
 			if (!u->animates || ++u->dead >= BODY_STEPS) { u->state = UNIT_DEAD; t->hidden = 1; continue; }
 			setFrame(s, u);
@@ -3717,6 +3851,7 @@ static void dropAll(Sim *s, Unit *u)                      /* a fallen unit's ite
  * in and out is assumed: walking up to it, and Unload onto the squares round it) ---- */
 
 int simIsVehicle(int type) { return type >= SIM_VEHICLE && type < SIM_VEHICLE + 6; }
+int simIsDrone(int type) { return type == SIM_DRONE || type == SIM_DRONE + 1; }
 int simAlive(const Unit *u) { return u->state == UNIT_ALIVE || u->state == UNIT_ABOARD; }
 
 int simPassengers(const Unit *v)

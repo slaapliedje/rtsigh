@@ -49,7 +49,7 @@ void fogUpdate(Fog *f, const Sim *s)
 		 * original's screen: Initiate 4, Cavalier 5). Provisional. */
 		int r = simSight(s, u), cx = (u->x >> 8) + WORLD_SQ / 2, cy = (u->y >> 8) + WORLD_SQ / 2;
 		int rp = r * WORLD_SQ + WORLD_SQ / 2, x0, x1, y0, y1;
-		if (u->owner != f->player || u->state != UNIT_ALIVE) continue;   /* the fallen see nothing */
+		if (u->owner != f->player || (u->state != UNIT_ALIVE && u->state != UNIT_FLYING)) continue;   /* the fallen see nothing */
 		if (r < 1) r = 1;
 		x0 = (cx - rp) / WORLD_SQ; x1 = (cx + rp) / WORLD_SQ; y0 = (cy - rp) / WORLD_SQ; y1 = (cy + rp) / WORLD_SQ;
 		for (y = y0 < 0 ? 0 : y0; y <= y1 && y < f->gh; y++)

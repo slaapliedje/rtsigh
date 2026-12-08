@@ -267,6 +267,9 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 	if (abs(x1 - x0) < DRAG && abs(y1 - y0) < DRAG) {          /* click: the unit under the mouse, else the building */
 		Unit *u;
 		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_UNIT)) >= 0 && (u = unitOfThing(g, t))) {
+			if (u->state == UNIT_FLYING) return;               /* a drone in the air: not to be selected (ours) */
+			if (add) for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected && simIsDrone(g->sim.unit[i].type)) g->sim.unit[i].selected = 0;
+			if (simIsDrone(u->type)) for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
 			if (add && u->owner == PLAYER) { u->selected = !u->selected; if (u->selected) clickSound(g, (int)(u - g->sim.unit), -1); return; }
 			if (add) for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
 			u->selected = 1; clickSound(g, (int)(u - g->sim.unit), -1); return;
@@ -284,7 +287,7 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 		Unit *u = &g->sim.unit[i];
 		Rect r = viewThingRect(&g->view, &g->world, u->thing);
 		int cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
-		if (u->owner == PLAYER && u->state == UNIT_ALIVE && !u->recruit && g->sim.stats[u->type].group != 11 && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) u->selected = 1;
+		if (u->owner == PLAYER && u->state == UNIT_ALIVE && !u->recruit && g->sim.stats[u->type].group != 11 && !simIsDrone(u->type) && cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1) u->selected = 1;
 	}
 }
 
@@ -456,11 +459,12 @@ static void command(Game *g, int cmd)
 		g->placing = PLACE_PIECE + kind; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
 		return;
 	}
-	if (cmd >= CMD_TRUCK && cmd <= CMD_CRUISER && g->ui.bar.open) {   /* a vehicle: one square */
-		int r = simVehicleCheck(&g->sim, g->ui.bar.unit, cmd - CMD_TRUCK);
+	if (((cmd >= CMD_TRUCK && cmd <= CMD_CRUISER) || cmd == CMD_SCOUTDRONE || cmd == CMD_ATTACKDRONE) && g->ui.bar.open) {   /* a vehicle or drone: one square */
+		int kind = cmd == CMD_SCOUTDRONE ? 7 : cmd == CMD_ATTACKDRONE ? 6 : cmd - CMD_TRUCK;
+		int r = simVehicleCheck(&g->sim, g->ui.bar.unit, kind);
 		g->ui.bar.open = 0; g->pending = -1;
 		if (r) { report(g, r); g->ui.hint = -1; return; }
-		g->placing = PLACE_VEHICLE + cmd - CMD_TRUCK; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
+		g->placing = PLACE_VEHICLE + kind; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
 		return;
 	}
 	if (cmd == CMD_BIO) {                               /* the row of upgrades it may still have */
