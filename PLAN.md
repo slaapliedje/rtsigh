@@ -227,11 +227,15 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       whether a square can be stood on, marks the biting plants once instead of looking round
       every neighbour, and does no divisions. On the V4 the ten-minute game went from 162 s to
       101 s, Eaggra 1's first minute from 23 s to 13 s.
-- [ ] Still too slow late in a game: 2 to 4.6 s for ten game seconds after the eighth minute,
-      and 0.75 s when nothing happens. Next: profile on the V4 itself (the PC's profile says
-      the search's heap, then hasRole's walk over every thing on the map and the stealth
-      search); cheaper again without changing games where that can be done, and after that
-      changes that do (a search limit under 20000 squares, searches spread over steps).
+- [x] Cheaper again, still with every game unchanged: a search stops at the nearest square it
+      could ever reach (searches for a taken or walled-in goal ran to their limit of 20000
+      squares: 146 of them were 99 % of the path finder's work), the stealth search wipes only
+      what it wrote, and searches for a side's buildings walk a list of buildings. On the V4
+      the ten-minute eight-player game now costs 29 s (5 % of the machine; 162 s at first),
+      Eaggra 1's first minute 2.6 s (23 s), a quiet opening 0.3 s for ten game seconds.
+- [ ] Left: single spikes (one of 1.9 s for ten game seconds at the end of that game), and
+      orders to places that cannot be reached at all (Shama'Li 2 with made-up orders: 1.4 s
+      for ten game seconds), where a search walks the whole land it can reach.
 - [ ] The platform layer (platform/plat.h) for the V4: screen, mouse and keys, timer, sound.
 - [ ] SAGA 8-bit 640x480 screen, own buffers + `$DFF1EC` flip, palette writes on mode change.
 - [ ] 68080 blitters for tiles and sprites (raw, transparent, team-coloured), AMMX where it pays.
