@@ -107,6 +107,22 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			memcpy(ai.order[1], mp.order, sizeof mp.order); ai.nOrder[1] = mp.nOrder;
 			ai.holdAt[1] = mp.holdAt; ai.holdFighters[1] = mp.holdFighters; ai.keepWorkers[1] = mp.keepWorkers; ai.maxUnits[1] = mp.maxUnits; ai.noResearch[1] = mp.noResearch; ai.keep[1] = mp.keep; ai.hireRank[1] = mp.hireRank;
 		}
+		if (getenv("SWEEP_FIGHT")) {                    /* a fight to compare with the game: no computer players; player 1's units but the leader attack unit N */
+			int f = atoi(getenv("SWEEP_FIGHT")), k, alive1 = 0;
+			for (k = 1; k <= 8; k++) ai.on[k] = 0;
+			for (i = 0; i < s.nUnit; i++) {
+				Unit *u = &s.unit[i];
+				if (u->owner != 1 || u->state != UNIT_ALIVE || simRank(u->type) == 1) continue;
+				alive1++;
+				if (simAlive(&s.unit[f]) && !u->target) simUnitAttack(&s, i, f);
+			}
+			if (t % (SIM_HZ / 2) == 0 && (simAlive(&s.unit[f]) || t % SIM_HZ == 0) && t < 120 * SIM_HZ) {
+				printf("fight %5.1f s: target hp %d;", t / (double)SIM_HZ, simAlive(&s.unit[f]) ? s.unit[f].hp : 0);
+				for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && simRank(s.unit[i].type) != 1 && s.unit[i].type) printf(" %d:%d@%d,%d", i, simAlive(&s.unit[i]) ? s.unit[i].hp : 0, s.unit[i].sx, s.unit[i].sy);
+				printf("\n");
+			}
+			if (!simAlive(&s.unit[f]) || !alive1) { printf("fight over at %.1f s: target %s, %d of ours standing\n", t / (double)SIM_HZ, simAlive(&s.unit[f]) ? "alive" : "dead", alive1); break; }
+		}
 		aiStep(&ai, &s);
 		if (campaign && !getenv("SWEEP_NO_PLAN") && !mpStep(&s, &mp, &v, slot, 1)) planStep(&s, &v, 1);   /* the human's side plays the goals */
 		simStep(&s);

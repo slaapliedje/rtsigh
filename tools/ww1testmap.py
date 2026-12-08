@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE [ranged | T1,T2,T3] | victory]
+"""ww1testmap.py COPY_DIR [ENEMY_SUBTYPE | cCREATURE [ranged | T1,T2,T3] | uTYPE [T1,T2,T3] | victory]
 
 Makes a quiet War Wind 1 test scenario for measuring prices and times, inside a COPY of the
 game folder (never the original: the game lists scenarios only from its own Data/NETWORK).
@@ -25,6 +25,9 @@ three unit types instead (e.g. 16,26,36), player 1's two Initiates and Cavalier 
 types, whatever their race; the leader (the Shadow Dancer, type 42) stays, as the game crashes
 without one.
 
+With uTYPE (e.g. u69, the Eaggra Grenadier) it does the same, but the computer's nearest unit
+becomes a unit of that type and stays the computer's, and writes LEVEL96.LVL with TAG96.WSC
+("AAE Unit Test"), for comparing a fight with the engine; three types after it set player 1's.
 With "victory" it keeps the computer's unit nearest player 1 instead of the farthest, makes the
 computer passive and the victory rule "Destroy all units", and writes LEVEL94.LVL with TAG94.WSC
 ("AAD Victory Test"), for seeing the end of a game.
@@ -53,11 +56,14 @@ def main():
     ranged = len(sys.argv) == 4 and sys.argv[3] == 'ranged'
     types = ([int(t) for t in sys.argv[3].split(',')] if len(sys.argv) == 4 and not ranged
              else None)
-    if len(sys.argv) == 4 and not (arg.startswith('c') and (ranged or len(types) == 3)):
+    if len(sys.argv) == 4 and not (arg[0] in 'cu' and (ranged or len(types) == 3)):
         sys.exit(__doc__)
+    unit = int(arg[1:]) if arg and arg.startswith('u') else None
+    if unit is not None:
+        arg = 'c0'
     creature = int(arg[1:]) if arg and arg.startswith('c') else None
     enemy = int(arg) if arg and creature is None else None
-    num, title = (('94', 'AAD Victory Test') if victory else ('98', 'AAB Combat Test') if enemy is not None else
+    num, title = (('96', 'AAE Unit Test') if unit is not None else ('94', 'AAD Victory Test') if victory else ('98', 'AAB Combat Test') if enemy is not None else
                   ('97', 'AAC Creature Test') if creature is not None else ('99', 'AAA Rules Test'))
     net = Path(sys.argv[1]) / 'Data' / 'NETWORK'
     lv = bytearray((net / 'LEVEL95.LVL').read_bytes())
@@ -79,16 +85,26 @@ def main():
         keepset.add(beast)
         drop = {i for i in others if i not in keepset}
         o = b4 + 32 * beast
-        lv[o] = creature
-        lv[o + 24] = 0
-        struct.pack_into('<I', lv, o + 10, 0x80050000 | (90 + creature))   # the editor's sprite
+        if unit is None:
+            lv[o] = creature
+            lv[o + 24] = 0
+            struct.pack_into('<I', lv, o + 10, 0x80050000 | (90 + creature))   # the editor's sprite
+        else:                                  # a unit of the computer's: its sprite as another of that type has it, else the type's
+            lv[o] = unit
+            same = [i for i in used if i != beast and rec(i)[1] == 2 and rec(i)[0] == unit]
+            sprite = struct.unpack_from('<I', rec(same[0]), 10)[0] if same else None
+            if sprite is None:                 # the editor's numbering: type + 90 (Tha'Roon, heroes, mercenaries), + 110 (Obblinox), + 80 (Eaggra, Shama'Li)
+                sprite = 0x80050000 | (unit + (110 if 22 <= unit < 32 else 80 if 32 <= unit < 52 else 90))
+            struct.pack_into('<I', lv, o + 10, sprite)
         if ranged:                             # the Initiates (43) become a Shaman and a Disciple
             for i, t in zip([i for i in mine if rec(i)[0] == 43], (50, 46)):
                 lv[b4 + 32 * i] = t
+                struct.pack_into('<I', lv, b4 + 32 * i + 10, 0x80050000 | (t + 80))
         if types:                              # all but the leader become the given types
             order = sorted((i for i in mine if rec(i)[0] != 42), key=lambda i: rec(i)[0])
-            for i, t in zip(order, types):
+            for i, t in zip(order, types):         # the game draws and runs the unit by the editor's number (+10), not the type byte alone
                 lv[b4 + 32 * i] = t
+                struct.pack_into('<I', lv, b4 + 32 * i + 10, 0x80050000 | (t + (110 if 22 <= t < 32 else 80 if 32 <= t < 52 else 90)))
     elif enemy is None:
         drop = {i for i in others if i not in keepset}
     else:

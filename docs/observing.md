@@ -207,3 +207,12 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   (goal byte 40) never fires either. The base's Grenadier (range 15, 5-50 + 6) and Rangers (range 8)
   beat our eleven fighters in under 20 s when they rush it; how the original's fight goes there
   is not yet watched.
+- Comparing one fight with the engine: `tools/ww1testmap.py out/wwcopy uTYPE` turns the computer's
+  nearest unit on the quiet test map into a unit of that type ("AAE Unit Test", TEST_PRESSES=4), and
+  `SWEEP_FIGHT=N build/sweep out/wwcopy 2 NETWORK/LEVEL96.LVL` plays the same fight in the engine
+  (player 1's units but the leader attack unit N; hit points every half second). In the original
+  the map crashes ("memory could not be read") at the first move order once a unit has been
+  changed to a type the map was not made with: the Grenadier (u69), and player 1's units given new
+  types. The plain quiet map moves fine. Unknown yet what else a map needs for a new type
+  (perhaps a list of the unit pictures to load). In the engine the Grenadier (range 15, 5-50 + 6)
+  kills a Cavalier and two Initiates in 12.6 s, three Cavaliers in 10.4 s.
