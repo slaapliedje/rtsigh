@@ -594,3 +594,13 @@ from 6 squares. So a unit next to its target uses its melee attack, even with no
 can do nothing up close. The engine did the same only for units with a melee attack; now for all.
 Not yet known: whether the Grenadier fires at a unit that stays out of its reach without
 attacking it (it did not in 10 s at 6 squares).
+
+## Land mines, bridges, paved roads (engine, assumed beyond WW.EXE's rules in docs/formats.md)
+- A mine is laid on the square clicked once the worker stands on it (the game lays it on the
+  square the worker faces); time twice a wall piece's, a bridge piece three times (the game's time
+  entries 4, 5 and 3).
+- A bridge's end frames: 0 and 3 taken as the north and west ends, 2 and 5 the south and east.
+  The worker stands within 2 squares of the block, then steps onto each piece for the next.
+- Bridges are not yet damaged by attacks (their 50 hit points are set); Crumbling's hit on them
+  is not wired either.
+- Enemy mines are drawn only where Clairvoyance, Seer, Land Vision or Vision Quest find them.

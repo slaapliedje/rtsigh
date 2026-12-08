@@ -59,12 +59,12 @@ int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES])
 	return hp[0] && hp[0] < 10000 ? 0 : -2;
 }
 
-int ww1ExePieces(const char *path, uint16_t price[5][4])
+int ww1ExePieces(const char *path, uint16_t price[8][4])
 {
-	static const uint32_t va[5] = { 0x4b62a6, 0x4b62b0, 0x4b62ba, 0x4b62ce, 0x4b62c4 };
+	static const uint32_t va[8] = { 0x4b62a6, 0x4b62b0, 0x4b62ba, 0x4b62ce, 0x4b62c4, 0x4b629c, 0x4b62d8, 0x4b62e2 };
 	FILE *f; int k, r;
 	if (!path || !(f = fopen(path, "rb"))) return -1;
-	for (k = 0; k < 5; k++) {
+	for (k = 0; k < 8; k++) {
 		uint8_t b[8];
 		if (fseek(f, (long)(DATA_FILE + va[k] - DATA_VA), SEEK_SET) || fread(b, 1, 8, f) != 8) { fclose(f); return -1; }
 		for (r = 0; r < 4; r++) price[k][r] = (uint16_t)(b[2 * r] | b[2 * r + 1] << 8);

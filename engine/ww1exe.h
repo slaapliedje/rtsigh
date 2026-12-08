@@ -30,7 +30,7 @@ int ww1ExeBuildingRoles(const char *path, uint8_t role[WW1_BUILDING_TYPES]);
  * points and waits max(1, time / 2 / hit points) ticks after the work swing. Same returns. */
 /* Land mine, solid wall, offensive wall, rock road, paved road: price by race (WW.EXE 0x4b62a6,
  * 0x4b62b0, 0x4b62ba, 0x4b62ce, 0x4b62c4; 4 u16 then a fifth, likely their time-table entry). */
-int ww1ExePieces(const char *path, uint16_t price[5][4]);
+int ww1ExePieces(const char *path, uint16_t price[8][4]);   /* mine, walls, rock and paved road, bridge, attack and scout drone */
 /* 0x4b33e3: per item kind, 1 + its picture in RES.001 225 (the inventory slots), 0 none. */
 int ww1ExeItemIcons(const char *path, uint8_t icon[16]);
 /* 0x4b4804, 6 records of 28 bytes, one per vehicle (map class 3 subtype: 0 Truck, 1 Barge,

@@ -15,7 +15,7 @@
 
 typedef struct { const D3grFrame *base, *edge; } WorldCell;
 
-enum { GROUND_FOREST = 1, GROUND_ROCKROAD = 2, GROUND_PAVED = 4, GROUND_WATER = 8, GROUND_CRYSTAL = 16, GROUND_OFFWALL = 32 };
+enum { GROUND_FOREST = 1, GROUND_ROCKROAD = 2, GROUND_PAVED = 4, GROUND_WATER = 8, GROUND_CRYSTAL = 16, GROUND_OFFWALL = 32, GROUND_MINE = 64 };   /* MINE: an armed land mine */
 
 enum { THING_PLANT, THING_UNIT, THING_BUILDING, THING_VEHICLE, THING_BRIDGE, THING_WALL, THING_FEATURE, THING_GONE };   /* GONE: destroyed, not drawn */
 
@@ -27,6 +27,7 @@ typedef struct {
 	uint8_t mirror;                    /* draw the frame flipped left-right */
 	uint8_t hidden;                    /* not drawn and not clickable (out of the player's sight) */
 	uint8_t faint;                     /* drawn see-through (a Hidden unit the player has not found) */
+	uint8_t unseen;                    /* not drawn, for the player's eyes only (an enemy's land mine); the simulation never reads it */
 } Thing;
 
 typedef struct {

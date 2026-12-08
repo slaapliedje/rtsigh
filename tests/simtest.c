@@ -743,6 +743,66 @@ static int itemRulesTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* Land mines and bridges (WW.EXE's rules): an Eaggra advanced worker lays a mine, its own side walks
+ * over it unharmed, another side's unit sets it off (70 less armour on it); a Shama'Li worker who
+ * has found the bridge lays one out from the nearest shore and the water there opens. */
+static int mineBridgeTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, wk = -1, o = -1, x, y, mx = -1, my = -1, before, bridges = 0, best = 1 << 30, bx = -1, by = -1;
+	uint32_t k;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		if (s.unit[i].owner != 1 || s.unit[i].state != UNIT_ALIVE || s.unit[i].type < 12 || s.unit[i].type >= 52 || s.stats[s.unit[i].type].group == 1) continue;
+		if (wk < 0) wk = i; else if (o < 0) o = i;
+	}
+	if (o < 0) { printf("mines and bridges: two units of player 1 needed, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	s.unit[wk].type = 34; w.thing[s.unit[wk].thing].type = 34; s.resources[1] = 20000;   /* an Eaggra Artisan */
+	if (simMayLay(&s, wk, PIECE_MINE)) { printf("mines: an Eaggra advanced worker may not lay one (%d)\n", simMayLay(&s, wk, PIECE_MINE)); return 1; }
+	for (y = s.unit[wk].sy - 6; y <= s.unit[wk].sy + 6 && mx < 0; y++)
+		for (x = s.unit[wk].sx - 6; x <= s.unit[wk].sx + 6 && mx < 0; x++)
+			if (abs(x - s.unit[wk].sx) + abs(y - s.unit[wk].sy) >= 3 && simCanLay(&s, PIECE_MINE, x, y, wk) && !s.occ[y * w.gw + x]
+			    && x + 4 < w.gw && !w.blocked[y * w.gw + x + 4]) { mx = x; my = y; }
+	if (mx < 0 || simOrderLay(&s, 1, wk, PIECE_MINE, mx, my)) { printf("mines: no mine ordered\n"); return 1; }
+	for (k = 0; k < SIM_HZ * 30 && s.unit[wk].job == JOB_LAY; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (!(w.ground[my * w.gw + mx] & GROUND_MINE)) { printf("mines: no armed mine at %d,%d\n", mx, my); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == wk;
+	simOrderMove(&s, 1, mx + 4, my);       /* the worker away from it */
+	run_for(&s, 6);
+	s.unit[o].owner = 2; w.thing[s.unit[o].thing].owner = 2; s.unit[o].hp = 200; s.unit[o].target = 0; before = s.unit[o].hp;
+	if (simSeesMine(&s, 2, (int)(w.nThing - 1)) && w.thing[w.nThing - 1].type == PIECE_MINE) { printf("mines: player 2 sees the mine\n"); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == o;
+	simOrderMove(&s, 2, mx, my);
+	for (k = 0; k < SIM_HZ * 30 && (w.ground[my * w.gw + mx] & GROUND_MINE); k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (w.ground[my * w.gw + mx] & GROUND_MINE) { printf("mines: player 2's unit walked on without setting it off (at %d,%d)\n", s.unit[o].sx, s.unit[o].sy); return 1; }
+	if (before - s.unit[o].hp != 70 - s.stats[s.unit[o].type].armour) { printf("mines: %d -> %d\n", before, s.unit[o].hp); return 1; }
+	printf("mines: laid, set off by another side's unit for %d; ", before - s.unit[o].hp);
+	s.unit[o].owner = 1; w.thing[s.unit[o].thing].owner = 1;
+	s.unit[wk].type = 43; w.thing[s.unit[wk].thing].type = 43; s.discovered[1] |= 1u << 6;   /* a Shama'Li worker who has found the bridge */
+	if (simMayLay(&s, wk, PIECE_BRIDGE)) { printf("bridges: refused (%d)\n", simMayLay(&s, wk, PIECE_BRIDGE)); return 1; }
+	for (y = 0; y < w.gh; y++)
+		for (x = 0; x < w.gw; x++) {
+			int d = abs(x - s.unit[wk].sx) + abs(y - s.unit[wk].sy);
+			if (d < best && d < 80 && simCanLay(&s, PIECE_BRIDGE, x, y, wk)) { best = d; bx = x; by = y; }
+		}
+	if (bx < 0) { printf("bridges: no shore within 80 squares, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	for (i = 0; i < w.nThing; i++) bridges += w.thing[i].kind == THING_BRIDGE;
+	if (simOrderLay(&s, 1, wk, PIECE_BRIDGE, bx, by)) { printf("bridges: the order at %d,%d was refused\n", bx, by); return 1; }
+	for (k = 0; k < SIM_HZ * 240 && s.unit[wk].job == JOB_LAY; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	for (i = 0, x = 0; i < w.nThing; i++) x += w.thing[i].kind == THING_BRIDGE;
+	if (x <= bridges) { printf("bridges: none laid at %d,%d (worker at %d,%d)\n", bx, by, s.unit[wk].sx, s.unit[wk].sy); return 1; }
+	for (i = 0; i < w.nThing; i++)
+		if (w.thing[i].kind == THING_BRIDGE && i >= (int)w.nThing - (x - bridges)) {
+			int qx = w.thing[i].x / WORLD_SQ, qy = w.thing[i].y / WORLD_SQ, b;
+			for (b = 0; b < 4; b++) if (w.blocked[(qy + (b >> 1)) * w.gw + qx + (b & 1)]) { printf("bridges: a square of the piece at %d,%d still blocked\n", qx, qy); return 1; }
+		}
+	printf("bridges: %d pieces laid from %d,%d\n", x - bridges, bx, by);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Eaggra 2 starts its six units in two barges: aboard, they count (the leader is not lost); a
  * barge sails to the nearest shore and lets them out onto land; one gets back in. */
 static int vehicleTest(const char *dir)
@@ -1250,7 +1310,8 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

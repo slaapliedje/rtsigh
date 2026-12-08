@@ -192,6 +192,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 }
 
 static uint32_t rnd(Sim *s, uint32_t n);
+#define BRIDGE_HP 50                     /* a bridge piece (WW.EXE) */
 static void dropAll(Sim *s, Unit *u);
 static void newItem(Sim *s, int x, int y, int kind, int amt);
 static void pickUp(Sim *s, Unit *u);
@@ -237,6 +238,9 @@ int simInit(Sim *s, World *w, const char *exe)
 	}
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].type < 32) s->bhp[i] = s->bstats[w->thing[i].type].hp;
 	for (i = 0; i < w->nThing; i++) if (isWall(&w->thing[i])) s->bhp[i] = WALL_HP;
+	for (i = 0; i < w->nThing; i++)                       /* the maps' own mines, armed (frame 0) */
+		if (w->thing[i].kind == THING_WALL && w->thing[i].type == PIECE_MINE && !w->thing[i].frame) w->ground[(w->thing[i].y / WORLD_SQ) * w->gw + w->thing[i].x / WORLD_SQ] |= GROUND_MINE;
+	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BRIDGE) s->bhp[i] = BRIDGE_HP;
 	for (i = 0; i < w->nThing; i++) {                     /* a building blocks its whole footprint: the map names one object a square, */
 		const Thing *t = &w->thing[i];                    /* and under the Eaggra 2 depot that is the weapons stored there, not the depot */
 		int x, y;
@@ -1966,7 +1970,7 @@ static void findStealth(Sim *s)
 	memset(s->detect, 0, 9 * sq);
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
-		int lvl, r, p = u->owner;
+		int lvl, r, p = u->owner, mines;
 		uint8_t *d;
 		if (u->state != UNIT_ALIVE || p < 1 || p > 8 || u->recruit) continue;
 		lvl = stealthOf(s, u);
@@ -1974,18 +1978,29 @@ static void findStealth(Sim *s)
 		if (u->effect == EFF_QUEST) lvl = 5;               /* Vision Quest: Mind Shield too (WW.EXE 0x45d3ff) */
 		if (!lvl) continue;
 		r = simSight(s, u); d = s->detect + (size_t)p * sq;
+		mines = u->effect == EFF_LANDVISION || u->effect == EFF_QUEST ? DETECT_MINES : 0;   /* the spells that find mines (help) */
 		for (y = u->sy - r; y <= u->sy + r; y++)
 			for (x = u->sx - r; x <= u->sx + r; x++)
-				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy) <= r * r && d[y * w->gw + x] < lvl)
-					d[y * w->gw + x] = (uint8_t)lvl;
+				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy) <= r * r) {
+					uint8_t *q = &d[y * w->gw + x];
+					if ((*q & DETECT_LEVEL) < lvl) *q = (uint8_t)((*q & DETECT_MINES) | lvl);
+					*q |= (uint8_t)mines;
+				}
 	}
 	for (i = 0; i < SIM_MAXEYES; i++) {                     /* Clairvoyance and Seer find them too */
 		const Eye *e = &s->eye[i];
 		if (!e->until || s->tick >= e->until || e->owner < 1 || e->owner > 8) continue;
 		for (y = e->y0; y <= e->y1; y++)
 			for (x = e->x0; x <= e->x1; x++)
-				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh) s->detect[(size_t)e->owner * sq + y * w->gw + x] = 4;
+				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh) { uint8_t *q = &s->detect[(size_t)e->owner * sq + y * w->gw + x]; *q = (uint8_t)(DETECT_MINES | ((*q & DETECT_LEVEL) > 4 ? (*q & DETECT_LEVEL) : 4)); }
 	}
+}
+
+int simSeesMine(const Sim *s, int p, int k)
+{
+	const Thing *t = &s->world->thing[k];
+	if (t->owner == p || t->frame || p < 1 || p > 8) return 1;     /* one's own, and a spent one */
+	return (s->detect[(size_t)p * s->world->gw * s->world->gh + (t->y / WORLD_SQ) * s->world->gw + t->x / WORLD_SQ] & DETECT_MINES) != 0;
 }
 
 int simSeenAs(const Sim *s, int p, const Unit *u)
@@ -1994,8 +2009,8 @@ int simSeenAs(const Sim *s, int p, const Unit *u)
 	if (u->owner == p || p < 1 || p > 8) return 0;
 	l = simStealth(s, u);
 	if (u->effect == EFF_SHIELD && !simAllied(s, p, u->owner) && p != u->effectBy)   /* Mind Shield: unseen by the others but a Vision Quest */
-		return s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] >= 5 ? 0 : 4;
-	if (!l || s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] >= l) return 0;
+		return (s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] & DETECT_LEVEL) >= 5 ? 0 : 4;
+	if (!l || (s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] & DETECT_LEVEL) >= l) return 0;
 	return l;
 }
 
@@ -2381,7 +2396,7 @@ static void castStep(Sim *s, Unit *u)
 /* ---- walls and roads ---- */
 
 #define LAY_STEPS (SIM_HZ * 3 / 2)       /* work per piece (assumed: about 2 s a piece with the step, seen) */
-static const uint16_t pieceSet[PIECES] = { 181, 183, 182, 264, 265 };   /* RES.001 (WW.EXE) */
+static const uint16_t pieceSet[PIECES] = { 181, 183, 182, 264, 265, 214 };   /* RES.001 (WW.EXE); the bridge from the editor sets, as the maps draw it */
 
 int simPiecePrice(const Sim *s, int kind, int race)
 {
@@ -2425,14 +2440,89 @@ static void reshape(World *w, int x, int y)               /* a piece and its nei
 	int b;
 	for (b = 0; b < 5; b++) {
 		int k = pieceAt(w, x + d[b][0], y + d[b][1]);
-		if (k >= 0) w->thing[k].frame = (uint16_t)pieceFrame(w, x + d[b][0], y + d[b][1], w->thing[k].type);
+		if (k >= 0 && w->thing[k].type != PIECE_MINE) w->thing[k].frame = (uint16_t)pieceFrame(w, x + d[b][0], y + d[b][1], w->thing[k].type);
 	}
+}
+
+/* Who may lay what (WW.EXE 0x4508dc): walls and rock roads any worker; a paved road an advanced
+ * worker but for the Eaggra; a land mine the Tha'Roon Architect with an Academy and discovery 3,
+ * the Obblinox advanced worker with a war college, the Eaggra advanced worker or Tywald, the
+ * Shama'Li Designer with discovery 3; a bridge any worker, with a technical facility (the
+ * Shama'Li: discovery 6). The war college is building role 3, the technical facility 4. */
+int simMayLay(const Sim *s, int wi, int kind)
+{
+	const Unit *u;
+	int race, g, owner;
+	uint32_t disc;
+	if (wi < 0 || wi >= s->nUnit || kind < 0 || kind >= PIECES) return SIM_CANNOT;
+	u = &s->unit[wi]; race = raceOf(u); g = s->stats[u->type].group; owner = u->owner; disc = s->discovered[owner];
+	if (race < 0 || (g != 2 && g != 3) || u->state != UNIT_ALIVE) return SIM_CANNOT;
+	switch (kind) {
+	case PIECE_PAVEDROAD: if (race != 2 && g != 3) return SIM_NEED_BUILDER - 3; break;
+	case PIECE_MINE:
+		if (race == 2 && u->type != 34 && u->type != 57) return SIM_NEED_BUILDER - 3;
+		if (race != 2 && g != 3) return SIM_NEED_BUILDER - 3;
+		if ((race == 0 || race == 1) && !hasRole(s, owner, 3)) return SIM_NEED_BUILDING - 3;
+		if ((race == 0 || race == 3) && !(disc >> 3 & 1)) return SIM_NEED_RESEARCH - 4;
+		break;
+	case PIECE_BRIDGE:
+		if (race == 3 ? !(disc >> 6 & 1) : !hasRole(s, owner, 4)) return race == 3 ? SIM_NEED_RESEARCH - 4 : SIM_NEED_BUILDING - 4;
+		break;
+	}
+	if (s->resources[owner] < simPiecePrice(s, kind, race)) return SIM_NEED_RESOURCES;
+	return 0;
+}
+
+static int bridgeStand(const Sim *s, const Unit *u, int sx, int sy, int *ox, int *oy);
+static int bridgeAt(const World *w, int x, int y)          /* the bridge piece covering (x, y), -1 none */
+{
+	int i;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		int bx = t->x / WORLD_SQ, by = t->y / WORLD_SQ;
+		if (t->kind == THING_BRIDGE && !t->hidden && x >= bx && y >= by && x < bx + 2 && y < by + 2) return i;
+	}
+	return -1;
+}
+
+/* A bridge piece's 2 x 2 block at (sx, sy) (WW.EXE 0x4248e4): every square free (water, or land
+ * with nothing on it); the first piece half water along one edge, the later ones all water next to
+ * a piece (within 2 squares). Returns 0, or 1 + the way the bridge runs: 1 north, 2 east, 3 south,
+ * 4 west (into the water). */
+static int bridgeBlock(const Sim *s, int sx, int sy)
+{
+	const World *w = s->world;
+	int m = 0, b, x, y, i;
+	if (sx < 0 || sy < 0 || sx + 1 >= w->gw || sy + 1 >= w->gh) return 0;
+	for (b = 0; b < 4; b++) {
+		int k;
+		x = sx + (b & 1); y = sy + (b >> 1); k = y * w->gw + x;
+		if (s->occ[k] || bridgeAt(w, x, y) >= 0 || pieceAt(w, x, y) >= 0) return 0;
+		if (w->ground[k] & GROUND_WATER) m |= 1 << b;              /* bits: 0 top-left, 1 top-right, 2 bottom-left, 3 bottom-right */
+		else if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_CRYSTAL))) return 0;
+	}
+	if (m == 3) return 1;
+	if (m == 12) return 3;
+	if (m == 10) return 2;
+	if (m == 5) return 4;
+	if (m != 15) return 0;
+	for (i = 0; i < w->nThing; i++) {                          /* all water: next to a piece, running on from it */
+		const Thing *t = &w->thing[i];
+		int bx = t->x / WORLD_SQ, by = t->y / WORLD_SQ;
+		if (t->kind != THING_BRIDGE || t->hidden || abs(bx - sx) > 2 || abs(by - sy) > 2) continue;
+		if (by - sy == 2 && bx == sx) return 1;
+		if (by - sy == -2 && bx == sx) return 3;
+		if (bx - sx == -2 && by == sy) return 2;
+		if (bx - sx == 2 && by == sy) return 4;
+	}
+	return 0;
 }
 
 int simCanLay(const Sim *s, int kind, int sx, int sy, int worker)
 {
 	const World *w = s->world;
 	int k, o;
+	if (kind == PIECE_BRIDGE) return bridgeBlock(s, sx, sy) != 0;
 	if (kind < 0 || kind >= PIECES || sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh) return 0;
 	k = sy * w->gw + sx; o = s->occ[k];
 	if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;
@@ -2452,21 +2542,73 @@ int simOrderLay(Sim *s, int owner, int wi, int kind, int sx, int sy)
 	if (wi < 0 || wi >= s->nUnit) return SIM_CANNOT;
 	u = &s->unit[wi]; g = s->stats[u->type].group; race = raceOf(u);
 	if (u->owner != owner || u->state != UNIT_ALIVE || (g != 2 && g != 3) || race < 0) return SIM_CANNOT;
+	if ((dx = simMayLay(s, wi, kind)) && dx != SIM_NEED_RESOURCES) return dx;
 	if (!simCanLay(s, kind, sx, sy, wi)) return SIM_CANNOT;
 	if (s->resources[owner] < simPiecePrice(s, kind, race)) return SIM_NEED_RESOURCES;
+	if (kind == PIECE_BRIDGE) {                            /* runs into the water from the land side */
+		static const int8_t bx[5] = { 0, 0, 1, 0, -1 }, by[5] = { 0, -1, 0, 1, 0 };
+		int d = bridgeBlock(s, sx, sy), wx, wy;
+		dx = bx[d]; dy = by[d];
+		if (!bridgeStand(s, u, sx, sy, &wx, &wy)) return SIM_CANNOT;
+		u->job = JOB_LAY; u->layKind = PIECE_BRIDGE; u->layLeft = LAY_MAX; u->layDx = (int8_t)dx; u->layDy = (int8_t)dy;
+		u->layX = (int16_t)sx; u->layY = (int16_t)sy; u->layPendX = u->layPendY = -1; u->jobt = 0; u->tries = 0;
+		u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->repairB = 0;
+		moveOne(s, wi, wx, wy);
+		return 0;
+	}
 	dx = sx - u->sx; dy = sy - u->sy;                      /* the line runs the way it walked: the main axis */
 	if (dx == 0 && dy == 0) dy = 1;
 	if ((dx < 0 ? -dx : dx) >= (dy < 0 ? -dy : dy)) { dx = dx < 0 ? -1 : 1; dy = 0; } else { dy = dy < 0 ? -1 : 1; dx = 0; }
-	u->job = JOB_LAY; u->layKind = (uint8_t)kind; u->layLeft = LAY_MAX; u->layDx = (int8_t)dx; u->layDy = (int8_t)dy;
+	u->job = JOB_LAY; u->layKind = (uint8_t)kind; u->layLeft = kind == PIECE_MINE ? 1 : LAY_MAX; u->layDx = (int8_t)dx; u->layDy = (int8_t)dy;   /* a mine at a time (WW.EXE) */
 	u->layX = (int16_t)sx; u->layY = (int16_t)sy; u->layPendX = u->layPendY = -1; u->jobt = 0; u->tries = 0;
 	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->repairB = 0;
 	moveOne(s, wi, sx, sy);
 	return 0;
 }
 
+/* Where a worker stands to lay the bridge block at (sx, sy): a square it can stand on within 2 of the
+ * block (WW.EXE's reach), nearest the worker. */
+static int bridgeStand(const Sim *s, const Unit *u, int sx, int sy, int *ox, int *oy)
+{
+	const World *w = s->world;
+	int x, y, best = 1 << 30;
+	for (y = sy - 2; y <= sy + 3; y++)
+		for (x = sx - 2; x <= sx + 3; x++) {
+			int d;
+			if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || (x >= sx && x <= sx + 1 && y >= sy && y <= sy + 1)) continue;
+			if (!canStand(w, u, x, y) || (s->occ[y * w->gw + x] && &s->unit[s->occ[y * w->gw + x] - 1] != u)) continue;
+			d = abs(x - u->sx) + abs(y - u->sy);
+			if (d < best) { best = d; *ox = x; *oy = y; }
+		}
+	return best < (1 << 30);
+}
+
+/* A bridge piece: the block's water opens; frames 0-2 run north to south (end, middle, end),
+ * 3-5 west to east (assumed: which end frame is which is not known). */
+static void placeBridge(Sim *s, Unit *u, int x, int y, int first, int last)
+{
+	World *w = s->world;
+	int vertical = u->layDy != 0, toLow = u->layDy < 0 || u->layDx < 0, frame, k, b;
+	if (first && last) frame = 1;
+	else if (first) frame = toLow ? 2 : 0;                 /* the land end */
+	else if (last) frame = toLow ? 0 : 2;
+	else frame = 1;
+	k = worldAddThing(w, x, y, THING_BRIDGE, 0, u->owner, worldSet(w, 1, pieceSet[PIECE_BRIDGE]), (unsigned)(frame + (vertical ? 0 : 3)));
+	if (k < 0) return;
+	s->bhp[k] = BRIDGE_HP;
+	for (b = 0; b < 4; b++) w->blocked[(y + (b >> 1)) * w->gw + x + (b & 1)] = 0;
+}
+
 static void place(Sim *s, Unit *u, int x, int y)
 {
 	World *w = s->world;
+	if (u->layKind == PIECE_MINE) {                        /* armed; the worker who laid it gets the credit */
+		int k = worldAddThing(w, x, y, THING_WALL, PIECE_MINE, u->owner, worldSet(w, 0, pieceSet[PIECE_MINE]), 0);
+		if (k < 0) return;
+		w->ground[y * w->gw + x] |= GROUND_MINE;
+		s->itemAmt[k] = (uint16_t)(u - s->unit + 1);
+		return;
+	}
 	int k = worldAddThing(w, x, y, THING_WALL, u->layKind, u->owner, worldSet(w, 0, pieceSet[u->layKind]), 0);
 	if (k < 0) return;
 	if (u->layKind == PIECE_SOLIDWALL || u->layKind == PIECE_OFFWALL) s->bhp[k] = WALL_HP;
@@ -2598,6 +2740,78 @@ static void makeVehicle(Sim *s, Unit *u)
 	s->vehiclesMade[u->owner]++;
 }
 
+/* A bridge going up: within 2 squares of the block, the work (three times a wall's: WW.EXE's time
+ * entries 5 and 3), then the piece; the worker steps onto it and goes on with the next while the
+ * water goes on (WW.EXE). */
+static void layBridge(Sim *s, Unit *u)
+{
+	int wi = (int)(u - s->unit), race = raceOf(u), price = simPiecePrice(s, PIECE_BRIDGE, race), wx, wy, nx, ny, go, first;
+	if (u->sx < u->layX - 2 || u->sy < u->layY - 2 || u->sx > u->layX + 3 || u->sy > u->layY + 3) {   /* not there yet */
+		if (++u->tries > 3 || !bridgeStand(s, u, u->layX, u->layY, &wx, &wy)) { u->layLeft = 0; return; }
+		moveOne(s, wi, wx, wy);
+		return;
+	}
+	if (!bridgeBlock(s, u->layX, u->layY) || s->resources[u->owner] < price) { u->layLeft = 0; return; }
+	if (++u->jobt < 3 * LAY_STEPS) return;
+	u->jobt = 0; u->tries = 0;
+	s->resources[u->owner] -= price;
+	first = u->layLeft == LAY_MAX;
+	u->layLeft--;
+	nx = u->layX + 2 * u->layDx; ny = u->layY + 2 * u->layDy;
+	go = u->layLeft > 0;
+	if (go) {                                              /* the next must be all water */
+		const World *w = s->world; int b;
+		for (b = 0; b < 4 && go; b++) {
+			int x = nx + (b & 1), y = ny + (b >> 1);
+			go = x >= 0 && y >= 0 && x < w->gw && y < w->gh && (w->ground[y * w->gw + x] & GROUND_WATER) && !s->occ[y * w->gw + x] && bridgeAt(w, x, y) < 0;
+		}
+	}
+	placeBridge(s, u, u->layX, u->layY, first, !go);
+	if (!go) { u->layLeft = 0; return; }
+	wx = u->layX + (u->layDx > 0 ? 1 : 0); wy = u->layY + (u->layDy > 0 ? 1 : 0);   /* onto the piece, at its far side */
+	if (u->layDx == 0) wx = u->layX;
+	if (u->layDy == 0) wy = u->layY;
+	u->layX = (int16_t)nx; u->layY = (int16_t)ny;
+	moveOne(s, wi, wx, wy);
+}
+
+/* A land mine goes off (WW.EXE 0x426dc8): every unit in the 5 x 5 round it takes 30, the one on it 40
+ * more, each less its armour (at least 1), credited to the worker who laid it; it stays, spent. */
+static void explode(Sim *s, int k, Unit *on)
+{
+	World *w = s->world;
+	Thing *t = &w->thing[k];
+	int x = t->x / WORLD_SQ, y = t->y / WORLD_SQ, i;
+	Unit *by = s->itemAmt[k] ? &s->unit[s->itemAmt[k] - 1] : NULL;
+	w->ground[y * w->gw + x] &= (uint8_t)~GROUND_MINE;
+	t->frame = 1;
+	event(s, SIM_EV_MINE, 0, ((x * WORLD_SQ) << 8) + CENTRE, ((y * WORLD_SQ) << 8) + CENTRE);
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *v = &s->unit[i];
+		int dmg;
+		if (v->state != UNIT_ALIVE || abs(v->sx - x) > 2 || abs(v->sy - y) > 2) continue;
+		dmg = 30 + (v == on ? 40 : 0) - (simIsVehicle(v->type) ? 0 : s->stats[v->type].armour);
+		hurt(s, by, v, dmg < 1 ? 1 : dmg);
+	}
+}
+
+/* A unit stepped onto (x, y): an armed mine of another owner there goes off (a mine of nobody's for
+ * anyone). */
+static void mineCheck(Sim *s, Unit *u)
+{
+	World *w = s->world;
+	int i;
+	if (!(w->ground[u->sy * w->gw + u->sx] & GROUND_MINE)) return;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->kind == THING_WALL && t->type == PIECE_MINE && !t->frame && t->x / WORLD_SQ == u->sx && t->y / WORLD_SQ == u->sy) {
+			if (t->owner && t->owner == u->owner) return;
+			explode(s, i, u);
+			return;
+		}
+	}
+}
+
 static void lay(Sim *s, Unit *u)
 {
 	int wi = (int)(u - s->unit), race = raceOf(u), price;
@@ -2608,6 +2822,7 @@ static void lay(Sim *s, Unit *u)
 	}
 	if (!u->layLeft) { if (u->layPendX < 0) u->job = JOB_NONE; return; }
 	if (u->nx >= 0 || u->npath) return;                      /* still walking */
+	if (u->layKind == PIECE_BRIDGE) { layBridge(s, u); return; }
 	if (u->sx != u->layX || u->sy != u->layY) {              /* got stuck short of the square */
 		if (++u->tries > 3) { u->layLeft = 0; return; }
 		moveOne(s, wi, u->layX, u->layY);
@@ -3196,7 +3411,7 @@ void simStep(Sim *s)
 		if (!u->dormant && !u->waking && u->state == UNIT_ALIVE) {
 			int ox = u->sx, oy = u->sy;
 			moveUnit(s, u);
-			if (u->sx != ox || u->sy != oy) pickUp(s, u);   /* stepped onto a new square */
+			if (u->sx != ox || u->sy != oy) { mineCheck(s, u); if (u->state == UNIT_ALIVE) pickUp(s, u); }   /* stepped onto a new square */
 		}
 		if (s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
 		if ((u->bio & SIM_BIO_RESILIENCE) && s->tick % REGEN_EVERY == 0 && u->hp < s->stats[u->type].hp) u->hp++;

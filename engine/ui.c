@@ -237,6 +237,9 @@ static int icon(int cmd)
 	case CMD_CRUISER: return 76;
 	case CMD_OFFWALL: return 66;
 	case CMD_ROCKROAD: return 68;
+	case CMD_MINE: return 62;                                /* 2 x the command (assumed, as the walls) */
+	case CMD_PAVEDROAD: return 70;
+	case CMD_BRIDGE: return 78;
 	default:
 		if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6) return 50 + 2 * (cmd - CMD_BUILDING);
 		if (cmd >= CMD_SPELLS && cmd < CMD_SPELLS + 20) return 84 + 2 * (cmd - CMD_SPELLS);   /* the icon sheet's spell pictures, in spell order */
@@ -304,10 +307,13 @@ void uiSubRow(Ui *ui, int from, const int *cmds, int n)
  * check allows but for their price). */
 void uiBuildRow(Ui *ui, const Sim *s)
 {
-	int cmds[12], i, n = 0;
+	int cmds[16], i, n = 0;
 	if (simForbiddenRole(s, ui->race, 0) && simForbiddenRole(s, ui->race, 2)) return;   /* no building at all */
 	for (i = 0; i < 6; i++) if (!simForbiddenRole(s, ui->race, i)) cmds[n++] = CMD_BUILDING + i;
+	{ int r = simMayLay(s, ui->bar.unit, PIECE_MINE); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_MINE; }   /* ours: shown when WW.EXE's check allows but for the price */
 	cmds[n++] = CMD_SOLIDWALL; cmds[n++] = CMD_OFFWALL; cmds[n++] = CMD_ROCKROAD;
+	{ int r = simMayLay(s, ui->bar.unit, PIECE_PAVEDROAD); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_PAVEDROAD; }
+	{ int r = simMayLay(s, ui->bar.unit, PIECE_BRIDGE); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_BRIDGE; }
 	for (i = 0; i < 3; i++) { int r = simVehicleCheck(s, ui->bar.unit, i); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_TRUCK + i; }
 	uiSubRow(ui, CMD_BUILD, cmds, n);
 }

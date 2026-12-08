@@ -20,7 +20,7 @@ typedef struct {
 	uint8_t known;                     /* 1 when read from the game's tables */
 } UnitStats;
 
-enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECES };
+enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
 enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT };
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
@@ -144,7 +144,7 @@ typedef struct {                       /* a mission script's trigger, made at th
 } SimTrigger;
 
 enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_HIT, SIM_EV_RAZED, SIM_EV_WALL_BROKEN,
-       SIM_EV_SAY };                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
+       SIM_EV_SAY, SIM_EV_MINE };          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD };   /* ABOARD: a passenger in a vehicle, off the map */
 
@@ -196,7 +196,7 @@ typedef struct {
 	uint8_t itemIcon[16];              /* per kind: 1 + its slot picture (RES.001 225), from WW.EXE */
 	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
 	long razed[9];
-	uint16_t piecePrice[PIECES][4];      /* by race, from WW.EXE */                     /* per player: its buildings destroyed */
+	uint16_t piecePrice[PIECES + 2][4];  /* by race, from WW.EXE; then the attack and scout drones */                     /* per player: its buildings destroyed */
 	int vehiclesMade[9];
 	uint16_t bioPrice[5][4], treatPrice[4];   /* WW.EXE: bio-upgrade prices by kind and race, treatment a point by race */
 	uint16_t upgradeSteps;             /* WW.EXE's time for an upgrade (its time table, entry 3), as simulation steps (assumed) */               /* per player, for tests */
@@ -272,6 +272,9 @@ int  simOrderMine(Sim *s, int owner, int worker, int sx, int sy);
 /* Orders: the worker takes what it carries to the nearest Courthouse now. */
 int  simOrderReturn(Sim *s, int owner, int worker);   /* loads, and items worth resources (simCashable), to the nearest Courthouse */
 int  simCashable(const Sim *s, const Unit *u);
+int  simMayLay(const Sim *s, int worker, int kind);
+int  simSeesMine(const Sim *s, int player, int k);   /* may the player see the land mine World.thing k (its own, spent, or found by Clairvoyance, Seer, Land Vision or Vision Quest) */
+enum { DETECT_LEVEL = 7, DETECT_MINES = 0x80 };   /* Sim.detect: the stealth level found, and mines found */   /* who may lay a piece (WW.EXE 0x4508dc): 0, or the SIM_NEED_ code */
 int  simCanSteal(const Sim *s, int u);   /* "Take resources": a worker inside a Courthouse with resources in it */
 int  simOrderSteal(Sim *s, int owner, int u);
 /* Items: the one lying on square (sx, sy) or -1; slots a unit has free; walking onto an item to

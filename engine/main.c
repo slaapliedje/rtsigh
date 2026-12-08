@@ -183,7 +183,7 @@ static void eventSounds(Game *g)
 	for (i = 0; i < g->sim.nev; i++) {                  /* the last fight by the player's units, for the leader's portrait */
 		int k = g->sim.ev[i].kind, j;
 		if (k == SIM_EV_SAY) { uiMessageString(&g->ui, g->sim.ev[i].a); continue; }
-		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT) continue;
+		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT && k != SIM_EV_MINE) continue;
 		for (j = 0; j < g->sim.nUnit; j++) {
 			const Unit *u = &g->sim.unit[j];
 			if (u->owner == PLAYER && u->state == UNIT_ALIVE && abs(u->sx - g->sim.ev[i].sx) <= 3 && abs(u->sy - g->sim.ev[i].sy) <= 3) { g->battleX = g->sim.ev[i].sx; g->battleY = g->sim.ev[i].sy; break; }
@@ -198,6 +198,7 @@ static void eventSounds(Game *g)
 		else if (g->sim.ev[i].kind == SIM_EV_STRUCT_HIT) soundPlay(g->snd, 480);
 		else if (g->sim.ev[i].kind == SIM_EV_RAZED) soundPlay(g->snd, 481);
 		else if (g->sim.ev[i].kind == SIM_EV_WALL_BROKEN) soundPlay(g->snd, 483);
+		else if (g->sim.ev[i].kind == SIM_EV_MINE) soundPlay(g->snd, 151);   /* WW.EXE 0x80020097 */
 		else if (g->sim.ev[i].kind == SIM_EV_DEATH && a < g->sim.nUnit) {
 			int t = g->sim.unit[a].type, r = voiceRace(t), gr = g->sim.stats[t].group;
 			if (r >= 0) soundPlay(g->snd, 413 + r * 3 + (gr == 2 || gr == 3 ? 2 : 1));
@@ -444,8 +445,10 @@ static void command(Game *g, int cmd)
 		g->placing = type; g->builder = g->ui.bar.unit; g->ui.hint = cmd;
 		return;
 	}
-	if ((cmd == CMD_SOLIDWALL || cmd == CMD_OFFWALL || cmd == CMD_ROCKROAD) && g->ui.bar.open) {   /* a one-square outline (seen) */
-		int kind = cmd == CMD_SOLIDWALL ? PIECE_SOLIDWALL : cmd == CMD_OFFWALL ? PIECE_OFFWALL : PIECE_ROCKROAD;
+	if ((cmd == CMD_SOLIDWALL || cmd == CMD_OFFWALL || cmd == CMD_ROCKROAD || cmd == CMD_MINE || cmd == CMD_PAVEDROAD || cmd == CMD_BRIDGE) && g->ui.bar.open) {   /* a one-square outline (seen); a bridge's 2 x 2 */
+		int kind = cmd == CMD_SOLIDWALL ? PIECE_SOLIDWALL : cmd == CMD_OFFWALL ? PIECE_OFFWALL : cmd == CMD_ROCKROAD ? PIECE_ROCKROAD : cmd == CMD_MINE ? PIECE_MINE : cmd == CMD_PAVEDROAD ? PIECE_PAVEDROAD : PIECE_BRIDGE;
+		int r = simMayLay(&g->sim, g->ui.bar.unit, kind);
+		if (r) { g->ui.bar.open = 0; g->pending = -1; report(g, r); g->ui.hint = -1; return; }
 		Unit *u = &g->sim.unit[g->ui.bar.unit];
 		int race = (u->type - 12) / 10;
 		g->ui.bar.open = 0; g->pending = -1;
@@ -611,6 +614,8 @@ static void centreView(Game *g, int mx, int my)
 static void applySight(Game *g)
 {
 	int i;
+	for (i = 0; i < g->world.nThing; i++)               /* others' land mines: only where a spell finds them (WW.EXE) */
+		if (g->world.thing[i].kind == THING_WALL && g->world.thing[i].type == PIECE_MINE) g->world.thing[i].unseen = !simSeesMine(&g->sim, PLAYER, i);
 	for (i = 0; i < g->sim.nUnit; i++) {
 		Unit *u = &g->sim.unit[i];
 		Thing *t = &g->world.thing[u->thing];
@@ -998,6 +1003,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 		int sx, sy, ok = placeAt(g, in->mx, in->my, &sx, &sy), bw = 1, bh = 1;
 		int x0 = g->view.screen.x0 - g->view.x + sx * WORLD_SQ, y0 = g->view.screen.y0 - g->view.y + sy * WORLD_SQ;
 		if (g->placing < PLACE_PIECE) { bw = g->sim.bstats[g->placing].w; bh = g->sim.bstats[g->placing].h; }
+		else if (g->placing == PLACE_PIECE + PIECE_BRIDGE) bw = bh = 2;
 		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);

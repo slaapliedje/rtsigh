@@ -37,7 +37,7 @@ void viewDraw(const View *v, const World *w, Surface *s)
 	for (i = 0; i < w->nThing; i++) {              /* sorted back to front */
 		const Thing *t = &w->thing[w->order[i]];
 		const D3grFrame *f;
-		if (t->hidden || t->kind == THING_GONE) continue;
+		if (t->hidden || t->unseen || t->kind == THING_GONE) continue;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
 		f = &t->set->frame[t->frame];
 		if (t->faint) gfxBlitFaint(s, v->screen, f, t->mirror ? ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w) : ox + t->x + f->x - WORLD_ANCHOR_X, oy + t->y + f->y - WORLD_ANCHOR_Y, t->mirror);
