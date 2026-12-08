@@ -446,9 +446,11 @@ Other unit facts [help]:
     squares, plus the attacker's melee aim or less its ranged aim, -10 against a moving unit, -10
     for one kind of ground under the target (not yet matched to ours), +10 against a building.
   - **Damage:** a roll of low + 1 .. high plus the bonus, from the attack's own three numbers in
-    the unit table; +5 for a unit field not yet known, +7 when carrying a Weapons Box (item 9).
-    The target's armour comes off for units only, not vehicles or buildings. Nothing keeps it
-    at 1 or more (the engine treats 0 or less as no damage).
+    the unit table; +5 for a unit field not yet known, +7 on ranged hits when carrying Explosive
+    Rounds (item 9; the Weapons Box, item 11, does nothing). The target's armour comes off for
+    units only, not vehicles or buildings. The damage routine (0x45aa4c) keeps a hit at 1 or more,
+    as the help says. Spells add to this: Blood Boil +10 and +3 armour, Vision Quest +6 and +30 to
+    hit (docs/formats.md).
   - **Workers' blows count double against buildings and walls.**
 - **Clouds** (WW.EXE 0x4306d0): Ruin Smoke and Retch Cloud are looked at every fourth frame, and
   one time in ten each hurts every unit from 2 squares before it to 3 after, each way (Ruin Smoke
@@ -564,6 +566,16 @@ before casting. Casting out of range makes the caster walk into range first.
 | | Vision Quest | target regenerates fully, gains attack, range, sight, speed, sees stealth; dispels illusions in sight |
 | | Insight (adv.) | lets the clan instantly build a Temple, Guild House or Outpost; the caster dies |
 | | Summoning (adv.) | summons a random local creature to serve the clan |
+
+Engine, assumed for spells (the rest is WW.EXE's, docs/formats.md):
+- Self-cast spells (Fear, Phantasm, Land Vision, Insight, Summoning) act at the caster's square;
+  Phantasm and Summoning put the creature on the nearest free square.
+- Speed points: +2 of WW.EXE's is one of our speed levels (a rock road's worth).
+- Tree Growth also regrows a square the engine mined bare (our mining does not thin the forest
+  frame by frame as the game does).
+- Mind Shield is cast on units only; a shielded unit is drawn as Invisible to the others.
+- Computer players cast Meteor Storm (where it misses their own), Vision Quest on themselves and
+  Summoning near enemies; they do not learn Insight or Blood Boil.
 
 ## Open
 - Bar scale: hit points, damage and range in game units (measure a few units in-game).

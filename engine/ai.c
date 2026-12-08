@@ -362,7 +362,7 @@ static void cast(Ai *ai, Sim *s, int p, int reserve)
 		if ((target = enemyNear(s, p, u->sx, u->sy, 8, 0)) < 0) {
 			if (idle(u) && s->resources[p] >= reserve + LEARN_PRICE + 1000) {   /* learn one it may */
 				uint32_t m = simLearnable(s, i); int k;
-				for (k = 0; k < SIM_SPELLS; k++) if (m >> k & 1 && simSpellTarget(k) >= 0 && k != SPELL_CRUMBLING) break;
+				for (k = 0; k < SIM_SPELLS; k++) if (m >> k & 1 && simSpellTarget(k) >= 0 && k != SPELL_CRUMBLING && k != SPELL_INSIGHT && k != SPELL_BLOOD_BOIL) break;
 				if (k < SIM_SPELLS && simOrderLearn(s, p, i, k) == 0) ai->learns[p]++;
 			}
 			continue;
@@ -372,6 +372,13 @@ static void cast(Ai *ai, Sim *s, int p, int reserve)
 			for (j = 0; j < s->nUnit && !own; j++) own = simAllied(s, p, s->unit[j].owner) && s->unit[j].state == UNIT_ALIVE && abs(s->unit[j].sx - v->sx) <= 2 && abs(s->unit[j].sy - v->sy) <= 2;
 			if (!own && simOrderCast(s, p, i, SPELL_FIERY_BOLT, -1, v->sx, v->sy) == 0) { ai->casts[p]++; continue; }
 		}
+		if (known >> SPELL_METEOR_STORM & 1 && u->mana >= s->spell[SPELL_METEOR_STORM].cost) {   /* as Fiery Bolt, with room for its spread */
+			const Unit *v = &s->unit[target]; int own = 0;
+			for (j = 0; j < s->nUnit && !own; j++) own = simAllied(s, p, s->unit[j].owner) && s->unit[j].state == UNIT_ALIVE && abs(s->unit[j].sx - v->sx) <= 5 && abs(s->unit[j].sy - v->sy) <= 5;
+			if (!own && simOrderCast(s, p, i, SPELL_METEOR_STORM, -1, v->sx, v->sy) == 0) { ai->casts[p]++; continue; }
+		}
+		if (known >> SPELL_VISION_QUEST & 1 && u->effect != EFF_QUEST && u->mana >= s->spell[SPELL_VISION_QUEST].cost && simOrderCast(s, p, i, SPELL_VISION_QUEST, i, -1, -1) == 0) { ai->casts[p]++; continue; }   /* on itself, as WW.EXE's player does */
+		if (known >> SPELL_SUMMONING & 1 && u->mana >= s->spell[SPELL_SUMMONING].cost && simOrderCast(s, p, i, SPELL_SUMMONING, -1, 0, 0) == 0) { ai->casts[p]++; continue; }
 		if (known >> SPELL_MENTAL_BLAST & 1 && u->mana >= s->spell[SPELL_MENTAL_BLAST].cost && simOrderCast(s, p, i, SPELL_MENTAL_BLAST, target, -1, -1) == 0) ai->casts[p]++;
 	}
 }

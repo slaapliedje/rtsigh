@@ -342,6 +342,126 @@ static int spellTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* The spells added from WW.EXE's handlers: each cast by a top mage of the race that has it, on a
+ * unit of player 1 or one made player 2's, checking what it leaves behind. */
+static int teach(Sim *s, int caster, int spell)            /* makes it a rank-10 mage that knows the spell */
+{
+	int r, k;
+	for (r = 0; r < 4; r++)
+		for (k = 0; k < 6; k++)
+			if (s->learn[r][k].spell == spell) {
+				Unit *u = &s->unit[caster];
+				u->type = (uint8_t)(12 + r * 10 + 9); s->world->thing[u->thing].type = u->type;
+				u->spells = s->learn[r][k].bit; u->mana = 200; u->stunUntil = 0;
+				return 1;
+			}
+	return 0;
+}
+static int castNow(Sim *s, int caster, int spell, int target, int x, int y)   /* 0 once cast */
+{
+	int k, r;
+	if (!teach(s, caster, spell)) { printf("spell %d: no race has it\n", spell); return 1; }
+	if ((r = simOrderCast(s, 1, caster, spell, target, x, y))) { printf("spell %d refused (%d)\n", spell, r); return 1; }
+	for (k = 0; k < 20 * SIM_HZ && s->unit[caster].cast; k++) { simStep(s); if (check(s, s->tick)) return 1; }
+	if (s->unit[caster].cast) { printf("spell %d not cast in 20 s\n", spell); return 1; }
+	return 0;
+}
+static int moreSpellsTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, c = -1, o = -1, n0, k, before;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		if (s.unit[i].owner != 1 || s.unit[i].type < 12 || s.unit[i].type >= 52 || s.stats[s.unit[i].type].group == 1) continue;
+		if (c < 0) c = i; else if (o < 0) o = i;
+	}
+	if (o < 0) { printf("more spells: two units of player 1 needed, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	printf("more spells: ");
+	{	/* Vision Quest: full health, +4 sight */
+		Unit *v = &s.unit[o]; int sight = simSight(&s, v);
+		v->hp = 1;
+		if (castNow(&s, c, SPELL_VISION_QUEST, o, 0, 0)) return 1;
+		if (v->hp != s.stats[v->type].hp || simSight(&s, v) != sight + 4) { printf("vision quest: hp %d, sight %d -> %d\n", v->hp, sight, simSight(&s, v)); return 1; }
+		printf("vision quest; ");
+	}
+	{	/* Mind Shield on a unit of player 1: player 2 no longer sees it, until it wears off */
+		Unit *v = &s.unit[o];
+		if (castNow(&s, c, SPELL_MIND_SHIELD, o, 0, 0)) return 1;
+		simStep(&s);
+		if (v->effect != EFF_SHIELD || simSeenAs(&s, 2, v) != 4 || simSeenAs(&s, 1, v)) { printf("mind shield: effect %d, seen by 2 as %d\n", v->effect, simSeenAs(&s, 2, v)); return 1; }
+		run_for(&s, (double)s.spell[SPELL_MIND_SHIELD].time * 16 / SIM_HZ + 1);
+		if (v->effect) { printf("mind shield outlived its time\n"); return 1; }
+		printf("mind shield %d s; ", s.spell[SPELL_MIND_SHIELD].time * 16 / SIM_HZ);
+	}
+	{	/* Regenerative Touch: a hit point every 16 steps */
+		Unit *v = &s.unit[o];
+		v->hp = 5;
+		if (castNow(&s, c, SPELL_REGEN_TOUCH, o, 0, 0)) return 1;
+		before = v->hp; run_for(&s, 160.0 / SIM_HZ);
+		if (v->hp < before + 9 || v->hp > before + 11) { printf("regenerative touch: %d -> %d in 160 steps\n", before, v->hp); return 1; }
+		printf("regenerative touch; ");
+	}
+	{	/* Phantasm: a creature of player 1 next to the caster whose blows do nothing; Summoning: one that goes after its time */
+		n0 = s.nUnit;
+		if (castNow(&s, c, SPELL_PHANTASM, -1, 0, 0)) return 1;
+		if (s.nUnit != n0 + 1 || !s.unit[n0].illusion || s.unit[n0].owner != 1 || s.stats[s.unit[n0].type].group != 11) { printf("phantasm: no illusion made\n"); return 1; }
+		s.unit[c].mana = 200; n0 = s.nUnit;
+		if (castNow(&s, c, SPELL_SUMMONING, -1, 0, 0)) return 1;
+		if (s.nUnit != n0 + 1 || s.unit[n0].illusion || !s.unit[n0].diesAt) { printf("summoning: no creature made\n"); return 1; }
+		k = (int)(s.unit[n0].diesAt - s.tick);
+		run_for(&s, (double)(k + 1) / SIM_HZ);
+		if (s.unit[n0].state == UNIT_ALIVE) { printf("summoning: the creature outlived its %d steps\n", k); return 1; }
+		printf("phantasm, summoning %d s; ", k / SIM_HZ);
+	}
+	{	/* Command Voice on a weak unit made player 2's: it is player 1's again; the caster is stunned */
+		Unit *v = &s.unit[o];
+		v->owner = 2; w.thing[v->thing].owner = 2; v->hp = 1; v->target = 0;
+		for (k = 0; k < 5 && v->owner != 1; k++) {
+			s.unit[c].stunUntil = 0;
+			if (castNow(&s, c, SPELL_COMMAND_VOICE, o, 0, 0)) return 1;
+		}
+		if (v->owner != 1 || s.unit[c].stunUntil <= s.tick) { printf("command voice: owner %d, stunned %d\n", v->owner, s.unit[c].stunUntil > s.tick); return 1; }
+		printf("command voice; ");
+		run_for(&s, 9);
+	}
+	{	/* Compulsive Fear: the other unit next to the caster runs */
+		Unit *v = &s.unit[o];
+		if (abs(v->sx - s.unit[c].sx) > 4 || abs(v->sy - s.unit[c].sy) > 4) { for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == o; simOrderMove(&s, 1, s.unit[c].sx + 1, s.unit[c].sy); run_for(&s, 6); }
+		if (castNow(&s, c, SPELL_FEAR, -1, 0, 0)) return 1;
+		if (!v->afraidUntil) { printf("fear: the unit 1 square away is not afraid (%d,%d / %d,%d)\n", v->sx, v->sy, s.unit[c].sx, s.unit[c].sy); return 1; }
+		run_for(&s, (double)s.spell[SPELL_FEAR].time * 16 / SIM_HZ + 1);
+		if (v->afraidUntil) { printf("fear outlived its time\n"); return 1; }
+		printf("fear %d s; ", s.spell[SPELL_FEAR].time * 16 / SIM_HZ);
+	}
+	{	/* Meteor Storm on a unit made player 2's: it is hurt */
+		Unit *v = &s.unit[o];
+		for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == o;
+		simOrderMove(&s, 1, s.unit[c].sx + 7 < w.gw ? s.unit[c].sx + 7 : s.unit[c].sx - 7, s.unit[c].sy); run_for(&s, 8);   /* out of the caster's way */
+		v->owner = 2; w.thing[v->thing].owner = 2; v->hp = s.stats[v->type].hp; v->target = 0; before = v->hp;
+		if (castNow(&s, c, SPELL_METEOR_STORM, -1, v->sx, v->sy)) return 1;
+		run_for(&s, 4);
+		if (v->hp >= before && v->state == UNIT_ALIVE) { printf("meteor storm: no harm (%d)\n", v->hp); return 1; }
+		printf("meteor storm -%d; ", before - v->hp);
+		v->owner = 1; w.thing[v->thing].owner = 1; v->hp = s.stats[v->type].hp; v->target = 0; s.unit[c].target = 0;
+	}
+	{	/* Blood Boil: +3 armour's worth, faster, then death when it wears off */
+		Unit *v;
+		for (o = 0; o < s.nUnit; o++) if (o != c && s.unit[o].owner == 1 && s.unit[o].state == UNIT_ALIVE && s.stats[s.unit[o].type].group != 1 && !s.unit[o].illusion && !s.unit[o].diesAt) break;
+		if (o == s.nUnit) { printf("blood boil: no target left\n"); return 1; }
+		if (s.unit[c].state != UNIT_ALIVE) { printf("blood boil: the caster fell (meteor storm too close?)\n"); return 1; }
+		v = &s.unit[o];
+		if (castNow(&s, c, SPELL_BLOOD_BOIL, o, 0, 0)) return 1;
+		if (v->effect != EFF_BOIL) { printf("blood boil: no effect\n"); return 1; }
+		run_for(&s, (double)s.spell[SPELL_BLOOD_BOIL].time * 16 / SIM_HZ + 1);
+		if (v->state == UNIT_ALIVE) { printf("blood boil: the unit lived on\n"); return 1; }
+		printf("blood boil, then death after %d s\n", s.spell[SPELL_BLOOD_BOIL].time * 16 / SIM_HZ);
+	}
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Buildings under attack: player 1's units attack the nearest building of another player until it
  * falls (its squares open, influence moves), and Crumbling takes 100-500 off one. */
 static int razeTest(const char *dir, const char *map)
@@ -1093,7 +1213,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

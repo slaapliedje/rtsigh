@@ -117,7 +117,15 @@ typedef struct {
 	int16_t homeX, homeY;              /* a wandering creature's first square (set with wanderAt) */
 	uint32_t wanderAt;                 /* when it next sets off, 0 not started */
 	uint64_t trigs;                    /* the mission script's triggers whose group it is in (bit per trigger) */
+	uint8_t effect, effectBy;          /* the one spell effect on it (EFF_*), and the owner of who cast it */
+	uint32_t effectUntil;              /* step it wears off */
+	uint32_t afraidUntil;              /* Compulsive Fear: runs from afraidOf until this step, 0 not afraid */
+	uint16_t afraidOf;                 /* 1 + the caster it runs from (first run away from it, then anywhere) */
+	uint32_t stunUntil;                /* stunned (after Command Voice) until this step */
+	uint32_t diesAt;                   /* a summoned creature goes at this step, 0 never */
+	uint8_t illusion;                  /* Phantasm: its blows do nothing; Clairvoyance and Seer end it */
 } Unit;
+enum { EFF_NONE, EFF_SHIELD, EFF_BOIL, EFF_LANDVISION, EFF_GROUNDFRIEND, EFF_REGEN, EFF_QUEST };   /* WW.EXE's object +0x1b */
 
 /* A mission script's unit behaviour (WW.EXE's unit flags 0x100, 0x400, 0x2000: docs/formats.md) */
 enum { SF_PASSIVE = 1, SF_AGGRESSIVE = 2, SF_HUNT = 4 };
@@ -135,7 +143,8 @@ typedef struct {                       /* a mission script's trigger, made at th
 	int32_t startRes;                  /* condition 11: the side's resources at the start */
 } SimTrigger;
 
-enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_HIT, SIM_EV_RAZED, SIM_EV_WALL_BROKEN };
+enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_HIT, SIM_EV_RAZED, SIM_EV_WALL_BROKEN,
+       SIM_EV_SAY };                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD };   /* ABOARD: a passenger in a vehicle, off the map */
 
@@ -164,6 +173,7 @@ typedef struct { uint8_t cost; int8_t range; uint16_t time; } SpellStats;
 #define SPELL_ANYWHERE (-64)           /* a range in the table: no limit */
 /* What Clairvoyance and Seer leave: the player sees the squares x0..x1, y0..y1 until `until`. */
 #define SIM_MAXEYES 32
+#define SIM_MAXMETEOR 256
 typedef struct { uint8_t owner; int16_t x0, y0, x1, y1; uint32_t until; } Eye;
 
 typedef struct {
@@ -173,6 +183,8 @@ typedef struct {
 	LearnRule learn[4][6];
 	SpellStats spell[SIM_SPELLS];
 	Eye eye[SIM_MAXEYES];
+	struct { int16_t x, y; uint8_t owner; uint16_t caster; uint32_t until; } meteor[SIM_MAXMETEOR];   /* Meteor Storm: burning squares */
+	uint8_t creatureKinds, creatureKind[11], creaturesListed;   /* the creature types on the map, for Phantasm and Summoning (WW.EXE: listed at load) */
 	long resources[9];                 /* per player */
 	Site site[SIM_MAXSITES];
 	uint8_t *left;                     /* gw x gh: loads left in a crystal or forest square */
@@ -403,9 +415,11 @@ int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
 #define LEARN_PRICE 150
 #define LEARN_STEPS (20 * SIM_HZ)
 #define MANA_EVERY  28                 /* steps for each point of mana back (WW.EXE) */
-enum { SPELL_CLAIRVOYANCE = 0, SPELL_MENTAL_BLAST = 1, SPELL_FIERY_BOLT = 5, SPELL_CRUMBLING = 6, SPELL_SEER = 15, SPELL_HEALING = 16 };
+enum { SPELL_CLAIRVOYANCE, SPELL_MENTAL_BLAST, SPELL_FEAR, SPELL_MIND_SHIELD, SPELL_COMMAND_VOICE, SPELL_FIERY_BOLT, SPELL_CRUMBLING,
+       SPELL_BLOOD_BOIL, SPELL_PHANTASM, SPELL_LAND_VISION, SPELL_GROUND_FRIEND, SPELL_TREE_GROWTH, SPELL_REGEN_TOUCH, SPELL_METEOR_STORM,
+       SPELL_NATURES_VOICE, SPELL_SEER, SPELL_HEALING, SPELL_INSIGHT, SPELL_VISION_QUEST, SPELL_SUMMONING };
 enum { SIM_CANNOT = -700, SIM_NEED_MANA = -701 };
-enum { TARGET_FRIEND, TARGET_ENEMY, TARGET_GROUND };
+enum { TARGET_FRIEND, TARGET_ENEMY, TARGET_GROUND, TARGET_ANY, TARGET_SELF };   /* ANY: a unit of anyone; SELF: cast at once on the caster's square */
 uint32_t simLearnable(const Sim *s, int u);
 uint32_t simKnownSpells(const Sim *s, int u);
 int  simSpellTarget(int spell);        /* TARGET_..., or -1: not in the engine yet */

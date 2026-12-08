@@ -182,6 +182,7 @@ static void eventSounds(Game *g)
 	int i, vx = g->view.x / WORLD_SQ, vy = g->view.y / WORLD_SQ;
 	for (i = 0; i < g->sim.nev; i++) {                  /* the last fight by the player's units, for the leader's portrait */
 		int k = g->sim.ev[i].kind, j;
+		if (k == SIM_EV_SAY) { uiMessageString(&g->ui, g->sim.ev[i].a); continue; }
 		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT) continue;
 		for (j = 0; j < g->sim.nUnit; j++) {
 			const Unit *u = &g->sim.unit[j];
@@ -500,6 +501,7 @@ static void command(Game *g, int cmd)
 		if (learn) { report(g, simOrderLearn(&g->sim, PLAYER, u, cmd - CMD_SPELLS)); return; }
 		if (simSpellTarget(cmd - CMD_SPELLS) < 0) { uiMessageString(&g->ui, 1068); return; }   /* not in the engine yet: "Can't cast spell." */
 		if (g->sim.unit[u].mana < g->sim.spell[cmd - CMD_SPELLS].cost) { report(g, SIM_NEED_MANA); return; }
+		if (simSpellTarget(cmd - CMD_SPELLS) == TARGET_SELF) { report(g, simOrderCast(&g->sim, PLAYER, u, cmd - CMD_SPELLS, -1, 0, 0)); return; }   /* cast at once */
 		g->pending = cmd; g->caster = u; g->ui.hint = cmd;              /* then a click on its target */
 		return;
 	}

@@ -371,6 +371,46 @@ two random spells of its race (from the first 5, 4, 6, 5 records by race). Learn
 when the learn job's animation ends; its price and time are not found in the code yet (measured
 on Vision Quest: 150 and about 20 s). "Not enough mana to cast spell." is RES.000 988.
 
+The other spells, from their handlers (the record's +4 byte flags advanced mages, +5 casting on
+oneself; a unit-targeted spell's second handler picks the target, and none checks its owner).
+Durations are the record's time x 16 game steps. A unit holds one spell effect at a time
+(object +0x1b: 1 Mind Shield, 2 Blood Boil, 3 Land Vision, 4 Ground Friend, 5 Regenerative
+Touch, 6 Vision Quest); a new one ends the old with its bonuses.
+- Compulsive Fear (self): up to 4 units, anyone's, nearest first within 4 squares of the caster;
+  each runs 3 squares straight away from it, then 3 squares at a time in random directions, until
+  the time is up. Not the caster, not the dying or the already afraid.
+- Mind Shield: a unit (or a vehicle or a finished building) is unseen by others than the caster's
+  side; it ends when it strikes or shoots, or with the time. A unit under Vision Quest sees it.
+- Command Voice: not on the Countenance, Foul Fess, Mondra'Harth, Ruin Smoke or Retch Cloud
+  (RES.000 1038). The mana goes, and the unit joins the caster's side if rand() % 100 < 100 -
+  its hit points / 2, else RES.000 945 "Attempt Failed."; the caster is stunned for 240 steps
+  either way. No distance check was found beyond the record's range of 1 (the help says 3).
+- Blood Boil: not on a leader. +2 speed points, +3 armour, +10 damage a blow, half the delay
+  between blows; the unit dies when it wears off.
+- Phantasm (self): a creature of a kind the map has (WW.EXE lists up to 11 kinds at load, not
+  those immune to Command Voice; none: the Bonca) appears by the caster, for its side, with an
+  illusion flag: its blows do no damage and it is not counted. Clairvoyance and Seer destroy the
+  illusions in their area. It has no time limit.
+- Land Vision (self): sight a fixed 12, and it sees every stealth level.
+- Ground Friend: a unit or a vehicle gets +2 speed points. Nothing else was found (the help's
+  "crosses any terrain" is in no path check read).
+- Tree Growth: the squares in the 5 x 5 round the spot whose plant frame is 2-5 (thinned forest),
+  with no unit or building, become frame 0 or 1 (thick forest).
+- Regenerative Touch: +1 hit point every 16 steps up to the full, for the time (the Plant rate).
+- Meteor Storm: a block of h x w squares round the spot, h = one of 2, 3, 4, 5, 7, 9 at random and
+  w the size from the other end of that list (2 x 9 .. 9 x 2). Each square burns for 96 steps
+  and every 16 hits one thing on it, a unit first, then a vehicle, then a building, for 8-20 (armour
+  off), credited to the caster; half the squares show RES.001 261. It takes its mana itself.
+- Nature's Voice: a creature only. k = mana / 25 - 1, at most 3; 100 mana goes whatever the
+  record says; the creature joins for good if rand() % 100 <= 30 k, else "Attempt Failed.".
+- Insight (self, no mana): one random discovery its race may still make, from what the
+  research buildings of roles 5, 4, 3 offer (the first that offers any, for every researching
+  rank); then the caster dies. Nothing open: nothing happens.
+- Personal Vision Quest: full hit points, sight +4, speed +2 points, shooters' range +4, +6
+  damage a blow, +30 to hit, sees every stealth level and Mind Shields.
+- Summoning (self): as Phantasm but a real creature, gone after the time.
+Spell sounds are in the engine's table (main.c); Meteor Storm and Crumbling have none.
+
 Buildings under attack (damage code at 0x45aa4c): a building's hit points are the u16 at the
 game's building record + 1 (0x4b5e4d + 24 x type; the records the tools list start 4 bytes on, at
 0x4b5e50, so their +21 is the next type's): Courthouse 1000, Inn 750, Home 400, war college,
@@ -802,6 +842,38 @@ everyone. Subtype 0 (land mine) of another owner calls another routine there, th
 Walls take damage like buildings (60 hit points) and Crumbling hits them; a broken piece is
 gone (the engine opens its square and reshapes its neighbours: assumed).
 
+Build jobs (unit +0x15, all made by 0x42f364): 0x49 bridge, 0x4a land mine, 0x4b solid wall,
+0x4c offensive wall, 0x4d paved road, 0x4e rock road, 0x4f scout drone, 0x50 attack drone. The
+u16 after a price record's four prices indexes 0x4b269e (2: 80, 3: 240, 4: 480, 5: 720 steps
+before the game-speed rescale): mine 4, bridge 5 (0x4b62a4 is the bridge's), walls and paved
+road 3, rock road 2.
+- Land mine: 650, 600, 550, 700. Tha'Roon need the Architect, a war college and discovery 3;
+  Obblinox their advanced worker and a war college; Eaggra types 34 or 57; Shama'Li type 44 and
+  discovery 3. One per order, on the square the worker faces, not on another mine. A walking unit
+  of another owner (alliances not checked; a mine of nobody's goes off for anyone) on an armed mine
+  sets it off, as does a vehicle, building or piece put on it. Every unit in the 5 x 5 round it
+  takes 30 (the owner's too), the one on it 40 more, each less armour (at least 1); credited to the
+  worker who laid it. Spent mines stay as frame 1. Drawn for its owner, while it explodes, or
+  where the player finds level 5 (spells only).
+- Bridge: 400, 350, 300, 350 a piece. Any worker; Tha'Roon, Obblinox and Eaggra need a technical
+  facility, the Shama'Li discovery 6. A piece is a 2 x 2 block, free of objects, within 2 squares of
+  the worker: the first half water along one edge, later ones all water next to a piece (an
+  all-land block next to one is refused). Frames 0-2 run north-south (start, middle, end), 3-5
+  east-west. After each piece the worker moves 2 squares on and lays the next while it may. 50 hit
+  points a piece; water with a bridge on it is walked.
+- Drones: map class 8 objects with a unit record. Scout drone (type 1): 765, 750, 740, 750, RES.001
+  107, 80 hit points, sight 15. Attack drone (type 0): 3500, 3400, 3300, 3500, RES.001 106, 80 hit
+  points, sight 5. Tha'Roon: the Architect and discovery 17; others: their advanced worker (24,
+  34, 44) and discovery 15. Put on the free square clicked; always selected alone; flying ones
+  pass over everything, a landed one blocks its square. The attack drone flies straight to its
+  target, the scout zig-zags (three legs of a third of the way each, the first turned one
+  direction left, the second half a turn the other way). Its blast, the scout's fuel and the crash
+  were not found.
+- Roads: paved 85, 75, 60, 75 (advanced worker for all but the Eaggra), rock 50, 40, 35, 50; no hit
+  points. Movement: speed = type speed - (6 - game speed) / 2, +4 on paved, +2 on rock, -4 or -2 in
+  forest, +2 Speed upgrade; the result falls in one of four bands (5 or less, 6-7, 8-9, 10 and up),
+  each with its own steps per frame (0x4b3a9c), the last two alike.
+
 ## Items (WW1)
 Read in WW.EXE's code; picking up off the ground was not found there and is assumed.
 - A map object of class 6 is an item: its in-game kind is the map frame + 3. Kinds, named by
@@ -825,6 +897,25 @@ Read in WW.EXE's code; picking up off the ground was not found there and is assu
   it fell.
 - The gather objective (objective record +30 = 5 or 6) counts items of the type lying within the
   radius, and items in the slots of units there (and of units in vehicles there).
+
+Read later in the code (0x439439, 0x434fd4, 0x48bf11, 0x45a1f4):
+- A unit of players 1-8 standing on an item's square picks it up into slot 1 if empty; slot 2 is
+  for workers, advanced workers, the Prime Maker, Tywald and units with the Strength upgrade.
+- "Return resources" (offered for kinds 1-5 and 14) at the owner's nearest Courthouse adds per
+  slot: Cut Lumber 200; Crystal Shards 100/200/300/400/500 at 50/20/10/10/10 %; Resources its
+  amount; Treasure the crystal roll x 2; Bio-Slag and Natural Bio-Slag amount x 100.
+- Armor: +2 armour on the stats panel only; the combat code does not read it.
+- Explosive Rounds (kind 9): +7 damage on ranged hits. The Weapons Box, Explosives, Tablet and
+  Scroll have no effect of their own.
+- A Research Scroll picked up gives a random open discovery (arcanery, then technical facility,
+  then war college); a Spell Scroll taught a mage a random spell of its race's table. Otherwise
+  they are carried.
+- A unit with bio-upgrades leaves Bio-Slag worth its number of upgrades; a killed Bonca leaves
+  Resources worth 400-599, an Ionic Brakus 600-999. Dinge Vermin next to a building take 100-199
+  of its owner's resources and carry them home.
+- "Take resources" (a worker inside a finished Courthouse of an owner with resources) takes
+  100-999, at most what that owner has, as a Resources item. No stealth check was found.
+- A hit does at least 1 damage after armour (0x45aa4c).
 
 Engine, assumed: a unit picks an item up by walking onto it or next to it, or, for an item
 stored in a building, next to the building; it goes in the first free slot. Drop puts down the

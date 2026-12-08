@@ -180,6 +180,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	 * most 10), forest -1 except for the Eaggra. Provisional until more units are timed. */
 	const World *w = s->world;
 	int level = s->stats[u->type].speed + !!(u->bio & SIM_BIO_SPEED) - !!(u->bio & SIM_BIO_RESILIENCE), cap = 9;   /* help: Speed +1, Resilience -1 */
+	if (u->effect == EFF_BOIL || u->effect == EFF_QUEST || u->effect == EFF_GROUNDFRIEND) level++;   /* WW.EXE: +2 of its speed points, a road's +2 (one level here) */
 	int gx = u->nx >= 0 ? u->nx : u->sx, gy = u->nx >= 0 ? u->ny : u->sy;     /* the square it walks into */
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (g & GROUND_PAVED) { level += 2; cap = 10; }
@@ -637,6 +638,10 @@ static int32_t isqrt(int64_t v)
 #define CENTRE ((WORLD_TILE / 2) << 8)
 
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg);
+static int carries(const Sim *s, const Unit *u, int kind)   /* it has an item of that kind */
+{
+	return (u->item[0] && s->item[u->item[0] - 1] == kind) || (u->item[1] && s->item[u->item[1] - 1] == kind);
+}
 static int wanders(const Sim *s, const Unit *u);
 static void strikeBuilding(Sim *s, Unit *u, int k, int ranged);
 
@@ -654,16 +659,18 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	lo = useRanged ? a->rangedMin : a->meleeMin;
 	add = useRanged ? a->rangedAdd : a->meleeAdd;
 	far = squaresApart(u, v) > 4;
-	chance += (useRanged ? -a->aimRanged : 10 + a->aimMelee) - (far ? 10 : 0);
+	chance += (useRanged ? -a->aimRanged : 10 + a->aimMelee) - (far ? 10 : 0) + (u->effect == EFF_QUEST ? 30 : 0);   /* Vision Quest +30 (WW.EXE) */
 	u->struck = s->tick ? s->tick : 1;                  /* stealth off for a while (help) */
+	if (u->effect == EFF_SHIELD) u->effect = 0;          /* attacking ends Mind Shield (WW.EXE) */
 	if (v->dormant) {                                   /* any attack wakes a creature lying low (seen) */
 		v->dormant = 0; v->waking = 1;
 		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
 	}
-	if ((int)rnd(s, 100) >= chance || !max) { s->misses++; return; }
+	if ((int)rnd(s, 100) >= chance || !max || u->illusion) { s->misses++; return; }   /* an illusion's blows do nothing (WW.EXE) */
 	dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) + add + (u->bio & SIM_BIO_STRENGTH ? 3 : 0) - d->armour - !!(v->bio & SIM_BIO_RESILIENCE);   /* help: Strength +3 damage, Resilience +1 armour */
-	if (dmg < 0) dmg = 0;
-	if (!dmg) { s->misses++; return; }
+	dmg += (u->effect == EFF_BOIL ? 10 : u->effect == EFF_QUEST ? 6 : 0) - (v->effect == EFF_BOIL ? 3 : 0);   /* Blood Boil +10 and +3 armour, Vision Quest +6 (WW.EXE) */
+	if (useRanged && carries(s, u, ITEM_ROUNDS)) dmg += 7;   /* Explosive Rounds: ranged hits +7 (WW.EXE 0x45b938) */
+	if (dmg < 1) dmg = 1;                                /* a hit does at least 1 (WW.EXE 0x45aa4c) */
 	s->hits++;
 	hurt(s, u, v, dmg);
 }
@@ -719,6 +726,7 @@ static void shoot(Sim *s, Unit *u, Unit *v)
 	int i;
 	int32_t dx = v->x - u->x, dy = v->y - u->y, d = isqrt((int64_t)dx * dx + (int64_t)dy * dy);
 	u->struck = s->tick ? s->tick : 1;                  /* firing shows it too */
+	if (u->effect == EFF_SHIELD) u->effect = 0;
 	for (i = 0; i < SIM_MAXSHOTS && s->shot[i].to; i++) ;
 	if (i == SIM_MAXSHOTS) { strike(s, u, v, 1); return; }   /* no room: lands at once */
 	s->shot[i].x = u->x + CENTRE + (d ? (int32_t)((int64_t)dx * SHOT_START / d) : 0);
@@ -900,11 +908,15 @@ void simOrderAttackBuilding(Sim *s, int owner, int k)
 }
 
 static void fight(Sim *s, Unit *u);
+static int reach(const Unit *u, const UnitStats *a)   /* attack range; Vision Quest +4 for a shooter (WW.EXE) */
+{
+	return (a->range ? a->range : 1) + (u->effect == EFF_QUEST && a->range > 1 ? 4 : 0);
+}
 /* An attack on a building under way: walk up until it is in reach, then strike or shoot. */
 static void fightBuilding(Sim *s, Unit *u)
 {
 	const UnitStats *a = &s->stats[u->type];
-	int k = u->targetB - 1, range = a->range ? a->range : 1, d, cx, cy;
+	int k = u->targetB - 1, range = reach(u, a), d, cx, cy;
 	if (!simHostileBuilding(s, u, k)) { u->targetB = 0; return; }
 	if (u->nx >= 0) return;
 	d = buildingDist(s, u, k, &cx, &cy);
@@ -976,7 +988,7 @@ static void fight(Sim *s, Unit *u)
 			if (squaresApart(u, v) > 1 && a->ranged) shoot(s, u, v);
 			else strike(s, u, v, 0);
 		}
-		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; }
+		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; }   /* Blood Boil: twice as fast (WW.EXE) */
 		return;
 	}
 	if (!u->target && u->targetB) { fightBuilding(s, u); return; }
@@ -984,7 +996,7 @@ static void fight(Sim *s, Unit *u)
 	v = &s->unit[u->target - 1];
 	if (v->state != UNIT_ALIVE) { u->target = 0; return; }
 	if (u->nx >= 0) return;                             /* finish the step first */
-	range = a->range ? a->range : 1;
+	range = reach(u, a);
 	if (squaresApart(u, v) <= range) {
 		u->npath = 0;
 		faceTo(u, v->sx - u->sx, v->sy - u->sy);
@@ -1882,7 +1894,11 @@ int simOrderTreat(Sim *s, int owner, int ui)
 	return 0;
 }
 
-int simSight(const Sim *s, const Unit *u) { return s->stats[u->type].sight + !!(u->bio & SIM_BIO_VISION); }
+int simSight(const Sim *s, const Unit *u)
+{
+	if (u->effect == EFF_LANDVISION) return 12;           /* Land Vision: a fixed 12 (WW.EXE) */
+	return s->stats[u->type].sight + !!(u->bio & SIM_BIO_VISION) + (u->effect == EFF_QUEST ? 4 : 0);
+}
 
 #define STEALTH_OFF (5 * SIM_HZ)       /* after an attack a unit is Normal this long (help: "some time"; assumed) */
 
@@ -1912,7 +1928,8 @@ static void findStealth(Sim *s)
 		uint8_t *d;
 		if (u->state != UNIT_ALIVE || p < 1 || p > 8 || u->recruit) continue;
 		lvl = stealthOf(s, u);
-		if (s->stats[u->type].group == 1 || (u->bio & SIM_BIO_VISION)) lvl = 4;   /* leaders and Vision: every level */
+		if (s->stats[u->type].group == 1 || (u->bio & SIM_BIO_VISION) || u->effect == EFF_LANDVISION) lvl = 4;   /* leaders, Vision, Land Vision: every level */
+		if (u->effect == EFF_QUEST) lvl = 5;               /* Vision Quest: Mind Shield too (WW.EXE 0x45d3ff) */
 		if (!lvl) continue;
 		r = simSight(s, u); d = s->detect + (size_t)p * sq;
 		for (y = u->sy - r; y <= u->sy + r; y++)
@@ -1934,6 +1951,8 @@ int simSeenAs(const Sim *s, int p, const Unit *u)
 	int l;
 	if (u->owner == p || p < 1 || p > 8) return 0;
 	l = simStealth(s, u);
+	if (u->effect == EFF_SHIELD && !simAllied(s, p, u->owner) && p != u->effectBy)   /* Mind Shield: unseen by the others but a Vision Quest */
+		return s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] >= 5 ? 0 : 4;
 	if (!l || s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] >= l) return 0;
 	return l;
 }
@@ -2009,7 +2028,10 @@ int simSpellTarget(int spell)
 	switch (spell) {
 	case SPELL_HEALING: return TARGET_FRIEND;
 	case SPELL_MENTAL_BLAST: return TARGET_ENEMY;
-	case SPELL_FIERY_BOLT: case SPELL_CRUMBLING: case SPELL_CLAIRVOYANCE: case SPELL_SEER: return TARGET_GROUND;
+	case SPELL_FIERY_BOLT: case SPELL_CRUMBLING: case SPELL_CLAIRVOYANCE: case SPELL_SEER: case SPELL_TREE_GROWTH: case SPELL_METEOR_STORM: return TARGET_GROUND;
+	case SPELL_MIND_SHIELD: case SPELL_COMMAND_VOICE: case SPELL_BLOOD_BOIL: case SPELL_GROUND_FRIEND: case SPELL_REGEN_TOUCH:
+	case SPELL_NATURES_VOICE: case SPELL_VISION_QUEST: return TARGET_ANY;   /* WW.EXE checks no owner for these */
+	case SPELL_FEAR: case SPELL_PHANTASM: case SPELL_LAND_VISION: case SPELL_INSIGHT: case SPELL_SUMMONING: return TARGET_SELF;   /* the record's self-cast flag */
 	default: return -1;
 	}
 }
@@ -2038,11 +2060,12 @@ int simOrderCast(Sim *s, int owner, int ui, int spell, int target, int sx, int s
 	Unit *u = &s->unit[ui];
 	int kind = spell >= 0 && spell < SIM_SPELLS ? simSpellTarget(spell) : -1;
 	if (u->owner != owner || u->state != UNIT_ALIVE || kind < 0 || !(simKnownSpells(s, ui) >> spell & 1)) return SIM_CANNOT;
+	if (kind == TARGET_SELF) { target = ui; sx = u->sx; sy = u->sy; }
 	if (kind != TARGET_GROUND) {
 		const Unit *v;
 		if (target < 0 || target >= s->nUnit) return SIM_CANNOT;
 		v = &s->unit[target];
-		if (v->state != UNIT_ALIVE || (kind == TARGET_FRIEND ? !simAllied(s, owner, v->owner) : !simHostile(s, u, v))) return SIM_CANNOT;
+		if (v->state != UNIT_ALIVE || (kind == TARGET_FRIEND && !simAllied(s, owner, v->owner)) || (kind == TARGET_ENEMY && !simHostile(s, u, v))) return SIM_CANNOT;
 	} else if (sx < 0 || sy < 0 || sx >= s->world->gw || sy >= s->world->gh) return SIM_CANNOT;
 	if (u->mana < s->spell[spell].cost) return SIM_NEED_MANA;   /* "Not enough mana to cast spell." */
 	u->cast = (uint8_t)(spell + 1);
@@ -2050,6 +2073,72 @@ int simOrderCast(Sim *s, int owner, int ui, int spell, int target, int sx, int s
 	u->castX = (int16_t)sx; u->castY = (int16_t)sy;
 	u->target = 0; u->job = JOB_NONE; u->site = 0; u->tgx = u->tgy = -1; u->repath = 0;
 	return 0;
+}
+
+/* The unit goes to the owner (Command Voice, Nature's Voice): stops, forgets its orders and its
+ * mission script's part. */
+#define METEOR_SPRITE 261                 /* RES.001 (WW.EXE 0x80010105), on half the burning squares */
+static void giveUnit(Sim *s, Unit *v, int owner)
+{
+	v->owner = (uint8_t)owner; s->world->thing[v->thing].owner = (uint8_t)owner;
+	v->target = 0; v->targetB = 0; v->npath = 0; v->job = JOB_NONE; v->cast = 0; v->selected = 0;
+	v->sflags = 0; v->squad = 0; v->trigs = 0; v->afraidUntil = 0;
+}
+
+/* The free square nearest (x, y), searching rings out to 4; 1 and the square, or 0. */
+static int freeNear(const Sim *s, int x, int y, int *ox, int *oy)
+{
+	const World *w = s->world;
+	int r, i, j;
+	for (r = 0; r <= 4; r++)
+		for (j = y - r; j <= y + r; j++)
+			for (i = x - r; i <= x + r; i++) {
+				if ((abs(i - x) != r && abs(j - y) != r) || i < 0 || j < 0 || i >= w->gw || j >= w->gh) continue;
+				if (w->blocked[j * w->gw + i] || (w->ground[j * w->gw + i] & GROUND_WATER) || s->occ[j * w->gw + i]) continue;
+				*ox = i; *oy = j; return 1;
+			}
+	return 0;
+}
+
+/* A creature of the kinds the map has, for the owner, next to (x, y) (Phantasm, Summoning). */
+static Unit *conjure(Sim *s, int owner, int x, int y)
+{
+	int type = s->creatureKinds ? s->creatureKind[rnd(s, s->creatureKinds)] : 0, k, fx, fy;   /* none on the map: a Bonca (WW.EXE) */
+	Unit *c;
+	if (!freeNear(s, x, y, &fx, &fy) || (k = addUnit(s, type, owner, fx, fy)) < 0) return NULL;
+	c = &s->unit[k];
+	c->facing = (uint8_t)rnd(s, 8);
+	return c;
+}
+
+static void say(Sim *s, const Unit *u, int string)   /* a message for the human player about their unit */
+{
+	if (u->owner == s->human) event(s, SIM_EV_SAY, string, u->x, u->y);
+}
+
+/* Insight: one discovery the caster's race may still make, from what its research buildings
+ * offer (WW.EXE: the roles 5, 4, 3 in turn, the first that offers any, for all ranks that research). */
+static int insight(Sim *s, Unit *u)
+{
+	static const uint8_t ranks[8] = { 2, 3, 5, 6, 7, 8, 9, 10 };
+	int race = raceOf(u), role, k;
+	uint32_t o = 0;
+	uint8_t order[32];
+	if (race < 0) return 0;
+	for (role = 5; role >= 3 && !o; role--)
+		for (k = 0; k < 8; k++) o |= openDiscoveries(s, u->owner, race, role, ranks[k]);
+	if (!o) return 0;
+	for (k = 0; k < 32; k++) order[k] = (uint8_t)k;
+	for (k = 0; k < 32; k++) { int r = (int)rnd(s, 32); uint8_t t = order[k]; order[k] = order[r]; order[r] = t; }
+	for (k = 0; k < 32; k++)
+		if (o >> order[k] & 1) { s->discovered[u->owner] |= 1u << order[k]; s->news[u->owner] = 1 + order[k]; break; }
+	return 1;
+}
+
+static void putEffect(Sim *s, Unit *v, int effect, int spell, int by)
+{
+	v->effect = (uint8_t)effect; v->effectBy = (uint8_t)by;          /* one at a time: a new one ends the old */
+	v->effectUntil = s->tick + (uint32_t)s->spell[spell].time * 16;
 }
 
 /* What the spell does (WW.EXE): Mental Blast takes 12 hit points off its target; Fiery Bolt 20-40
@@ -2082,6 +2171,10 @@ static int spellWorks(Sim *s, Unit *u, int spell, Unit *v, int tx, int ty)
 		e->x0 = (int16_t)(x0 < 0 ? 0 : x0); e->y0 = (int16_t)(y0 < 0 ? 0 : y0);
 		e->x1 = (int16_t)(x1 >= s->world->gw ? s->world->gw - 1 : x1); e->y1 = (int16_t)(y1 >= s->world->gh ? s->world->gh - 1 : y1);
 		e->until = s->tick + (uint32_t)s->spell[spell].time * 16;
+		for (i = 0; i < s->nUnit; i++) {                  /* and ends the illusions there (WW.EXE) */
+			Unit *o = &s->unit[i];
+			if (o->illusion && o->state == UNIT_ALIVE && o->sx >= e->x0 && o->sx <= e->x1 && o->sy >= e->y0 && o->sy <= e->y1) hurt(s, NULL, o, o->hp + 1);
+		}
 		return 1;
 	}
 	case SPELL_CRUMBLING:                               /* each building with a square in the 7 x 7: 100-500 */
@@ -2104,6 +2197,105 @@ static int spellWorks(Sim *s, Unit *u, int spell, Unit *v, int tx, int ty)
 			hurt(s, u, o, 20 + (int)rnd(s, 21));
 		}
 		return 1;
+	case SPELL_FEAR: {                                  /* up to 4 units in the 9 x 9 round the caster, anyone's, run for time x 16 steps */
+		int n = 0, r, x, y;
+		for (r = 1; r <= 4 && n < 4; r++)               /* nearest first */
+			for (y = u->sy - r; y <= u->sy + r && n < 4; y++)
+				for (x = u->sx - r; x <= u->sx + r && n < 4; x++) {
+					Unit *o;
+					if ((abs(x - u->sx) != r && abs(y - u->sy) != r) || x < 0 || y < 0 || x >= s->world->gw || y >= s->world->gh) continue;
+					if (!s->occ[y * s->world->gw + x] || (o = &s->unit[s->occ[y * s->world->gw + x] - 1]) == u) continue;
+					if (o->state != UNIT_ALIVE || o->afraidUntil || simIsVehicle(o->type) || o->recruit) continue;
+					o->afraidUntil = s->tick + (uint32_t)s->spell[spell].time * 16; o->afraidOf = (uint16_t)(u - s->unit + 1);
+					o->target = 0; o->targetB = 0; o->npath = 0; o->cast = 0; o->job = JOB_NONE;
+					n++;
+				}
+		return 1;
+	}
+	case SPELL_MIND_SHIELD:
+		if (v->state != UNIT_ALIVE) return 0;
+		putEffect(s, v, EFF_SHIELD, spell, u->owner);
+		return 1;
+	case SPELL_COMMAND_VOICE: {
+		int t = v->type;
+		if (v->state != UNIT_ALIVE) return 0;
+		if (t == 2 || t == 4 || t == 6 || t == 8 || t == 9) { say(s, u, 1038); return 0; }   /* "Creature has a natural immunity to that spell." */
+		u->mana = (uint8_t)(u->mana - s->spell[spell].cost);
+		u->stunUntil = s->tick + 240;                   /* the caster, either way (WW.EXE 0x4b26a4) */
+		if ((int)rnd(s, 100) < 100 - v->hp / 2) giveUnit(s, v, u->owner);   /* the weaker, the likelier */
+		else say(s, u, 945);                            /* "Attempt Failed." */
+		return 2;
+	}
+	case SPELL_BLOOD_BOIL:
+		if (v->state != UNIT_ALIVE || s->stats[v->type].group == 1) return 0;   /* not on a leader */
+		putEffect(s, v, EFF_BOIL, spell, u->owner);
+		return 1;
+	case SPELL_PHANTASM: {
+		Unit *c = conjure(s, u->owner, u->sx, u->sy);
+		if (!c) return 0;
+		c->illusion = 1;
+		return 1;
+	}
+	case SPELL_SUMMONING: {
+		Unit *c = conjure(s, u->owner, u->sx, u->sy);
+		if (!c) return 0;
+		c->diesAt = s->tick + (uint32_t)s->spell[spell].time * 16;
+		return 1;
+	}
+	case SPELL_LAND_VISION: putEffect(s, u, EFF_LANDVISION, spell, u->owner); return 1;
+	case SPELL_GROUND_FRIEND:
+		if (v->state != UNIT_ALIVE) return 0;
+		putEffect(s, v, EFF_GROUNDFRIEND, spell, u->owner);
+		return 1;
+	case SPELL_REGEN_TOUCH:
+		if (v->state != UNIT_ALIVE) return 0;
+		putEffect(s, v, EFF_REGEN, spell, u->owner);
+		return 1;
+	case SPELL_VISION_QUEST:
+		if (v->state != UNIT_ALIVE) return 0;
+		v->hp = s->stats[v->type].hp;
+		putEffect(s, v, EFF_QUEST, spell, u->owner);
+		return 1;
+	case SPELL_TREE_GROWTH: {                           /* the 5 x 5 round the spot: thinned forest grows thick again */
+		World *w = s->world; int x, y;
+		for (y = ty - 2; y <= ty + 2; y++)
+			for (x = tx - 2; x <= tx + 2; x++) {
+				int k = y * w->gw + x, p;
+				if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || (p = w->plant[k]) < 0 || s->occ[k] || w->blocked[k]) continue;
+				if (w->thing[p].frame > 5 || (w->thing[p].frame < 2 && !w->thing[p].hidden)) continue;
+				w->thing[p].frame = (uint16_t)rnd(s, 2); w->thing[p].hidden = 0;
+				w->ground[k] |= GROUND_FOREST; s->left[k] = FOREST_LOADS;
+			}
+		return 1;
+	}
+	case SPELL_METEOR_STORM: {                          /* a random block of 2 x 9 .. 9 x 2 squares burns for 96 steps */
+		static const uint8_t side[6] = { 2, 3, 4, 5, 7, 9 };
+		int k = (int)rnd(s, 6), h = side[k], wd = side[5 - k], x, y, m = 0;
+		for (y = ty - h / 2; y < ty - h / 2 + h; y++)
+			for (x = tx - wd / 2; x < tx - wd / 2 + wd; x++) {
+				if (x < 0 || y < 0 || x >= s->world->gw || y >= s->world->gh) continue;
+				while (m < SIM_MAXMETEOR && s->meteor[m].until > s->tick) m++;
+				if (m == SIM_MAXMETEOR) return 1;
+				s->meteor[m].x = (int16_t)x; s->meteor[m].y = (int16_t)y; s->meteor[m].owner = u->owner;
+				s->meteor[m].caster = (uint16_t)(u - s->unit + 1); s->meteor[m].until = s->tick + 96;
+				if (rnd(s, 100) < 50) puff(s, ((x * WORLD_SQ) << 8) + CENTRE, ((y * WORLD_SQ) << 8) + CENTRE, METEOR_SPRITE);
+			}
+		u->mana = (uint8_t)(u->mana - s->spell[spell].cost);
+		return 2;
+	}
+	case SPELL_NATURES_VOICE: {                         /* a creature joins: likelier the more mana; it costs 100 whatever */
+		int k = u->mana / 25 - 1;
+		if (k > 3) k = 3;
+		if (v->state != UNIT_ALIVE || s->stats[v->type].group != 11) return 0;
+		u->mana = (uint8_t)(u->mana > 100 ? u->mana - 100 : 0);
+		if (k > 0 && (int)rnd(s, 100) <= 30 * k) giveUnit(s, v, u->owner);
+		else say(s, u, 945);
+		return 2;
+	}
+	case SPELL_INSIGHT:                                 /* a discovery, and the caster dies; nothing to find: nothing happens */
+		if (!insight(s, u)) return 0;
+		hurt(s, NULL, u, u->hp + 1);
+		return 2;
 	}
 	return 0;
 }
@@ -2126,11 +2318,11 @@ static void castStep(Sim *s, Unit *u)
 	if (d <= range) {
 		u->npath = 0;
 		if (d) u->facing = (uint8_t)facingOf(tx - u->sx, ty - u->sy);
-		if (u->mana >= s->spell[spell].cost && spellWorks(s, u, spell, v, tx, ty)) {
-			u->mana = (uint8_t)(u->mana - s->spell[spell].cost);
-			u->swing = 1; u->walked = 0;
-			event(s, SIM_EV_SPELL, spell, u->x, u->y);
-			u->struck = s->tick ? s->tick : 1;
+		if (u->mana >= s->spell[spell].cost) {
+			int r = spellWorks(s, u, spell, v, tx, ty);   /* 2: it took the mana itself */
+			if (r == 1) u->mana = (uint8_t)(u->mana - s->spell[spell].cost);
+			if (r) event(s, SIM_EV_SPELL, spell, u->x, u->y);
+			if (r && u->state == UNIT_ALIVE) { u->swing = 1; u->walked = 0; u->struck = s->tick ? s->tick : 1; }
 		}
 		u->cast = 0;
 		return;
@@ -2855,6 +3047,84 @@ static void wander(Sim *s)                             /* every 5-15 s a step of
 	}
 }
 
+/* What the spells left on a unit, each step: effects wearing off (Blood Boil kills as it does),
+ * Regenerative Touch's hit point every 16 steps, a summoned creature's end, the caster stunned
+ * after Command Voice, and Compulsive Fear's running: 3 squares at a time, first away from the
+ * caster, then anywhere (WW.EXE). 1: it does nothing else this step. */
+static int spellEffects(Sim *s, Unit *u)
+{
+	if (u->effect && s->tick >= u->effectUntil) {
+		int e = u->effect;
+		u->effect = 0;
+		if (e == EFF_BOIL) { hurt(s, NULL, u, u->hp + 1); return 1; }
+	}
+	if (u->effect == EFF_REGEN && s->tick % 16 == 0 && u->hp < s->stats[u->type].hp) u->hp++;
+	if (u->diesAt && s->tick >= u->diesAt) { hurt(s, NULL, u, u->hp + 1); return 1; }
+	if (u->stunUntil > s->tick) { u->npath = 0; u->target = 0; u->targetB = 0; u->cast = 0; return u->nx < 0; }
+	if (u->afraidUntil) {
+		if (s->tick >= u->afraidUntil) { u->afraidUntil = 0; u->afraidOf = 0; u->npath = 0; return 0; }
+		u->target = 0; u->targetB = 0; u->cast = 0;
+		if (!u->npath && u->nx < 0) {
+			static const int8_t dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+			int d, k, x, y;
+			if (u->afraidOf) {                              /* the first run: straight away from the caster */
+				const Unit *c = &s->unit[u->afraidOf - 1];
+				d = facingOf(u->sx - c->sx, u->sy - c->sy);
+				u->afraidOf = 0;
+			} else d = (int)rnd(s, 8);
+			for (k = 0; k < 8; k++) {
+				int dd = (d + k) % 8;
+				x = u->sx + 3 * dx[dd]; y = u->sy + 3 * dy[dd];
+				if (x >= 0 && y >= 0 && x < s->world->gw && y < s->world->gh) break;
+			}
+			if (k < 8) moveOne(s, (int)(u - s->unit), x, y);
+		}
+		return 0;                                       /* it walks */
+	}
+	return 0;
+}
+
+/* Meteor Storm's burning squares: every 16 steps one thing on each takes 8-20, a unit first, then a
+ * building, armour off (WW.EXE). */
+static void meteors(Sim *s)
+{
+	int m, i;
+	if (s->tick % 16) return;
+	for (m = 0; m < SIM_MAXMETEOR; m++) {
+		Unit *by;
+		if (s->meteor[m].until <= s->tick) continue;
+		by = s->meteor[m].caster ? &s->unit[s->meteor[m].caster - 1] : NULL;
+		if (s->occ[s->meteor[m].y * s->world->gw + s->meteor[m].x]) {
+			Unit *v = &s->unit[s->occ[s->meteor[m].y * s->world->gw + s->meteor[m].x] - 1];
+			int dmg = 8 + (int)rnd(s, 13) - s->stats[v->type].armour - (v->effect == EFF_BOIL ? 3 : 0);
+			if (v->state == UNIT_ALIVE) hurt(s, by, v, dmg < 1 ? 1 : dmg);
+			continue;
+		}
+		for (i = 0; i < s->world->nThing; i++) {
+			const Thing *t = &s->world->thing[i];
+			int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ;
+			if (t->kind != THING_BUILDING || t->type >= 32 || !s->bhp[i]) continue;
+			if (s->meteor[m].x < x0 || s->meteor[m].y < y0 || s->meteor[m].x >= x0 + s->bstats[t->type].w || s->meteor[m].y >= y0 + s->bstats[t->type].h) continue;
+			if (by) hurtBuilding(s, by, i, 8 + (int)rnd(s, 13));
+			break;
+		}
+	}
+}
+
+/* The creature types on the map, for Phantasm and Summoning (WW.EXE at load: up to 11, not the
+ * Countenance, Foul Fess, Mondra'Harth, Ruin Smoke or Retch Cloud). */
+static void listCreatures(Sim *s)
+{
+	int i, k;
+	s->creaturesListed = 1;
+	for (i = 0; i < s->nUnit && s->creatureKinds < 11; i++) {
+		int t = s->unit[i].type;
+		if (simIsVehicle(t) || s->stats[t].group != 11 || t == 2 || t == 4 || t == 6 || t == 8 || t == 9) continue;
+		for (k = 0; k < s->creatureKinds && s->creatureKind[k] != t; k++) ;
+		if (k == s->creatureKinds) s->creatureKind[s->creatureKinds++] = (uint8_t)t;
+	}
+}
+
 void simStep(Sim *s)
 {
 	int i;
@@ -2864,6 +3134,8 @@ void simStep(Sim *s)
 	clouds(s);
 	wander(s);
 	scriptUnits(s);
+	if (!s->creaturesListed) listCreatures(s);
+	meteors(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
@@ -2873,9 +3145,12 @@ void simStep(Sim *s)
 			setFrame(s, u);
 			continue;
 		}
-		if (u->cast) castStep(s, u);
-		fight(s, u);
-		if (!u->dormant && !u->waking) moveUnit(s, u);
+		if (spellEffects(s, u)) { if (u->state != UNIT_ALIVE) continue; }
+		else {
+			if (u->cast) castStep(s, u);
+			if (!u->afraidUntil) fight(s, u);
+		}
+		if (!u->dormant && !u->waking && u->state == UNIT_ALIVE) moveUnit(s, u);
 		if (s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
 		if ((u->bio & SIM_BIO_RESILIENCE) && s->tick % REGEN_EVERY == 0 && u->hp < s->stats[u->type].hp) u->hp++;
 		t->x = u->x >> 8; t->y = u->y >> 8;
