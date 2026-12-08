@@ -2202,6 +2202,24 @@ static void wroteBox(const World *w, int p, int x0, int y0, int x1, int y1)
 
 static void stealthForget(const uint8_t *buf) { if (wrote.buf == buf) memset(&wrote, 0, sizeof wrote); }
 
+/* For a disc of radius r (dx dx + dy dy <= r r): how far the row dy squares from the middle reaches
+ * to each side. Made at first use. */
+#define DISC_MAX 32
+static const uint8_t *discHalf(int r)
+{
+	static uint8_t half[DISC_MAX][DISC_MAX], made;
+	if (!made) {
+		int rr, dy, h;
+		for (rr = 0; rr < DISC_MAX; rr++)
+			for (dy = 0; dy <= rr; dy++) {
+				for (h = 0; (h + 1) * (h + 1) + dy * dy <= rr * rr; h++) ;
+				half[rr][dy] = (uint8_t)h;
+			}
+		made = 1;
+	}
+	return half[r];
+}
+
 static void findStealth(Sim *s)
 {
 	const World *w = s->world;
@@ -2229,6 +2247,18 @@ static void findStealth(Sim *s)
 		r = simSight(s, u); d = s->detect + (size_t)p * sq;
 		mines = u->effect == EFF_LANDVISION || u->effect == EFF_QUEST ? DETECT_MINES : 0;   /* the spells that find mines (help) */
 		wroteBox(w, p, u->sx - r, u->sy - r, u->sx + r, u->sy + r);
+		if (r >= 0 && r < DISC_MAX) {                      /* the disc row by row: how far a row reaches comes from a table */
+			const uint8_t *half = discHalf(r);
+			int y0 = u->sy - r < 0 ? 0 : u->sy - r, y1 = u->sy + r >= w->gh ? w->gh - 1 : u->sy + r;
+			for (y = y0; y <= y1; y++) {
+				int h = half[abs(y - u->sy)], x0 = u->sx - h < 0 ? 0 : u->sx - h, x1 = u->sx + h >= w->gw ? w->gw - 1 : u->sx + h;
+				uint8_t *q = d + (size_t)y * w->gw + x0, *e = q + (x1 - x0 + 1);
+				if (x0 > x1) continue;
+				if (mines) for (; q < e; q++) { if ((*q & DETECT_LEVEL) < lvl) *q = (uint8_t)((*q & DETECT_MINES) | lvl); *q |= (uint8_t)mines; }
+				else for (; q < e; q++) if ((*q & DETECT_LEVEL) < lvl) *q = (uint8_t)((*q & DETECT_MINES) | lvl);
+			}
+			continue;
+		}
 		for (y = u->sy - r; y <= u->sy + r; y++)
 			for (x = u->sx - r; x <= u->sx + r; x++)
 				if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy) <= r * r) {

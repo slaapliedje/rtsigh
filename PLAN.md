@@ -238,7 +238,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       squares now asks again how near its goal it can get and leaves out squares nothing can
       walk onto (found backwards from them, by the search's own rules), and it asks about a
       square once a search. Every game unchanged (six games' sums, the campaign check line
-      for line); that step costs 2.5 times less (on the PC 2.2 ms for 5.6).
+      for line); that step costs 2.5 times less (on the PC 2.2 ms for 5.6). On the V4 the
+      ten game seconds holding it cost 1.1 s (1.9 before) and the whole game 25 s (29).
+- [x] The stealth search paints each unit's disc row by row from a table of how far a row
+      reaches (it tested every square of the disc's box with two multiplications): it was a
+      quarter of a battle frame's work on the PC. Every game unchanged again. On the V4 the
+      step of a battle frame costs 3.6 ms (6.8), of a standing one 3.1 (4.5).
 - [ ] Left: such a step is still six searches of some 8000 squares across the map, about
       half a second on the V4, and a player's order to a large group far away costs the
       same. Nothing that keeps every game unchanged removes that: the searches have to be
@@ -259,15 +264,19 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       by their runs; 35 with tables in place of divisions (20 cycles each on the 68080) and a
       fog edge without a branch a pixel; 17 standing and 21 scrolling with the finished map
       picture kept from frame to frame and only changed squares drawn again (engine/scene.c);
-      15 and 19 with the minimap's map kept between sight updates and a cheaper depth order.
+      15 and 19 with the minimap's map kept between sight updates and a cheaper depth order;
+      12 standing with the side panel kept while nothing on it changes (1.2 ms of a frame
+      for 2.5; the drawing calls can sum what they are asked to draw without drawing it) and
+      the cheaper stealth search.
       Every stage gives the same pixels as the first (pictures compared with the build before
       the work). Of the 15 ms: the game's step 4.5, the changed squares 2.6, the side panel
       2.5, the depth order and the fog's lights 2.2, the list of pictures 2.0, the minimap 0.6.
 - [x] A battle on the V4 (the last Obblinox mission, the army marched into the Tha'Roon:
       some 25 units fighting in view for 500 frames, by `set time` in the bot's commands):
       24 ms a frame, 53 drawn whole. The game's step 6.8, the changed squares 9.3, the side
-      panel 4.4 (a unit selected), the rest 3.7. With the copy to the screen some 29 ms: 30
-      pictures a second is just held there.
+      panel 4.4 (a unit selected), the rest 3.7. With the kept side panel and the cheaper
+      stealth search 18 ms: the step 3.6, the changed squares 9.2, the panel 1.3, the rest
+      3.8. With the copy to the screen some 23 ms a picture, about 43 a second.
 - [x] On the V4's screen (2026-12-08): the picture goes into the screen's own memory
       (cybergraphics.library's LockBitMap; WriteChunkyPixels where that cannot be), and the
       system's ReadPixel gave back every one of the 307,200 pixels, at the start and after
@@ -288,8 +297,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       against the PC build (`make v4-hw`, the tour). One program on the V4 at a time
       (RAM:v4-busy).
 - [ ] Performance: 30 fps minimum with a full army on screen: held in a battle of 25 units
-      (29 ms a picture), with nothing to spare; a larger one is not timed. Memory under the
-      V4's 512 MB with room to spare.
+      (23 ms a picture with the copy to the screen); a larger one is not timed. Memory under
+      the V4's 512 MB with room to spare.
 - [ ] Installer: copies War Wind data from the player's CD/GOG folder and runs the importer.
 
 ### 9. Release
