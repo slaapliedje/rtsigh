@@ -4212,8 +4212,14 @@ void simHeroOf(const Sim *s, int ui, SimHero *h)
 	const Unit *u = &s->unit[ui]; int j;
 	memset(h, 0, sizeof *h);
 	h->type = u->type; h->spells = u->spells; h->bio = u->bio;
+	if (u->hall && u->hall <= 8) memcpy(h->name, s->heroName[u->hall - 1], SIM_NAME);
 	for (j = 0; j < 2; j++)
 		if (u->item[j]) { int k = s->item[u->item[j] - 1]; if (k < 16 && keptItem[k]) { h->item[j] = (uint8_t)k; h->amt[j] = s->itemAmt[u->item[j] - 1]; } }
+}
+
+const char *simUnitName(const Sim *s, const Unit *u)
+{
+	return u->hall && u->hall <= 8 && s->heroName[u->hall - 1][0] ? s->heroName[u->hall - 1] : NULL;
 }
 
 int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int n)
@@ -4232,6 +4238,7 @@ int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int
 		u->mana = s->stats[u->type].mana;                    /* full hit points (addUnit) and mana */
 		u->spells = h[k].spells; u->bio = h[k].bio;
 		u->hall = (uint8_t)(slot ? slot[k] + 1 : k + 1);
+		if (u->hall <= 8) { memcpy(s->heroName[u->hall - 1], h[k].name, SIM_NAME); s->heroName[u->hall - 1][SIM_NAME - 1] = 0; }
 		for (j = 0; j < 2; j++)
 			if (h[k].item[j]) {
 				int t = worldAddThing(w, x, y, THING_GONE, h[k].item[j] - 3, 0, worldSet(w, 1, 207), h[k].item[j] >= 3 ? h[k].item[j] - 3 : 0);   /* as the map draws items */

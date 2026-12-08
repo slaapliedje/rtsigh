@@ -700,12 +700,46 @@ class Bot:
             if not r.get("movie", "").startswith(want):
                 self.log.issue(self.eng, "cinematics", "after winning race %d mission %d the cinematic was %s, not %s" % (race, m + 1, r.get("movie"), want))
             r = self.send("wait 3")
+            named = False
             if r.get("scr", "").startswith("hall"):
-                r = self.send("key return")             # add no one: on to choosing
-                r = self.send("key return")
+                if m == 0 and r.get("hname") is not None:   # after the first mission: name the unit shown and bring it along
+                    self.send("type Bot Hero7!")
+                    self.send("type " + "w" * 40)           # no wider than the name box
+                    r = self.send("key backspace")
+                    name = r.get("hname", "")
+                    if not name.startswith("Bot_Hero") or "7" in name or "!" in name or len(name) > 39:
+                        self.log.issue(self.eng, "hall", "typing a name in the Hall gave '%s'" % name)
+                    for _ in range(40):
+                        r = self.send("key backspace")
+                    self.send("type Bot Hero")
+                    r = self.send("click 530 365")          # +
+                    if not r.get("hall", "").startswith("1:"):
+                        self.log.issue(self.eng, "hall", "+ did not put the unit into the Hall (%s)" % r.get("hall"))
+                    r = self.send("click 530 420")          # Accept: choosing, under its instructions
+                    if r.get("scr") != "hall:choose" or r.get("told") != "0":
+                        self.log.issue(self.eng, "hall", "choosing did not begin with its instructions (%s, told %s)" % (r.get("scr"), r.get("told")))
+                    r = self.send("click 48 425")           # a click only puts the box away
+                    if r.get("told") != "1" or r.get("hall", "").split(":")[1:2] != ["0"]:
+                        self.log.issue(self.eng, "hall", "the first click while choosing: told %s, hall %s" % (r.get("told"), r.get("hall")))
+                    r = self.send("click 48 425")
+                    named = r.get("hall", "").split(":")[1:2] == ["1"]
+                    if not named:
+                        self.log.issue(self.eng, "hall", "a click on the slot did not choose its unit (%s)" % r.get("hall"))
+                    r = self.send("click 530 420")
+                else:
+                    r = self.send("key return")             # add no one: on to choosing
+                    r = self.send("key return")
                 r = self.send("wait 2")
             if r.get("scr") == "briefing":
-                r = self.send("key return")
+                r = self.send("key return")                 # missions 2-7 ask first
+                if r.get("scr") != "briefing:ask":
+                    self.log.issue(self.eng, "hall", "no question before race %d mission %d (%s)" % (race, m + 2, r.get("scr")))
+                else:
+                    r = self.send("click 362 260")          # No: the briefing again
+                    if r.get("scr") != "briefing":
+                        self.log.issue(self.eng, "hall", "No on the question gave %s" % r.get("scr"))
+                    self.send("key return")
+                    r = self.send("click 280 260")          # Yes
                 want = "%s/%s%dMS" % (pre, pre, m + 2)
                 if r.get("movie") != want:
                     self.log.issue(self.eng, "cinematics", "after race %d mission %d's briefing the cinematic was %s, not %s" % (race, m + 2, r.get("movie"), want))
@@ -713,6 +747,22 @@ class Bot:
             if int(r.get("slot", -1)) != race * 7 + m + 1 and m + 1 < 7:
                 self.log.issue(self.eng, "campaign", "after winning mission %d the slot is %s" % (m + 1, r.get("slot")))
                 return r
+            if named:                                       # the hero came in under its name
+                for _ in range(6):
+                    if r.get("scr") == "play" and not r.get("movie"):
+                        break
+                    r = self.send("key esc")
+                    r = self.send("wait 3")
+                r = self.send("census")
+                got = ""
+                for f in [x.split(":") for x in r.get("all", "").split(";") if x]:
+                    r = self.send("look %s %s" % (f[2], f[3]))
+                    for o in entries(r.get("own")):
+                        if o[0] == int(f[0]):
+                            r = self.send("click %d %d" % (o[2], o[3]))
+                            got = got or r.get("selname", "")
+                if got != "Bot_Hero":
+                    self.log.issue(self.eng, "hall", "the named hero is not in race %d mission %d under its name (%s)" % (race, m + 2, got))
         return r
 
     def walk_big(self, w, h):
@@ -746,6 +796,24 @@ class Bot:
         r = self.send("click %d %d" % (cx + 304, cy + 190))          # the game menu's fourth line: game options
         if r.get("scr") != "options":
             self.log.issue(self.eng, "big screen", "the game menu's options line gave %s at %dx%d" % (r.get("scr"), w, h))
+        else:                                                        # its second page, ours: size, vsync, smooth fog (not Full Screen: no window here)
+            was = [r.get(k) for k in ("optw", "sfog", "fog")]
+            r = self.send("click %d %d" % (cx + 305, cy + 357))      # the word between Accept and Back
+            if r.get("more") != "1":
+                self.log.issue(self.eng, "our options", "the word between Accept and Back did not turn the page (%s)" % r.get("more"))
+            r = self.send("click %d %d" % (cx + 409, cy + 99))       # the size's right arrow
+            r = self.send("click %d %d" % (cx + (375 if was[1] == "1" else 409), cy + 227))   # Smooth Fog, the other way
+            now = [r.get(k) for k in ("optw", "sfog", "fog")]
+            if now[0] == was[0] or now[1] == was[1] or now[2] == was[2]:
+                self.log.issue(self.eng, "our options", "the size's arrow and Smooth Fog gave %s from %s" % (now, was))
+            r = self.send("key tab")
+            if r.get("more") != "0":
+                self.log.issue(self.eng, "our options", "Tab did not turn the page back (%s)" % r.get("more"))
+            r = self.send("click %d %d" % (cx + 393, cy + 362))      # Back: as it was
+            r = self.send("key esc")
+            r = self.send("click %d %d" % (cx + 304, cy + 190))
+            if [r.get(k) for k in ("optw", "sfog", "fog")] != was:
+                self.log.issue(self.eng, "our options", "Back left %s, not %s" % ([r.get(k) for k in ("optw", "sfog", "fog")], was))
         r = self.send("key esc")
         if r.get("scr") != "play":
             r = self.send("key esc")
@@ -856,7 +924,7 @@ class Bot:
                     k = R_BEGIN                          # Quit game: rarely
                 return "click %d %d" % b[k]
             return rng.choice(["key esc", "key return", "key down", "type Bot", "click %d %d" % (rng.randrange(640), rng.randrange(480))])
-        if scr in ("briefing", "won", "lost") or scr.startswith("hall"):
+        if scr.startswith("briefing") or scr in ("won", "lost") or scr.startswith("hall"):
             return rng.choice(["key return", "click %d %d" % (rng.randrange(640), rng.randrange(480)), "key up", "key down"] + (["key esc"] if rng.random() < 0.2 else []))
         if scr in ("gamemenu", "options"):
             return rng.choice(["key esc", "key esc", "click %d %d" % (rng.randrange(140, 500), rng.randrange(90, 400))])

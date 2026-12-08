@@ -1030,9 +1030,23 @@ coming in on Tha'Roon 2).
   areas from the button table at 0x4b6f78 (records 0-14; per record six u16 visibility flags,
   three states x before/after mission 1). Hints: RES.000 504 + the record's number (slots: 511,
   521, 522, 523 with the slot number); 1101 while adding, 1102 in a box when choosing begins.
-- Not yet in the engine: the box with 1102 (the engine shows it in the hint line until the first
-  click), a marker on the campaign map (RES.001 185), "Did you select units?" before the briefing,
-  names, the right-click info panel. Load and Save use the engine's own quick save (see
+- Names (0x46bee8, 0x46be7c; seen): while adding, a letter or a space typed goes onto the name of
+  the unit shown, if the name has under 39 characters and stays under 96 pixels; Backspace takes
+  the last one off. It is drawn in the hint font at 74,337 with "_" after it, and stays with the
+  unit through its slot. In play the sidebar's unit name strip shows it in place of the type's
+  name (seen on a hero in Tha'Roon 2; the strip at the top is the leader's).
+- Choosing begins under a box (0x46b3f1; seen): 9 x 7 pieces at 240,200 with string 1102 from
+  260,220 in lines of 16, 112 wide. A click anywhere only puts it away. After it the hint line
+  shows string 526 with how many more the mission takes (the limit less those chosen; seen 3,
+  then 2).
+- Accept on the briefing of missions 2-7 asks first (0x46b8a1, drawn at 0x46acd4; seen): the
+  question box of 9 x 4 at 240,200, string 0 from 260,220, Yes (1056) at 270 and No (1057) at 356,
+  pen y 250, the one under the mouse in the font after the hint font. Yes is x 265-297, No x
+  350-374, both y 250-270 (0x46b464). Yes starts the mission; No leaves the briefing up; a click
+  elsewhere does nothing. It asks whether or not anyone was chosen.
+- All three are in the engine and equal the original's pictures pixel for pixel but for the mouse
+  pointer. Not yet in: a marker on the campaign map (RES.001 185), the hints for the name, type
+  and health of the unit shown (strings 512-520), the right-click info panel. Load and Save use the engine's own quick save (see
   engine/save.h); the original's .SAV files are not read.
 
 ## Menus (WW1)

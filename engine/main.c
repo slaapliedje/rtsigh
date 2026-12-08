@@ -48,6 +48,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #ifdef RTSIGH_SHOT
 #include "../tools/png.h"
 #endif
@@ -108,6 +109,7 @@ typedef struct {
 	int next;                          /* set at the end screen: 1 next mission, 2 the same again, 3 quit */
 	int briefing;                      /* the briefing is up before a campaign mission */
 	Hall hall; int hallState;          /* the Hall of Heroes between missions: -1 not up, 0 adding units, 1 choosing them */
+	int askUnits;                      /* the briefing's "Did you select units?" is up */
 	int heroesIn;                      /* the chosen heroes are on the map */
 	int mapOn;                         /* a map is loaded (endMap frees it) */
 	int gmenu, gask;                   /* the game menu is open; its question (RES.000 string), 0 none */
@@ -1109,7 +1111,7 @@ static int loadGame(Game *g, const char *path, char *err, int errlen)
 	if (saveReadState(path, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
 		snprintf(err, (size_t)errlen, "%s does not fit this map", path); return -1;
 	}
-	g->briefing = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->newPalette = 1;
+	g->briefing = 0; g->askUnits = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->newPalette = 1;
 	g->view.x = info.viewX; g->view.y = info.viewY; viewScroll(&g->view, &g->world, 0, 0);
 	fogUpdate(&g->fog, &g->sim); applySight(g);
 	snprintf(g->ui.msg, sizeof g->ui.msg, "Game loaded."); g->ui.msgTicks = UI_MSG_TICKS;
@@ -1140,6 +1142,15 @@ static void hallStep(Game *g, Input *in, unsigned pressed)
 	if (in->quit) { g->quit = 1; return; }
 	if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; at = g->hallState ? HALL_BACK : HALL_NONE; }
 	if (g->hallState == 0) {
+		if (g->hall.cur >= 0 && g->hall.cur < g->hall.ncand) {   /* the unit shown takes a name: letters and spaces, Backspace (WW.EXE 0x46c018) */
+			char *name = g->hall.cand[g->hall.cur].name; size_t n;
+			for (k = 0; k < in->ntext; k++) {
+				int ch = (unsigned char)in->text[k];
+				if ((isalpha(ch) || ch == ' ') && ch < 128 && uiHallNameFits(&g->ui, &g->world, name, ch)) { n = strlen(name); name[n] = (char)ch; name[n + 1] = 0; }
+			}
+			if (in->hit[KEY_BACKSPACE]) { in->hit[KEY_BACKSPACE] = 0; if ((n = strlen(name)) > 0) name[n - 1] = 0; }
+		}
+		in->ntext = 0;
 		if (at == HALL_PREV) hallNext(&g->hall, -1);
 		else if (at == HALL_NEXT) hallNext(&g->hall, 1);
 		else if (at == HALL_ADD) hallAdd(&g->hall);
@@ -1148,7 +1159,10 @@ static void hallStep(Game *g, Input *in, unsigned pressed)
 		else if (at == HALL_LOAD) { quickPath(g->loadPath, sizeof g->loadPath); g->wantLoad = 1; }
 		else if (at >= HALL_SLOT0) g->hall.sel = g->hall.sel == at - HALL_SLOT0 ? -1 : at - HALL_SLOT0;
 	} else {
-		if (pressed & 1) g->hall.told = 1;
+		if (!g->hall.told) {                            /* the instructions box: a click only puts it away (WW.EXE); Enter, ours, goes on as well */
+			if (pressed & 1) { g->hall.told = 1; return; }
+			if (at == HALL_ACCEPT || at == HALL_BACK) g->hall.told = 1;
+		}
 		if (at == HALL_BACK) g->hallState = 0;
 		else if (at == HALL_ACCEPT) g->hallState = -1;  /* on to the briefing */
 		else if (at >= HALL_SLOT0) hallChoose(&g->hall, at - HALL_SLOT0, limit);
@@ -1228,6 +1242,21 @@ static void step(Game *g, Input *in)
 		if (at != BRIEF_NONE && g->hallState < 0) fx(g, at == BRIEF_ACCEPT ? 488 : at == BRIEF_BACK ? 489 : 490);
 		if (g->hallState < 0 && HALLED(g) && (at == BRIEF_BACK || in->key[KEY_ESCAPE]) && !in->quit) { g->hallState = 1; in->key[KEY_ESCAPE] = 0; return; }   /* back to choosing heroes */
 		if (g->hallState >= 0) { hallStep(g, in, pressed); return; }
+		if (g->askUnits) {                              /* "Did you select units?": Yes starts, No goes back to the briefing (WW.EXE 0x46b690); the keys are ours */
+			int a = (pressed & 1) ? uiUnitsAskAt(in->pmx, in->pmy) : -1;
+			for (k = 0; k < in->ntyped; k++) a = in->typed[k] == '\r' || in->typed[k] == 'y' ? GM_YES : in->typed[k] == 'n' ? GM_NO : a;
+			if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; a = GM_YES; }
+			if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; a = GM_NO; }
+			in->ntyped = 0;
+			if (in->quit) { g->quit = 1; return; }
+			if (a == GM_NO) { g->askUnits = 0; fx(g, 489); }
+			if (a != GM_YES) return;
+			g->askUnits = 0; fx(g, 488); at = BRIEF_ACCEPT;
+		} else if (HALLED(g)) {                         /* missions 2-7 ask first, whether or not any were chosen */
+			int ask = at == BRIEF_ACCEPT || in->hit[KEY_RETURN];
+			for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r' || in->typed[k] == ' ') ask = 1;
+			if (ask && !in->quit && !in->key[KEY_ESCAPE]) { in->hit[KEY_RETURN] = 0; in->ntyped = 0; g->askUnits = 1; return; }
+		}
 		if (in->quit || in->key[KEY_ESCAPE] || at == BRIEF_BACK) { g->quit = 1; return; }
 		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r' || in->typed[k] == ' ') at = BRIEF_ACCEPT;
 		if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; at = BRIEF_ACCEPT; }
@@ -1402,8 +1431,12 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 {
 	int i;
 	Surface *s = page, *panel = page;
-	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->ck + 1, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
-	if (g->briefing) { uiBriefingDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
+	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->ck + 1, g->crace >= 0 && g->crace < 4 && g->ck < 7 ? g->hall.limit[g->crace][g->ck] : 0, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
+	if (g->briefing) {
+		uiBriefingDraw(&g->ui, &g->world, s, in && !g->askUnits ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1));
+		if (g->askUnits) uiUnitsAskDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
+		return s;
+	}
 	if (g->ui.helpOn) { uiHelpDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
 	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }
 	if (g->big.px) {
@@ -1560,7 +1593,7 @@ static void botReportGame(Game *g)
 {
 	const View *v = &g->view;
 	int i, n, sel = 0, first = -1;
-	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? "briefing" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
+	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? (g->askUnits ? "briefing:ask" : "briefing") : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
 	                  g->ui.helpOn ? "help" : g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
 	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { sel++; if (first < 0) first = i; }
 	printf("@S f=%lu scr=%s map=%s slot=%d me=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, PLAYER, g->sim.tick,
@@ -1568,6 +1601,22 @@ static void botReportGame(Game *g)
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
 	if (g->gmenu) printf(" ask=%d", g->gask);
+	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style);
+	if (g->hallState >= 0) {                                /* the Hall: slots in use and chosen, the unit shown and its name (spaces as _) */
+		int k, used = 0, chosen = 0;
+		for (k = 0; k < HALL_SLOTS; k++) { used += g->hall.used[k]; chosen += g->hall.used[k] && g->hall.chosen[k]; }
+		printf(" hall=%d:%d:%d told=%d", used, chosen, g->hall.ncand, g->hall.told);
+		if (!g->hallState && g->hall.cur >= 0 && g->hall.cur < g->hall.ncand) {
+			const char *c = g->hall.cand[g->hall.cur].name;
+			printf(" hname=");
+			for (; *c; c++) putchar(*c == ' ' ? '_' : *c);
+		}
+	}
+	if (first >= 0 && simUnitName(&g->sim, &g->sim.unit[first])) {
+		const char *c = simUnitName(&g->sim, &g->sim.unit[first]);
+		printf(" selname=");
+		for (; *c; c++) putchar(*c == ' ' ? '_' : *c);
+	}
 	if (g->paused) printf(" paused=1");
 	if (g->ui.info) printf(" info=1");
 	if (g->ui.list) printf(" list=%d", g->ui.list);
@@ -1729,6 +1778,7 @@ static int startMap(Game *g, char *err, int errlen)
 	fogUpdate(&g->fog, &g->sim); applySight(g);
 	centreOnPlayer(g);
 	g->briefing = g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->crace, g->ck, g->clan, g->briefPalette) == 0;
+	g->askUnits = 0;
 	g->mapOn = 1;
 	return 0;
 }
@@ -1740,6 +1790,24 @@ static void endMap(Game *g)
 	g->mapOn = 0;
 	aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
 	simFree(&g->sim); worldFree(&g->world);
+}
+
+/* Our settings, changed in a panel, count at once: vsync, the whole display, the fog's style (the
+ * play screen's size counts from the next start). */
+static void ourSettings(Game *g, int vsyncArg, int *noVsync)
+{
+	static int vs = -1, fs = -1, sf = -1;
+	const int *v = g->opt.v;
+	if (vs < 0) { vs = v[OPT_VSYNC]; fs = v[OPT_FULLSCREEN]; sf = v[OPT_SMOOTHFOG]; }
+	if (v[OPT_VSYNC] != vs) { vs = v[OPT_VSYNC]; if (vsyncArg < 0) { *noVsync = !vs; platVsync(vs); } }
+	if (v[OPT_FULLSCREEN] != fs) { fs = v[OPT_FULLSCREEN]; platFullscreen(fs); }
+	if (v[OPT_SMOOTHFOG] != sf) {
+		sf = v[OPT_SMOOTHFOG];
+		if (!g->fogForced) {
+			g->fogMode = sf ? FOG_SMOOTH : FOG_CLASSIC;
+			if (g->mapOn) { if (g->fog.style != FOG_OFF) g->fog.style = g->fogMode; else g->fogWas = g->fogMode; }
+		}
+	}
 }
 
 int main(int argc, char **argv)
@@ -2028,6 +2096,7 @@ int main(int argc, char **argv)
 				if (bot && bot->quit) r = MENU_QUIT;
 				soundFollow(&g, menu.page >= MENU_PAGE_CREDITS ? 2 : 1);
 				in.pressed = in.released = 0; in.ntext = 0; in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
+				ourSettings(&g, vsyncArg, &noVsync);
 				menuDraw(&menu, &screen, &in);
 				if (bot) { if (r == MENU_STAY) botAfterFrame(&g, &menu, &screen); }
 				else { platPresent(&screen); platSleep(15); }
@@ -2118,6 +2187,7 @@ int main(int argc, char **argv)
 			}
 			if (bot && g.quit && fromMenu && !g.exitAll && !in.quit) continue;   /* the bot's answer comes from the menu it leads to, not from the game just left */
 			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
+			ourSettings(&g, vsyncArg, &noVsync);
 			{
 				Surface *drawn = draw(&g, &screen, &in);
 				if (bot) { botAfterFrame(&g, NULL, drawn); continue; }

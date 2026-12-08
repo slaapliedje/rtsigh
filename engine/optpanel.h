@@ -15,6 +15,8 @@ typedef struct {
 	int x;                             /* the panel's left edge (328 over the menu, 144 in play); top 59 */
 	const D3gr *tiles, *kit, *font;    /* box pieces (RES.001 201, or 197 + race), kit (RES.004 14, or 10 + race), labels */
 	char label[7][40], off[8], on[8];  /* RES.000 strings (optPanelLabel, 643, 644) */
+	int more;                          /* ours: the panel's second page (the play screen's size, the whole display, vsync, the
+	                                      smooth fog), reached by the word between Accept and Back, or Tab */
 	int sound;                         /* the sound panel instead: */
 	char volume[2][24], track[10][32]; /* RES.000 641-642, 645-654 */
 	int open, held, repeat;

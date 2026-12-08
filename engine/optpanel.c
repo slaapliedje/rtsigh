@@ -1,3 +1,5 @@
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "optpanel.h"
 
@@ -17,7 +19,27 @@
  * a frame, the bar takes ((mouse - (x+208)) x 64 + 28) / 57. */
 #define Y0 59
 #define SY0 25
-enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON = 13, OC_ACCEPT = 17, OC_BACK, OC_TRACK };
+enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON = 13, OC_ACCEPT = 17, OC_BACK, OC_TRACK, OC_MORE = 40 };
+
+/* Our own page, in the original panel's box and with its parts: the play screen's size on the
+ * first row's slider (one of these; it counts from the next start), then three off/on rows. The
+ * word that turns the page is centred at x+161, pen y 353, between Accept and Back. */
+static const short moreSize[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1366, 768 },
+                                     { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 } };
+#define MORE_SIZES ((int)(sizeof moreSize / sizeof moreSize[0]))
+static const int moreOpt[3] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG };
+static const char *const moreLabel[4] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog" };
+#define MORE_ROW 2                                  /* the first off/on row */
+
+static int moreSizeAt(const int *v)                 /* the listed size nearest to the setting */
+{
+	int k, best = 0, bd = 1 << 30;
+	for (k = 0; k < MORE_SIZES; k++) {
+		int d = abs(moreSize[k][0] - v[OPT_WIDTH]) + abs(moreSize[k][1] - v[OPT_HEIGHT]);
+		if (d < bd) { bd = d; best = k; }
+	}
+	return best;
+}
 const unsigned short optPanelLabel[7] = { 655, 656, 657, 658, 659, 1070, 1071 };
 
 static int advance(const D3gr *g, uint8_t c)
@@ -105,6 +127,25 @@ static int at(const OptPanel *p, int x, int y)
 	int k;
 	if (p->sound) return soundAt(p, x, y);
 	x -= p->x - 328;                                   /* the menu's coordinates */
+	if (y >= 345 && y < 372 && x >= 445 && x < 533) return OC_MORE;
+	if (p->more) {
+		if (y >= Y0 + 32 && y < Y0 + 48) {
+			if (x >= 505 && x < 521) return OC_LEFT;
+			if (x >= 585 && x < 601) return OC_RIGHT;
+			if (x >= 521 && x < 585) return OC_DRAG;
+		}
+		for (k = 0; k < 3; k++) {
+			int by = Y0 + 32 + 32 * (MORE_ROW + k);
+			if (y < by || y >= by + 16) continue;
+			if (x >= 551 && x < 567) return OC_OFF + k;
+			if (x >= 585 && x < 601) return OC_ON + k;
+		}
+		if (y >= 335 && y < 390) {
+			if (x >= 373 && x < 428) return OC_ACCEPT;
+			if (x >= 550 && x < 605) return OC_BACK;
+		}
+		return OC_NONE;
+	}
 	for (k = 0; k < 3; k++) {
 		int by = Y0 + 32 + 32 * k;
 		if (y < by || y >= by + 16) continue;
@@ -128,7 +169,7 @@ static int at(const OptPanel *p, int x, int y)
 void optPanelOpen(OptPanel *p)
 {
 	if (!p->opt) return;
-	p->was = *p->opt; p->open = 1; p->held = OC_NONE; p->repeat = 0;
+	p->was = *p->opt; p->open = 1; p->held = OC_NONE; p->repeat = 0; p->more = 0;
 }
 
 static void close(OptPanel *p, int keep)
@@ -171,6 +212,34 @@ int optPanelStep(OptPanel *p, Input *in)
 			if (held == here && held == OC_BACK) { close(p, 0); return 1; }
 		}
 		return in->mx >= p->x && in->mx < p->x + 16 * 19 && in->my >= SY0 && in->my < SY0 + 16 * 27 && (in->pressed | in->released | in->buttons);
+	}
+	if (in->hit[KEY_TAB]) { in->hit[KEY_TAB] = 0; p->more = !p->more; p->held = OC_NONE; return 1; }
+	if ((in->pressed & 1) && here == OC_MORE) { p->more = !p->more; p->held = OC_NONE; return 1; }
+	if (p->more) {
+		if (in->pressed & 1) {
+			p->held = here; p->repeat = 0;
+			if (here >= OC_OFF && here < OC_OFF + 3) v[moreOpt[here - OC_OFF]] = 0;
+			else if (here >= OC_ON && here < OC_ON + 3) v[moreOpt[here - OC_ON]] = 1;
+		}
+		if ((in->buttons & 1) && (p->held == OC_LEFT || p->held == OC_RIGHT || p->held == OC_DRAG)) {
+			int k = moreSizeAt(v), was = k;
+			if (p->held == OC_DRAG) {
+				int x = in->mx - (p->x - 328);
+				k = x < 521 ? 0 : x > 578 ? MORE_SIZES - 1 : ((x - 521) * (MORE_SIZES - 1) + 28) / 57;
+			} else if (here == p->held && p->repeat-- <= 0) {
+				if (p->held == OC_LEFT) { if (k > 0) k--; }
+				else if (k < MORE_SIZES - 1) k++;
+				p->repeat = 8;
+			}
+			if (k != was || p->held == OC_DRAG) { v[OPT_WIDTH] = moreSize[k][0]; v[OPT_HEIGHT] = moreSize[k][1]; }
+		}
+		if (in->released & 1) {
+			int held = p->held;
+			p->held = OC_NONE;
+			if (held == here && held == OC_ACCEPT) { close(p, 1); return 1; }
+			if (held == here && held == OC_BACK) { close(p, 0); return 1; }
+		}
+		return in->mx >= p->x && in->mx < p->x + 16 * 20 && in->my >= Y0 && in->my < Y0 + 16 * 22 && (in->pressed | in->released | in->buttons);
 	}
 	if (in->pressed & 1) {
 		p->held = here; p->repeat = 0;
@@ -226,6 +295,31 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 	}
 	optPanelBox(p->tiles, out, p->x, Y0, 18, 20);
 	put(p->kit, out, held == OC_ACCEPT && here == OC_ACCEPT ? 7 : held == OC_BACK && here == OC_BACK ? 8 : 6, p->x + 33, Y0 + 271);
+	{	/* ours: the word that turns the page */
+		const char *word = p->more ? "Game" : "More";
+		text(p->font, out, 489 + dx - textWidth(p->font, word) / 2, 353, word);
+	}
+	if (p->more) {
+		char size[32];
+		int y = Y0 + 32, at = moreSizeAt(v);
+		snprintf(size, sizeof size, "%d x %d", v[OPT_WIDTH], v[OPT_HEIGHT]);
+		text(p->font, out, p->x + 31, Y0 + 34, moreLabel[0]);
+		text(p->font, out, p->x + 31, Y0 + 52, "from the next start");
+		put(p->kit, out, 0, 505 + dx, y);
+		if (held == OC_LEFT && here == held) put(p->kit, out, 12, 505 + dx, y);
+		if (held == OC_RIGHT && here == held) put(p->kit, out, 13, 505 + dx, y);
+		put(p->kit, out, 1, 521 + dx + at * 57 / (MORE_SIZES - 1), y);
+		text(p->font, out, 505 + dx + (96 - textWidth(p->font, size)) / 2, y + 18, size);
+		for (k = 0; k < 3; k++) {
+			int on = v[moreOpt[k]];
+			y = Y0 + 32 + 32 * (MORE_ROW + k);
+			text(p->font, out, p->x + 31, y + 2, moreLabel[1 + k]);
+			put(p->kit, out, on ? 3 : 2, 551 + dx, y); put(p->kit, out, on ? 2 : 3, 585 + dx, y);
+			text(p->font, out, 547 + dx + (24 - textWidth(p->font, p->off)) / 2, y + 18, p->off);
+			text(p->font, out, 581 + dx + (24 - textWidth(p->font, p->on)) / 2, y + 18, p->on);
+		}
+		return;
+	}
 	for (k = 0; k < 7; k++) text(p->font, out, p->x + 31, Y0 + 34 + 32 * k, p->label[k]);
 	for (k = 0; k < 3; k++) {
 		int y = Y0 + 32 + 32 * k;

@@ -676,8 +676,12 @@ attacking it (it did not in 10 s at 6 squares).
 - The original orders with the left button (left click on the ground moves the selected units, a
   right click on empty ground unselects, ALT / CTRL / SPACE + left click for the above); the
   engine orders with the right button. Not decided.
-- Not in: naming a unit (the original does it in the Hall of Heroes: 39 characters), the "Did you
-  select units?" message.
+- Names and the Hall's two boxes are in (see docs/formats.md, Hall of Heroes): a name typed for
+  the unit shown, the instructions box when choosing begins, and "Did you select units?" before
+  missions 2-7. Ours: Enter on the instructions box goes on to the briefing as well (the original
+  takes clicks only), and Enter or Y answers Yes, Escape or N answers No; the Yes and No sounds
+  (the Accept and Back sounds) are assumed. Only letters and spaces go into a name, as in the
+  original; the width test is taken to be the name's width plus the new letter's under 96.
 
 ## The race menu's built-in scenarios, ideology and credits (engine status)
 - In, by WW.EXE's rules (docs/formats.md): "Load a built-in scenario" gives the race's three in
@@ -734,9 +738,14 @@ attacking it (it did not in 10 s at 6 squares).
 - `VSync=0` (or `--vsync 0`) stops waiting for the display; the game then draws one picture a
   step. `Fullscreen=1` (or `--fullscreen`) uses the whole display at its own resolution; Alt +
   Enter switches while playing (not kept in options.cfg).
-- Not done: these have no place in the options panels yet (the original's panel has no room for
-  them), messages still wrap at the original view's width, and the bots play at 640 x 480 but
-  for one step of the walk at 1024 x 768.
+- Not done: a size chosen in the panel counts from the next start, not at once; the bots play at
+  640 x 480 but for one step of the walk at 1024 x 768.
+- These settings have a page of their own in the options panel (over the menus and in play): the
+  word between Accept and Back, or Tab, turns to it and back. It is drawn with the original
+  panel's own parts: the size on a slider (thirteen sizes from 640 x 480 to 2560 x 1600; it counts
+  from the next start), Full Screen, VSync and Smooth Fog off or on. Those three count at once,
+  and Back puts them back. MIDI music is not on it (it needs a port: options.cfg).
+- Messages wrap at the view's width as it is on a larger screen.
 
 ## What the bots' fleet changed (ours; none of it checked against the original)
 

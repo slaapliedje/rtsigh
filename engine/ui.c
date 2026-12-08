@@ -20,7 +20,7 @@
 #define MSG_X 30                       /* messages: the hint font, top left of the view (seen) */
 #define MSG_Y 15
 #define MSG_LINE 12                    /* line spacing for wrapped messages (ours) */
-#define MSG_WIDTH (UI_VIEW_W - 2 * MSG_X)  /* longer ones wrap at word gaps (ours: the objectives) */
+#define MSG_WIDTH(out) ((out)->w - (640 - UI_VIEW_W) - 2 * MSG_X)   /* longer ones wrap at word gaps, at the view's width as it is (ours: the objectives) */
 #define MESSAGES    812                /* RES.000: + 28 x race, the race's messages */
 #define UNIT_NAMES  346                /* RES.000 string of unit type 0 */
 #define VEHICLE_NAMES 453              /* and of vehicle 0, the Truck */
@@ -227,7 +227,8 @@ void uiDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long resources, S
 		Rect bar = BAR;
 		if (u->type >= 12 && u->type < 52)
 			draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);
-		if (string(ui, simIsDrone(u->type) ? VEHICLE_NAMES + (u->type == SIM_DRONE ? 7 : 6) : simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
+		if (simUnitName(s, u)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, simUnitName(s, u));   /* named in the Hall: the name in place of the type's (seen) */
+		else if (string(ui, simIsDrone(u->type) ? VEHICLE_NAMES + (u->type == SIM_DRONE ? 7 : 6) : simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
 		bar.x1 = bar.x0 + (bar.x1 - bar.x0) * (u->hp > 0 ? u->hp : 0) / full;
 		gfxFill(out, bar, ui->health);
 		if (s->stats[u->type].mana) {                    /* its mana now, out of its full */
@@ -476,7 +477,7 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 			int brk = 0;
 			for (n = 0; p[n] && n < 255; n++) {
 				memcpy(line, p, (size_t)n + 1); line[n + 1] = 0;
-				if (textWidth(f, line) > MSG_WIDTH && brk) break;
+				if (textWidth(f, line) > MSG_WIDTH(out) && brk) break;
 				if (p[n] == ' ') brk = n;
 			}
 			if (p[n] && brk) n = brk;
@@ -924,7 +925,14 @@ static void kitDraw(Surface *out, const D3gr *g, int f)
 	if (f >= 0 && f < g->count && g->frame[f].pixels) gfxBlit(out, all, &g->frame[f], g->frame[f].x, g->frame[f].y, 0);
 }
 
-void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int pick, int mission, int mx, int my, int held)
+int uiHallNameFits(const Ui *ui, World *w, const char *name, int ch)
+{
+	const D3gr *hint = worldSet(w, 0, FONT + 4 * ui->race);
+	char one[2] = { (char)ch, 0 };
+	return strlen(name) < SIM_NAME - 1 && hint && textWidth(hint, name) + textWidth(hint, one) < 96;
+}
+
+void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int pick, int mission, int limit, int mx, int my, int held)
 {
 	const D3gr *hint = worldSet(w, 0, FONT + 4 * ui->race);
 	Rect all = { 0, 0, out->w, out->h };
@@ -950,7 +958,8 @@ void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int
 		const D3gr *set = worldUnitSet(w, c->type);
 		kitDraw(out, &ui->kit, 10);
 		if (set && set->count > 12 && set->frame[12].pixels) gfxBlit(out, all, &set->frame[12], HALL_SPRITE_X + set->frame[12].x, HALL_SPRITE_Y + set->frame[12].y, 0);
-		text(hint, out, HALL_TYPE_X, HALL_NAME_Y, "_");     /* its name: none entered */
+		snprintf(buf, sizeof buf, "%s_", c->name);         /* its name as typed so far, and the mark for the next letter */
+		text(hint, out, HALL_TYPE_X, HALL_NAME_Y, buf);
 		if (string(ui, UNIT_NAMES + c->type, buf, sizeof buf)) text(hint, out, HALL_TYPE_X, HALL_TYPE_Y, buf);
 		gfxRect(out, all, HALL_BAR_X - 1, HALL_BAR_Y - 1, HALL_BAR_X + 104, HALL_BAR_Y + 6, ui->hallEdge);
 		if (h->candHp[h->cur]) gfxFill(out, (Rect){ HALL_BAR_X, HALL_BAR_Y, HALL_BAR_X + h->candHp[h->cur], HALL_BAR_Y + 6 }, ui->hallBar);
@@ -960,6 +969,21 @@ void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int
 		if (!h->used[k]) continue;
 		if (t >= 12 && t < 52) draw(w, out, SET_FACES + (unsigned)(t - 12) / 10, (t - 12) % 10, x, HALL_SLOT_Y);
 		if (pick ? h->chosen[k] : h->sel == k) gfxRect(out, all, x, HALL_SLOT_Y, x + 52, HALL_SLOT_Y + 72, ui->hallPick);   /* seen: 81-133 x 389-461 on slot 2 */
+	}
+	if (pick && !h->told) {                                 /* choosing begins with its instructions in a box, until a click (WW.EXE 0x46b3f1):
+	                                                           9 x 7 pieces at 240,200, the words from 260,220 in lines of 16, 112 wide */
+		char *word, *save, line[128] = "";
+		int y = 220;
+		gameBox(w, out, ui->race, 240, 200, 9, 7);
+		if (!string(ui, HALL_HINT_PICK, buf, sizeof buf)) return;
+		for (word = strtok_r(buf, " ", &save); word; word = strtok_r(NULL, " ", &save)) {
+			char next[320];
+			snprintf(next, sizeof next, "%s%s%s", line, line[0] ? " " : "", word);
+			if (line[0] && textWidth(hint, next) > 112) { text(hint, out, 260, y, line); y += 16; snprintf(line, sizeof line, "%.127s", word); }
+			else snprintf(line, sizeof line, "%.127s", next);
+		}
+		if (line[0]) text(hint, out, 260, y, line);
+		return;
 	}
 	{	/* the hint: the thing under the mouse (RES.000 504 + its number in the button table), else the screen's own */
 		int id = -1;
@@ -971,8 +995,13 @@ void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const Hall *h, int
 			if (string(ui, (unsigned)id, fmt, sizeof fmt)) { snprintf(buf, sizeof buf, fmt, sl + 1); text(hint, out, BRIEF_HINT_X, BRIEF_HINT_Y, buf); }
 			return;
 		}
-		if (id < 0) id = !pick ? HALL_HINT_ADD : !h->told ? HALL_HINT_PICK : -1;   /* choosing: the original shows this in a box until the first click */
-		if (id < 0) return;
+		if (id < 0 && pick) {                                /* choosing: how many more the mission takes (seen: 3, then 2 with one chosen) */
+			char fmt[128]; int n = limit;
+			for (k = 0; k < HALL_SLOTS; k++) n -= h->used[k] && h->chosen[k];
+			if (string(ui, 526, fmt, sizeof fmt)) { snprintf(buf, sizeof buf, fmt, n > 0 ? n : 0); text(hint, out, BRIEF_HINT_X, BRIEF_HINT_Y, buf); }
+			return;
+		}
+		if (id < 0) id = HALL_HINT_ADD;
 		if (string(ui, (unsigned)id, buf, sizeof buf)) text(hint, out, BRIEF_HINT_X, BRIEF_HINT_Y, buf);
 	}
 }
@@ -1054,6 +1083,27 @@ void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my)
 		if (string(ui, 1056, s, sizeof s)) text(at == GM_YES ? hi : f, out, ASK_X0 + 30, ASK_Y0 + 50, s);
 		if (string(ui, 1057, s, sizeof s)) text(at == GM_NO ? hi : f, out, ASK_X0 + 116, ASK_Y0 + 50, s);
 	}
+}
+
+/* "Did you select units?" (WW.EXE 0x46acd4, 0x46b464): the question box, the words from 260,220,
+ * Yes at 270 and No at 356, pen y 250; Yes is x 265-297, No x 350-374, both y 250-270. */
+int uiUnitsAskAt(int x, int y)
+{
+	if (y < 250 || y > 270) return -1;
+	return x >= 265 && x <= 297 ? GM_YES : x >= 350 && x <= 374 ? GM_NO : -1;
+}
+
+void uiUnitsAskDraw(Ui *ui, World *w, Surface *out, int mx, int my)
+{
+	const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race), *hi = worldSet(w, 0, FONT + 4 * ui->race + 1);
+	int at = uiUnitsAskAt(mx, my);
+	char s[96];
+	if (!f) return;
+	if (!hi) hi = f;
+	gameBox(w, out, ui->race, ASK_X0, ASK_Y0, 9, 4);
+	if (string(ui, 0, s, sizeof s)) text(f, out, 260, 220, s);
+	if (string(ui, 1056, s, sizeof s)) text(at == GM_YES ? hi : f, out, 270, 250, s);
+	if (string(ui, 1057, s, sizeof s)) text(at == GM_NO ? hi : f, out, 356, 250, s);
 }
 
 void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path, int sound)

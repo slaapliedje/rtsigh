@@ -35,7 +35,8 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
 #define SIM_CARGO 4
 /* A unit kept in the Hall of Heroes between campaign missions (WW.EXE): what it brings to the next
  * mission. It comes back at full hit points and mana; of its items only the kinds the game keeps. */
-typedef struct { uint8_t type, spells, bio, item[2]; uint16_t amt[2]; } SimHero;
+#define SIM_NAME 40                    /* a unit's name with its end: 39 characters (WW.EXE) */
+typedef struct { uint8_t type, spells, bio, item[2]; uint16_t amt[2]; char name[SIM_NAME]; } SimHero;
 #define SIM_HERO_PLACES 11             /* map units of owner 90-100 mark where heroes come in */
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
@@ -207,6 +208,7 @@ typedef struct {
 	uint8_t *item;                     /* per World.thing: an item's kind (ITEM_*), 0 not an item; carried items are THING_GONE */
 	uint16_t vehicleSprite[8], vehiclePrice[8][4];   /* from WW.EXE; 6 and 7 the drones */
 	int16_t heroX[SIM_HERO_PLACES], heroY[SIM_HERO_PLACES];   /* the map's hero places, -1 none */
+	char heroName[8][SIM_NAME];        /* the names typed in the Hall, by slot (a unit's hall - 1); empty: none */
 	uint8_t itemIcon[16];              /* per kind: 1 + its slot picture (RES.001 225), from WW.EXE */
 	uint16_t *itemAmt;                 /* and its amount (resources 100-299, bio-slag 1-2; WW.EXE) */
 	long razed[9];
@@ -329,6 +331,7 @@ int  simOrderDrop(Sim *s, int owner, int unit);
  * heroes on the map's places in order (place k gets hero k; returns how many came in). */
 int  simHallMay(const Sim *s, int owner, int unit);
 void simHeroOf(const Sim *s, int unit, SimHero *out);
+const char *simUnitName(const Sim *s, const Unit *u);   /* the name typed for it in the Hall, or NULL */
 int  simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int n);
 int  simIsVehicle(int type);
 int  simIsDrone(int type);

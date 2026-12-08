@@ -145,5 +145,9 @@ void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path, int sound);  
 void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my);
 int  uiGameMenuAt(const Ui *ui, int ask, int x, int y);   /* a line, GM_YES, GM_NO or -1 */
 int  uiHallAt(int pick, int x, int y);              /* HALL_SLOT0 + k for slot k */
-void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const struct Hall *h, int pick, int mission, int mx, int my, int held);
+void uiHallDraw(Ui *ui, World *w, const Sim *s, Surface *out, const struct Hall *h, int pick, int mission, int limit, int mx, int my, int held);   /* limit: heroes the mission takes */
+int  uiHallNameFits(const Ui *ui, World *w, const char *name, int ch);   /* may this letter still go on the name (WW.EXE: 39 letters, under 96 pixels) */
+/* "Did you select units?" over the briefing of missions 2-7 (WW.EXE 0x46acd4): GM_YES, GM_NO or -1 */
+void uiUnitsAskDraw(Ui *ui, World *w, Surface *out, int mx, int my);
+int  uiUnitsAskAt(int x, int y);
 #endif
