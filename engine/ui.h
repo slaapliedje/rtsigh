@@ -16,7 +16,7 @@
 
 /* Commands, numbered as their hint strings in RES.000 (2 + 75 * race + command). */
 enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, CMD_UNLOAD = 5, CMD_GROUP = 6,
-       CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_RETURN = 13,
+       CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_TAKERES = 12, CMD_RETURN = 13,
        CMD_RESEARCH = 14, CMD_BIO = 15, CMD_TRAIN = 16, CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_TREAT = 19, CMD_OPTIONS = 21, CMD_LEARN = 24,
        CMD_BUILDING = 25,              /* + the race's building 0-5: Courthouse ... Arcanery */
        CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34,
@@ -24,7 +24,7 @@ enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, 
        CMD_SPELLS = 42,                /* + spell 0-19: Clairvoyance ... Summoning */
        CMD_UPGRADES = 62,              /* + kind 0-4: Strength, Stealth, Vision, Speed, Resilience */
        CMD_TRAINWARRIOR = 67, CMD_TRAINSCOUT = 68, CMD_TRAINMAGE = 69, CMD_TRAINADV = 70, CMD_COUNT = 75 };
-#define UI_BARMAX 12
+#define UI_BARMAX 16
 
 typedef struct {                       /* a unit's command bar, open beside it on the map */
 	int open, unit, n;

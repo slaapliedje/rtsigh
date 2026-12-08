@@ -706,6 +706,43 @@ static int itemTest(const char *dir)
 	return 0;
 }
 
+/* Items by WW.EXE's rules on Confluence: a worker steps onto a Resources item (250) and picks it
+ * up, brings it to the Courthouse with Return, where it is cashed; standing inside, it may take
+ * resources out (100-999) as an item. */
+static int itemRulesTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, wk = -1, t, x, y; long before;
+	uint32_t k;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit && wk < 0; i++) if (s.unit[i].owner == 1 && (s.stats[s.unit[i].type].group == 2 || s.stats[s.unit[i].type].group == 3)) wk = i;
+	if (wk < 0) { printf("item rules: no worker, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	for (x = s.unit[wk].sx + 3, y = s.unit[wk].sy; x < w.gw && (w.blocked[y * w.gw + x] || s.occ[y * w.gw + x]); x++) ;
+	t = worldAddThing(&w, x, y, THING_FEATURE, 0, 0, worldSet(&w, 1, 207), 0);
+	if (t < 0) { printf("item rules: no room for an item\n"); return 1; }
+	s.item[t] = ITEM_RESOURCES; s.itemAmt[t] = 250;
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == wk;
+	simOrderMove(&s, 1, x, y);
+	for (k = 0; k < SIM_HZ * 30 && s.unit[wk].item[0] != t + 1; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.unit[wk].item[0] != t + 1) { printf("item rules: the worker did not pick up the item on %d,%d (at %d,%d)\n", x, y, s.unit[wk].sx, s.unit[wk].sy); return 1; }
+	before = s.resources[1];
+	if (simOrderReturn(&s, 1, wk)) { printf("item rules: Return refused with resources carried\n"); return 1; }
+	for (k = 0; k < SIM_HZ * 60 && s.unit[wk].job == JOB_HOME; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.resources[1] != before + 250 || s.unit[wk].item[0]) { printf("item rules: %ld -> %ld at the Courthouse\n", before, s.resources[1]); return 1; }
+	printf("item rules: picked up by stepping on it, 250 cashed at the Courthouse");
+	if (simCanSteal(&s, wk)) {
+		before = s.resources[1];
+		if (simOrderSteal(&s, 1, wk) || !s.unit[wk].item[0] || s.item[s.unit[wk].item[0] - 1] != ITEM_RESOURCES) { printf("\nitem rules: Take resources gave nothing\n"); return 1; }
+		if (before - s.resources[1] < 100 || before - s.resources[1] > 999 || before - s.resources[1] != s.itemAmt[s.unit[wk].item[0] - 1]) { printf("\nitem rules: took %ld\n", before - s.resources[1]); return 1; }
+		printf(", %ld taken out again", before - s.resources[1]);
+	}
+	printf("\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Eaggra 2 starts its six units in two barges: aboard, they count (the leader is not lost); a
  * barge sails to the nearest shore and lets them out onto land; one gets back in. */
 static int vehicleTest(const char *dir)
@@ -1213,7 +1250,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

@@ -536,6 +536,11 @@ static void command(Game *g, int cmd)
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderDrop(&g->sim, PLAYER, i);
 		g->pending = -1; g->ui.hint = -1; return;
 	}
+	if (cmd == CMD_TAKERES) {
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderSteal(&g->sim, PLAYER, i);
+		g->pending = -1; g->ui.hint = -1; return;
+	}
 	if (cmd == CMD_RETURN) {
 		int i;
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderReturn(&g->sim, PLAYER, i);

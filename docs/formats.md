@@ -917,7 +917,13 @@ Read later in the code (0x439439, 0x434fd4, 0x48bf11, 0x45a1f4):
   100-999, at most what that owner has, as a Resources item. No stealth check was found.
 - A hit does at least 1 damage after armour (0x45aa4c).
 
-Engine, assumed: a unit picks an item up by walking onto it or next to it, or, for an item
+In the engine now: stepping onto an item picks it up (the order to take one, below, still walks
+next to items that sit in a building); Return brings items worth resources to the Courthouse;
+scrolls, Bio-Slag, the Bonca's and Ionic Brakus's treasure and Take resources as read above.
+Assumed: Take resources works in any Courthouse the worker stands inside (how a unit enters an
+enemy's is not known); a Phantasm illusion leaves no treasure.
+
+Engine, assumed earlier: a unit picks an item up by walking onto it or next to it, or, for an item
 stored in a building, next to the building; it goes in the first free slot. Drop puts down the
 second slot's item first, on the unit's square or the nearest free square round it, without
 merging. Others than workers get Drop on their bar while carrying something.

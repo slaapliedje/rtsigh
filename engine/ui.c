@@ -219,6 +219,7 @@ static int icon(int cmd)
 	case CMD_WORKLAND: return 20;
 	case CMD_REPAIR: return 22;
 	case CMD_RETURN: return 26;
+	case CMD_TAKERES: return 24;                             /* 2 x the command (assumed) */
 	case CMD_LEARN: return 48;
 	case CMD_SENDAWAY: return 34;                            /* seen on a recruit in the Hostel */
 	case CMD_TRAIN: return 32;                               /* seen: advance unit training */
@@ -266,6 +267,8 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN;
 	}
 	if (group != 2 && group != 3 && (u->item[0] || u->item[1])) cmd[n++] = CMD_DROP;   /* others carrying something (assumed) */
+	if (group != 2 && group != 3 && simCashable(s, u)) cmd[n++] = CMD_RETURN;   /* WW.EXE: anyone carrying resources */
+	if (simCanSteal(s, (int)(u - s->unit))) cmd[n++] = CMD_TAKERES;                /* WW.EXE 0x44ce00 */
 	if (group == 9 || group == 10) { cmd[n++] = CMD_SPELL; cmd[n++] = CMD_LEARN; }
 	{
 		int kinds[4];

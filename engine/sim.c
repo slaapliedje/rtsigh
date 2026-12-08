@@ -193,6 +193,9 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 
 static uint32_t rnd(Sim *s, uint32_t n);
 static void dropAll(Sim *s, Unit *u);
+static void newItem(Sim *s, int x, int y, int kind, int amt);
+static void pickUp(Sim *s, Unit *u);
+static int grantDiscovery(Sim *s, Unit *u);
 static void take(Sim *s, Unit *u);
 static void takeSpot(const Sim *s, const Unit *u, int x, int y, int *tx, int *ty);
 
@@ -691,6 +694,13 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		return;
 	}
 	dropAll(s, v);
+	if (v->bio && !simIsVehicle(v->type)) {                  /* Bio-Slag worth its upgrades (WW.EXE 0x45a1f4) */
+		int b, n = 0;
+		for (b = 0; b < 5; b++) n += v->bio >> b & 1;
+		newItem(s, v->sx, v->sy, ITEM_BIOSLAG, n);
+	}
+	if (!v->illusion && !simIsVehicle(v->type) && (v->type == 0 || v->type == 5))   /* a Bonca's or Ionic Brakus's treasure */
+		newItem(s, v->sx, v->sy, ITEM_RESOURCES, v->type == 0 ? 400 + (int)rnd(s, 200) : 600 + (int)rnd(s, 400));
 	if (simIsVehicle(v->type)) {                          /* those aboard go down with it (WW.EXE kills each on its loss; assumed for land vehicles too) */
 		int j;
 		for (j = 0; j < SIM_CARGO; j++)
@@ -1233,6 +1243,36 @@ static int courthouse(const Sim *s, const Unit *u)
 	return best;
 }
 
+/* What an item brings at the Courthouse (WW.EXE 0x434fd4): Cut Lumber 200; Crystal Shards a roll of
+ * 100-500 (50, 20, 10, 10, 10 %); Resources their amount; Treasure the crystal roll twice over;
+ * Bio-Slag 100 a unit of it. 0: not a thing to bring. */
+static int crystalRoll(Sim *s)
+{
+	int r = (int)rnd(s, 100);
+	return r < 50 ? 100 : r < 70 ? 200 : r < 80 ? 300 : r < 90 ? 400 : 500;
+}
+int simCashable(const Sim *s, const Unit *u)
+{
+	int j;
+	for (j = 0; j < 2; j++)
+		if (u->item[j]) { int k = s->item[u->item[j] - 1]; if ((k >= ITEM_LUMBER && k <= ITEM_BIOSLAG) || k == ITEM_NATURALSLAG) return 1; }
+	return 0;
+}
+static void cashItems(Sim *s, Unit *u)
+{
+	int j;
+	for (j = 0; j < 2; j++) {
+		int t, k, v;
+		if (!u->item[j]) continue;
+		t = u->item[j] - 1; k = s->item[t];
+		v = k == ITEM_LUMBER ? 200 : k == ITEM_CRYSTAL ? crystalRoll(s) : k == ITEM_RESOURCES ? s->itemAmt[t] :
+		    k == ITEM_TREASURE ? 2 * crystalRoll(s) : (k == ITEM_BIOSLAG || k == ITEM_NATURALSLAG) ? 100 * s->itemAmt[t] : -1;
+		if (v < 0) continue;
+		s->resources[u->owner] += v; s->gathered[u->owner] += v;
+		s->item[t] = 0; s->world->thing[t].kind = THING_GONE; u->item[j] = 0;
+	}
+}
+
 static void goHome(Sim *s, Unit *u)
 {
 	int k = courthouse(s, u);
@@ -1281,6 +1321,8 @@ static void work(Sim *s, Unit *u)
 		if (!idle) return;
 		s->resources[u->owner] += u->carried; s->gathered[u->owner] += u->carried;
 		u->carried = 0; u->loads = 0;
+		cashItems(s, u);
+		if (!u->srckind) { u->job = JOB_NONE; return; }   /* came only to bring items */
 		if (!simIsSource(s, u->srcx, u->srcy)) {
 			if (!nearestSource(s, u->srckind, u->srcx, u->srcy, &x, &y)) { u->job = JOB_NONE; u->entering = 0; return; }
 			u->srcx = (int16_t)x; u->srcy = (int16_t)y;
@@ -1330,7 +1372,7 @@ int simOrderReturn(Sim *s, int owner, int worker)
 	Unit *u;
 	if (worker < 0 || worker >= s->nUnit) return -1;
 	u = &s->unit[worker];
-	if (u->owner != owner || u->state != UNIT_ALIVE || !u->loads) return -1;
+	if (u->owner != owner || u->state != UNIT_ALIVE || (!u->loads && !simCashable(s, u))) return -1;
 	u->target = 0; u->site = 0;
 	if (!u->srckind) u->srcx = u->srcy = -1;
 	goHome(s, u);
@@ -2118,7 +2160,8 @@ static void say(Sim *s, const Unit *u, int string)   /* a message for the human 
 
 /* Insight: one discovery the caster's race may still make, from what its research buildings
  * offer (WW.EXE: the roles 5, 4, 3 in turn, the first that offers any, for all ranks that research). */
-static int insight(Sim *s, Unit *u)
+static int insight(Sim *s, Unit *u) { return grantDiscovery(s, u); }
+static int grantDiscovery(Sim *s, Unit *u)   /* also the Research Scroll's (the same list in WW.EXE) */
 {
 	static const uint8_t ranks[8] = { 2, 3, 5, 6, 7, 8, 9, 10 };
 	int race = raceOf(u), role, k;
@@ -3150,7 +3193,11 @@ void simStep(Sim *s)
 			if (u->cast) castStep(s, u);
 			if (!u->afraidUntil) fight(s, u);
 		}
-		if (!u->dormant && !u->waking && u->state == UNIT_ALIVE) moveUnit(s, u);
+		if (!u->dormant && !u->waking && u->state == UNIT_ALIVE) {
+			int ox = u->sx, oy = u->sy;
+			moveUnit(s, u);
+			if (u->sx != ox || u->sy != oy) pickUp(s, u);   /* stepped onto a new square */
+		}
 		if (s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
 		if ((u->bio & SIM_BIO_RESILIENCE) && s->tick % REGEN_EVERY == 0 && u->hp < s->stats[u->type].hp) u->hp++;
 		t->x = u->x >> 8; t->y = u->y >> 8;
@@ -3257,7 +3304,7 @@ int simItemAt(const Sim *s, int sx, int sy)
 
 int simFreeSlots(const Sim *s, const Unit *u)
 {
-	int g = s->stats[u->type].group, slots = (g == 2 || g == 3 || (u->bio & SIM_BIO_STRENGTH)) ? SIM_LOADS : 1;   /* help: workers carry 2, others 1, 2 with Strength */
+	int g = s->stats[u->type].group, slots = (g == 2 || g == 3 || u->type == 32 || u->type == 57 || (u->bio & SIM_BIO_STRENGTH)) ? SIM_LOADS : 1;   /* workers, the Prime Maker and Tywald carry 2, others 1, 2 with Strength (WW.EXE) */
 	int n = slots - u->loads - (u->item[0] != 0) - (u->item[1] != 0);
 	return n < 0 ? 0 : n;
 }
@@ -3375,6 +3422,72 @@ int simOrderDrop(Sim *s, int owner, int ui)
 	j = u->item[1] ? 1 : u->item[0] ? 0 : -1;
 	if (j < 0 || !putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing)) return -1;
 	u->item[j] = 0;
+	return 0;
+}
+
+/* A new item of `kind` worth `amt`, put down on (x, y) or near it. */
+static void newItem(Sim *s, int x, int y, int kind, int amt)
+{
+	World *w = s->world;
+	int t = worldAddThing(w, x, y, THING_GONE, (unsigned)(kind - 3), 0, worldSet(w, 1, 207), kind >= 3 ? (unsigned)(kind - 3) : 0);   /* as the map draws items */
+	if (t < 0) return;
+	s->item[t] = (uint8_t)kind; s->itemAmt[t] = (uint16_t)amt;
+	if (!putDown(s, t, x, y, 0)) s->item[t] = 0;
+}
+
+/* Picked up by stepping onto it (WW.EXE 0x439439): units of players 1-8, into a free slot. A
+ * Research Scroll gives a discovery and a Spell Scroll teaches a mage a spell of its race's, and
+ * are used up, if they can; otherwise they are carried like the rest. */
+static void pickUp(Sim *s, Unit *u)
+{
+	int k, kind, race = raceOf(u), j;
+	if (u->owner < 1 || u->owner > 8 || u->recruit || simIsVehicle(u->type) || s->stats[u->type].group == 11 || u->illusion) return;
+	if ((k = simItemAt(s, u->sx, u->sy)) < 0) return;
+	kind = s->item[k];
+	if ((kind == ITEM_RESEARCHSCROLL && grantDiscovery(s, u)) ||
+	    (kind == ITEM_SPELLSCROLL && s->stats[u->type].mana && race >= 0 && (u->spells |= s->learn[race][rnd(s, 6)].bit))) {
+		s->item[k] = 0; s->world->thing[k].kind = THING_GONE;
+		return;
+	}
+	if (simFreeSlots(s, u) <= 0) return;
+	j = u->item[0] ? 1 : 0;
+	u->item[j] = (uint16_t)(k + 1);
+	s->world->thing[k].kind = THING_GONE;
+}
+
+/* "Take resources" (WW.EXE 0x48bf11): a worker inside a finished Courthouse whose owner has any
+ * takes 100-999 of them, at most what there is, as a Resources item. No owner or stealth check
+ * was found: in one's own it takes one's own out. */
+static int inCourthouse(const Sim *s, const Unit *u)
+{
+	int i;
+	for (i = 0; i < s->world->nThing; i++) {
+		const Thing *t = &s->world->thing[i];
+		if (t->kind == THING_BUILDING && t->type < 24 && t->type % 6 == 0 && t->owner >= 1 && t->owner <= 8 && finished(s, i) && insideThing(s, u, i)) return i;
+	}
+	return -1;
+}
+int simCanSteal(const Sim *s, int ui)
+{
+	const Unit *u = &s->unit[ui];
+	int g = s->stats[u->type].group, k;
+	if (u->state != UNIT_ALIVE || u->recruit || !(g == 2 || g == 3 || u->type == 32 || u->type == 57) || simFreeSlots(s, u) <= 0) return 0;
+	return (k = inCourthouse(s, u)) >= 0 && s->resources[s->world->thing[k].owner] > 0;
+}
+int simOrderSteal(Sim *s, int owner, int ui)
+{
+	Unit *u = &s->unit[ui];
+	int k, victim, j, t; long amt;
+	if (u->owner != owner || !simCanSteal(s, ui)) return SIM_CANNOT;
+	k = inCourthouse(s, u); victim = s->world->thing[k].owner;
+	amt = 100 + (long)rnd(s, 900);
+	if (amt > s->resources[victim]) amt = s->resources[victim];
+	t = worldAddThing(s->world, u->sx, u->sy, THING_GONE, 0, 0, worldSet(s->world, 1, 207), 0);
+	if (t < 0) return SIM_CANNOT;
+	s->resources[victim] -= amt;
+	s->item[t] = ITEM_RESOURCES; s->itemAmt[t] = (uint16_t)amt; s->world->thing[t].hidden = 1;
+	j = u->item[0] ? 1 : 0;
+	u->item[j] = (uint16_t)(t + 1);
 	return 0;
 }
 

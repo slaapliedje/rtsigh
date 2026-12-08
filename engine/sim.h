@@ -270,7 +270,10 @@ int  simOrderResume(Sim *s, int owner, int unit, int site);
  * the same kind when it is used up. 0, or -1 (no worker, nothing to mine there). */
 int  simOrderMine(Sim *s, int owner, int worker, int sx, int sy);
 /* Orders: the worker takes what it carries to the nearest Courthouse now. */
-int  simOrderReturn(Sim *s, int owner, int worker);
+int  simOrderReturn(Sim *s, int owner, int worker);   /* loads, and items worth resources (simCashable), to the nearest Courthouse */
+int  simCashable(const Sim *s, const Unit *u);
+int  simCanSteal(const Sim *s, int u);   /* "Take resources": a worker inside a Courthouse with resources in it */
+int  simOrderSteal(Sim *s, int owner, int u);
 /* Items: the one lying on square (sx, sy) or -1; slots a unit has free; walking onto an item to
  * pick it up; putting down what it carries (the second slot first) on its square or the nearest
  * free one round it. */
