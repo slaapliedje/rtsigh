@@ -351,7 +351,14 @@ static void setIn(Unit *u, int x0, int y0, int x1, int y1)
 	u->in[0] = (int16_t)x0; u->in[1] = (int16_t)y0; u->in[2] = (int16_t)x1; u->in[3] = (int16_t)y1;
 }
 
-typedef struct { int32_t *g; int32_t *from; uint8_t *state; int32_t *heap; int nheap; int32_t *f; } Search;
+typedef struct {
+	int32_t *g, *from, *heap, *f; int nheap;
+	uint8_t *state;
+	uint8_t *stand;                    /* this search's answers of canStand: 0 not asked, 1 yes, 2 no */
+	uint8_t *bite;                     /* how many biting plants stand on or beside each square (zero between searches) */
+	int16_t *x, *y;                    /* a square's column and row (no divisions in the search) */
+	int n, gw;                         /* what the buffers were made for */
+} Search;
 static Search S;                                        /* reused between searches */
 
 static void heapPush(int node)
@@ -397,24 +404,52 @@ static int standing(const Sim *s, const Unit *u, int x, int y)
 
 static int pieceAt(const World *w, int x, int y);
 static int rooted(const Sim *s, const Unit *u);
+/* Adds d to S.bite on and round every square a biting plant other than u holds: where it stands
+ * and, if it is ever stepping, where it steps to (the squares the occupancy grid can name it on). */
+static void biteMark(const Sim *s, const Unit *u, int d)
+{
+	const World *w = s->world;
+	int i, q, ax, ay;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *c = &s->unit[i];
+		int at[2];
+		if (c->owner || c->state != UNIT_ALIVE || c == u || !rooted(s, c)) continue;
+		at[0] = c->sy * w->gw + c->sx; at[1] = c->nx >= 0 ? c->ny * w->gw + c->nx : -1;
+		if (at[1] == at[0]) at[1] = -1;
+		for (q = 0; q < 2; q++) {
+			if (at[q] < 0 || s->occ[at[q]] != (uint16_t)(i + 1)) continue;
+			for (ay = S.y[at[q]] - 1; ay <= S.y[at[q]] + 1; ay++)
+				for (ax = S.x[at[q]] - 1; ax <= S.x[at[q]] + 1; ax++)
+					if (ax >= 0 && ay >= 0 && ax < w->gw && ay < w->gh) S.bite[ay * w->gw + ax] = (uint8_t)(S.bite[ay * w->gw + ax] + d);
+		}
+	}
+}
+
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
 {
 	const World *w = s->world;
 	static const int dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
-	int n = w->gw * w->gh, best, bestH, k, budget = 20000;
-	if (!S.g) {
+	int n = w->gw * w->gh, best, bestH, k, budget = 20000, i;
+	if (S.n != n || S.gw != w->gw) {                    /* the first search, or a map of another size */
+		free(S.g); free(S.from); free(S.f); free(S.heap); free(S.state); free(S.stand); free(S.bite); free(S.x); free(S.y);
 		S.g = malloc(sizeof *S.g * (size_t)n); S.from = malloc(sizeof *S.from * (size_t)n);
 		S.f = malloc(sizeof *S.f * (size_t)n); S.heap = malloc(sizeof *S.heap * (size_t)n);
-		S.state = malloc((size_t)n);
-		if (!S.g || !S.from || !S.f || !S.heap || !S.state) return 0;
+		S.state = malloc((size_t)n); S.stand = malloc((size_t)n); S.bite = calloc(1, (size_t)n);
+		S.x = malloc(sizeof *S.x * (size_t)n); S.y = malloc(sizeof *S.y * (size_t)n);
+		if (!S.g || !S.from || !S.f || !S.heap || !S.state || !S.stand || !S.bite || !S.x || !S.y) { S.n = 0; return 0; }
+		for (i = 0; i < n; i++) { S.x[i] = (int16_t)(i % w->gw); S.y[i] = (int16_t)(i / w->gw); }
+		S.n = n; S.gw = w->gw;
 	}
 	memset(S.state, 0, (size_t)n);
+	memset(S.stand, 0, (size_t)n);
+	if (u->owner) biteMark(s, u, 1);                    /* the plants that bite, once for the search */
+#define STAND(X, Y) ((X) < 0 || (Y) < 0 || (X) >= w->gw || (Y) >= w->gh ? 0 : S.stand[(Y) * w->gw + (X)] ? S.stand[(Y) * w->gw + (X)] == 1 : (S.stand[(Y) * w->gw + (X)] = (uint8_t)(canStand(w, u, (X), (Y)) ? 1 : 2)) == 1)
 	S.nheap = 0;
 	best = sy * w->gw + sx; bestH = dist(sx, sy, tx, ty);
 	S.g[best] = 0; S.f[best] = bestH; S.from[best] = -1; S.state[best] = 1;
 	heapPush(best);
 	while (S.nheap && budget--) {
-		int cur = heapPop(), cx = cur % w->gw, cy = cur / w->gw, h;
+		int cur = heapPop(), cx = S.x[cur], cy = S.y[cur], h;
 		if (S.state[cur] == 2) continue;
 		S.state[cur] = 2;
 		h = dist(cx, cy, tx, ty);
@@ -422,28 +457,23 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 		if (!h) break;
 		for (k = 0; k < 8; k++) {
 			int nx = cx + dx[k], ny = cy + dy[k], nb, g;
-			if (!canStand(w, u, nx, ny) || (avoid && standing(s, u, nx, ny))) continue;
+			if (!STAND(nx, ny) || (avoid && standing(s, u, nx, ny))) continue;
 			if (avoid == 2 && abs(nx - sx) <= 2 && abs(ny - sy) <= 2 && s->occ[ny * w->gw + nx] && &s->unit[s->occ[ny * w->gw + nx] - 1] != u) continue;
-			if (k >= 4 && (!canStand(w, u, nx, cy) || !canStand(w, u, cx, ny))) continue;
+			if (k >= 4 && (!STAND(nx, cy) || !STAND(cx, ny))) continue;
 			nb = ny * w->gw + nx;
 			g = S.g[cur] + (k < 4 ? 10 : 14);
 			if (w->ground[nb] & GROUND_OFFWALL) {             /* another side's offensive wall: worth a long way round (ours, not WW.EXE's: not looked for) */
 				int pc = pieceAt(w, nx, ny);
 				if (pc < 0 || !simAllied(s, w->thing[pc].owner, u->owner)) g += 200;
 			}
-			if (u->owner) {                                   /* beside a plant that bites: worth a long way round too (ours) */
-				int ax, ay;
-				for (ay = ny - 1; ay <= ny + 1; ay++)
-					for (ax = nx - 1; ax <= nx + 1; ax++) {
-						uint16_t o = ax >= 0 && ay >= 0 && ax < w->gw && ay < w->gh ? s->occ[ay * w->gw + ax] : 0;
-						if (o && s->unit[o - 1].owner == 0 && s->unit[o - 1].state == UNIT_ALIVE && rooted(s, &s->unit[o - 1]) && &s->unit[o - 1] != u) g += 100;
-					}
-			}
+			g += 100 * S.bite[nb];                            /* on or beside a plant that bites: worth a long way round too (ours) */
 			if (S.state[nb] && g >= S.g[nb]) continue;
 			S.g[nb] = g; S.f[nb] = g + dist(nx, ny, tx, ty); S.from[nb] = cur; S.state[nb] = 1;
 			heapPush(nb);
 		}
 	}
+#undef STAND
+	if (u->owner) biteMark(s, u, -1);                   /* the marks off again */
 	u->npath = 0;
 	for (k = best; k >= 0 && S.from[k] >= 0; k = S.from[k]) {        /* walks back: last step first */
 		if (u->npath == SIM_MAXPATH) { memmove(u->path, u->path + 1, sizeof u->path[0] * (SIM_MAXPATH - 1)); u->npath--; }

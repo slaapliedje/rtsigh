@@ -219,8 +219,20 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       and compares a sum of the game's state every ten game seconds. Found and fixed with it: the
       map's things were sorted with qsort, which orders equal ones differently on the Amiga's C
       library, so units were numbered differently there.
-- [ ] The platform layer (platform/plat.h) for the V4: screen, mouse and keys, timer, sound;
-      then the same check on the real machine, with timings.
+- [x] The same check on the real V4SA (`make v4-hw`, 2026-12-08, core 12846): the games are the
+      same as the PC's. Times at first: an opening with 69 units 0.8 s for ten game seconds (8 %
+      of the machine), but ten minutes into an eight-player game with the computer playing
+      every side (117 units) 3 to 9 s for ten game seconds.
+- [x] A cheaper path finder with the same paths (every sum unchanged): a search asks once
+      whether a square can be stood on, marks the biting plants once instead of looking round
+      every neighbour, and does no divisions. On the V4 the ten-minute game went from 162 s to
+      101 s, Eaggra 1's first minute from 23 s to 13 s.
+- [ ] Still too slow late in a game: 2 to 4.6 s for ten game seconds after the eighth minute,
+      and 0.75 s when nothing happens. Next: profile on the V4 itself (the PC's profile says
+      the search's heap, then hasRole's walk over every thing on the map and the stealth
+      search); cheaper again without changing games where that can be done, and after that
+      changes that do (a search limit under 20000 squares, searches spread over steps).
+- [ ] The platform layer (platform/plat.h) for the V4: screen, mouse and keys, timer, sound.
 - [ ] SAGA 8-bit 640x480 screen, own buffers + `$DFF1EC` flip, palette writes on mode change.
 - [ ] 68080 blitters for tiles and sprites (raw, transparent, team-coloured), AMMX where it pays.
 - [ ] Arne/AHI sound back end; Intuition input; ENV:/tooltype options.

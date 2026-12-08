@@ -39,6 +39,9 @@ $(B)/v4/v4bench: tests/v4bench.c $(SIM_SRC) engine/sim.h engine/world.h engine/a
 	@if $(V4CC:gcc=objdump) -d $@ | grep -E 'btst #-[0-9]+,-?[0-9]+\((a5|a7|sp)\)'; then echo "miscompiled btst found"; exit 1; fi
 v4-check: $(B)/v4bench $(B)/v4/v4bench
 	tools/v4/check.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
+# The same on a real V4 (V4_HOST=its address; V4_WW=the War Wind folder there, Games:WarWind), with timings
+v4-hw: $(B)/v4bench $(B)/v4/v4bench
+	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
 
 # make movie-test WW=...: decode every cinematic to its last picture
 movie-test: $(B)/movietest
@@ -104,7 +107,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: v4-check movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: v4-check v4-hw movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz
