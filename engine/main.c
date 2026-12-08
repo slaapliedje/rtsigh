@@ -27,6 +27,7 @@
 #include "view.h"
 #include "sim.h"
 #include "fog.h"
+#include "scene.h"
 #include "options.h"
 #include "sound.h"
 #include "midi.h"
@@ -59,6 +60,7 @@
 #define BAR_H (SCREEN_H - UI_VIEW_H)
 #define FOG_EVERY 6                    /* recompute sight every 6 steps (0.2 s) */
 #define TICK_MS (1000 / SIM_HZ)
+static void lap(int k);                /* RTSIGH_TIME: the time since the last lap goes to part k */
 #define SCROLL 12                      /* pixels per step */
 #define EDGE 4                         /* mouse this close to the window edge scrolls */
 static int thePlayer = 1;
@@ -1376,7 +1378,7 @@ static void step(Game *g, Input *in)
 			g->speedAcc -= 4;
 			aiStep(&g->ai, &g->sim);
 			simStep(&g->sim);
-			if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
+			if (g->sim.tick % FOG_EVERY == 0) { lap(0); fogUpdate(&g->fog, &g->sim); applySight(g); lap(9); }
 		}
 		eventSounds(g);
 		loopSounds(g, !g->paused && !g->ended);
@@ -1390,6 +1392,8 @@ static void step(Game *g, Input *in)
 }
 
 /* A spark-set frame centred on map point (x, y): frames of one set share frame 0's centre. */
+static int sceneOn;                    /* this frame's map picture goes through scene.h (not with RTSIGH_PLAIN, or without memory) */
+
 static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int y)
 {
 	const D3gr *set = worldSet(&g->world, 0, entry);
@@ -1397,7 +1401,8 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 	if (!set || frame >= set->count) return;
 	f0 = &set->frame[0]; f = &set->frame[frame];
 	x = g->view.screen.x0 - g->view.x + x + f->x - (f0->x + f0->w / 2); y = g->view.screen.y0 - g->view.y + y + f->y - (f0->y + f0->h / 2);
-	viewBlit(&g->view, s, f, x, y, 0, 0);
+	if (sceneOn) sceneAdd(&g->view, f, x, y, 0, 0);
+	else viewBlit(&g->view, s, f, x, y, 0, 0);
 }
 
 /* A larger play screen: the interface's two parts from the panel to their places. The sidebar
@@ -1426,8 +1431,9 @@ static void chromeToScreen(const Game *g, Surface *s)
 }
 
 static unsigned long botPlayFrames; static uint32_t botPlayStart;   /* frames of play run by the bot, and when the first began */
-static const char *const lapName[] = { "the game's step", "ground and things", "fog", "panels", "the rest of the picture", "the bot's part" };
-static uint32_t lapMs[6], lapAt; static int lapOn;        /* RTSIGH_TIME: where a frame's time goes */
+static const char *const lapName[] = { "the game's step", "ground and things", "fog", "the side panel", "the rest of the picture", "the bot's part", "sorting and what the fog needs", "the minimap", "lists and the larger screen's panels", "sight (in the step)" };
+#define LAPS 10
+static uint32_t lapMs[LAPS], lapAt; static int lapOn;        /* RTSIGH_TIME: where a frame's time goes */
 static void lap(int k) { if (lapOn) { uint32_t t = platMillis(); lapMs[k] += t - lapAt; lapAt = t; } }
 
 /* Draws the frame and returns the surface it is on: `page` (640 x 480) for the full-screen pages
@@ -1449,18 +1455,26 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		if (g->view.screen.x1 < g->W - SIDE_W || g->view.screen.y1 < g->H - BAR_H)   /* a map smaller than the view: black beside it */
 			gfxFill(s, (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H }, g->fog.black);
 	}
-	swapGhosts(g, 1);
-	worldSortDepth(&g->world);
-	fogPrepare(&g->fog, &g->view, &g->world, s);
-	viewDraw(&g->view, &g->world, s);
-	swapGhosts(g, 0);
-	for (i = 0; i < SIM_MAXPUFFS; i++)
-		if (g->sim.puff[i].age) drawSpark(g, s, g->sim.puff[i].sprite, simPuffFrame(&g->sim.puff[i]), g->sim.puff[i].x, g->sim.puff[i].y);
-	for (i = 0; i < SIM_MAXSHOTS; i++)
-		if (g->sim.shot[i].to) drawSpark(g, s, g->sim.shot[i].sprite, 0, g->sim.shot[i].x >> 8, g->sim.shot[i].y >> 8);
-	lap(1);
-	fogDraw(&g->fog, &g->view, s);
-	lap(2);
+	{
+		static int plain = -1;                              /* RTSIGH_PLAIN: every picture drawn whole, to compare with */
+		if (plain < 0) plain = getenv("RTSIGH_PLAIN") != NULL;
+		swapGhosts(g, 1);
+		worldSortDepth(&g->world);
+		sceneOn = !plain && sceneBegin(&g->view, &g->world, &g->fog, s);
+		if (!sceneOn) fogPrepare(&g->fog, &g->view, &g->world, s);
+		lap(6);
+		if (sceneOn) sceneThings(&g->view, &g->world);
+		else viewDraw(&g->view, &g->world, s);
+		swapGhosts(g, 0);
+		for (i = 0; i < SIM_MAXPUFFS; i++)
+			if (g->sim.puff[i].age) drawSpark(g, s, g->sim.puff[i].sprite, simPuffFrame(&g->sim.puff[i]), g->sim.puff[i].x, g->sim.puff[i].y);
+		for (i = 0; i < SIM_MAXSHOTS; i++)
+			if (g->sim.shot[i].to) drawSpark(g, s, g->sim.shot[i].sprite, 0, g->sim.shot[i].x >> 8, g->sim.shot[i].y >> 8);
+		lap(1);
+		if (sceneOn) sceneEnd(&g->view, &g->world, &g->fog, s);
+		else fogDraw(&g->fog, &g->view, s);
+		lap(2);
+	}
 	for (i = 0; i < g->nway; i++) {                     /* way points set so far: a small box on each square (ours: the original's marks not seen) */
 		int x = g->view.screen.x0 - g->view.x + g->way[i][0] * WORLD_SQ + WORLD_SQ / 2, y = g->view.screen.y0 - g->view.y + g->way[i][1] * WORLD_SQ + WORLD_SQ / 2;
 		gfxRect(s, g->view.screen, x - 3 - i, y - 3 - i, x + 3 + i, y + 3 + i, g->selColour);
@@ -1470,10 +1484,12 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		for (i = 0; i < g->sim.nUnit && sel < 0; i++) if (g->sim.unit[i].selected) sel = i;
 		uiDraw(&g->ui, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, g->sim.resources[PLAYER], panel);
 	}
+	lap(3);
 	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, panel);
+	lap(7);
 	uiListDraw(&g->ui, &g->world, &g->sim, panel);
 	if (panel != s) chromeToScreen(g, s);
-	lap(3);
+	lap(8);
 	if (g->selB >= 0) {                                 /* the selected building: a box round its picture (seen) */
 		Rect r = viewThingRect(&g->view, &g->world, g->selB);
 		gfxRect(s, g->view.screen, r.x0, r.y0, r.x1 - 1, r.y1 - 1, g->selColour);
@@ -2220,7 +2236,7 @@ int main(int argc, char **argv)
 	{
 		int k;
 		fprintf(stderr, "rtsigh: %lu frames of play in %lu ms\n", botPlayFrames, (unsigned long)(platMillis() - botPlayStart));
-		for (k = 0; k < 6; k++) fprintf(stderr, "rtsigh:   %s %lu ms\n", lapName[k], (unsigned long)lapMs[k]);
+		for (k = 0; k < LAPS; k++) fprintf(stderr, "rtsigh:   %s %lu ms\n", lapName[k], (unsigned long)lapMs[k]);
 	}
 	if (!bot) platQuit();
 	if (fromMenu) menuFree(&menu);

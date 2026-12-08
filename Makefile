@@ -14,7 +14,7 @@ SDL_LIBS   += $(shell pkg-config --libs alsa)
 else
 MIDI_SRC   := platform/midi_none.c
 endif
-ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/sim.c engine/ww1exe.c engine/fog.c engine/fogdraw.c engine/minimap.c engine/ui.c engine/scenario.c engine/ai.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
+ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/sim.c engine/ww1exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/scenario.c engine/ai.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
              src/warmap.c src/d3gr.c src/res.c tools/png.c
 ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
 

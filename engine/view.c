@@ -138,8 +138,9 @@ void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int m
 		squares(v);
 		x0 = COL_SQ(x0 - v->screen.x0); x1 = COL_SQ(x1 - 1 - v->screen.x0); o = ROW_OFF(y0 - v->screen.y0); o1 = ROW_OFF(y1 - 1 - v->screen.y0);
 		if (x1 >= v->darkW || o1 >= v->darkW * v->darkH) return;   /* beside the map: never */
-		for (; o <= o1 && !any; o += v->darkW)
-			for (qx = x0; qx <= x1; qx++) if (v->dark[o + qx]) { any = 1; break; }
+		for (j = 1; o <= o1; o += v->darkW)
+			for (qx = x0; qx <= x1; qx++) { any |= v->dark[o + qx]; j &= v->dark[o + qx] >> 1; }
+		if (j) return;                                  /* only on squares to be kept */
 	}
 	if (!any) {
 		if (faint) gfxBlitFaint(s, v->screen, f, x, y, mirror);
@@ -169,7 +170,9 @@ void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int m
 			q = COL_SQ(xa - v->screen.x0); left = COL_LEFT(xa - v->screen.x0);
 			while (xa < xb) {
 				int e = xa + left > xb ? xb : xa + left, d = dk[q];
-				if (runs && !faint) {                       /* every pixel of the run has colour */
+				if (d & VIEW_SQ_KEEP) { si += step * (e - xa); xa = e; }
+				else if (runs && !faint) {                  /* every pixel of the run has colour */
+					d &= VIEW_SQ_DARK;
 					if (!d) for (; xa < e; xa++, si += step) dst[xa] = src[si];
 					else if (v->shade) { const uint8_t *sh = v->shade; for (; xa < e; xa++, si += step) dst[xa] = sh[src[si]]; }
 					else for (; xa < e; xa++, si += step) dst[xa] = ((xa + yy) & 1) ? v->black : src[si];
@@ -177,10 +180,47 @@ void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int m
 					for (; xa < e; xa++, si += step) {
 						uint8_t c = src[si];
 						if (!c || (faint && !((xa + yy) & 1))) continue;
-						if (d) c = v->shade ? v->shade[c] : ((xa + yy) & 1) ? v->black : c;
+						if (d & VIEW_SQ_DARK) c = v->shade ? v->shade[c] : ((xa + yy) & 1) ? v->black : c;
 						dst[xa] = c;
 					}
 				q++; left = WORLD_SQ;
+			}
+		}
+	}
+}
+
+void viewDrawGround(const View *v, const World *w, Surface *s)
+{
+	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0, i;
+	int ox = v->screen.x0 - v->x, oy = v->screen.y0 - v->y;   /* map -> screen */
+	const uint8_t *g = v->screen.x0 >= 0 && v->screen.y0 >= 0 && v->screen.x1 <= s->w && v->screen.y1 <= s->h ? viewGround(v, w, NULL) : NULL;
+	if (!g) { drawGround(v, w, s, (Rect){ v->screen.x0 < 0 ? 0 : v->screen.x0, v->screen.y0 < 0 ? 0 : v->screen.y0, v->screen.x1 > s->w ? s->w : v->screen.x1, v->screen.y1 > s->h ? s->h : v->screen.y1 }); return; }
+	if (!v->dark) {
+		for (i = 0; i < vh; i++) memcpy(s->px + (size_t)(v->screen.y0 + i) * s->pitch + v->screen.x0, g + (size_t)i * vw, (size_t)vw);
+		return;
+	}
+	{	/* a run of squares of one kind at a time: kept (nothing), out of sight (the ground as it looks there), or in sight */
+		int sx0 = v->x / WORLD_SQ, sy0 = v->y / WORLD_SQ, sx1 = (v->x + vw - 1) / WORLD_SQ, sy1 = (v->y + vh - 1) / WORLD_SQ, qx, qy;
+		for (qy = sy0; qy <= sy1; qy++) {
+			int py0 = oy + qy * WORLD_SQ, y0 = py0 < v->screen.y0 ? v->screen.y0 : py0, y1 = py0 + WORLD_SQ > v->screen.y1 ? v->screen.y1 : py0 + WORLD_SQ, run0 = 0, run1 = 0, kind = 0, y;
+			for (qx = sx0; qx <= sx1 + 1; qx++) {
+				int k = 0;                                  /* 0 nothing, 1 in sight, 2 out of sight */
+				if (qx <= sx1) {
+					int fl = qx < v->darkW && qy < v->darkH ? v->dark[qy * v->darkW + qx] : 0;
+					k = (fl & VIEW_SQ_KEEP) ? 0 : (fl & VIEW_SQ_DARK) && v->darkGround ? 2 : 1;
+				}
+				if (k != kind) {
+					const uint8_t *from = kind == 2 ? v->darkGround : g;
+					if (kind && run1 > run0)
+						for (y = y0; y < y1; y++)
+							memcpy(s->px + (size_t)y * s->pitch + run0, from + (size_t)(y - v->screen.y0) * vw + (run0 - v->screen.x0), (size_t)(run1 - run0));
+					kind = k; run0 = run1 = 0;
+				}
+				if (k) {
+					int px0 = ox + qx * WORLD_SQ, a = px0 < v->screen.x0 ? v->screen.x0 : px0, b = px0 + WORLD_SQ > v->screen.x1 ? v->screen.x1 : px0 + WORLD_SQ;
+					if (run1 == run0) run0 = a;
+					run1 = b;
+				}
 			}
 		}
 	}
@@ -190,27 +230,7 @@ void viewDraw(const View *v, const World *w, Surface *s)
 {
 	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0, i;
 	int ox = v->screen.x0 - v->x, oy = v->screen.y0 - v->y;   /* map -> screen */
-	const uint8_t *g = v->screen.x0 >= 0 && v->screen.y0 >= 0 && v->screen.x1 <= s->w && v->screen.y1 <= s->h ? viewGround(v, w, NULL) : NULL;
-	if (g) for (i = 0; i < vh; i++) memcpy(s->px + (size_t)(v->screen.y0 + i) * s->pitch + v->screen.x0, g + (size_t)i * vw, (size_t)vw);
-	else drawGround(v, w, s, (Rect){ v->screen.x0 < 0 ? 0 : v->screen.x0, v->screen.y0 < 0 ? 0 : v->screen.y0, v->screen.x1 > s->w ? s->w : v->screen.x1, v->screen.y1 > s->h ? s->h : v->screen.y1 });
-	if (g && v->dark && v->darkGround) {                /* the squares out of sight: from the ground as it looks there, a run of them at a time */
-		int sx0 = v->x / WORLD_SQ, sy0 = v->y / WORLD_SQ, sx1 = (v->x + vw - 1) / WORLD_SQ, sy1 = (v->y + vh - 1) / WORLD_SQ, qx, qy;
-		for (qy = sy0; qy <= sy1 && qy < v->darkH; qy++) {
-			int py0 = oy + qy * WORLD_SQ, y0 = py0 < v->screen.y0 ? v->screen.y0 : py0, y1 = py0 + WORLD_SQ > v->screen.y1 ? v->screen.y1 : py0 + WORLD_SQ, run0 = 0, run1 = 0, y;
-			for (qx = sx0; qx <= sx1 + 1; qx++) {
-				if (qx <= sx1 && qx < v->darkW && v->dark[qy * v->darkW + qx]) {
-					int px0 = ox + qx * WORLD_SQ, a = px0 < v->screen.x0 ? v->screen.x0 : px0, b = px0 + WORLD_SQ > v->screen.x1 ? v->screen.x1 : px0 + WORLD_SQ;
-					if (run1 == run0) run0 = a;
-					run1 = b;
-					continue;
-				}
-				if (run1 > run0)
-					for (y = y0; y < y1; y++)
-						memcpy(s->px + (size_t)y * s->pitch + run0, v->darkGround + (size_t)(y - v->screen.y0) * vw + (run0 - v->screen.x0), (size_t)(run1 - run0));
-				run0 = run1 = 0;
-			}
-		}
-	}
+	viewDrawGround(v, w, s);
 	for (i = 0; i < w->nThing; i++) {              /* sorted back to front */
 		const Thing *t = &w->thing[w->order[i]];
 		const D3grFrame *f;

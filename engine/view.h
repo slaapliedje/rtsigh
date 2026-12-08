@@ -4,12 +4,15 @@
 #include "gfx.h"
 #include "world.h"
 
+enum { VIEW_SQ_DARK = 1, VIEW_SQ_KEEP = 2 };
+
 typedef struct {
 	int x, y;                          /* map pixel at the view's top-left */
 	Rect screen;                       /* where on the screen the view is drawn */
 	/* Set by fogPrepare for the picture being drawn, NULL otherwise: the squares wholly out of
 	 * sight are drawn as the fog leaves them, ground and things, so the fog need not go over them. */
-	const uint8_t *dark; int darkW, darkH;   /* a byte a map square: 1 = wholly out of sight */
+	const uint8_t *dark; int darkW, darkH;   /* a byte a map square: VIEW_SQ_DARK = wholly out of sight; VIEW_SQ_KEEP = leave its
+	                                          * pixels as they are (scene.h: nothing on it changed since the last picture) */
 	const uint8_t *darkGround;         /* the view's ground as it looks there (laid out as viewGround's) */
 	const uint8_t *shade;              /* a colour as it looks there; NULL: every other pixel black */
 	uint8_t black;
@@ -17,6 +20,9 @@ typedef struct {
 
 void viewScroll(View *v, const World *w, int dx, int dy);   /* moves and keeps inside the map */
 void viewDraw(const View *v, const World *w, Surface *s);
+/* The ground alone for the view's squares that are not to be kept (all of them without v->dark):
+ * as it is, or as it looks out of sight where the square is. */
+void viewDrawGround(const View *v, const World *w, Surface *s);
 /* The ground under the view without the things on it, kept from picture to picture: the view's
  * width x height, one row after the other; *change is another number whenever it was made anew.
  * NULL without memory. */

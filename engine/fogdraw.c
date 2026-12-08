@@ -71,12 +71,13 @@ void fogPrepare(Fog *f, View *v, const World *w, const Surface *s)
 	int sx0 = v->x / WORLD_SQ, sy0 = v->y / WORLD_SQ, sx1 = (v->x + vw - 1) / WORLD_SQ, sy1 = (v->y + vh - 1) / WORLD_SQ, qx, qy;
 	const uint8_t *dark;
 	v->dark = v->darkGround = v->shade = NULL;
-	if (f->style == FOG_OFF || !f->darkSq || vw <= 0 || vh <= 0 || !(dark = darkGround(f, v, w, s))) return;
+	if (f->style == FOG_OFF || vw <= 0 || vh <= 0) return;
 	lightFor(f, sx0, sy0, sx1 + 1, sy1 + 1);
+	if (!f->darkSq || !(dark = darkGround(f, v, w, s))) return;
 	for (qy = sy0; qy <= sy1 && qy < f->gh; qy++)
 		for (qx = sx0; qx <= sx1 && qx < f->gw; qx++) {
 			const uint8_t *L = f->light + qy * (f->gw + 1) + qx;
-			f->darkSq[qy * f->gw + qx] = !(L[0] | L[1] | L[f->gw + 1] | L[f->gw + 2]);
+			f->darkSq[qy * f->gw + qx] = !(L[0] | L[1] | L[f->gw + 1] | L[f->gw + 2]) ? VIEW_SQ_DARK : 0;
 		}
 	v->dark = f->darkSq; v->darkW = f->gw; v->darkH = f->gh; v->darkGround = dark; v->black = f->black;
 	v->shade = f->style == FOG_CLASSIC ? NULL : f->shade[FOG_SHADES - 1];
@@ -87,7 +88,6 @@ void fogDraw(Fog *f, const View *v, Surface *s)
 	static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0;
 	int sx0 = v->x / WORLD_SQ, sy0 = v->y / WORLD_SQ, sx1 = (v->x + vw - 1) / WORLD_SQ, sy1 = (v->y + vh - 1) / WORLD_SQ, qx, qy;
-	int done = v->dark && v->dark == f->darkSq;          /* the squares out of sight were drawn as they are to look (fogPrepare) */
 	static uint8_t lightOf[16 * WORLD_SQ * WORLD_SQ + 1], kOf[17][16];   /* light x 576 -> light 0..16; light and dither -> shade (no division a pixel) */
 	if (f->style == FOG_OFF) return;
 	if (!lightOf[16 * WORLD_SQ * WORLD_SQ]) {
@@ -103,7 +103,7 @@ void fogDraw(Fog *f, const View *v, Surface *s)
 	for (qy = sy0; qy <= sy1 && qy < f->gh; qy++) {
 		for (qx = sx0; qx <= sx1 && qx < f->gw; qx++) {
 			const uint8_t *L = f->light + qy * (f->gw + 1) + qx;
-			if (done && f->darkSq[qy * f->gw + qx]) continue;
+			if (v->dark && qx < v->darkW && qy < v->darkH && v->dark[qy * v->darkW + qx]) continue;   /* drawn as it is to look already, or not to be touched (view.h) */
 			{
 			int a = L[0], b = L[1], c = L[f->gw + 1], d = L[f->gw + 2];   /* corners: TL TR BL BR */
 			int px0 = v->screen.x0 + qx * WORLD_SQ - v->x, py0 = v->screen.y0 + qy * WORLD_SQ - v->y, i, j;
