@@ -21,12 +21,20 @@ typedef struct {
 	SoundClip music; uint64_t mpos; uint32_t mstep; int track;
 	int fxGain, musicGain;             /* 0-256 */
 	const int16_t *mv; int mvLen; uint64_t mvPos; uint32_t mvStep;   /* a cinematic's sound: once through, then silence while its clock runs on */
+	uint32_t until[SOUND_CACHE];       /* when each effect last started ends (platMillis); 0 not playing */
 	int on;                            /* the platform plays it */
+	/* with no device at all (the bot): time is the caller's (soundTick) and what was asked for is kept to report */
+	int quiet; uint32_t clock;
+	uint16_t heard[24]; int nheard;
 } Sound;
 
 int  soundOpen(Sound *s, const char *dir);      /* 0 on success (even with no audio device) */
+int  soundOpenQuiet(Sound *s, const char *dir); /* no device is opened: effects are only kept in heard[] */
+void soundTick(Sound *s, uint32_t ms);          /* a quiet one's clock */
 void soundClose(Sound *s);
 void soundPlay(Sound *s, int id);               /* an effect; ignored when its number is not there */
+int  soundPlaying(Sound *s, int id);            /* started and not yet at its end (by the clock, so with no device too) */
+void soundStop(Sound *s, int id);
 void soundMusic(Sound *s, int track);           /* -1 stops; the same track again keeps playing */
 void soundVolume(Sound *s, int fx, int music);  /* 0-64 each, the original's sliders */
 /* A cinematic's sound (the samples stay the caller's; NULL stops it), at the louder of the two

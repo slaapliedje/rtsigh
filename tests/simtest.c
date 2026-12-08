@@ -1090,6 +1090,48 @@ static int bioTest(const char *dir, const char *map)
  * upgrade adds a level; a leader finds every level near it. */
 /* Allies (the scenario's Alliances): players 1 and 2 on one side may not attack each other or
  * each other's buildings, and an attack order on an ally is refused; player 3 stays an enemy. */
+/* The events the sounds come from: a unit of player 2 attacks one of player 1 until it falls.
+ * Each blow raises an attack, each hit short of the last a "hurt", the last a death and nothing
+ * else for the victim. */
+static int soundEventsTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, a = -1, b = -1, t, attacks = 0, hurts = 0, deaths = 0, hp;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	{                                                   /* the nearest pair of two players' units, the attacker one that strikes */
+		int j, best = 1 << 30;
+		for (i = 0; i < s.nUnit; i++) {
+			const Unit *v = &s.unit[i];
+			if (v->state != UNIT_ALIVE || simIsVehicle(v->type) || v->owner < 1 || v->owner > 8 || !s.stats[v->type].melee || s.stats[v->type].group > 10) continue;
+			for (j = 0; j < s.nUnit; j++) {
+				const Unit *x = &s.unit[j];
+				int d = abs(x->sx - v->sx) + abs(x->sy - v->sy);
+				if (x->state != UNIT_ALIVE || simIsVehicle(x->type) || x->owner < 1 || x->owner > 8 || x->owner == v->owner || s.stats[x->type].group > 10 || !simHostile(&s, v, x)) continue;
+				if (d < best) { best = d; b = i; a = j; }
+			}
+		}
+	}
+	if (a < 0 || b < 0) { printf("sound events: no units for it on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	hp = s.unit[a].hp;
+	simUnitAttack(&s, b, a);
+	for (t = 0; t < 600 * SIM_HZ && s.unit[a].state == UNIT_ALIVE; t++) {
+		simStep(&s);
+		for (i = 0; i < s.nev; i++) {
+			if (s.ev[i].kind == SIM_EV_ATTACK && s.ev[i].a == b) attacks++;
+			if (s.ev[i].kind == SIM_EV_HURT && s.ev[i].a == a) hurts++;
+			if (s.ev[i].kind == SIM_EV_DEATH && s.ev[i].a == a) deaths++;
+		}
+		s.nev = 0;
+	}
+	if (s.unit[a].state == UNIT_ALIVE) { printf("sound events: the unit still stands after 10 minutes, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	if (deaths != 1 || attacks < 1 || attacks < hurts + 1) { printf("FAIL: sound events: %d attacks, %d hurts, %d deaths for %d hit points\n", attacks, hurts, deaths, hp); return 1; }
+	printf("sound events: %d attacks, %d of them hits short of the last, one death (%d hit points)\n", attacks, hurts, hp);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int allyTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -1584,7 +1626,7 @@ int main(int argc, char **argv)
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "setup")) return setupTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

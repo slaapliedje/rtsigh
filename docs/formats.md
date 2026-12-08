@@ -1105,7 +1105,38 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   one per spell): 0 461, 1 463, 2 462, 3 464, 4 465, 5 467, 7 466, 8 468, 9 469, 10 473, 11 472,
   12 470, 14 471, 15 475, 16 477, 17 474, 18 478, 19 476; Crumbling (6) and 13 none. Structures:
   a building or wall piece hit and still standing 480, a building falling 481, a wall piece
-  broken 483. A blow at a unit has no sound of its own; only a death cry.
+  broken 483.
+- More of the sound calls (WW.EXE, read 2026-12-08). The play routine 0x47c264 plays an effect
+  for an object when it is within the view's 22 x 20 squares or the object is selected; 0x47c92c
+  plays one for the local player's object wherever it is.
+  - A unit's blow or shot, at step 3 of the attack's animation (0x47c368): creatures 113 + type,
+    a race's units race x 6 + voice (table 0x4b6d86 by group: 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5),
+    types 52 and up 15 + type. For race 1 (Obblinox) the code plays 485 instead unless the unit's
+    action is 1, which a striking unit's is not. The work actions (11-16) call the same routine,
+    which then plays only for a selected unit.
+  - A unit hit and still standing (0x45b0a7): a race's unit 413 + race x 3 + voice of three
+    (group 1: 0, groups 2-3: 2, the rest 1); creature 7 with a unit flag 140, creature 10 141.
+  - A unit falling (0x47c2d8, from 0x45a1f4): creatures 125 + type, a race's units 24 + race x 6
+    + voice, types 52 and up type - 4; creature 2 also 139.
+  - Something of the local player's hit out of view (0x45b31a, and the same for buildings and
+    walls): 146 + the player's race, unless it is still playing or a 5-frame counter runs.
+  - Lasting sounds, effects 86-106: each frame every object asks for its own (0x47c730) and
+    0x47c6b4 starts those asked for and stops the rest. Moving units of types 15, 25, 35, 45
+    (92-95), 68 (90), 70 (106), 67 in action 0x55 (91); moving vehicles by type 0 and 4: 96, 1:
+    97, 2: 98, 3: 99, and 103, 104, 105 for the first three under half their hit points; class 8
+    (drones) type 0: 89, 1: 88, 9: 87, others 86; an object flag (+0x11 bit 6), creature 5 and
+    two class-7 objects ask for 100-102 (not looked into).
+  - 495: a job done in a building for the local player (training, the upgrades, research, the
+    actions 0x1d-0x30). 479: in 0x42ea08 as a building takes its type, for the local player.
+    496: a unit handed to the local player (0x48bc53). 449 + race x 3 + voice of three: a unit
+    picks an item up (0x438dec; a unit of race 0 or none uses the player's race). 150: an item
+    put down (0x430325). 494: a unit with a stealth level hides or shows (0x4236b8, 0x423758).
+    482: a spell asked for with too little mana (0x455663). 145: a button of the game's interface
+    pressed (0x41ebcf, 0x47b5f7).
+  - Menu buttons get their sounds as a screen is built (0x46cba0): rows 487, the tick 488, back
+    489, arrows and bars 490, the on/off boxes 491.
+  - Not looked into: 137 (a unit flag, 0x439ce9), 138 (0x42bda0, something moved to a random
+    place), 184 (a moving vehicle, 0x43e67c).
 - The MIDI files (Data/MIDI/*GM.MID) are Standard MIDI Files, format 1, 120 ticks per beat,
   14-19 tracks of General MIDI channel messages with tempo changes and no SysEx. WW.EXE's name
   table is 12 pointers at 0x4ba3ec to lower-case names ("callgm.mid"); the files on disk are

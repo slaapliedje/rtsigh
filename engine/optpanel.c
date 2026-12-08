@@ -145,6 +145,8 @@ int optPanelStep(OptPanel *p, Input *in)
 	v = p->opt->v;
 	if (in->hit[KEY_ESCAPE] || in->key[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = in->key[KEY_ESCAPE] = 0; close(p, 0); return 1; }
 	if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; close(p, 1); return 1; }
+	if ((in->pressed & 1) && here != OC_NONE)
+		p->sfx = here == OC_ACCEPT ? 488 : here == OC_BACK ? 489 : here >= OC_OFF && here < OC_ACCEPT ? 491 : 490;
 	if (p->sound) {
 		if (in->pressed & 1) {
 			p->held = here;

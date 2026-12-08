@@ -73,6 +73,8 @@ static const short raceButton[R_COUNT][6] = {   /* x, y, w, h, kit frame, string
 #define LIST_LINE 18
 #define LIST_LINES 15
 enum { L_NONE = -1, L_ACCEPT = 100, L_UP, L_DOWN, L_BACK };
+/* The buttons' sounds (WW.EXE sets one on each button as it builds a screen: 0x46ff30, 0x470cf8, 0x470df0) */
+enum { MENU_SFX_ROW = 487, MENU_SFX_TICK = 488, MENU_SFX_BACK = 489, MENU_SFX_ARROW = 490 };
 
 /* The setup screen (ours, on the list picture; the original's is a Windows wizard): the title,
  * the description, then a line for each slot the scenario opens: who plays it and its race. The
@@ -248,7 +250,7 @@ static int pageStep(Menu *m, Input *in)
 	if (m->page == MENU_PAGE_NONE) return 0;
 	if (m->page == MENU_PAGE_IDEOLOGY) {
 		here = pageAt(in->mx, in->my);
-		if (in->pressed & 1) m->pressed = here;
+		if (in->pressed & 1) { m->pressed = here; if (here != P_NONE) m->sfx = here == P_TICK ? MENU_SFX_TICK : here == P_BACK ? MENU_SFX_BACK : MENU_SFX_ARROW; }
 		if (click && m->pressed == here) {
 			if (here == P_UP && m->pageTop >= PAGE_ROWS) m->pageTop -= PAGE_ROWS;
 			else if (here == P_DOWN && m->pageTop + PAGE_ROWS < m->pageLines) m->pageTop += PAGE_ROWS;
@@ -536,7 +538,13 @@ int menuStep(Menu *m, Input *in)
 		if (m->scenPick >= 0 && m->scenPick < m->scenTop) m->scenTop = m->scenPick;
 		if (m->scenPick >= m->scenTop + LIST_LINES) m->scenTop = m->scenPick - LIST_LINES + 1;
 	}
-	if (in->pressed & 1) m->pressed = here;
+	if (in->pressed & 1) {
+		m->pressed = here;
+		if (here >= 0)                                  /* ours for the list and setup, by the kind of button */
+			m->sfx = m->screen == MENU_MAIN ? MENU_SFX_ROW
+			       : m->screen == MENU_RACE ? (here == R_BEGIN ? MENU_SFX_TICK : here == R_BACK ? MENU_SFX_BACK : MENU_SFX_ROW)
+			       : here == L_ACCEPT ? MENU_SFX_TICK : here == L_BACK ? MENU_SFX_BACK : here == L_UP || here == L_DOWN || here >= S_WHO ? MENU_SFX_ARROW : MENU_SFX_ROW;
+	}
 	if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
 		if (m->screen == MENU_MAIN) {
 			if (here >= 1 && here <= 4) { m->race = here - 1; names(m); m->screen = MENU_RACE; picture(m, RACE_PICTURE + m->race); }
@@ -656,6 +664,7 @@ int menuOptionsStep(Menu *m, Input *in)
 	int r;
 	if (!m->optOpen) return 0;
 	r = optPanelStep(&m->panel, in);
+	if (m->panel.sfx) { m->sfx = m->panel.sfx; m->panel.sfx = 0; }
 	if (!m->panel.open) m->optOpen = 0;
 	return r;
 }

@@ -76,6 +76,7 @@ typedef struct {
 	int fogForced;                     /* --fog given: it wins over the setting */
 	int speedAcc;                      /* game speed: simulation steps owed, in quarters */
 	Sound *snd;                        /* NULL in shots */
+	uint32_t loops;                    /* the lasting sounds now on (effects 86 + bit) */
 	Midi midi;                         /* MIDI out, when a port is there */
 	char midiDir[1024], midiName[12][16];
 	int midiTrack, midiWanted;         /* the track the MIDI player has, -1 none; the port opened for */
@@ -186,16 +187,64 @@ static void clickSound(Game *g, int unit, int building)
 	soundPlay(g->snd, id);
 }
 
-/* The simulation's events as sounds, only those on screen (WW.EXE: its 22 x 20 squares round the
- * view): a bolt leaving 176 + its colour, landing 180 + it (colours past 3 count as 3), a unit of a
- * race falling 413 + race x 3 + 1, or + 2 for ranks 2-3; a spell its own (table); a building or wall
- * hit 480, a building falling 481, a wall piece broken 483. */
+/* The simulation's events as sounds (WW.EXE's calls; docs/formats.md, Sound). A sound tied to a
+ * place or unit is heard when it is on screen (22 x 20 squares from the view's corner) or the unit
+ * is selected (0x47c264); the player's own notices are heard anywhere (0x47c92c). */
 static const uint16_t spellSound[20] = {   /* WW.EXE's spell handlers; Crumbling and spell 13 play none */
 	461, 463, 462, 464, 465, 467, 0, 466, 468, 469, 473, 472, 470, 0, 471, 475, 477, 474, 478, 476 };
 
+static void fx(Game *g, int id) { if (g->snd && id >= 0) soundPlay(g->snd, id); }
+
+static int heardAt(const Game *g, int sx, int sy)
+{
+	int vx = g->view.x / WORLD_SQ, vy = g->view.y / WORLD_SQ;
+	return sx >= vx && sx <= vx + 22 && sy >= vy && sy <= vy + 20;
+}
+
+static int voiceKind(const Game *g, int type)        /* WW.EXE's table 0x4b6d86: the six voices of a race by rank */
+{
+	static const uint8_t k[11] = { 0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5 };
+	int gr = g->sim.stats[type].group;
+	return gr < 11 ? k[gr] : 0;
+}
+
+static int voiceOf3(const Game *g, int type)         /* the three voices of a race: leader 0, ranks 2-3 2, the rest 1 */
+{
+	int gr = g->sim.stats[type].group;
+	return gr == 1 ? 0 : gr == 2 || gr == 3 ? 2 : 1;
+}
+
+/* A unit's blow or shot, or a worker's stroke (0x47c368): creatures 113 + type, a race's units
+ * race x 6 + voice, heroes 15 + type; every Obblinox unit's is 485 (the code plays that for race 1
+ * unless the unit is in action 1, which no striking unit is). */
+static int strikeSound(const Game *g, int type)
+{
+	if (simIsVehicle(type)) return -1;
+	if (type < 12) return 113 + type;
+	if (type >= 52) return 15 + type;
+	return (type - 12) / 10 == 1 ? 485 : (type - 12) / 10 * 6 + voiceKind(g, type);
+}
+
+/* A unit falling (0x47c2d8): creatures 125 + type, a race's units 24 + race x 6 + voice, heroes type - 4. */
+static int fallSound(const Game *g, int type)
+{
+	if (simIsVehicle(type)) return -1;
+	if (type < 12) return 125 + type;
+	if (type >= 52) return type - 4;
+	return 24 + (type - 12) / 10 * 6 + voiceKind(g, type);
+}
+
+/* "We are under attack" (0x45b31a): something of the player's is hit out of view; the player's
+ * race's 146 + race, not while it still plays. */
+static void alarm(Game *g, int sx, int sy)
+{
+	if (!g->snd || heardAt(g, sx, sy) || soundPlaying(g->snd, 146 + (g->ui.race & 3))) return;
+	soundPlay(g->snd, 146 + (g->ui.race & 3));
+}
+
 static void eventSounds(Game *g)
 {
-	int i, vx = g->view.x / WORLD_SQ, vy = g->view.y / WORLD_SQ;
+	int i;
 	for (i = 0; i < g->sim.nev; i++) {                  /* the last fight by the player's units, for the leader's portrait */
 		int k = g->sim.ev[i].kind, j;
 		if (k == SIM_EV_SAY) { uiMessageString(&g->ui, g->sim.ev[i].a); continue; }
@@ -206,21 +255,72 @@ static void eventSounds(Game *g)
 		}
 	}
 	for (i = 0; i < g->sim.nev && g->snd; i++) {
-		int a = g->sim.ev[i].a, c = a > 3 ? 3 : a;
-		if (g->sim.ev[i].sx < vx || g->sim.ev[i].sx > vx + 22 || g->sim.ev[i].sy < vy || g->sim.ev[i].sy > vy + 20) continue;
-		if (g->sim.ev[i].kind == SIM_EV_FIRE) soundPlay(g->snd, 176 + c);
-		else if (g->sim.ev[i].kind == SIM_EV_LAND) soundPlay(g->snd, 180 + c);
-		else if (g->sim.ev[i].kind == SIM_EV_SPELL && a < 20 && spellSound[a]) soundPlay(g->snd, spellSound[a]);
-		else if (g->sim.ev[i].kind == SIM_EV_STRUCT_HIT) soundPlay(g->snd, 480);
-		else if (g->sim.ev[i].kind == SIM_EV_RAZED) soundPlay(g->snd, 481);
-		else if (g->sim.ev[i].kind == SIM_EV_WALL_BROKEN) soundPlay(g->snd, 483);
-		else if (g->sim.ev[i].kind == SIM_EV_MINE) soundPlay(g->snd, 151);   /* WW.EXE 0x80020097 */
-		else if (g->sim.ev[i].kind == SIM_EV_DEATH && a < g->sim.nUnit) {
-			int t = g->sim.unit[a].type, r = voiceRace(t), gr = g->sim.stats[t].group;
-			if (r >= 0) soundPlay(g->snd, 413 + r * 3 + (gr == 2 || gr == 3 ? 2 : 1));
+		int kind = g->sim.ev[i].kind, a = g->sim.ev[i].a, c = a > 3 ? 3 : a, sx = g->sim.ev[i].sx, sy = g->sim.ev[i].sy;
+		int here = heardAt(g, sx, sy);
+		const Unit *u = (kind == SIM_EV_DEATH || kind == SIM_EV_ATTACK || kind == SIM_EV_HURT || kind == SIM_EV_PICKUP || kind == SIM_EV_DROP ||
+		                 kind == SIM_EV_JOIN || kind == SIM_EV_WORK) && a < g->sim.nUnit ? &g->sim.unit[a] : NULL;
+		int near = here || (u && u->selected && u->owner == PLAYER);
+		switch (kind) {
+		case SIM_EV_FIRE: if (here) fx(g, 176 + c); break;
+		case SIM_EV_LAND: if (here) fx(g, 180 + c); break;
+		case SIM_EV_SPELL: if (here && a < 20 && spellSound[a]) fx(g, spellSound[a]); break;
+		case SIM_EV_STRUCT_HIT: case SIM_EV_RAZED: case SIM_EV_WALL_BROKEN:
+			if (here) fx(g, kind == SIM_EV_STRUCT_HIT ? 480 : kind == SIM_EV_RAZED ? 481 : 483);
+			if (a < g->world.nThing && g->world.thing[a].owner == PLAYER) alarm(g, sx, sy);
+			break;
+		case SIM_EV_MINE: if (here) fx(g, 151); break;     /* WW.EXE 0x80020097 */
+		case SIM_EV_DRONE: if (here) fx(g, a); break;      /* the simulation names the effect */
+		case SIM_EV_ATTACK: if (u && near) fx(g, strikeSound(g, u->type)); break;
+		case SIM_EV_WORK: if (u && u->selected && u->owner == PLAYER) fx(g, strikeSound(g, u->type)); break;   /* a worker's strokes only when it is selected (0x47c368) */
+		case SIM_EV_HURT:                                  /* hit and standing (0x45b0a7): a race's unit cries out; the two plants have their own */
+			if (!u) break;
+			if (near && voiceRace(u->type) >= 0) fx(g, 413 + voiceRace(u->type) * 3 + voiceOf3(g, u->type));
+			else if (near && (u->type == 7 || u->type == 10)) fx(g, u->type == 7 ? 140 : 141);
+			if (u->owner == PLAYER) alarm(g, sx, sy);
+			break;
+		case SIM_EV_DEATH:
+			if (!u) break;
+			if (near) { fx(g, fallSound(g, u->type)); if (u->type == 2) fx(g, 139); }   /* 0x45a4cf: creature 2's own as well */
+			break;
+		case SIM_EV_PICKUP:                                /* 0x438dec: the unit's race's voice, the player's race for one of none (or of race 0, as the code tests) */
+			if (u && near) { int r = voiceRace(u->type); fx(g, 449 + (r > 0 ? r : g->ui.race & 3) * 3 + voiceOf3(g, u->type)); }
+			break;
+		case SIM_EV_DROP: if (near) fx(g, 150); break;     /* 0x430325 */
+		case SIM_EV_DONE: if (a == PLAYER) fx(g, 495); break;    /* training, an upgrade, research, a building: the player's, anywhere (0x47c92c) */
+		case SIM_EV_FOUND: if (a == PLAYER) fx(g, 479); break;   /* 0x42ed91 */
+		case SIM_EV_JOIN: fx(g, 496); break;               /* 0x48bc53 */
+		default: break;
 		}
 	}
 	g->sim.nev = 0;
+}
+
+/* The sounds that last while something on screen moves (WW.EXE 0x47c730 asks for them each frame,
+ * 0x47c6b4 starts those asked for and stops the rest): effects 86-106. Riders (the fourth unit of
+ * each race and three heroes), vehicles (another when under half their hit points) and drones. */
+static void loopSounds(Game *g, int playing)
+{
+	uint32_t want = 0;
+	int i;
+	if (!g->snd) return;
+	for (i = 0; playing && i < g->sim.nUnit; i++) {
+		const Unit *u = &g->sim.unit[i];
+		int t = u->type, k = -1;
+		if ((u->state != UNIT_ALIVE && u->state != UNIT_FLYING) || !heardAt(g, u->sx, u->sy)) continue;
+		if (u->state == UNIT_ALIVE && !u->npath && u->nx < 0) continue;          /* standing still */
+		if (!fogSees(&g->fog, u->sx, u->sy)) continue;
+		if (simIsDrone(t)) k = t == SIM_DRONE ? 3 : 2;
+		else if (simIsVehicle(t)) {
+			int kind = t - SIM_VEHICLE, weak = u->hp < g->sim.stats[t].hp / 2;
+			k = kind == 0 || kind == 4 ? (weak ? 17 : 10) : kind == 1 ? (weak ? 18 : 11) : kind == 2 ? (weak ? 19 : 12) : kind == 3 ? 13 : -1;
+		} else k = t == 15 ? 6 : t == 25 ? 7 : t == 35 ? 8 : t == 45 ? 9 : t == 68 ? 4 : t == 70 ? 20 : -1;
+		if (k >= 0) want |= 1u << k;
+	}
+	for (i = 0; i < 21; i++) {
+		if (want >> i & 1) { if (!soundPlaying(g->snd, 86 + i)) soundPlay(g->snd, 86 + i); }
+		else if (g->loops >> i & 1) soundStop(g->snd, 86 + i);
+	}
+	g->loops = want;
 }
 
 /* The music for what is on screen (WW.EXE's tracks): 10 in the menus, 1 on the campaign
@@ -244,7 +344,7 @@ static void soundFollow(Game *g, int inMenu)
 	const int *v = g->opt.v;
 	int track = !v[OPT_MUSIC] ? -1 : inMenu == 2 ? 12 : inMenu ? 10 : g->briefing ? 1 : v[OPT_TRACK];   /* WW.EXE: the credits ask for 12 */
 	char path[1400];
-	if (!g->snd) return;
+	if (!g->snd || g->snd->quiet) return;
 	if (v[OPT_MIDI] && !g->midi.open && g->midiWanted == 0) {
 		g->midiWanted = 1;
 		if (midiOpen(&g->midi, g->opt.midiPort)) fprintf(stderr, "rtsigh: no MIDI port%s%s\n", g->opt.midiPort[0] ? " matching " : "", g->opt.midiPort);
@@ -655,7 +755,7 @@ static void report(Game *g, int r)
 	if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
 	else if (r == SIM_NEED_INFLUENCE) uiMessageString(&g->ui, 985);          /* RES.000: "Your Influence is too low." */
 	else if (r == SIM_NOTHING_TO_RESEARCH) uiMessageString(&g->ui, 992);     /* "Unable to perform Research." */
-	else if (r == SIM_NEED_MANA) uiMessageString(&g->ui, 988);               /* "Not enough mana to cast spell." */
+	else if (r == SIM_NEED_MANA) { uiMessageString(&g->ui, 988); if (g->snd) soundPlay(g->snd, 482); }   /* "Not enough mana to cast spell."; its sound WW.EXE 0x455663 */
 	else if (r <= SIM_NEED_RESEARCH && r > SIM_NEED_RESEARCH - 6) uiMessage(&g->ui, SIM_NEED_RESEARCH - r == 5 ? UI_MSG_RESEARCH_ARCANERY : UI_MSG_RESEARCH_TECH);
 	else if (r <= SIM_NEED_BUILDER && r > SIM_NEED_BUILDER - 11 && (k = byRank[SIM_NEED_BUILDER - r]) >= 0) uiMessage(&g->ui, UI_MSG_BUILDER + k);
 	else if (r <= SIM_NEED_UNIT && r > SIM_NEED_UNIT - 11 && (k = byRank[SIM_NEED_UNIT - r]) >= 0) uiMessage(&g->ui, UI_MSG_UNIT + k);
@@ -1000,6 +1100,7 @@ static void heroesIn(Game *g)
 static void hallStep(Game *g, Input *in, unsigned pressed)
 {
 	int at = (pressed & 1) ? uiHallAt(g->hallState, in->pmx, in->pmy) : HALL_NONE, k;
+	if (at != HALL_NONE) fx(g, at == HALL_ACCEPT ? 488 : at == HALL_BACK ? 489 : 487);   /* WW.EXE 0x48dafc */
 	int race = g->crace, mission = g->ck, limit = race >= 0 && race < 4 && mission < 7 ? g->hall.limit[race][mission] : 0;
 	for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r') at = HALL_ACCEPT;
 	if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; at = HALL_ACCEPT; }
@@ -1040,6 +1141,7 @@ static void step(Game *g, Input *in)
 		if (in->quit) { g->quit = g->exitAll = 1; return; }
 		in->pressed = pressed; in->released = released;   /* step() took them above */
 		optPanelStep(&g->ui.opt, in);
+		if (g->ui.opt.sfx) { fx(g, g->ui.opt.sfx); g->ui.opt.sfx = 0; }
 		in->pressed = in->released = 0;
 		in->ntyped = 0;
 		return;
@@ -1088,6 +1190,7 @@ static void step(Game *g, Input *in)
 	}
 	if (g->briefing) {                                  /* Accept (or Enter) starts, Back (or Escape) quits */
 		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE, k;
+		if (at != BRIEF_NONE && g->hallState < 0) fx(g, at == BRIEF_ACCEPT ? 488 : at == BRIEF_BACK ? 489 : 490);
 		if (g->hallState < 0 && HALLED(g) && (at == BRIEF_BACK || in->key[KEY_ESCAPE]) && !in->quit) { g->hallState = 1; in->key[KEY_ESCAPE] = 0; return; }   /* back to choosing heroes */
 		if (g->hallState >= 0) { hallStep(g, in, pressed); return; }
 		if (in->quit || in->key[KEY_ESCAPE] || at == BRIEF_BACK) { g->quit = 1; return; }
@@ -1146,7 +1249,7 @@ static void step(Game *g, Input *in)
 	}
 	if ((pressed & 1) && g->ui.bar.open) {             /* a click on the bar, or anywhere: it closes */
 		int cmd = uiBarAt(&g->ui, in->pmx, in->pmy);
-		if (cmd >= 0) { command(g, cmd); pressed &= ~1u; }
+		if (cmd >= 0) { fx(g, 145); command(g, cmd); pressed &= ~1u; }   /* a button's click (WW.EXE 0x41ebcf) */
 		else g->ui.bar.open = 0;
 	}
 	if ((pressed & 1) && g->placing >= 0 && in->pmx < g->view.screen.x1 && in->pmy < g->view.screen.y1) {
@@ -1211,6 +1314,7 @@ static void step(Game *g, Input *in)
 			if (g->sim.tick % FOG_EVERY == 0) { fogUpdate(&g->fog, &g->sim); applySight(g); }
 		}
 		eventSounds(g);
+		loopSounds(g, !g->paused && !g->ended);
 	}
 	if (g->ui.msgTicks) g->ui.msgTicks--;
 	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0)) {   /* Escape cancels first */
@@ -1342,6 +1446,16 @@ static void quoted(FILE *f, const char *s)
 	fputc('"', f);
 }
 
+static Sound *botSnd;                       /* the quiet sound module: what it was asked to play since the last report */
+static void botHeard(void)
+{
+	int i;
+	if (!botSnd || !botSnd->nheard) return;
+	printf(" snd=");
+	for (i = 0; i < botSnd->nheard; i++) printf("%s%d", i ? "," : "", botSnd->heard[i]);
+	botSnd->nheard = 0;
+}
+
 static void botReportMenu(const Menu *m)
 {
 	static const char *const scr[4] = { "main", "race", "scenarios", "setup" };
@@ -1358,6 +1472,7 @@ static void botReportMenu(const Menu *m)
 	}
 	if (botMovie[0]) { printf(" movie=%s", botMovie); botMovie[0] = 0; }
 	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
+	botHeard();
 	printf("\n");
 	fflush(stdout);
 }
@@ -1418,6 +1533,7 @@ static void botReportGame(Game *g)
 		}
 	}
 	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
+	botHeard();
 	printf("\n");
 	fflush(stdout);
 }
@@ -1429,6 +1545,7 @@ static void botAfterFrame(Game *g, const Menu *m, const Surface *screen)
 #else
 	(void)screen;
 #endif
+	if (botSnd) soundTick(botSnd, 33);                 /* its clock: a frame */
 	if (!botOwed) return;
 	botOwed = 0;
 	if (m) botReportMenu(m); else botReportGame(g);
@@ -1735,6 +1852,7 @@ int main(int argc, char **argv)
 	}
 
 	if (!bot && platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
+	if (bot) { static Sound quiet; soundOpenQuiet(&quiet, dir); g.snd = botSnd = &quiet; }   /* no device: the effects asked for go into the reports */
 	if (!bot) {
 		static Sound snd;
 		char exe[1100];
@@ -1763,10 +1881,12 @@ int main(int argc, char **argv)
 			int r = MENU_STAY;
 			setPalette(menu.pal);
 			menuShowScreen(&menu);
+			if (g.snd) { int e; for (e = 0; e < 21; e++) soundStop(g.snd, 86 + e); g.loops = 0; }   /* nothing of the game sounds on in the menus */
 			if (bot && botOwed) { menuDraw(&menu, &screen, &in); botAfterFrame(&g, &menu, &screen); }   /* a command that left the game ends here */
 			while (r == MENU_STAY) {
 				if (bot) { if (botPoll(bot, &in)) botOwed = 1; } else platPoll(&in);
 				r = menuStep(&menu, &in);
+				if (menu.sfx) { if (g.snd) soundPlay(g.snd, menu.sfx); menu.sfx = 0; }
 				if (menu.wantMovie) {
 					if (menu.wantMovie == 1) { snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2; }
 					else movieEarned(&g, menu.race);

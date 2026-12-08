@@ -59,6 +59,20 @@ static void fill(void *ctx, int16_t *out, int frames)
  * hundredths of a decibel (0 at full, -12.8 dB at the bottom); we take it as a gain. */
 static int gainOf(int v) { return (int)(256.0 * pow(10.0, (20.0 * v - 1280.0) / 2000.0) + 0.5); }
 
+static uint32_t now(const Sound *s) { return s->quiet ? s->clock : platMillis(); }
+
+int soundOpenQuiet(Sound *s, const char *dir)
+{
+	char path[1024];
+	memset(s, 0, sizeof *s);
+	s->track = -1; s->quiet = 1; s->clock = 1;
+	snprintf(path, sizeof path, "%s/Data/RES.002", dir);
+	if (resOpen(&s->fx, path)) memset(&s->fx, 0, sizeof s->fx);
+	return 0;
+}
+
+void soundTick(Sound *s, uint32_t ms) { s->clock += ms; }
+
 int soundOpen(Sound *s, const char *dir)
 {
 	char path[1024];
@@ -84,6 +98,7 @@ void soundClose(Sound *s)
 
 void soundVolume(Sound *s, int fx, int music)
 {
+	if (s->quiet) return;
 	platAudioLock(1);
 	s->fxGain = gainOf(fx); s->musicGain = gainOf(music);
 	platAudioLock(0);
@@ -95,9 +110,12 @@ void soundPlay(Sound *s, int id)
 	int k, best = 0;
 	uint32_t n; const uint8_t *p;
 	if (getenv("RTSIGH_SOUNDLOG")) fprintf(stderr, "effect %d\n", id);
-	if (!s->on || id < 0 || id >= SOUND_CACHE || !s->fx.data || (uint32_t)id >= s->fx.count) return;
+	if (id < 0 || id >= SOUND_CACHE || !s->fx.data || (uint32_t)id >= s->fx.count) return;
 	c = &s->clip[id];
 	if (!c->pcm && (!(p = resEntry(&s->fx, (uint32_t)id, &n)) || decode(p, n, c))) return;
+	if (s->quiet && s->nheard < (int)(sizeof s->heard / sizeof s->heard[0])) s->heard[s->nheard++] = (uint16_t)id;
+	s->until[id] = now(s) + (uint32_t)((uint64_t)c->len * 1000 / (c->rate ? (uint32_t)c->rate : 11025u)) + 1;
+	if (!s->on) return;
 	platAudioLock(1);
 	for (k = 0; k < SOUND_VOICES; k++) {               /* a free voice, else the one furthest along */
 		if (!s->voice[k].c) { best = k; break; }
@@ -105,6 +123,22 @@ void soundPlay(Sound *s, int id)
 	}
 	s->voice[best].c = c; s->voice[best].pos = 0; s->voice[best].gain = s->fxGain;
 	s->voice[best].step = (uint32_t)(((uint64_t)c->rate << 16) / SOUND_RATE);
+	platAudioLock(0);
+}
+
+int soundPlaying(Sound *s, int id)
+{
+	return id >= 0 && id < SOUND_CACHE && s->until[id] && (int32_t)(s->until[id] - now(s)) > 0;
+}
+
+void soundStop(Sound *s, int id)
+{
+	int k;
+	if (id < 0 || id >= SOUND_CACHE) return;
+	s->until[id] = 0;
+	if (!s->on) return;
+	platAudioLock(1);
+	for (k = 0; k < SOUND_VOICES; k++) if (s->voice[k].c == &s->clip[id]) s->voice[k].c = NULL;
 	platAudioLock(0);
 }
 

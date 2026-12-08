@@ -705,3 +705,16 @@ attacking it (it did not in 10 s at 6 squares).
 - A map started from the command line takes the first slot a person may take and the
   scenario's own races; slots the scenario closes are dropped there too (assumed the same as a
   slot closed in the wizard).
+
+## Sounds (engine status; the calls are in docs/formats.md)
+- As WW.EXE: the blow, hurt and fall voices, the alarm for something of yours hit out of view,
+  the riders', vehicles' and drones' lasting sounds, the job-done, building-begun, joined, item
+  and no-mana sounds, the interface click and the menus' button sounds.
+- Assumed or ours: a miner's stroke sounds every 24 steps (the original's is a step of its work
+  animation, not measured); a rider or vehicle counts as moving while it has a path; the engine's
+  vehicle kinds are taken to be WW.EXE's vehicle types; menu sounds play as the button goes down;
+  the scenario list's and setup's buttons take the sounds of the same kind of button; the alarm
+  has no 5-frame counter, only "not while it plays".
+- Not done: the stealth sound 494 (the engine has no moment a unit hides), fires (100-102), the
+  three effects not looked into (137, 138, 184), a worker's strokes while building (the builder
+  is inside).

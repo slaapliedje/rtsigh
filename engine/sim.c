@@ -10,6 +10,7 @@
 #define BUILD_STEPS (17 * SIM_HZ)
 #define TREAT_EVERY 10                 /* steps a point of treatment (assumed: 3 a second) */
 #define REGEN_EVERY 20                 /* Resilience heals a point this often outside: half the treatment rate (help) */
+#define WORK_STROKE 24                 /* steps between a miner's strokes, for their sound (assumed) */
 #define WORK_SWING 10                  /* steps of the work swing before each 2 points (assumed: fits the Sanctuary's 180-195 s) */
 static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL) && !t->hidden; }
 
@@ -721,6 +722,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	if (u) v->hitBy = (uint16_t)(u - s->unit + 1);
 	if (v->hp > dmg) {
 		v->hp = (uint16_t)(v->hp - dmg);
+		event(s, SIM_EV_HURT, (int)(v - s->unit), v->x, v->y);
 		if (u && !v->target && (!v->npath || wanders(s, v)) && (s->stats[v->type].melee || s->stats[v->type].ranged))
 			{ v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }   /* hits back */
 		return;
@@ -1027,10 +1029,12 @@ static void fight(Sim *s, Unit *u)
 		v = u->target ? &s->unit[u->target - 1] : NULL;
 		if (u->swing + 1 == SWING_HIT && !v && u->targetB && simHostileBuilding(s, u, u->targetB - 1)) {
 			int k = u->targetB - 1;
+			event(s, SIM_EV_ATTACK, (int)(u - s->unit), u->x, u->y);
 			if (buildingDist(s, u, k, NULL, NULL) > 1 && a->ranged) shootBuilding(s, u, k);
 			else strikeBuilding(s, u, k, 0);
 		}
 		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) {
+			event(s, SIM_EV_ATTACK, (int)(u - s->unit), u->x, u->y);
 			if (squaresApart(u, v) > 1 && a->ranged) shoot(s, u, v);
 			else strike(s, u, v, 0);
 		}
@@ -1220,6 +1224,7 @@ static void buildSites(Sim *s)
 			if (!clear) continue;
 			k = worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
 			if (k < 0) continue;
+			event(s, SIM_EV_FOUND, t->owner, ((t->sx * WORLD_SQ) << 8), ((t->sy * WORLD_SQ) << 8));
 			t->thing = k; t->state = SITE_RISING; s->bhp[k] = 2;       /* rises from nothing, 2 points a step (WW.EXE) */
 			for (y = t->sy; y < t->sy + b->h; y++)
 				for (x = t->sx; x < t->sx + b->w; x++) w->blocked[y * w->gw + x] = 1;
@@ -1229,6 +1234,7 @@ static void buildSites(Sim *s)
 		if (t->work >= b->need || s->quickWork) {              /* done: the builder walks out below it (assumed) */
 			s->bhp[t->thing] = b->hp;
 			t->state = SITE_DONE; u->site = 0; s->built[t->owner]++;
+			event(s, SIM_EV_DONE, t->owner, u->x, u->y);
 			walkOut(s, u);
 		}
 		else w->thing[t->thing].frame = t->work * 2 >= b->need ? 0 : 2;
@@ -1384,6 +1390,7 @@ static void work(Sim *s, Unit *u)
 	}
 	u->tries = 0;
 	if (u->srcx != u->sx || u->srcy != u->sy) u->facing = (uint8_t)facingOf(u->srcx - u->sx, u->srcy - u->sy);
+	if (u->jobt % WORK_STROKE == WORK_STROKE / 2) event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y);
 	if (++u->jobt < MINE_STEPS) return;
 	u->jobt = 0;
 	takeLoad(s, u);
@@ -2111,7 +2118,7 @@ static void bioWork(Sim *s, Unit *u)
 	static const uint8_t bit[5] = { SIM_BIO_STRENGTH, SIM_BIO_STEALTH, SIM_BIO_VISION, SIM_BIO_SPEED, SIM_BIO_RESILIENCE };
 	if (!techInside(s, u)) { u->job = JOB_NONE; return; }   /* it left: an upgrade paid for is lost (ours) */
 	if (u->job == JOB_UPGRADE) {
-		if (++u->jobt >= s->upgradeSteps) { u->bio |= bit[u->upKind]; u->job = JOB_NONE; }
+		if (++u->jobt >= s->upgradeSteps) { u->bio |= bit[u->upKind]; u->job = JOB_NONE; event(s, SIM_EV_DONE, u->owner, u->x, u->y); }
 		return;
 	}
 	if (++u->jobt < TREAT_EVERY) return;                    /* treatment: a point at a time, paid for each */
@@ -2125,7 +2132,7 @@ static void study(Sim *s, Unit *u)
 {
 	int idle = !u->npath && u->nx < 0;
 	if (u->job == JOB_RESEARCH) {
-		if (++u->jobt >= RESEARCH_STEPS || s->quickWork) { u->job = JOB_NONE; discover(s, u); }
+		if (++u->jobt >= RESEARCH_STEPS || s->quickWork) { u->job = JOB_NONE; discover(s, u); event(s, SIM_EV_DONE, u->owner, u->x, u->y); }
 		return;
 	}
 	if (!u->in[2] || u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3]) {
@@ -2137,6 +2144,7 @@ static void study(Sim *s, Unit *u)
 	if (++u->jobt < TRAIN_STEPS && !s->quickWork) return;
 	becomes(s, u, 12 + raceOf(u) * 10 + u->trainTo - 1);
 	u->job = JOB_NONE;
+	event(s, SIM_EV_DONE, u->owner, u->x, u->y);
 	walkOut(s, u);                                          /* walks out by itself (seen) */
 }
 
@@ -2821,7 +2829,7 @@ static void makeVehicle(Sim *s, Unit *u)
 	d = abs(u->vehX - u->sx) > abs(u->vehY - u->sy) ? abs(u->vehX - u->sx) : abs(u->vehY - u->sy);
 	if (d > 2) { if (++u->tries > 3) { u->job = JOB_NONE; s->resources[u->owner] += s->vehiclePrice[kind][raceOf(u)]; } else walkToMake(s, u); return; }
 	if (d) u->facing = (uint8_t)facingOf(u->vehX - u->sx, u->vehY - u->sy);
-	if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; }
+	if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }
 	if (++u->jobt < (s->stats[type].hp / 2) * (WORK_SWING + 1)) return;
 	u->job = JOB_NONE;
 	if (!simCanPlaceVehicle(s, kind, u->vehX, u->vehY) || (vi = addUnit(s, type, u->owner, u->vehX, u->vehY)) < 0) {
@@ -3087,6 +3095,7 @@ static void winOver(Sim *s)
 		if (!humanNear(s, u->sx - 1, u->sy - 1, u->sx + 1, u->sy + 1)) continue;
 		u->owner = (uint8_t)s->human; w->thing[u->thing].owner = (uint8_t)s->human;
 		u->target = 0; u->targetB = 0; u->npath = 0; u->job = JOB_NONE;
+		event(s, SIM_EV_JOIN, i, u->x, u->y);
 	}
 	for (i = 0; i < w->nThing; i++) {
 		Thing *t = &w->thing[i];
@@ -3950,6 +3959,7 @@ static void take(Sim *s, Unit *u)
 	j = u->item[0] ? 1 : 0;                                  /* into the first free slot */
 	u->item[j] = (uint16_t)(k + 1);
 	t->kind = THING_GONE;
+	event(s, SIM_EV_PICKUP, (int)(u - s->unit), u->x, u->y);
 	u->job = JOB_NONE; u->takeT = 0;
 }
 
@@ -3987,6 +3997,7 @@ int simOrderDrop(Sim *s, int owner, int ui)
 	j = u->item[1] ? 1 : u->item[0] ? 0 : -1;
 	if (j < 0 || !putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing)) return -1;
 	u->item[j] = 0;
+	event(s, SIM_EV_DROP, ui, u->x, u->y);
 	return 0;
 }
 
@@ -4012,12 +4023,14 @@ static void pickUp(Sim *s, Unit *u)
 	if ((kind == ITEM_RESEARCHSCROLL && grantDiscovery(s, u)) ||
 	    (kind == ITEM_SPELLSCROLL && s->stats[u->type].mana && race >= 0 && (u->spells |= s->learn[race][rnd(s, 6)].bit))) {
 		s->item[k] = 0; s->world->thing[k].kind = THING_GONE;
+		event(s, SIM_EV_PICKUP, (int)(u - s->unit), u->x, u->y);
 		return;
 	}
 	if (simFreeSlots(s, u) <= 0) return;
 	j = u->item[0] ? 1 : 0;
 	u->item[j] = (uint16_t)(k + 1);
 	s->world->thing[k].kind = THING_GONE;
+	event(s, SIM_EV_PICKUP, (int)(u - s->unit), u->x, u->y);
 }
 
 /* "Take resources" (WW.EXE 0x48bf11): a worker inside a finished Courthouse whose owner has any

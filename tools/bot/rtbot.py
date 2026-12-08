@@ -316,6 +316,8 @@ class Bot:
         """click one bar or row icon and see that it does something; then deal with what it opened."""
         before = rep
         r = self.send("click %d %d" % (x, y))
+        if depth == 0:
+            self.heard(r, 145, "a bar command")
         r = self.send("wait 2")
         if not changed(before, r):
             self.log.issue(self.eng, "dead command", "command %d (bar of unit type %s) did nothing visible" % (cmd, before.get("selu", "?").split(":")[-1]),
@@ -484,9 +486,15 @@ class Bot:
             self.log.issue(self.eng, "save", "quick load went to step %s, the save was made at step %s" % (r.get("tick"), tick))
         return r
 
+    def heard(self, r, effect, what):
+        """the report names the effects asked for since the last one: `effect` must be among them."""
+        if str(effect) not in r.get("snd", "").split(","):
+            self.log.issue(self.eng, "sound", "%s played %s, not effect %d" % (what, r.get("snd") or "nothing", effect), key=("snd", what))
+
     def walk_pages(self, r, race):
         """on a race menu: the ideology page, the credits and their closing picture."""
         r = self.send("click %d %d" % buttons(r)[R_IDEOLOGY])
+        self.heard(r, 487, "a race menu row")
         if r.get("scr") != "menu:race+ideology":
             self.log.issue(self.eng, "menu", "View ideology on race %d gave %s" % (race, r.get("scr")))
             return self.to_race(race)
@@ -495,6 +503,7 @@ class Bot:
             self.log.issue(self.eng, "menu", "race %d's ideology has %d lines from %d" % (race, lines, top))
         b = buttons(r)
         r = self.send("click %d %d" % b[P_DOWN])
+        self.heard(r, 490, "the ideology's arrow")
         if r.get("page", "").split(",")[0] != "16":
             self.log.issue(self.eng, "menu", "the ideology's down arrow gave line %s, not 16" % r.get("page"))
         r = self.send("click %d %d" % b[P_DOWN])            # no third page: stays
@@ -502,6 +511,7 @@ class Bot:
         if r.get("page", "").split(",")[0] != ("16" if lines > 32 else "0"):
             self.log.issue(self.eng, "menu", "the ideology's up arrow gave line %s" % r.get("page"))
         r = self.send("click %d %d" % b[P_TICK])
+        self.heard(r, 488, "the ideology's tick")
         if r.get("scr") != "menu:race":
             self.log.issue(self.eng, "menu", "the ideology's tick gave %s" % r.get("scr"))
             return self.to_race(race)

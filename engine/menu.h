@@ -49,6 +49,7 @@ typedef struct {
 	char *credits; int creditLines;    /* credits.txt's lines, each ending in 0 */
 	int creditY;                       /* the first line's y: 480, then 2 less each 1/25 s */
 	uint32_t creditStart;              /* platMillis() when they started */
+	int sfx;                           /* the effect of a button pressed this step, for the caller to play and clear; 0 none */
 	int lockStep;                      /* set by the caller: a frame of the credits each menuStep (the bot) */
 	uint8_t creditPal[768];            /* RES.004 93 */
 	int palChanged;                    /* the caller shows menuPalette() and clears it */

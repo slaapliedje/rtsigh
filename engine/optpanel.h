@@ -18,6 +18,7 @@ typedef struct {
 	int sound;                         /* the sound panel instead: */
 	char volume[2][24], track[10][32]; /* RES.000 641-642, 645-654 */
 	int open, held, repeat;
+	int sfx;                           /* the effect of a button pressed this step (WW.EXE's, set on each button at 0x46ff30); the caller plays and clears it */
 } OptPanel;
 
 extern const unsigned short optPanelLabel[7];
