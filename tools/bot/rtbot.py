@@ -82,11 +82,11 @@ def buttons(rep):
 
 
 class Engine:
-    def __init__(self, exe, ww, home, log):
+    def __init__(self, exe, ww, home, log, more=()):
         os.makedirs(home, exist_ok=True)
         env = dict(os.environ, RTSIGH_HOME=home, SDL_AUDIODRIVER="dummy",
                    ASAN_OPTIONS="detect_leaks=0:abort_on_error=1", UBSAN_OPTIONS="print_stacktrace=1")
-        self.p = subprocess.Popen([exe, "--bot", ww], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen([exe, "--bot"] + list(more) + [ww], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
         self.err, self.lines, self.log = [], [], log
         self.history = []
@@ -221,8 +221,8 @@ class Bot:
         self.rng = random.Random(args.seed)
         self.eng = None
 
-    def start(self):
-        self.eng = Engine(self.exe, self.ww, os.path.join(self.out, "home"), self.log)
+    def start(self, more=()):
+        self.eng = Engine(self.exe, self.ww, os.path.join(self.out, "home"), self.log, more)
         return self.eng.send("report")
 
     def died(self, why):
@@ -709,6 +709,52 @@ class Bot:
                 return r
         return r
 
+    def walk_big(self, w, h):
+        """a larger play screen (--size): the sidebar is at the right edge and the panels over
+        the game in its middle, so their buttons answer there; the full pages stay 640 x 480."""
+        global VIEW
+        ox, cx, cy = w - 640, (w - 640) // 2, (h - 480) // 2
+        self.eng.close()
+        self.start(("--size", "%dx%d" % (w, h)))
+        r = self.start_scenario(0)
+        if r.get("scr") != "play":
+            return r
+        old, VIEW = VIEW, (0, 0, w - 122, h - 27)                    # the view is the screen less the sidebar and bottom bar
+        try:
+            return self.big_checks(r, w, h, ox, cx, cy)
+        finally:
+            VIEW = old
+
+    def big_checks(self, r, w, h, ox, cx, cy):
+        v0 = r.get("view")
+        r = self.send("click %d %d" % (530 + ox + 10, 136 + 10))     # the minimap's corner
+        r = self.send("wait 2")
+        if r.get("view") == v0:
+            self.log.issue(self.eng, "big screen", "a click on the minimap at %dx%d did not move the view" % (w, h))
+        v1 = r.get("view")
+        r = self.send("click 540 146")                               # where it is on 640 x 480: the map now
+        r = self.send("wait 2")
+        if r.get("view") != v1:
+            self.log.issue(self.eng, "big screen", "a click in the map view moved the view as the minimap would")
+        r = self.send("key esc")
+        r = self.send("click %d %d" % (cx + 304, cy + 190))          # the game menu's fourth line: game options
+        if r.get("scr") != "options":
+            self.log.issue(self.eng, "big screen", "the game menu's options line gave %s at %dx%d" % (r.get("scr"), w, h))
+        r = self.send("key esc")
+        if r.get("scr") != "play":
+            r = self.send("key esc")
+        r = self.send("key esc")
+        r = self.send("click %d %d" % (cx + 304, cy + 270))          # its eighth: back to the game
+        if r.get("scr") != "play":
+            self.log.issue(self.eng, "big screen", "the game menu's return line gave %s at %dx%d" % (r.get("scr"), w, h))
+            return r
+        r = self.send("key f1")
+        if r.get("scr") != "help":
+            self.log.issue(self.eng, "big screen", "F1 gave %s" % r.get("scr"))
+        r = self.send("key esc")
+        r = self.walk_bars(r)                                        # its command bars open and answer in the larger view
+        return r
+
     def walk(self):
         try:
             r = self.start()
@@ -733,6 +779,8 @@ class Bot:
                 r = self.walk_keys()
                 r = self.walk_bars(r)
                 r = self.walk_save()
+            r = self.walk_big(1024, 768)
+            print("larger play screen: %s" % ("minimap, panels, help and command bars answer at 1024x768" if r.get("scr") == "play" else "stopped (%s)" % r.get("scr")), flush=True)
             self.eng.close()
             self.start()
             r = self.walk_setup()

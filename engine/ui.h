@@ -41,6 +41,7 @@ typedef struct {                       /* a unit's command bar, open beside it o
 
 typedef struct {
 	int race, player;                          /* 0 Tha'Roon, 1 Obblinox, 2 Eaggra, 3 Shama'Li */
+	int oy;                            /* a larger play screen: how far down the bottom bar (the hint line) has moved */
 	Res text;                          /* RES.000: the game's strings (unit names) */
 	Res menus;                         /* RES.004: full-screen pictures (the end screens) */
 	D3gr optKit; int optKitOk;         /* RES.004 10 + race: the options panel's buttons in play */

@@ -14,6 +14,8 @@
  *   --bar         (with --select) open the first selected unit's command bar
  *   --resources N the resource counter shows N (until the economy keeps it)
  *   --fog STYLE   smooth (default), classic (the original's checkerboard) or off
+ *   --size WxH    the play screen's size (640x480, the original's, to 2560x1600); menus stay 640x480
+ *   --fullscreen  the whole display (Alt + Enter switches); --vsync 0|1
  * Mouse: left click or drag selects, right click sends the selected units there; right click on
  * one of your selected units opens its command bar (or press the command's letter: M move, A
  * attack, S stop), then a left click gives the order. On the minimap,
@@ -51,6 +53,8 @@
 
 #define SCREEN_W 640
 #define SCREEN_H 480
+#define SIDE_W (SCREEN_W - UI_VIEW_W)   /* the sidebar's width and the bottom bar's height */
+#define BAR_H (SCREEN_H - UI_VIEW_H)
 #define FOG_EVERY 6                    /* recompute sight every 6 steps (0.2 s) */
 #define TICK_MS (1000 / SIM_HZ)
 #define SCROLL 12                      /* pixels per step */
@@ -76,6 +80,12 @@ typedef struct {
 	int fogForced;                     /* --fog given: it wins over the setting */
 	int speedAcc;                      /* game speed: simulation steps owed, in quarters */
 	Sound *snd;                        /* NULL in shots */
+	/* A larger play screen (ours; docs/rules.md): the view grows, the sidebar keeps to the right
+	 * edge and the bottom bar to the bottom. The interface is still drawn as on 640 x 480, into
+	 * `panel`, and its two parts copied to their places; `chrome` is it with nothing selected,
+	 * for the stretches that fill the extra length. Menus, briefings and the like stay 640 x 480. */
+	int W, H;                          /* the play screen's size; 640 x 480 the original's */
+	Surface big, panel, chrome;        /* big.px NULL at the original's size */
 	uint32_t loops;                    /* the lasting sounds now on (effects 86 + bit) */
 	Midi midi;                         /* MIDI out, when a port is there */
 	char midiDir[1024], midiName[12][16];
@@ -132,6 +142,12 @@ static uint8_t nearestColour(const uint8_t *pal, int r, int g, int b)
 		if (bd < 0 || d < bd) { bd = d; best = i; }
 	}
 	return (uint8_t)best;
+}
+
+static void shiftMouse(Input *in, int dx, int dy)
+{
+	in->mx += dx; in->pmx += dx; in->rmx += dx;
+	in->my += dy; in->pmy += dy; in->rmy += dy;
 }
 
 static void centreOnPlayer(Game *g)
@@ -198,7 +214,10 @@ static void fx(Game *g, int id) { if (g->snd && id >= 0) soundPlay(g->snd, id); 
 static int heardAt(const Game *g, int sx, int sy)
 {
 	int vx = g->view.x / WORLD_SQ, vy = g->view.y / WORLD_SQ;
-	return sx >= vx && sx <= vx + 22 && sy >= vy && sy <= vy + 20;
+	int w = (g->view.screen.x1 - g->view.screen.x0 + WORLD_SQ - 1) / WORLD_SQ, h = (g->view.screen.y1 - g->view.screen.y0 + WORLD_SQ - 1) / WORLD_SQ;
+	if (w < 22) w = 22;                                 /* WW.EXE's 22 x 20; more on a larger play screen */
+	if (h < 20) h = 20;
+	return sx >= vx && sx <= vx + w && sy >= vy && sy <= vy + h;
 }
 
 static int voiceKind(const Game *g, int type)        /* WW.EXE's table 0x4b6d86: the six voices of a race by rank */
@@ -1125,7 +1144,8 @@ static void hallStep(Game *g, Input *in, unsigned pressed)
 
 static void step(Game *g, Input *in)
 {
-	int dx = 0, dy = 0;
+	int dx = 0, dy = 0, ox = g->W - SCREEN_W;           /* ox: how far right the sidebar has moved */
+	int cx = (g->W - SCREEN_W) / 2, cy = (g->H - SCREEN_H) / 2;   /* where the panels over the game sit */
 	unsigned pressed = in->pressed, released = in->released;
 	if (in->hit[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 1; in->hit[KEY_ESCAPE] = 0; }   /* a quick tap counts as held */
 	in->pressed = in->released = 0;
@@ -1140,7 +1160,9 @@ static void step(Game *g, Input *in)
 	if (g->ui.opt.open) {                               /* the options panel: the game waits */
 		if (in->quit) { g->quit = g->exitAll = 1; return; }
 		in->pressed = pressed; in->released = released;   /* step() took them above */
+		shiftMouse(in, -cx, -cy);
 		optPanelStep(&g->ui.opt, in);
+		shiftMouse(in, cx, cy);
 		if (g->ui.opt.sfx) { fx(g, g->ui.opt.sfx); g->ui.opt.sfx = 0; }
 		in->pressed = in->released = 0;
 		in->ntyped = 0;
@@ -1158,7 +1180,7 @@ static void step(Game *g, Input *in)
 		return;
 	}
 	if (g->gmenu) {                                     /* the game menu: the game waits */
-		int at = (pressed & 1) ? uiGameMenuAt(&g->ui, g->gask, in->pmx, in->pmy) : -1;
+		int at = (pressed & 1) ? uiGameMenuAt(&g->ui, g->gask, in->pmx - cx, in->pmy - cy) : -1;
 		in->ntyped = 0;
 		if (in->quit) { g->quit = g->exitAll = 1; return; }
 		if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; if (g->gask) g->gask = 0; else g->gmenu = 0; return; }
@@ -1233,9 +1255,9 @@ static void step(Game *g, Input *in)
 	if (!g->dragging) {
 		int sc = SCROLL * (g->opt.v[OPT_SCROLL] + 1) / 2;   /* Screen Scroll Speed: the default (1) 12 px a step */
 		if (in->key[KEY_LEFT]  || (in->mouseIn && in->mx < EDGE)) dx -= sc;
-		if (in->key[KEY_RIGHT] || (in->mouseIn && in->mx >= SCREEN_W - EDGE)) dx += sc;
+		if (in->key[KEY_RIGHT] || (in->mouseIn && in->mx >= g->W - EDGE)) dx += sc;
 		if (in->key[KEY_UP]    || (in->mouseIn && in->my < EDGE)) dy -= sc;
-		if (in->key[KEY_DOWN]  || (in->mouseIn && in->my >= SCREEN_H - EDGE)) dy += sc;
+		if (in->key[KEY_DOWN]  || (in->mouseIn && in->my >= g->H - EDGE)) dy += sc;
 		viewScroll(&g->view, &g->world, dx, dy);
 	}
 	{                                                   /* typed command letters */
@@ -1263,7 +1285,7 @@ static void step(Game *g, Input *in)
 	}
 	if ((pressed & 2) && g->placing >= 0) { g->placing = -1; g->ui.hint = -1; pressed &= ~2u; }
 	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
-	if ((pressed & 3) && in->pmx >= 531 && in->pmx < 591 && in->pmy >= 27 && in->pmy < 101) {   /* the leader's portrait (help): right centres on the leader, left on the last fight */
+	if ((pressed & 3) && in->pmx - ox >= 531 && in->pmx - ox < 591 && in->pmy >= 27 && in->pmy < 101) {   /* the leader's portrait (help): right centres on the leader, left on the last fight */
 		int x = -1, y = -1;
 		if (pressed & 2) leaderSquare(g, &x, &y);
 		if (pressed & 1) { x = g->battleX; y = g->battleY; }
@@ -1273,11 +1295,11 @@ static void step(Game *g, Input *in)
 	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; pressed &= ~2u; } }
 	if (pressed & 1) {
 		int mx, my;
-		if (minimapToMap(&g->minimap, &g->world, in->pmx, in->pmy, &mx, &my)) g->mapDrag = 1;
+		if (minimapToMap(&g->minimap, &g->world, in->pmx - ox, in->pmy, &mx, &my)) g->mapDrag = 1;
 		else if (in->pmx < g->view.screen.x1 && in->pmy < g->view.screen.y1) { g->dragging = 1; g->dx0 = in->pmx; g->dy0 = in->pmy; }
 	}
 	if (g->mapDrag) {
-		int mx, my, x = in->buttons & 1 ? in->mx : in->rmx, y = in->buttons & 1 ? in->my : in->rmy;
+		int mx, my, x = (in->buttons & 1 ? in->mx : in->rmx) - ox, y = in->buttons & 1 ? in->my : in->rmy;
 		if (x < g->minimap.area.x0) x = g->minimap.area.x0;
 		if (y < g->minimap.area.y0) y = g->minimap.area.y0;
 		if (x >= g->minimap.area.x1) x = g->minimap.area.x1 - 1;
@@ -1295,9 +1317,10 @@ static void step(Game *g, Input *in)
 		int i, n = 0, own = 0;
 		Rect a = UI_INFO_SPOT, b = UI_INN_BUTTON, c = UI_PROJECTS_BUTTON;
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { n++; own += g->sim.unit[i].owner == PLAYER; }
-		g->ui.info = (in->buttons & 2) && n == 1 && own == 1 && in->mx >= a.x0 && in->mx < a.x1 && in->my >= a.y0 && in->my < a.y1;
-		g->ui.list = in->key[KEY_LBRACKET] || ((in->buttons & 1) && in->mx >= b.x0 && in->mx < b.x1 && in->my >= b.y0 && in->my < b.y1) ? 1 :
-		             in->key[KEY_RBRACKET] || ((in->buttons & 1) && in->mx >= c.x0 && in->mx < c.x1 && in->my >= c.y0 && in->my < c.y1) ? 2 : 0;
+		int sx = in->mx - ox;                         /* the mouse as the sidebar has it */
+		g->ui.info = (in->buttons & 2) && n == 1 && own == 1 && sx >= a.x0 && sx < a.x1 && in->my >= a.y0 && in->my < a.y1;
+		g->ui.list = in->key[KEY_LBRACKET] || ((in->buttons & 1) && sx >= b.x0 && sx < b.x1 && in->my >= b.y0 && in->my < b.y1) ? 1 :
+		             in->key[KEY_RBRACKET] || ((in->buttons & 1) && sx >= c.x0 && sx < c.x1 && in->my >= c.y0 && in->my < c.y1) ? 2 : 0;
 	}
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	{
@@ -1335,13 +1358,46 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 	        g->view.screen.y0 - g->view.y + y + f->y - (f0->y + f0->h / 2), 0);
 }
 
-static void draw(Game *g, Surface *s, const Input *in)
+/* A larger play screen: the interface's two parts from the panel to their places. The sidebar
+ * goes to the right edge; under it, down to the bottom bar, its lowest box (empty) again and
+ * again. The bottom bar's two ends go to the corners, with a plain stretch of it repeated
+ * between them. Which rows and columns repeat is our choice. */
+#define SIDE_TILE_Y 396                /* the sidebar's lowest box starts here */
+#define BAR_L 60                       /* the bottom bar's left end, with its orb */
+#define BAR_R 180                      /* and its right end, under the sidebar */
+static void chromeToScreen(const Game *g, Surface *s)
+{
+	int vw = g->W - SIDE_W, vh = g->H - BAR_H, x, y;
+	const Surface *p = &g->panel, *c = &g->chrome;
+	for (y = 0; y < vh; y++) {
+		const Surface *src = y < UI_VIEW_H ? p : c;
+		int sy = y < UI_VIEW_H ? y : SIDE_TILE_Y + (y - UI_VIEW_H) % (UI_VIEW_H - SIDE_TILE_Y);
+		memcpy(s->px + y * s->pitch + vw, src->px + sy * src->pitch + UI_VIEW_W, SIDE_W);
+	}
+	for (y = 0; y < BAR_H; y++) {
+		uint8_t *dst = s->px + (vh + y) * s->pitch;
+		const uint8_t *row = p->px + (UI_VIEW_H + y) * p->pitch, *plain = c->px + (UI_VIEW_H + y) * c->pitch;
+		memcpy(dst, row, BAR_L);
+		for (x = BAR_L; x < g->W - BAR_R; x++) dst[x] = plain[BAR_L + (x - BAR_L) % (SCREEN_W - BAR_R - BAR_L)];
+		memcpy(dst + g->W - BAR_R, row + SCREEN_W - BAR_R, BAR_R);
+	}
+}
+
+/* Draws the frame and returns the surface it is on: `page` (640 x 480) for the full-screen pages
+ * and for play at the original's size, the larger one for play on a larger screen. */
+static Surface *draw(Game *g, Surface *page, const Input *in)
 {
 	int i;
-	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->ck + 1, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
-	if (g->briefing) { uiBriefingDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
-	if (g->ui.helpOn) { uiHelpDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
-	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return; }
+	Surface *s = page, *panel = page;
+	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->ck + 1, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
+	if (g->briefing) { uiBriefingDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
+	if (g->ui.helpOn) { uiHelpDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
+	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }
+	if (g->big.px) {
+		s = &g->big; panel = &g->panel;
+		if (g->view.screen.x1 < g->W - SIDE_W || g->view.screen.y1 < g->H - BAR_H)   /* a map smaller than the view: black beside it */
+			gfxFill(s, (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H }, g->fog.black);
+	}
 	swapGhosts(g, 1);
 	worldSortDepth(&g->world);
 	viewDraw(&g->view, &g->world, s);
@@ -1358,10 +1414,11 @@ static void draw(Game *g, Surface *s, const Input *in)
 	{                                                   /* the sidebar shows the first selected unit */
 		int sel = -1;
 		for (i = 0; i < g->sim.nUnit && sel < 0; i++) if (g->sim.unit[i].selected) sel = i;
-		uiDraw(&g->ui, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, g->sim.resources[PLAYER], s);
+		uiDraw(&g->ui, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, g->sim.resources[PLAYER], panel);
 	}
-	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, s);
-	uiListDraw(&g->ui, &g->world, &g->sim, s);
+	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, panel);
+	uiListDraw(&g->ui, &g->world, &g->sim, panel);
+	if (panel != s) chromeToScreen(g, s);
 	if (g->selB >= 0) {                                 /* the selected building: a box round its picture (seen) */
 		Rect r = viewThingRect(&g->view, &g->world, g->selB);
 		gfxRect(s, g->view.screen, r.x0, r.y0, r.x1 - 1, r.y1 - 1, g->selColour);
@@ -1393,11 +1450,18 @@ static void draw(Game *g, Surface *s, const Input *in)
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (g->paused) uiTextAt(&g->ui, &g->world, s, g->view.screen.x0 + 8, g->view.screen.y0 + 6, "Paused");
 	if (g->saying) { char line[64]; snprintf(line, sizeof line, "%s_", g->say); uiLine(&g->ui, &g->world, s, line); }
-	if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, s, g->gask, in ? in->mx : -1, in ? in->my : -1);
-	if (g->ui.opt.open) optPanelDraw(&g->ui.opt, s, in);
+	if (g->gmenu || g->ui.opt.open) {                  /* the panels over the game, in its middle: drawn as on 640 x 480 */
+		int cx = (s->w - SCREEN_W) / 2, cy = (s->h - SCREEN_H) / 2;
+		Surface mid = *s; Input t;
+		mid.w = SCREEN_W; mid.h = SCREEN_H; mid.px = s->px + cy * s->pitch + cx;
+		if (in) { t = *in; shiftMouse(&t, -cx, -cy); }
+		if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, &mid, g->gask, in ? t.mx : -1, in ? t.my : -1);
+		if (g->ui.opt.open) optPanelDraw(&g->ui.opt, &mid, in ? &t : NULL);
+	}
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
 		gfxRect(s, g->view.screen, g->dx0 < in->mx ? g->dx0 : in->mx, g->dy0 < in->my ? g->dy0 : in->my,
 		        g->dx0 > in->mx ? g->dx0 : in->mx, g->dy0 > in->my ? g->dy0 : in->my, g->dragColour);
+	return s;
 }
 
 #ifdef RTSIGH_SHOT
@@ -1575,7 +1639,9 @@ static int startMap(Game *g, char *err, int errlen)
 	if (simInit(&g->sim, &g->world, exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
-	g->view.screen = (Rect){ 0, 0, UI_VIEW_W, UI_VIEW_H };
+	g->view.screen = (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
+	if (g->view.screen.x1 > g->world.pw) g->view.screen.x1 = g->world.pw;   /* never more than the map */
+	if (g->view.screen.y1 > g->world.ph) g->view.screen.y1 = g->world.ph;
 	g->pending = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0; g->selB = -1;
 	g->okColour = nearestColour(g->world.palette, 0, 152, 0);
 	g->badColour = nearestColour(g->world.palette, 248, 0, 0);
@@ -1586,6 +1652,8 @@ static int startMap(Game *g, char *err, int errlen)
 	    !(g->ghost = calloc((size_t)g->sim.capUnit, sizeof *g->ghost)) || !(g->realSet = calloc((size_t)g->sim.capUnit, sizeof *g->realSet))) {
 		snprintf(err, (size_t)errlen, "out of memory"); return -1;
 	}
+	g->ui.oy = g->H - SCREEN_H;
+	if (g->big.px) uiDraw(&g->ui, &g->world, &g->sim, -1, -1, 0, &g->chrome);   /* the interface with nothing selected, for the stretches */
 	{
 		if (found) for (i = 1; i <= 8; i++) { g->sim.resources[i] = sc.resources[i]; g->sim.influence[i] = sc.influence[i]; }
 		if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
@@ -1643,7 +1711,8 @@ int main(int argc, char **argv)
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
 	const char *loadFile = NULL, *menuShot = NULL;
 	int fromMenu; static Menu menu;
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
+	int sizeW = 0, sizeH = 0, fullArg = 0, vsyncArg = -1, noVsync = 0;
+	int i, ax = -1, ay = -1, scale = 0, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
 	const char *movieShot = NULL;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
@@ -1694,11 +1763,14 @@ int main(int argc, char **argv)
 			a += 2;
 		}
 		else if (!strcmp(argv[a], "--scale") && a + 1 < argc && (scale = atoi(argv[a + 1])) > 0) a += 2;
+		else if (!strcmp(argv[a], "--size") && a + 1 < argc && sscanf(argv[a + 1], "%dx%d", &sizeW, &sizeH) == 2) a += 2;   /* the play screen, 640x480 to 2560x1600 */
+		else if (!strcmp(argv[a], "--fullscreen")) fullArg = 1, a++;
+		else if (!strcmp(argv[a], "--vsync") && a + 1 < argc) vsyncArg = atoi(argv[a + 1]) != 0, a += 2;
 		else if (!strcmp(argv[a], "--midi") && a + 1 < argc) midiArg = argv[a + 1], a += 2;   /* PORT, or "" for the first */
 		else break;
 	}
 	if (a >= argc || argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
+		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
 		return 1;
 	}
 	dir = argv[a];
@@ -1715,6 +1787,15 @@ int main(int argc, char **argv)
 		optionsLoad(&g.opt, menu.optPath);
 	} else optionsDefault(&g.opt);
 	if (midiArg) { g.opt.v[OPT_MIDI] = 1; snprintf(g.opt.midiPort, sizeof g.opt.midiPort, "%s", midiArg); }
+	/* the play screen's size: --size, else the setting; shots and bots keep the original's unless told */
+	g.W = sizeW ? sizeW : shot || bot ? SCREEN_W : g.opt.v[OPT_WIDTH];
+	g.H = sizeW ? sizeH : shot || bot ? SCREEN_H : g.opt.v[OPT_HEIGHT];
+	if (g.W < SCREEN_W) g.W = SCREEN_W;
+	if (g.H < SCREEN_H) g.H = SCREEN_H;
+	if (g.W > optionsMax(OPT_WIDTH)) g.W = optionsMax(OPT_WIDTH);
+	if (g.H > optionsMax(OPT_HEIGHT)) g.H = optionsMax(OPT_HEIGHT);
+	if ((g.W != SCREEN_W || g.H != SCREEN_H) &&
+	    (gfxInit(&g.big, g.W, g.H) || gfxInit(&g.panel, SCREEN_W, SCREEN_H) || gfxInit(&g.chrome, SCREEN_W, SCREEN_H))) { fprintf(stderr, "rtsigh: out of memory\n"); return 1; }
 #ifdef RTSIGH_SHOT
 	if (shot && movieShot) {
 		static Cinema cin;
@@ -1827,8 +1908,12 @@ int main(int argc, char **argv)
 			endScreen(&g, endWant);
 			if (endStats[0] >= 0) memcpy(g.endStat, endStats, sizeof g.endStat);
 		}
-		if (shotMx >= 0) { Input fake; memset(&fake, 0, sizeof fake); fake.mx = shotMx; fake.my = shotMy; fake.mouseIn = 1; draw(&g, &screen, &fake); }
-		else draw(&g, &screen, NULL);
+		{
+			Surface *drawn;
+			if (shotMx >= 0) { Input fake; memset(&fake, 0, sizeof fake); fake.mx = shotMx; fake.my = shotMy; fake.mouseIn = 1; drawn = draw(&g, &screen, &fake); }
+			else drawn = draw(&g, &screen, NULL);
+			if (drawn != &screen) { gfxFree(&screen); screen = *drawn; memset(drawn, 0, sizeof *drawn); }   /* the larger play screen */
+		}
 		if (writeShot(shot, &screen, g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		{
 			int hid = 0;
@@ -1851,7 +1936,13 @@ int main(int argc, char **argv)
 #endif
 	}
 
-	if (!bot && platInit(SCREEN_W, SCREEN_H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
+	if (!scale) scale = g.big.px ? 1 : 2;               /* the window: twice the original's size, or the larger play screen as it is */
+	if (!bot && platInit(g.W, g.H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
+	if (!bot) {
+		noVsync = vsyncArg >= 0 ? !vsyncArg : !g.opt.v[OPT_VSYNC];
+		if (noVsync) platVsync(0);
+		if (fullArg || g.opt.v[OPT_FULLSCREEN]) platFullscreen(1);
+	}
 	if (bot) { static Sound quiet; soundOpenQuiet(&quiet, dir); g.snd = botSnd = &quiet; }   /* no device: the effects asked for go into the reports */
 	if (!bot) {
 		static Sound snd;
@@ -1935,7 +2026,7 @@ int main(int argc, char **argv)
 		}
 		setPalette(g.briefing ? g.briefPalette : g.world.palette);
 		next = platMillis();
-		if (bot && botOwed) { draw(&g, &screen, &in); botAfterFrame(&g, NULL, &screen); }   /* a command that started this game ends here */
+		if (bot && botOwed) botAfterFrame(&g, NULL, draw(&g, &screen, &in));   /* a command that started this game ends here */
 		while (!g.quit) {
 			uint32_t now;
 			if (bot) { if (botPoll(bot, &in)) botOwed = 1; step(&g, &in); }
@@ -1967,11 +2058,13 @@ int main(int argc, char **argv)
 			}
 			if (bot && g.quit && fromMenu && !g.exitAll && !in.quit) continue;   /* the bot's answer comes from the menu it leads to, not from the game just left */
 			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
-			draw(&g, &screen, &in);
-			if (bot) { botAfterFrame(&g, NULL, &screen); continue; }
-			platPresent(&screen);
+			{
+				Surface *drawn = draw(&g, &screen, &in);
+				if (bot) { botAfterFrame(&g, NULL, drawn); continue; }
+				platPresent(drawn);
+			}
 			now = platMillis();
-			if ((int32_t)(next - now) > 0) platSleep(next - now > 5 ? 5 : next - now);
+			if ((int32_t)(next - now) > 0) platSleep(noVsync || next - now <= 5 ? next - now : 5);   /* without vsync: one picture a step */
 		}
 
 		endMap(&g);

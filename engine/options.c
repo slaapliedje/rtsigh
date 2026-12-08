@@ -7,12 +7,14 @@ static const char *const name[OPT_COUNT] = {
 	"Game Speed", "Opponent Difficulty", "Screen Scroll Speed", "Cinematic Subtitles",
 	"Enemy Health Bars", "Show Tips", "Full Screen Cinematics",
 	"Sound FX Status", "Sound FX Volume", "Music Volume", "Music Status", "Music Selection", "MIDI Music", "Smooth Fog",
+	"Screen Width", "Screen Height", "VSync", "Fullscreen",
 };
 /* WW.EXE's defaults (the tips' default is assumed); smooth fog on, as before the option existed. */
-static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 1, 64, 64, 1, 0, 0, 1 };
+static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 1, 64, 64, 1, 0, 0, 1, 640, 480, 1, 0 };
 
 void optionsDefault(Options *o) { memcpy(o->v, deflt, sizeof o->v); o->midiPort[0] = 0; }
-int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : k == OPT_SFXVOL || k == OPT_MUSICVOL ? 64 : k == OPT_TRACK ? 9 : 1; }
+int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : k == OPT_SFXVOL || k == OPT_MUSICVOL ? 64 : k == OPT_TRACK ? 9 : k == OPT_WIDTH ? 2560 : k == OPT_HEIGHT ? 1600 : 1; }
+int  optionsMin(int k) { return k == OPT_WIDTH ? 640 : k == OPT_HEIGHT ? 480 : 0; }
 
 int optionsLoad(Options *o, const char *path)
 {
@@ -28,7 +30,7 @@ int optionsLoad(Options *o, const char *path)
 		if (!strcmp(line, "MIDI Port")) { char *e = eq + 1 + strcspn(eq + 1, "\r\n"); *e = 0; snprintf(o->midiPort, sizeof o->midiPort, "%s", eq + 1); continue; }
 		if (sscanf(eq + 1, "%d", &v) != 1) continue;
 		for (k = 0; k < OPT_COUNT; k++)
-			if (!strcmp(line, name[k]) && v >= 0 && v <= optionsMax(k)) o->v[k] = v;
+			if (!strcmp(line, name[k]) && v >= optionsMin(k) && v <= optionsMax(k)) o->v[k] = v;
 	}
 	fclose(f);
 	return 0;

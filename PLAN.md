@@ -163,9 +163,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       mages' bars as seen in the original; the Build row; placing a building (outline green or
       red, only on explored open ground) and the worker putting it up, with the construction
       frames seen in the original. Starting resources come from the map's scenario (.WSC).
-- [ ] Visual improvements as options, the original look always available: the smooth fog
-      (done, `--fog classic` gives the original's), vsync, higher resolutions, and the like.
-- [ ] Tactical pause for single-player games (the user's wish, 2026-12): pause the game and
+- [x] Visual improvements as options, the original look always available: the smooth fog
+      (`--fog classic` gives the original's), a larger play screen (`--size`, Screen Width and
+      Height), vsync and the whole display (docs/rules.md). Still to come: a place for them in
+      the options panels.
+- [x] Tactical pause for single-player games (the user's wish, 2026-12): pause the game and
       still select units, open their bars and give orders, which start when play resumes.
       Off in network games. The original has no such pause.
 - [ ] Selection (click, drag box, groups), orders (right-click context, hotkeys).

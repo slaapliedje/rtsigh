@@ -16,7 +16,7 @@
 #define SET_ICONS   202                /* command icons, 24x24: even gold, odd (+1) highlighted */
 #define ICON        24
 #define HINTS       2                  /* RES.000: command hints, 75 per race */
-#define HINT_AT     30, 460
+#define HINT_AT     30, 460 + ui->oy
 #define MSG_X 30                       /* messages: the hint font, top left of the view (seen) */
 #define MSG_Y 15
 #define MSG_LINE 12                    /* line spacing for wrapped messages (ours) */

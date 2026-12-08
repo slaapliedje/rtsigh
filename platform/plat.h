@@ -26,7 +26,9 @@ typedef struct {
 
 int      platInit(int w, int h, int scale, const char *title);   /* window = w, h times scale; 0 on success */
 void     platPalette(const uint8_t rgb[768]);         /* 8-bit RGB */
-void     platPresent(const Surface *s);
+void     platPresent(const Surface *s);               /* a surface of any size, scaled into the window; the mouse is then in its pixels */
+void     platVsync(int on);                           /* show pictures in step with the display (on at first where it can be) */
+void     platFullscreen(int on);                      /* the whole display, at its own resolution */
 void     platPoll(Input *in);
 uint32_t platMillis(void);
 void     platSleep(uint32_t ms);

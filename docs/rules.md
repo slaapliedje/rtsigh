@@ -718,3 +718,22 @@ attacking it (it did not in 10 s at 6 squares).
 - Not done: the stealth sound 494 (the engine has no moment a unit hides), fires (100-102), the
   three effects not looked into (137, 138, 184), a worker's strokes while building (the builder
   is inside).
+
+## A larger play screen, vsync and the whole display (ours; all optional)
+- The original's 640 x 480 is the default and is drawn exactly as before. `Screen Width` and
+  `Screen Height` in options.cfg (or `--size WxH`, up to 2560 x 1600) give a larger play screen:
+  the map view takes the extra room, the sidebar keeps to the right edge and the bottom bar to
+  the bottom. A map smaller than the view is shown whole with black beside it.
+- The sidebar's lowest box (the empty one) repeats down to the bottom bar, and a plain stretch
+  of the bottom bar repeats between its two ends; which rows and columns repeat is our choice.
+- The game menu and the options panels sit in the middle of the play screen. Menus, the
+  briefing, the Hall of Heroes, the help, the end screens and the cinematics stay 640 x 480 and
+  are scaled to the window.
+- Sounds tied to a place are heard over the whole larger view (the original's 22 x 20 squares
+  at its own size).
+- `VSync=0` (or `--vsync 0`) stops waiting for the display; the game then draws one picture a
+  step. `Fullscreen=1` (or `--fullscreen`) uses the whole display at its own resolution; Alt +
+  Enter switches while playing (not kept in options.cfg).
+- Not done: these have no place in the options panels yet (the original's panel has no room for
+  them), messages still wrap at the original view's width, and the bots play at 640 x 480 but
+  for one step of the walk at 1024 x 768.

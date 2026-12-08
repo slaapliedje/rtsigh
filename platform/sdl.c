@@ -1,4 +1,5 @@
-/* The PC platform layer on SDL2: a resizable window, the 640x480 surface scaled into it. */
+/* The PC platform layer on SDL2: a resizable window, the surface shown scaled into it. Alt +
+ * Enter switches between the window and the whole display. */
 #include "plat.h"
 #include <SDL.h>
 
@@ -9,7 +10,7 @@ static SDL_Renderer *ren;
 static SDL_Texture *tex;
 static uint32_t pal[256];
 static uint32_t *argb;
-static int W, H;
+static int W, H, full, resized;
 
 int platInit(int w, int h, int scale, const char *title)
 {
@@ -34,9 +35,26 @@ void platPalette(const uint8_t rgb[768])
 	for (i = 0; i < 256; i++) pal[i] = 0xff000000u | (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
 }
 
+void platVsync(int on) { if (ren) SDL_RenderSetVSync(ren, on ? 1 : 0); }
+
+void platFullscreen(int on)
+{
+	full = on ? 1 : 0;
+	if (win) SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+}
+
 void platPresent(const Surface *s)
 {
 	int x, y;
+	if (s->w != W || s->h != H) {                       /* another size (the play screen may be larger than the menus') */
+		SDL_Texture *t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, s->w, s->h);
+		uint32_t *a = SDL_malloc((size_t)s->w * (size_t)s->h * 4);
+		if (!t || !a) { if (t) SDL_DestroyTexture(t); SDL_free(a); return; }
+		SDL_DestroyTexture(tex); SDL_free(argb);
+		tex = t; argb = a; W = s->w; H = s->h;
+		SDL_RenderSetLogicalSize(ren, W, H);
+		resized = 1;
+	}
 	for (y = 0; y < H; y++)
 		for (x = 0; x < W; x++) argb[y * W + x] = pal[s->px[y * s->pitch + x]];
 	SDL_UpdateTexture(tex, NULL, argb, W * 4);
@@ -87,6 +105,7 @@ void platPoll(Input *in)
 		switch (e.type) {
 		case SDL_QUIT: in->quit = 1; break;
 		case SDL_KEYDOWN: case SDL_KEYUP:
+			if (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)) { if (e.type == SDL_KEYDOWN && !e.key.repeat) platFullscreen(!full); break; }
 			if ((k = keyIndex(e.key.keysym.sym)) >= 0) { in->key[k] = e.type == SDL_KEYDOWN; if (e.type == SDL_KEYDOWN && !e.key.repeat) in->hit[k] = 1; }
 			if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym >= SDLK_a && e.key.keysym.sym <= SDLK_z && in->ntyped < (int)sizeof in->typed)
 				in->typed[in->ntyped++] = (char)e.key.keysym.sym;
@@ -109,6 +128,13 @@ void platPoll(Input *in)
 			if (e.window.event == SDL_WINDOWEVENT_ENTER) in->mouseIn = 1;
 			break;
 		}
+	}
+	if (resized) {                                      /* the surface shown changed size: the mouse in its pixels, before it next moves */
+		int wx, wy; float lx, ly;
+		SDL_GetMouseState(&wx, &wy);
+		SDL_RenderWindowToLogical(ren, wx, wy, &lx, &ly);
+		in->mx = (int)lx; in->my = (int)ly;
+		resized = 0;
 	}
 }
 
