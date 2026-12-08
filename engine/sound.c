@@ -57,7 +57,17 @@ static void fill(void *ctx, int16_t *out, int frames)
 
 /* The original's volumes are DirectSound attenuations: slider 0-64 gives 20 x v - 1280
  * hundredths of a decibel (0 at full, -12.8 dB at the bottom); we take it as a gain. */
-static int gainOf(int v) { return (int)(256.0 * pow(10.0, (20.0 * v - 1280.0) / 2000.0) + 0.5); }
+static int gainOf(int v)                 /* 256 x 10^((20 v - 1280) / 2000), rounded: as a table, so no maths library is needed */
+{
+	static const uint16_t gain[65] = {
+		59, 60, 61, 63, 64, 66, 67, 69, 71, 72, 74, 76, 77, 79, 81, 83,
+		85, 87, 89, 91, 93, 95, 97, 100, 102, 104, 107, 109, 112, 114, 117, 120,
+		123, 125, 128, 131, 134, 137, 141, 144, 147, 151, 154, 158, 162, 165, 169, 173,
+		177, 181, 185, 190, 194, 199, 203, 208, 213, 218, 223, 228, 233, 239, 244, 250,
+		256
+	};
+	return gain[v < 0 ? 0 : v > 64 ? 64 : v];
+}
 
 static uint32_t now(const Sound *s) { return s->quiet ? s->clock : platMillis(); }
 

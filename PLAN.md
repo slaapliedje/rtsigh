@@ -236,7 +236,14 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Left: single spikes (one of 1.9 s for ten game seconds at the end of that game), and
       orders to places that cannot be reached at all (Shama'Li 2 with made-up orders: 1.4 s
       for ten game seconds), where a search walks the whole land it can reach.
-- [ ] The platform layer (platform/plat.h) for the V4: screen, mouse and keys, timer, sound.
+- [x] The whole engine as a 68k program (`make build/v4/rtsigh`, platform/amiga.c): in its bot
+      mode it shows the same as the PC build. `make v4-tour` plays a recorded tour (menus, a
+      scenario, the game menu, help, a command bar, scrolling, quick save and load) on both,
+      the 68k one in the emulator: all 39 reports and all 10 pictures are the same.
+- [ ] platform/amiga.c on the real machine: its screen (a mode from the display database, RTG
+      before chipset, WriteChunkyPixels), mouse and keys (IDCMP), timer.device. Written, not
+      yet run. Then: frame times, SAGA's own display pointer if WriteChunkyPixels is slow,
+      sound (AHI), MIDI.
 - [ ] SAGA 8-bit 640x480 screen, own buffers + `$DFF1EC` flip, palette writes on mode change.
 - [ ] 68080 blitters for tiles and sprites (raw, transparent, team-coloured), AMMX where it pays.
 - [ ] Arne/AHI sound back end; Intuition input; ENV:/tooltype options.

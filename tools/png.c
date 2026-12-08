@@ -2,7 +2,41 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifndef PNG_STORED
 #include <zlib.h>
+#else
+/* Without zlib (the V4 build): the picture goes into the file unpacked, as "stored" deflate
+ * blocks, with the two checksums done here. Any PNG reader takes it; the files are just large. */
+typedef unsigned char Bytef;
+typedef unsigned long uLongf;
+#define Z_OK 0
+static uint32_t crc32(uint32_t crc, const Bytef *p, size_t n)
+{
+	static uint32_t t[256];
+	size_t i; int k;
+	if (!t[1]) for (i = 0; i < 256; i++) { uint32_t c = (uint32_t)i; for (k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1; t[i] = c; }
+	crc = ~crc;
+	for (i = 0; i < n; i++) crc = t[(crc ^ p[i]) & 255] ^ (crc >> 8);
+	return ~crc;
+}
+static uLongf compressBound(size_t n) { return (uLongf)(n + n / 65535 * 5 + 16); }
+static int compress2(uint8_t *z, uLongf *zlen, const uint8_t *raw, size_t n, int level)
+{
+	uint32_t a = 1, b = 0; size_t i, at = 0, o = 2;
+	(void)level;
+	z[0] = 0x78; z[1] = 0x01;
+	do {
+		size_t len = n - at > 65535 ? 65535 : n - at;
+		z[o++] = at + len == n;                                /* the last block? */
+		z[o++] = (uint8_t)len; z[o++] = (uint8_t)(len >> 8); z[o++] = (uint8_t)~len; z[o++] = (uint8_t)(~len >> 8);
+		memcpy(z + o, raw + at, len); o += len; at += len;
+	} while (at < n);
+	for (i = 0; i < n; i++) { a = (a + raw[i]) % 65521u; b = (b + a) % 65521u; }
+	z[o++] = (uint8_t)(b >> 8); z[o++] = (uint8_t)b; z[o++] = (uint8_t)(a >> 8); z[o++] = (uint8_t)a;
+	*zlen = (uLongf)o;
+	return Z_OK;
+}
+#endif
 
 static void be32(uint8_t *p, uint32_t v) { p[0] = v >> 24; p[1] = v >> 16; p[2] = v >> 8; p[3] = v; }
 

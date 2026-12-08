@@ -1,0 +1,392 @@
+/* The AmigaOS version of plat.h, written for the Vampire V4 and meant to run on any AmigaOS 3
+ * with 8-bit screens: an Intuition screen in a mode from the display database (an RTG mode of
+ * the surface's size if there is one), the picture written with WriteChunkyPixels, the mouse and
+ * keys from IDCMP, the clock from timer.device. The program runs on a stack of its own (a shell
+ * gives 4 KB). No sound yet.
+ *
+ * Without a keyboard or a monitor at hand it can be driven through files, looked for twice a
+ * second: RAM:rtsigh-quit ends it, RAM:rtsigh-shot writes RAM:rtsigh-shot.png (if built with
+ * RTSIGH_SHOT), RAM:rtsigh-click holding "X Y" or "X Y R" clicks there (surface pixels), and
+ * RAM:rtsigh-key holding a raw key code in hex presses that key. Each file is deleted when done.
+ * ENV:RTSIGH_MODE (hex) names the screen mode to use; RTSIGH_HOME the folder for saved games. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <exec/memory.h>
+#include <exec/tasks.h>
+#include <dos/dos.h>
+#include <devices/timer.h>
+#include <devices/inputevent.h>
+#include <intuition/intuition.h>
+#include <intuition/screens.h>
+#include <graphics/displayinfo.h>
+#include <graphics/modeid.h>
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <proto/intuition.h>
+#include <proto/graphics.h>
+#include <proto/timer.h>
+#include <proto/keymap.h>
+#undef Input                            /* dos.library has an Input() of its own */
+#define Input PlatInput
+#include "plat.h"
+#ifdef RTSIGH_SHOT
+#include "../tools/png.h"
+#endif
+
+struct IntuitionBase *IntuitionBase;
+struct GfxBase *GfxBase;
+struct Library *KeymapBase;
+struct Device *TimerBase;
+
+#define STACK_SIZE (512 * 1024)
+
+static struct Screen *scr;
+static struct Window *win;
+static int sw, sh;                     /* the screen's size */
+static uint8_t *scaled;                /* a surface of another size, brought to the screen's */
+static int mapX, mapY, mapW, mapH, srcW, srcH;   /* where the last surface went on the screen, and its size */
+static uint8_t pal[768];
+static int havePal, blackPen, vsync = 1;
+static UWORD *noPointer;
+
+static struct MsgPort *tport;
+static struct timerequest *treq;
+static int timerOpen, closing;
+static struct timeval t0;
+
+static void closeAll(void)
+{
+	if (closing) return;
+	closing = 1;
+	platQuit();
+	if (timerOpen) CloseDevice((struct IORequest *)treq);
+	if (treq) DeleteIORequest((struct IORequest *)treq);
+	if (tport) DeleteMsgPort(tport);
+	timerOpen = 0; treq = NULL; tport = NULL;
+}
+
+static int timerInit(void)
+{
+	static int once;
+	if (timerOpen) return 0;
+	if (once) return -1;
+	once = 1;
+	atexit(closeAll);
+	if (!(tport = CreateMsgPort())) return -1;
+	if (!(treq = (struct timerequest *)CreateIORequest(tport, sizeof *treq))) return -1;
+	if (OpenDevice((STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)treq, 0)) return -1;
+	TimerBase = treq->tr_node.io_Device;
+	timerOpen = 1;
+	GetSysTime(&t0);
+	return 0;
+}
+
+uint32_t platMillis(void)
+{
+	struct timeval t;
+	if (timerInit()) return 0;
+	GetSysTime(&t);
+	SubTime(&t, &t0);
+	return (uint32_t)(t.tv_secs * 1000 + t.tv_micro / 1000);
+}
+
+void platSleep(uint32_t ms)
+{
+	if (!ms || timerInit()) return;
+	treq->tr_node.io_Command = TR_ADDREQUEST;
+	treq->tr_time.tv_secs = ms / 1000; treq->tr_time.tv_micro = (ms % 1000) * 1000;
+	DoIO((struct IORequest *)treq);
+}
+
+/* The mode for a w x h picture of 256 colours: one of that very size before a larger one, a
+ * graphics card's before the chipset's (whose 8-bit screens are slow to write to). */
+static ULONG findMode(int w, int h, int *mw, int *mh)
+{
+	ULONG id = INVALID_ID, best = INVALID_ID;
+	long bestScore = -1000000;
+	char v[32];
+	if (GetVar((STRPTR)"RTSIGH_MODE", (STRPTR)v, sizeof v, 0) > 0 && (best = strtoul(v, NULL, 16))) { *mw = w; *mh = h; return best; }
+	best = INVALID_ID;
+	while ((id = NextDisplayInfo(id)) != INVALID_ID) {
+		struct DimensionInfo dim; struct DisplayInfo di;
+		long dw, dh, score;
+		if (ModeNotAvailable(id)) continue;
+		if (!GetDisplayInfoData(NULL, (UBYTE *)&dim, sizeof dim, DTAG_DIMS, id) || !GetDisplayInfoData(NULL, (UBYTE *)&di, sizeof di, DTAG_DISP, id)) continue;
+		if (dim.MaxDepth < 8) continue;
+		dw = dim.Nominal.MaxX - dim.Nominal.MinX + 1; dh = dim.Nominal.MaxY - dim.Nominal.MinY + 1;
+		if (dw < 320 || dh < 200) continue;
+		score = (dw == w && dh == h ? 100000 : 0) + (di.PropertyFlags & DIPF_IS_FOREIGN ? 50000 : 0);
+		score -= (dw < w ? 20 * (w - dw) : dw - w) + (dh < h ? 20 * (h - dh) : dh - h);   /* too small is worse than too large */
+		if (score > bestScore) { bestScore = score; best = id; *mw = (int)dw; *mh = (int)dh; }
+	}
+	return best;
+}
+
+static void loadPalette(void)
+{
+	static ULONG table[2 + 768];
+	int i, dark = 1000;
+	if (!scr || !havePal) return;
+	table[0] = 256UL << 16;
+	for (i = 0; i < 768; i++) table[1 + i] = (ULONG)pal[i] * 0x01010101UL;
+	table[769] = 0;
+	LoadRGB32(&scr->ViewPort, table);
+	for (i = 0; i < 256; i++) {
+		int sum = pal[i * 3] + pal[i * 3 + 1] + pal[i * 3 + 2];
+		if (sum < dark) { dark = sum; blackPen = i; }
+	}
+}
+
+int platInit(int w, int h, int scale, const char *title)
+{
+	ULONG id; int mw = w, mh = h;
+	(void)scale;
+	timerInit();
+	if (!IntuitionBase) IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 39);
+	if (!GfxBase) GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 40);   /* 40: WriteChunkyPixels */
+	if (!KeymapBase) KeymapBase = OpenLibrary((STRPTR)"keymap.library", 37);
+	if (!IntuitionBase || !GfxBase || !KeymapBase) { fprintf(stderr, "rtsigh: needs AmigaOS 3.1\n"); return -1; }
+	if ((id = findMode(w, h, &mw, &mh)) == INVALID_ID) { fprintf(stderr, "rtsigh: no screen mode with 256 colours\n"); return -1; }
+	scr = OpenScreenTags(NULL, SA_DisplayID, id, SA_Depth, 8, SA_Title, (ULONG)title, SA_ShowTitle, FALSE, SA_Quiet, TRUE,
+	                     SA_Type, CUSTOMSCREEN, TAG_DONE);
+	if (!scr) { fprintf(stderr, "rtsigh: cannot open a screen in mode %08lx\n", (unsigned long)id); return -1; }
+	sw = scr->Width; sh = scr->Height;
+	win = OpenWindowTags(NULL, WA_CustomScreen, (ULONG)scr, WA_Left, 0, WA_Top, 0, WA_Width, sw, WA_Height, sh,
+	                     WA_Flags, WFLG_ACTIVATE | WFLG_RMBTRAP | WFLG_BACKDROP | WFLG_BORDERLESS | WFLG_REPORTMOUSE,
+	                     WA_IDCMP, IDCMP_RAWKEY | IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE, TAG_DONE);
+	if (!win) { fprintf(stderr, "rtsigh: cannot open a window\n"); platQuit(); return -1; }
+	if (!(scaled = AllocVec((ULONG)sw * sh, MEMF_ANY))) { platQuit(); return -1; }
+	mapX = mapY = 0; mapW = srcW = sw; mapH = srcH = sh;
+	loadPalette();
+	printf("rtsigh: screen %dx%d in mode %08lx\n", sw, sh, (unsigned long)id);
+	return 0;
+}
+
+void platPalette(const uint8_t rgb[768]) { memcpy(pal, rgb, 768); havePal = 1; loadPalette(); }
+
+#ifdef RTSIGH_SHOT
+static void shot(const Surface *s, const char *path)
+{
+	uint8_t *rgba = malloc((size_t)s->w * s->h * 4);
+	int i, y;
+	if (!rgba) return;
+	for (y = 0; y < s->h; y++)
+		for (i = 0; i < s->w; i++) {
+			const uint8_t *c = pal + 3 * s->px[y * s->pitch + i];
+			uint8_t *o = rgba + ((size_t)y * s->w + i) * 4;
+			o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = 255;
+		}
+	pngWriteRGBA(path, rgba, (unsigned)s->w, (unsigned)s->h);
+	free(rgba);
+}
+#endif
+
+static int trigger(const char *name)     /* is the file there? */
+{
+	BPTR l = Lock((STRPTR)name, ACCESS_READ);
+	if (!l) return 0;
+	UnLock(l);
+	return 1;
+}
+
+void platPresent(const Surface *s)
+{
+	static int presents;
+	const uint8_t *src = s->px;
+	int x = 0, y = 0, w = s->w, h = s->h, pitch = s->pitch;
+	if (!scr) return;
+#ifdef RTSIGH_SHOT
+	if (++presents % 16 == 0 && trigger("RAM:rtsigh-shot")) { shot(s, "RAM:rtsigh-shot.png"); DeleteFile((STRPTR)"RAM:rtsigh-shot"); }
+#else
+	(void)presents;
+#endif
+	if (w > sw || h > sh) {                             /* larger than the screen: brought down to it, nearest pixel */
+		int dw = sw, dh = (int)((long)h * sw / w), i, j;
+		if (dh > sh) { dh = sh; dw = (int)((long)w * sh / h); }
+		for (j = 0; j < dh; j++) {
+			const uint8_t *row = s->px + (size_t)((long)j * h / dh) * s->pitch;
+			uint8_t *o = scaled + (size_t)j * dw;
+			for (i = 0; i < dw; i++) o[i] = row[(long)i * w / dw];
+		}
+		src = scaled; w = dw; h = dh; pitch = dw;
+	}
+	x = (sw - w) / 2; y = (sh - h) / 2;                   /* smaller: in the middle, at its own size */
+	if (x != mapX || y != mapY || w != mapW || h != mapH) SetRast(&scr->RastPort, (ULONG)blackPen);
+	mapX = x; mapY = y; mapW = w; mapH = h; srcW = s->w; srcH = s->h;
+	if (vsync) WaitTOF();
+	WriteChunkyPixels(&scr->RastPort, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
+}
+
+void platVsync(int on) { vsync = on; }
+void platFullscreen(int on) { (void)on; }               /* always the whole screen */
+
+static int keyIndex(int code)
+{
+	switch (code) {
+	case 0x4F: return KEY_LEFT;
+	case 0x4E: return KEY_RIGHT;
+	case 0x4C: return KEY_UP;
+	case 0x4D: return KEY_DOWN;
+	case 0x45: return KEY_ESCAPE;
+	case 0x41: return KEY_BACKSPACE;
+	case 0x44: case 0x43: return KEY_RETURN;
+	case 0x60: case 0x61: return KEY_SHIFT;
+	case 0x63: return KEY_CTRL;
+	case 0x64: case 0x65: return KEY_ALT;
+	case 0x50: return KEY_F1;
+	case 0x54: return KEY_F5;
+	case 0x57: return KEY_F8;
+	case 0x58: return KEY_F9;
+	case 0x59: return KEY_F10;
+	case 0x4B: return KEY_F11;
+	case 0x6F: return KEY_F12;
+	case 0x70: return KEY_HOME;
+	case 0x71: return KEY_END;
+	case 0x40: return KEY_SPACE;
+	case 0x0C: case 0x5E: return KEY_PLUS;
+	case 0x0B: case 0x4A: return KEY_MINUS;
+	case 0x38: return KEY_LESS;
+	case 0x39: return KEY_GREATER;
+	case 0x1A: return KEY_LBRACKET;
+	case 0x1B: return KEY_RBRACKET;
+	case 0x6E: return KEY_PAUSE;
+	case 0x42: return KEY_TAB;
+	case 0x0A: return KEY_0;
+	default: return code >= 0x01 && code <= 0x09 ? KEY_1 + code - 1 : -1;
+	}
+}
+
+static void toSurface(Input *in, int x, int y)
+{
+	if (mapW < 1 || mapH < 1) return;
+	x = (int)((long)(x - mapX) * srcW / mapW); y = (int)((long)(y - mapY) * srcH / mapH);
+	in->mx = x < 0 ? 0 : x >= srcW ? srcW - 1 : x;
+	in->my = y < 0 ? 0 : y >= srcH ? srcH - 1 : y;
+	in->mouseIn = 1;
+}
+
+static void button(Input *in, unsigned bit, int down)
+{
+	if (down) { in->buttons |= bit; in->pressed |= bit; in->pmx = in->mx; in->pmy = in->my; }
+	else { in->buttons &= ~bit; in->released |= bit; in->rmx = in->mx; in->rmy = in->my; }
+}
+
+static void key(Input *in, int code, int qual, APTR dead)
+{
+	struct InputEvent ie;
+	char buf[8];
+	int up = code & 0x80, k = keyIndex(code & 0x7f), n, i, repeat = qual & IEQUALIFIER_REPEAT;
+	if (k >= 0) { in->key[k] = !up; if (!up && !repeat) in->hit[k] = 1; }
+	if (up) return;
+	memset(&ie, 0, sizeof ie);
+	ie.ie_Class = IECLASS_RAWKEY; ie.ie_Code = (UWORD)code; ie.ie_EventAddress = dead;
+	if (!repeat && MapRawKey(&ie, (STRPTR)buf, sizeof buf, NULL) == 1 && buf[0] >= 'a' && buf[0] <= 'z' && in->ntyped < (int)sizeof in->typed)
+		in->typed[in->ntyped++] = buf[0];               /* the letter of the key, whatever is held with it */
+	ie.ie_Qualifier = (UWORD)qual;
+	if (!(qual & (IEQUALIFIER_CONTROL | IEQUALIFIER_LCOMMAND | IEQUALIFIER_RCOMMAND)) && (n = MapRawKey(&ie, (STRPTR)buf, sizeof buf, NULL)) > 0)
+		for (i = 0; i < n; i++)
+			if ((unsigned char)buf[i] >= ' ' && (unsigned char)buf[i] < 127 && in->ntext < (int)sizeof in->text) in->text[in->ntext++] = buf[i];
+}
+
+/* The files that stand in for a keyboard and a mouse (see the top). */
+static void remote(Input *in)
+{
+	static int pending;                                 /* a click's release, or a key's, owed at the next look */
+	static unsigned pendingBit; static int pendingKey = -1;
+	FILE *f;
+	if (pending) { if (pendingKey >= 0) key(in, pendingKey | 0x80, 0, NULL); else button(in, pendingBit, 0); pending = 0; pendingKey = -1; return; }
+	if (trigger("RAM:rtsigh-quit")) { DeleteFile((STRPTR)"RAM:rtsigh-quit"); in->quit = 1; }
+	if ((f = fopen("RAM:rtsigh-click", "r"))) {
+		int x = 0, y = 0; char b = 'L';
+		if (fscanf(f, "%d %d %c", &x, &y, &b) >= 2) {
+			in->mx = x; in->my = y; in->mouseIn = 1;
+			pendingBit = b == 'R' || b == 'r' ? 2u : 1u; button(in, pendingBit, 1); pending = 1;
+		}
+		fclose(f); DeleteFile((STRPTR)"RAM:rtsigh-click");
+	}
+	if ((f = fopen("RAM:rtsigh-key", "r"))) {
+		unsigned code = 0;
+		if (fscanf(f, "%x", &code) == 1 && code < 0x80) { key(in, (int)code, 0, NULL); pendingKey = (int)code; pending = 1; }
+		fclose(f); DeleteFile((STRPTR)"RAM:rtsigh-key");
+	}
+}
+
+void platPoll(Input *in)
+{
+	static uint32_t looked;
+	struct IntuiMessage *m;
+	uint32_t now;
+	if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) in->quit = 1;   /* Break from a shell */
+	if (win)
+		while ((m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
+			switch (m->Class) {
+			case IDCMP_MOUSEMOVE: toSurface(in, m->MouseX, m->MouseY); break;
+			case IDCMP_MOUSEBUTTONS:
+				toSurface(in, m->MouseX, m->MouseY);
+				if (m->Code == SELECTDOWN || m->Code == SELECTUP) button(in, 1u, m->Code == SELECTDOWN);
+				if (m->Code == MENUDOWN || m->Code == MENUUP) button(in, 2u, m->Code == MENUDOWN);
+				break;
+			case IDCMP_RAWKEY: key(in, m->Code, m->Qualifier, m->IAddress ? *(APTR *)m->IAddress : NULL); break;
+			}
+			ReplyMsg((struct Message *)m);
+		}
+	now = platMillis();
+	if (now - looked >= 500) { looked = now; remote(in); }
+}
+
+void platQuit(void)
+{
+	if (win) { CloseWindow(win); win = NULL; }
+	if (scr) { CloseScreen(scr); scr = NULL; }
+	if (scaled) { FreeVec(scaled); scaled = NULL; }
+	if (noPointer) { FreeVec(noPointer); noPointer = NULL; }
+	if (KeymapBase) { CloseLibrary(KeymapBase); KeymapBase = NULL; }
+	if (GfxBase) { CloseLibrary((struct Library *)GfxBase); GfxBase = NULL; }
+	if (IntuitionBase) { CloseLibrary((struct Library *)IntuitionBase); IntuitionBase = NULL; }
+}
+
+void platSaveDir(char *out, int size)
+{
+	const char *home = getenv("RTSIGH_HOME");
+	size_t n;
+	if (size < 1) return;
+	if (!home || !*home) home = "PROGDIR:";
+	n = strlen(home);
+	snprintf(out, (size_t)size, "%s%s", home, home[n - 1] == ':' || home[n - 1] == '/' ? "" : "/");
+}
+
+/* No sound yet: the engine then plays without. */
+int  platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), void *ctx) { (void)rate; (void)fill; (void)ctx; return -1; }
+void platAudioLock(int lock) { (void)lock; }
+void platAudioClose(void) {}
+int  platTimerStart(void (*tick)(void *ctx, uint32_t now), void *ctx) { (void)tick; (void)ctx; return -1; }
+void platTimerLock(int lock) { (void)lock; }
+void platTimerStop(void) {}
+
+/* The C library's own answer to Break is exit(), which must not happen on the swapped stack: Break
+ * is taken in platPoll instead. */
+void __chkabort(void) {}
+
+/* The engine's main() on a stack of its own when the shell's is small. Only statics are touched
+ * round StackSwap: locals live on the stack being swapped out. */
+int rtsighMain(int argc, char **argv);
+static struct StackSwapStruct swap;
+static UBYTE *stackMem;
+static int mainArgc, mainResult;
+static char **mainArgv;
+
+int main(int argc, char **argv)
+{
+	struct Task *task = FindTask(NULL);
+	mainArgc = argc; mainArgv = argv;
+	if ((ULONG)task->tc_SPUpper - (ULONG)task->tc_SPLower >= STACK_SIZE) return rtsighMain(argc, argv);
+	if (!(stackMem = AllocVec(STACK_SIZE, MEMF_ANY))) { printf("rtsigh: no memory for its stack\n"); return 20; }
+	swap.stk_Lower = stackMem; swap.stk_Upper = (ULONG)(stackMem + STACK_SIZE); swap.stk_Pointer = (APTR)(stackMem + STACK_SIZE);
+	StackSwap(&swap);
+	mainResult = rtsighMain(mainArgc, mainArgv);
+	closeAll();
+	StackSwap(&swap);
+	FreeVec(stackMem);
+	return mainResult;
+}

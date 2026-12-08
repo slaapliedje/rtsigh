@@ -37,8 +37,20 @@ $(B)/v4/v4bench: tests/v4bench.c $(SIM_SRC) engine/sim.h engine/world.h engine/a
 	$(V4CC) $(V4CFLAGS) -o $@ tests/v4bench.c $(SIM_SRC) -Wl,-Map,$@.map
 	@if grep -q '__mulsf3\|__divsf3\|__addsf3\|__muldf3\|__adddf3' $@.map; then echo "soft float linked in"; exit 1; fi
 	@if $(V4CC:gcc=objdump) -d $@ | grep -E 'btst #-[0-9]+,-?[0-9]+\((a5|a7|sp)\)'; then echo "miscompiled btst found"; exit 1; fi
+# The engine itself for the V4 (platform/amiga.c): no SDL, no zlib (pictures for tests are written unpacked)
+V4_SRC = $(filter-out platform/sdl.c $(MIDI_SRC),$(ENGINE_SRC)) platform/amiga.c platform/midi_none.c
+$(B)/v4/rtsigh: $(V4_SRC) $(ENGINE_HDR) | $(B)
+	mkdir -p $(B)/v4
+	$(V4CC) $(V4CFLAGS) -DRTSIGH_SHOT -DPNG_STORED -Dmain=rtsighMain -c -o $(B)/v4/main.o engine/main.c
+	$(V4CC) $(V4CFLAGS) -DRTSIGH_SHOT -DPNG_STORED -o $@ $(B)/v4/main.o $(filter-out engine/main.c,$(V4_SRC)) -Wl,-Map,$@.map
+	@if grep -q '__mulsf3\|__divsf3\|__addsf3\|__muldf3\|__adddf3' $@.map; then echo "soft float linked in"; exit 1; fi
+	@if $(V4CC:gcc=objdump) -d $@ | grep -E 'btst #-[0-9]+,-?[0-9]+\((a5|a7|sp)\)'; then echo "miscompiled btst found"; exit 1; fi
 v4-check: $(B)/v4bench $(B)/v4/v4bench
 	tools/v4/check.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
+# make v4-tour: the same short tour of the menus and one game on the PC engine and on the 68k one
+# in the emulator, every report and picture compared
+v4-tour: $(B)/rtsigh $(B)/v4/rtsigh
+	tools/v4/tour.sh $(B)/rtsigh $(B)/v4/rtsigh "$(WW)"
 # The same on a real V4 (V4_HOST=its address; V4_WW=the War Wind folder there, Games:WarWind), with timings
 v4-hw: $(B)/v4bench $(B)/v4/v4bench
 	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
@@ -107,7 +119,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: v4-check v4-hw movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

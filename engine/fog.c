@@ -66,14 +66,26 @@ void fogUpdate(Fog *f, const Sim *s)
 	}
 	/* corner light: how many of the 4 x 4 squares round a corner are in sight, 0..16, so the
 	 * edge fades over about two squares */
-	for (y = 0; y <= f->gh; y++)
-		for (x = 0; x <= f->gw; x++) {
-			int n = 0, i, j;
-			for (j = y - 2; j < y + 2; j++)
-				for (i = x - 2; i < x + 2; i++)
-					if (i >= 0 && j >= 0 && i < f->gw && j < f->gh) n += f->visible[j * f->gw + i];
-			f->light[y * (f->gw + 1) + x] = (uint8_t)n;
+	{	/* as two sums of four, along the rows and then down the columns, in place of sixteen looks a corner */
+		int cw = f->gw + 1;
+		uint8_t *rows = malloc((size_t)cw * (size_t)(f->gh > 0 ? f->gh : 1));
+		if (!rows) return;
+		for (y = 0; y < f->gh; y++) {
+			const uint8_t *vis = f->visible + y * f->gw;
+			for (x = 0; x <= f->gw; x++) {
+				int n = 0, k;
+				for (k = x - 2; k < x + 2; k++) if (k >= 0 && k < f->gw) n += vis[k];
+				rows[y * cw + x] = (uint8_t)n;
+			}
 		}
+		for (y = 0; y <= f->gh; y++)
+			for (x = 0; x <= f->gw; x++) {
+				int n = 0, k;
+				for (k = y - 2; k < y + 2; k++) if (k >= 0 && k < f->gh) n += rows[k * cw + x];
+				f->light[y * cw + x] = (uint8_t)n;
+			}
+		free(rows);
+	}
 }
 
 void fogDraw(const Fog *f, const View *v, Surface *s)
@@ -81,7 +93,17 @@ void fogDraw(const Fog *f, const View *v, Surface *s)
 	static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
 	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0;
 	int sx0 = v->x / WORLD_SQ, sy0 = v->y / WORLD_SQ, sx1 = (v->x + vw - 1) / WORLD_SQ, sy1 = (v->y + vh - 1) / WORLD_SQ, qx, qy;
+	static uint8_t lightOf[16 * WORLD_SQ * WORLD_SQ + 1], kOf[17][16];   /* light x 576 -> light 0..16; light and dither -> shade (no division a pixel) */
 	if (f->style == FOG_OFF) return;
+	if (!lightOf[16 * WORLD_SQ * WORLD_SQ]) {
+		int v, b;
+		for (v = 0; v <= 16 * WORLD_SQ * WORLD_SQ; v++) lightOf[v] = (uint8_t)(v / (WORLD_SQ * WORLD_SQ));
+		for (v = 0; v <= 16; v++)
+			for (b = 0; b < 16; b++) {
+				int k = ((16 - v) * (FOG_SHADES - 1) * 16 / 16 + b) / 16;
+				kOf[v][b] = (uint8_t)(k > FOG_SHADES - 1 ? FOG_SHADES - 1 : k);
+			}
+	}
 	for (qy = sy0; qy <= sy1 && qy < f->gh; qy++)
 		for (qx = sx0; qx <= sx1 && qx < f->gw; qx++) {
 			const uint8_t *L = f->light + qy * (f->gw + 1) + qx;
@@ -93,22 +115,20 @@ void fogDraw(const Fog *f, const View *v, Surface *s)
 			if (a == 16 && b == 16 && c == 16 && d == 16) continue;       /* all in sight */
 			for (j = iy0; j < iy1; j++) {
 				uint8_t *row = s->px + (py0 + j) * s->pitch + px0;
+				const uint8_t *bay = bayer[(py0 + j) & 3];
 				int l = a * (WORLD_SQ - j) + c * j, r = b * (WORLD_SQ - j) + d * j;   /* x 24 */
-				for (i = ix0; i < ix1; i++) {
-					int light = (l * (WORLD_SQ - i) + r * i) / (WORLD_SQ * WORLD_SQ);   /* 0..16 */
-					int ox = (px0 + i) & 3, oy = (py0 + j) & 3;
-					if (f->style == FOG_CLASSIC) {               /* the original: every other pixel black */
-						if (light < 8 && ((px0 + i + py0 + j) & 1)) row[i] = f->black;
-						continue;
-					}
-					{
-						/* shade 0..FOG_SHADES-1 from darkness, dithered between steps */
-						int dark = (16 - light) * (FOG_SHADES - 1) * 16 / 16 + bayer[oy][ox];
-						int k = dark / 16;
-						if (k > FOG_SHADES - 1) k = FOG_SHADES - 1;
+				int val = l * WORLD_SQ + ix0 * (r - l), step = r - l;                 /* l (24 - i) + r i: the light x 576 */
+				if (f->style == FOG_CLASSIC) {                    /* the original: every other pixel black */
+					for (i = ix0; i < ix1; i++, val += step)
+						if (lightOf[val] < 8 && ((px0 + i + py0 + j) & 1)) row[i] = f->black;
+				} else if (!step && kOf[lightOf[val]][0] == FOG_SHADES - 1) {   /* a row all in the dark: one table */
+					const uint8_t *sh = f->shade[FOG_SHADES - 1];
+					for (i = ix0; i < ix1; i++) row[i] = sh[row[i]];
+				} else
+					for (i = ix0; i < ix1; i++, val += step) {    /* shade 0..FOG_SHADES-1 from darkness, dithered between steps */
+						int k = kOf[lightOf[val]][bay[(px0 + i) & 3]];
 						if (k) row[i] = f->shade[k][row[i]];
 					}
-				}
 			}
 		}
 }

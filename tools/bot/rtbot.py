@@ -83,12 +83,13 @@ def buttons(rep):
 
 
 class Engine:
-    def __init__(self, exe, ww, home, log, more=()):
+    def __init__(self, exe, ww, home, log, more=(), cwd=None, record=None):
         os.makedirs(home, exist_ok=True)
+        self.record = open(record, "w") if record else None   # every command sent, to play again elsewhere
         env = dict(os.environ, RTSIGH_HOME=home, SDL_AUDIODRIVER="dummy",
                    ASAN_OPTIONS="detect_leaks=0:abort_on_error=1", UBSAN_OPTIONS="print_stacktrace=1")
         self.p = subprocess.Popen([exe, "--bot"] + list(more) + [ww], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+                                  stderr=subprocess.PIPE, text=True, bufsize=1, env=env, cwd=cwd)
         self.err, self.lines, self.log = [], [], log
         self.history = []
         self.rep = {}
@@ -114,6 +115,9 @@ class Engine:
         """one command; returns its report. Raises Died if the engine ends or stops answering."""
         self.history.append(cmd)
         self.history = self.history[-12:]
+        if self.record:
+            self.record.write(cmd + "\n")
+            self.record.flush()
         t = time.time()
         try:
             self.p.stdin.write(cmd + "\n")
@@ -227,8 +231,8 @@ class Bot:
         self.rng = random.Random(args.seed)
         self.eng = None
 
-    def start(self, more=()):
-        self.eng = Engine(self.exe, self.ww, os.path.join(self.out, "home"), self.log, more)
+    def start(self, more=(), cwd=None, record=None):
+        self.eng = Engine(self.exe, self.ww, os.path.join(self.out, "home"), self.log, more, cwd, record)
         return self.eng.send("report")
 
     def died(self, why):
@@ -874,6 +878,53 @@ class Bot:
         except Died as e:
             self.died(str(e))
 
+    # ---- a short tour, recorded ----
+    def tour(self):
+        """A short path through the menus and one game with a picture at each stop; every command goes
+        into tour.cmds, so another build (the V4's) can be given the same and compared picture by picture."""
+        os.makedirs(self.out, exist_ok=True)
+        n = [0]
+
+        def shot():
+            n[0] += 1
+            return self.send("shot tour-%02d.png" % n[0])
+        try:
+            r = self.start(cwd=self.out, record=os.path.join(self.out, "tour.cmds"))
+            shot()
+            r = self.send("click %d %d" % buttons(r)[1])           # a race's menu
+            shot()
+            r = self.send("click %d %d" % buttons(r)[R_BACK])
+            r = self.start_scenario(0)
+            if r.get("scr") != "play":
+                self.log.issue(self.eng, "tour", "the scenario did not start (%s)" % r.get("scr"))
+                return
+            shot()
+            r = self.send("key esc")                              # the game menu
+            shot()
+            r = self.send("key esc")
+            r = self.send("key f1")                               # help
+            shot()
+            r = self.send("key esc")
+            own = entries(r.get("own"))
+            if own and self.open_bar(own[0][0]):                    # a unit's command bar
+                shot()
+                self.send("key esc")
+            for key in ("right", "down"):                           # scroll a little
+                self.send("hold " + key)
+                self.send("wait 20")
+                self.send("release " + key)
+            shot()
+            r = self.send("wait 150")
+            shot()
+            r = self.walk_save()
+            shot()
+            r = self.send("wait 240")
+            shot()
+            self.send("quit")
+        except Died as e:
+            self.died(str(e))
+        print("tour: %d pictures, commands in %s" % (n[0], os.path.join(self.out, "tour.cmds")), flush=True)
+
     # ---- every scenario ----
     def scenarios(self, minutes):
         """each scenario on the list started, then played for MINUTES with the player idle: a
@@ -982,7 +1033,7 @@ class Bot:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=["walk", "monkey", "scenarios"])
+    ap.add_argument("mode", choices=["walk", "monkey", "scenarios", "tour"])
     ap.add_argument("--minutes", type=int, default=1, help="scenarios: game minutes each")
     ap.add_argument("--ww", default=os.path.join(ROOT, "data-gog", "War Wind"))
     ap.add_argument("--out", default=os.path.join(ROOT, "out", "bot"))
@@ -996,6 +1047,8 @@ def main():
         bot.walk()
     elif args.mode == "scenarios":
         bot.scenarios(args.minutes)
+    elif args.mode == "tour":
+        bot.tour()
     else:
         bot.monkey(args.steps)
     print("rtbot %s: %d issue(s) in %.0f s; see %s" % (args.mode, bot.log.n, time.time() - t, os.path.join(args.out, "issues.md")))

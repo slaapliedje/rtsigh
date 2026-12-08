@@ -1528,6 +1528,7 @@ static int writeShot(const char *path, const Surface *s, const uint8_t *pal)
 /* ---- bot mode (bot.h): one report line after each command ---- */
 
 static Bot *bot;                       /* --bot: input from commands, a report after each */
+static unsigned long botPlayFrames; static uint32_t botPlayStart;   /* frames of play run by the bot, and when the first began */
 
 static char botMovie[24];              /* the last cinematic shown, for the bot's next report */
 
@@ -1993,7 +1994,7 @@ int main(int argc, char **argv)
 			if (g.victory.state == GAME_ON && g.sim.tick % SIM_HZ == 0) victoryStep(&g.victory, &g.sim, PLAYER);
 			if (g.victory.state != GAME_ON && g.sim.tick - g.victory.endTick >= END_DELAY) {
 				endScreen(&g, g.victory.state);
-				printf("game %s at tick %u (%.1f min)\n", g.ended == GAME_WON ? "won" : "lost", g.victory.endTick, g.victory.endTick / (60.0 * SIM_HZ));
+				printf("game %s at tick %u (%u.%u min)\n", g.ended == GAME_WON ? "won" : "lost", g.victory.endTick, (g.victory.endTick + 3 * SIM_HZ) / (60 * SIM_HZ), (g.victory.endTick + 3 * SIM_HZ) / (6 * SIM_HZ) % 10);   /* no floats: the V4's C library prints none without a maths library */
 				break;
 			}
 			aiStep(&g.ai, &g.sim);
@@ -2139,6 +2140,7 @@ int main(int argc, char **argv)
 		while (!g.quit) {
 			uint32_t now;
 			if (bot) {
+				if (!botPlayFrames++) botPlayStart = platMillis();
 				if (botPoll(bot, &in)) botOwed = 1;
 				if (bot->set[0] && g.mapOn) {                /* the bots' shortcuts (bot.h) */
 					if (!strcmp(bot->set, "res")) g.sim.resources[PLAYER] = bot->setTo;
@@ -2202,6 +2204,8 @@ int main(int argc, char **argv)
 		g.quit = 0;
 	}
 	midiClose(&g.midi);
+	if (bot && botPlayFrames && getenv("RTSIGH_TIME"))      /* what a frame of play costs here (game step and picture, nothing shown) */
+		fprintf(stderr, "rtsigh: %lu frames of play in %lu ms\n", botPlayFrames, (unsigned long)(platMillis() - botPlayStart));
 	if (!bot) platQuit();
 	if (fromMenu) menuFree(&menu);
 	gfxFree(&screen);
