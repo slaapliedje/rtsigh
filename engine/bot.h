@@ -6,7 +6,8 @@
  *   click X Y [L|R]     move there, press, release (two frames)
  *   down L|R, up L|R    press or release a button (one frame)
  *   drag X0 Y0 X1 Y1    left button from one point to the other (four frames)
- *   key NAME            left right up down esc return backspace f5 f9 f12, or a letter (one frame)
+ *   key NAME            left right up down esc return backspace f1 f5 f9 f12 shift ctrl alt, or a letter (one frame)
+ *   hold NAME, release NAME   keep a key down from now on, let it go (one frame each)
  *   type TEXT           the text typed, as into a name box (one frame)
  *   wait N              N frames with nothing done
  *   shot PATH           a PNG of the screen after this frame
@@ -30,6 +31,7 @@ typedef struct {
 	unsigned long frame;               /* frames run */
 	int x, y;                          /* the mouse */
 	char error[128];                   /* the last line not understood */
+	unsigned char held[16];            /* keys held down by "hold" until "release" (KEY_*) */
 } Bot;
 
 void botOpen(Bot *b, FILE *in);

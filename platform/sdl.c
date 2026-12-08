@@ -58,6 +58,10 @@ static int keyIndex(SDL_Keycode k)
 	case SDLK_F9: return KEY_F9;
 	case SDLK_BACKSPACE: return KEY_BACKSPACE;
 	case SDLK_RETURN: case SDLK_KP_ENTER: return KEY_RETURN;
+	case SDLK_LSHIFT: case SDLK_RSHIFT: return KEY_SHIFT;
+	case SDLK_LCTRL: case SDLK_RCTRL: return KEY_CTRL;
+	case SDLK_LALT: case SDLK_RALT: return KEY_ALT;
+	case SDLK_F1: return KEY_F1;
 	default: return -1;
 	}
 }

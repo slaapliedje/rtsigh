@@ -80,6 +80,7 @@ typedef struct {
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	char cheat[24];                    /* the last letters typed */
+	int battleX, battleY;              /* the square of the last fight near the player's units, -1 none */
 	int next;                          /* set at the end screen: 1 next mission, 2 the same again, 3 quit */
 	int briefing;                      /* the briefing is up before a campaign mission */
 	Hall hall; int hallState;          /* the Hall of Heroes between missions: -1 not up, 0 adding units, 1 choosing them */
@@ -179,6 +180,14 @@ static const uint16_t spellSound[20] = {   /* WW.EXE's spell handlers; Crumbling
 static void eventSounds(Game *g)
 {
 	int i, vx = g->view.x / WORLD_SQ, vy = g->view.y / WORLD_SQ;
+	for (i = 0; i < g->sim.nev; i++) {                  /* the last fight by the player's units, for the leader's portrait */
+		int k = g->sim.ev[i].kind, j;
+		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT) continue;
+		for (j = 0; j < g->sim.nUnit; j++) {
+			const Unit *u = &g->sim.unit[j];
+			if (u->owner == PLAYER && u->state == UNIT_ALIVE && abs(u->sx - g->sim.ev[i].sx) <= 3 && abs(u->sy - g->sim.ev[i].sy) <= 3) { g->battleX = g->sim.ev[i].sx; g->battleY = g->sim.ev[i].sy; break; }
+		}
+	}
 	for (i = 0; i < g->sim.nev && g->snd; i++) {
 		int a = g->sim.ev[i].a, c = a > 3 ? 3 : a;
 		if (g->sim.ev[i].sx < vx || g->sim.ev[i].sx > vx + 22 || g->sim.ev[i].sy < vy || g->sim.ev[i].sy > vy + 20) continue;
@@ -242,14 +251,25 @@ static void soundFollow(Game *g, int inMenu)
 	soundMusic(g->snd, track);
 }
 
-static void selectAt(Game *g, int x0, int y0, int x1, int y1)
+/* Shift held (add): a click adds the unit under the mouse to the selection or takes it out, a box
+ * adds what it holds; only the player's own units join a group (help: "SHIFT Left-click to add or
+ * subtract a unit from a selected group"). */
+static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 {
 	int i, t;
-	for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
+	if (add) {                                       /* keep a selection of the player's own units only */
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected && g->sim.unit[i].owner != PLAYER) add = 0;
+	}
+	if (!add) for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
 	g->selB = -1;
 	if (abs(x1 - x0) < DRAG && abs(y1 - y0) < DRAG) {          /* click: the unit under the mouse, else the building */
 		Unit *u;
-		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_UNIT)) >= 0 && (u = unitOfThing(g, t))) { u->selected = 1; clickSound(g, (int)(u - g->sim.unit), -1); return; }
+		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_UNIT)) >= 0 && (u = unitOfThing(g, t))) {
+			if (add && u->owner == PLAYER) { u->selected = !u->selected; if (u->selected) clickSound(g, (int)(u - g->sim.unit), -1); return; }
+			if (add) for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
+			u->selected = 1; clickSound(g, (int)(u - g->sim.unit), -1); return;
+		}
+		if (add) return;
 		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < 24) {
 			const Thing *b = &g->world.thing[t];
 			if (g->fog.explored[(b->y / WORLD_SQ) * g->fog.gw + b->x / WORLD_SQ]) { g->selB = t; clickSound(g, -1, t); }
@@ -861,6 +881,16 @@ static void step(Game *g, Input *in)
 	}
 	if ((pressed & 2) && g->placing >= 0) { g->placing = -1; g->ui.hint = -1; pressed &= ~2u; }
 	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
+	if ((pressed & 3) && in->pmx >= 531 && in->pmx < 591 && in->pmy >= 27 && in->pmy < 101) {   /* the leader's portrait (help): right centres on the leader, left on the last fight */
+		int x = -1, y = -1, i;
+		if (pressed & 2) for (i = 0; i < g->sim.nUnit; i++) {
+			const Unit *u = &g->sim.unit[i];
+			if (u->owner == PLAYER && simAlive(u) && g->sim.stats[u->type].group == 1) { x = u->sx; y = u->sy; break; }
+		}
+		if (pressed & 1) { x = g->battleX; y = g->battleY; }
+		if (x >= 0) centreView(g, x * WORLD_SQ + WORLD_SQ / 2, y * WORLD_SQ + WORLD_SQ / 2);
+		pressed &= ~3u;
+	}
 	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; pressed &= ~2u; } }
 	if (pressed & 1) {
 		int mx, my;
@@ -879,7 +909,7 @@ static void step(Game *g, Input *in)
 	if ((released & 1) && g->dragging) {
 		int x = in->rmx < g->view.screen.x1 ? in->rmx : g->view.screen.x1 - 1;
 		int y = in->rmy < g->view.screen.y1 ? in->rmy : g->view.screen.y1 - 1;
-		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, y);
+		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, y, in->key[KEY_SHIFT]);
 	}
 	if (pressed & 2) orderAt(g, in->pmx, in->pmy);
 	{
@@ -1086,7 +1116,7 @@ static int startMap(Game *g, char *err, int errlen)
 {
 	char exe[1024]; int i;
 	const char *dir = g->dir, *map = g->map;
-	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0; g->heroesIn = 0; g->hallState = -1;
+	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0; g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */

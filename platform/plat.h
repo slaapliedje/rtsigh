@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "../engine/gfx.h"
 
-enum { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_ESCAPE, KEY_F12, KEY_F5, KEY_F9, KEY_BACKSPACE, KEY_RETURN, KEY_COUNT };
+enum { KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_ESCAPE, KEY_F12, KEY_F5, KEY_F9, KEY_BACKSPACE, KEY_RETURN, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_F1, KEY_COUNT };
 
 typedef struct {
 	int quit;                          /* the window was closed */
