@@ -76,6 +76,35 @@ static int fail(char *err, int n, const char *msg, const char *arg)
 	return -1;
 }
 
+int worldRaceSwap(World *w, const char *exe, const int race[9])
+{
+	uint8_t units[WW1_UNIT_TYPES * WW1_UNIT_SIZE], role[WW1_BUILDING_TYPES];
+	int r[9], p, i;
+	if (ww1ExeUnits(exe, units) || ww1ExeBuildingRoles(exe, role)) return -1;
+	for (p = 1; p <= 8; p++) {
+		r[p] = race && race[p] >= 0 && race[p] <= 3 ? race[p] : -1;
+		for (i = 0; i < w->nThing && r[p] < 0; i++) {
+			const Thing *t = &w->thing[i];
+			if (t->kind == THING_UNIT && t->owner == p && t->type >= 12 && t->type < 52 && units[t->type * WW1_UNIT_SIZE] == 1) r[p] = (t->type - 12) / 10;
+		}
+	}
+	for (i = 0; i < w->nThing; i++) {
+		Thing *t = &w->thing[i];
+		int to = -1, ue;
+		if (t->owner < 1 || t->owner > 8 || r[t->owner] < 0) continue;
+		if (t->kind == THING_UNIT && t->type < WW1_UNIT_TYPES) {
+			int g = units[t->type * WW1_UNIT_SIZE];
+			if (g == 13) to = 67 + r[t->owner];
+			else if (g != 11 && g != 12) to = r[t->owner] * 10 + 11 + g;
+			if (to >= 0 && to < WW1_UNIT_TYPES && to != t->type && (ue = unitEntry((unsigned)to)) >= 0) { t->type = (uint8_t)to; t->set = worldSet(w, 0, (unsigned)ue); t->frame = 0; }
+		} else if (t->kind == THING_BUILDING && t->type < WW1_BUILDING_TYPES) {
+			to = r[t->owner] * 6 + role[t->type];
+			if (role[t->type] < 6 && to != t->type) { t->type = (uint8_t)to; t->set = worldSet(w, 0, BUILDINGSETS + (unsigned)to); }
+		}
+	}
+	return 0;
+}
+
 int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errlen)
 {
 	char path[1024]; const char *colon; const uint8_t *md; uint32_t msize, i;

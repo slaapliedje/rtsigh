@@ -59,6 +59,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	uint32_t moved[SIM_SPARE_UNITS * 4], t, steps = (uint32_t)minutes * 60 * SIM_HZ;
 	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { printf("%-26s cannot load: %s\n", map, err); return 1; }
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (strncmp(map, "SCENARIO/", 9)) { Scenario sc; worldRaceSwap(&w, exe, scenarioFind(dir, map, &sc) ? sc.race : NULL); }   /* scenario maps: races as the game sets them */
 	if (simInit(&s, &w, exe)) { printf("%-26s simulation would not start\n", map); return 1; }
 	for (p = 1; p <= 8; p++) s.resources[p] = 4000;
 	if (sscanf(map, "SCENARIO/LEVELS.DAT:%d", &slot) == 1) {

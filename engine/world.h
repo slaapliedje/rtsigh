@@ -56,6 +56,13 @@ typedef struct {
 int  worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errlen);
 void worldFree(World *w);
 const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game, 1 editor */
+/* Scenario games only (WW.EXE, as a map loads in a network game): each unit and building of
+ * players 1-8 becomes its owner's race's own. A unit's type becomes race x 10 + 11 + its group
+ * (the unit table's byte +0) for the ranks, 67 + race for group 13 (Jump Troop, Colossus,
+ * Grenadier, Elemental: one per race); groups 11 and 12 stay. A building becomes race x 6 + its
+ * role. race[p] is 0-3 as the scenario file sets it; any other value takes the race of p's leader
+ * on the map, and a player without one is left alone. Returns 0, -1 if WW.EXE's tables can't be read. */
+int worldRaceSwap(World *w, const char *exe, const int race[9]);
 void worldSortDepth(World *w);         /* re-sorts order after things moved; cheap when few did */
 /* A thing made during play (a building going up): its index, or -1 when there is no room. x, y in
  * squares. */

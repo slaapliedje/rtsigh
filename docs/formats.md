@@ -248,6 +248,14 @@ position), and agree with the scenario descriptions.
 | Players | Name1-8 | slot names |
 | | Type1-8 | 0 Closed, 1 Human, 2 Computer, 3 Either |
 | | Race1-8 | 0 Tha'Roon, 1 Obblinox, 2 Eaggra, 3 Shama'Li, 4 Any (the map's) |
+
+In a scenario game (not the campaign) WW.EXE turns every unit and building of players 1-8 into its
+owner's race's own as the map loads: a unit of group 1-10 (the unit table's byte +0) becomes
+race x 10 + 11 + group, one of group 13 (Jump Troop, Colossus, Grenadier, Elemental) becomes 67 +
+race, groups 11 and 12 (heroes, mercenaries) stay; a building becomes race x 6 + its role (the byte
+at 0x4b5e4c + 24 x type). The race is the scenario's, or with 4 the player's own. So a map's unit
+types only matter by rank: the editor's Obblinox Biker is a Shama'Li Cavalier for a Shama'Li
+player. The engine does the same (worldRaceSwap).
 | Alliances | Player1-8 | bit mask of the players on this one's side, its own bit included (14 = players 2-4) |
 | Resources | Player1-8 | starting resources |
 | Influences | Player1-8 | starting influence |

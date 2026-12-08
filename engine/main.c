@@ -1089,6 +1089,10 @@ static int startMap(Game *g, char *err, int errlen)
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->cheat[0] = 0; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
+		Scenario sc;
+		worldRaceSwap(&g->world, exe, scenarioFind(dir, map, &sc) ? sc.race : NULL);
+	}
 	if (simInit(&g->sim, &g->world, exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);

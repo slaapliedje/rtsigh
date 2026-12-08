@@ -27,7 +27,9 @@ without one.
 
 With uTYPE (e.g. u69, the Eaggra Grenadier) it does the same, but the computer's nearest unit
 becomes a unit of that type and stays the computer's, and writes LEVEL96.LVL with TAG96.WSC
-("AAE Unit Test"), for comparing a fight with the engine; three types after it set player 1's.
+("AAE Unit Test"), for comparing a fight with the engine. It is built on the combat test (a
+computer with no leader and no buildings crashes the game), and the computer's race is set to the
+unit's own: in a scenario game every unit of players 1-8 becomes its owner's race's (WW.EXE).
 With "victory" it keeps the computer's unit nearest player 1 instead of the farthest, makes the
 computer passive and the victory rule "Destroy all units", and writes LEVEL94.LVL with TAG94.WSC
 ("AAD Victory Test"), for seeing the end of a game.
@@ -59,8 +61,8 @@ def main():
     if len(sys.argv) == 4 and not (arg[0] in 'cu' and (ranged or len(types) == 3)):
         sys.exit(__doc__)
     unit = int(arg[1:]) if arg and arg.startswith('u') else None
-    if unit is not None:
-        arg = 'c0'
+    if unit is not None:                       # built on the combat test: the computer kept whole (a leaderless one crashes the game)
+        arg = '25'
     creature = int(arg[1:]) if arg and arg.startswith('c') else None
     enemy = int(arg) if arg and creature is None else None
     num, title = (('96', 'AAE Unit Test') if unit is not None else ('94', 'AAD Victory Test') if victory else ('98', 'AAB Combat Test') if enemy is not None else
@@ -115,6 +117,12 @@ def main():
         keepset = {i for i in others if rec(i)[24] == 12 and (rec(i)[1] == 1 or dist2(i) > 40 ** 2)}
         keepset.add(foe)
         drop = {i for i in others if i not in keepset}
+        if unit is not None:                   # the kept Biker becomes the unit asked for, with that type's picture number
+            o = b4 + 32 * foe
+            lv[o] = unit
+            same = [i for i in used if i != foe and rec(i)[1] == 2 and rec(i)[0] == unit]
+            sprite = struct.unpack_from('<I', rec(same[0]), 10)[0] if same else 0x80050000 | (unit + (110 if 22 <= unit < 32 else 80 if 32 <= unit < 52 else 90))
+            struct.pack_into('<I', lv, o + 10, sprite)
     for i in drop:
         lv[b4 + 32 * i:b4 + 32 * i + 32] = bytes(32)
     for s in range(b[3][2]):
@@ -140,6 +148,9 @@ def main():
         w = w.replace(old, new)
     if victory:                                # destroy all units; the computer passive
         w = w.replace('Victory=3', 'Victory=1').replace('Stance8=3', 'Stance8=0')
+    if unit is not None and (12 <= unit < 52 or 67 <= unit <= 70):   # a scenario game turns each unit into its owner's race's own (WW.EXE)
+        assert 'Race8=4' in w
+        w = w.replace('Race8=4', 'Race8=%d' % ((unit - 12) // 10 if unit < 52 else unit - 67))
     if enemy is not None:                      # the computer (player 8) passive: 0 Passive ... 3 Aggressive
         assert 'Stance8=3' in w and 'Stance1=1' in w
         w = w.replace('Stance8=3', 'Stance8=0').replace('Stance1=1', 'Stance1=0')

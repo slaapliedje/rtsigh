@@ -26,6 +26,17 @@ int ww1ExeUnits(const char *path, uint8_t out[WW1_UNIT_TYPES * WW1_UNIT_SIZE])
 	return 0;
 }
 
+int ww1ExeBuildingRoles(const char *path, uint8_t role[WW1_BUILDING_TYPES])
+{
+	FILE *f; int t;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	for (t = 0; t < WW1_BUILDING_TYPES; t++)
+		if (fseek(f, DATA_FILE + BUILDINGS_VA - 4 + 24 * t - DATA_VA, SEEK_SET) || fread(&role[t], 1, 1, f) != 1) { fclose(f); return -1; }
+	fclose(f);
+	for (t = 0; t < 24; t++) if (role[t] != t % 6) return -2;
+	return 0;
+}
+
 int ww1ExeBuildings(const char *path, uint8_t out[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE])
 {
 	FILE *f; int b;

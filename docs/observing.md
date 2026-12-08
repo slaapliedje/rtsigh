@@ -213,6 +213,10 @@ The game gets its own headless X server on display `:98`: Xorg with the dummy vi
   (player 1's units but the leader attack unit N; hit points every half second). In the original
   the map crashes ("memory could not be read") at the first move order once a unit has been
   changed to a type the map was not made with: the Grenadier (u69), and player 1's units given new
-  types. The plain quiet map moves fine. Unknown yet what else a map needs for a new type
-  (perhaps a list of the unit pictures to load). In the engine the Grenadier (range 15, 5-50 + 6)
+  types. Two causes, both found: a scenario game turns every unit into its owner's race's own
+  (docs/formats.md, Race1-8), so the computer's race must be the new unit's; and a computer player
+  left with no leader and no buildings crashes the game once your units move near it, so the unit
+  test is built on the combat test, which keeps the computer whole. With both, the Grenadier map
+  loads and plays (a computer Eaggra Grenadier attacked and killed the leader inside half a minute,
+  before the fight could be steered). In the engine the Grenadier (range 15, 5-50 + 6)
   kills a Cavalier and two Initiates in 12.6 s, three Cavaliers in 10.4 s.
