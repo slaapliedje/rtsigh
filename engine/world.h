@@ -41,6 +41,7 @@ typedef struct {
 	Thing *thing;                      /* fixed order: indexes into it stay valid */
 	int nThing, capThing;              /* things made during play are added at the end */
 	int *order;                        /* thing indexes back to front (worldSortDepth) */
+	unsigned made;                     /* another number for every map loaded: what was kept about the last one is stale */
 	int *building; int nBuilding;      /* the things made as buildings, by rising index (one may be gone since: look at its kind) */
 	uint8_t palette[768];              /* 8-bit RGB */
 	Res res[2];                        /* the game's RES.001, the editor's RES.005 */

@@ -41,4 +41,9 @@ int d3grParse(D3gr *g, const uint8_t *d, uint32_t size)
 	return 0;
 }
 
-void d3grFree(D3gr *g) { free(g->frame); g->frame = NULL; g->count = 0; }
+void d3grFree(D3gr *g)
+{
+	uint32_t i;
+	if (g->frame) for (i = 0; i < g->count; i++) free(g->frame[i].runs);
+	free(g->frame); g->frame = NULL; g->count = 0;
+}

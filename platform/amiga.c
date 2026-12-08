@@ -190,6 +190,8 @@ static int trigger(const char *name)     /* is the file there? */
 	return 1;
 }
 
+static unsigned long shown, shownMs; static uint32_t shownFrom;   /* pictures put on the screen, the time that took, and when the first went */
+
 void platPresent(const Surface *s)
 {
 	static int presents;
@@ -215,7 +217,12 @@ void platPresent(const Surface *s)
 	if (x != mapX || y != mapY || w != mapW || h != mapH) SetRast(&scr->RastPort, (ULONG)blackPen);
 	mapX = x; mapY = y; mapW = w; mapH = h; srcW = s->w; srcH = s->h;
 	if (vsync) WaitTOF();
-	WriteChunkyPixels(&scr->RastPort, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
+	{
+		uint32_t t = platMillis();
+		if (!shown++) shownFrom = t;
+		WriteChunkyPixels(&scr->RastPort, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
+		shownMs += platMillis() - t;
+	}
 }
 
 void platVsync(int on) { vsync = on; }
@@ -337,6 +344,8 @@ void platPoll(Input *in)
 
 void platQuit(void)
 {
+	if (shown) printf("rtsigh: %lu pictures in %lu ms, %lu ms of it writing them to the screen\n", shown, (unsigned long)(platMillis() - shownFrom), shownMs);
+	shown = 0;                                           /* said once: this runs again at exit */
 	if (win) { CloseWindow(win); win = NULL; }
 	if (scr) { CloseScreen(scr); scr = NULL; }
 	if (scaled) { FreeVec(scaled); scaled = NULL; }

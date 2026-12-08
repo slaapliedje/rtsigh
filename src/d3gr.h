@@ -16,6 +16,7 @@ typedef struct {
 	uint16_t w, h;
 	uint8_t  hotx, hoty;                 /* cursors only */
 	const uint8_t *pixels;               /* w * h bytes, NULL when empty */
+	uint32_t *runs;                      /* made by whoever draws it, freed with the set: where its rows have colour (gfx.c) */
 } D3grFrame;
 
 typedef struct {

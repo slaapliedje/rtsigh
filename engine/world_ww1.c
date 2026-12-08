@@ -268,6 +268,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 		if (w->thing[i].kind == THING_PLANT) w->plant[(w->thing[i].y / WORLD_SQ) * w->gw + w->thing[i].x / WORLD_SQ] = (int32_t)i;
 	if (!(w->order = malloc(sizeof *w->order * (size_t)w->capThing))) return fail(err, errlen, "%s", "out of memory");
 	for (i = 0; i < (uint32_t)w->nThing; i++) w->order[i] = (int)i;
+	{ static unsigned made; w->made = ++made; }
 	return 0;
 }
 

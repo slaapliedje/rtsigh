@@ -1396,8 +1396,8 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 	const D3grFrame *f0, *f;
 	if (!set || frame >= set->count) return;
 	f0 = &set->frame[0]; f = &set->frame[frame];
-	gfxBlit(s, g->view.screen, f, g->view.screen.x0 - g->view.x + x + f->x - (f0->x + f0->w / 2),
-	        g->view.screen.y0 - g->view.y + y + f->y - (f0->y + f0->h / 2), 0);
+	x = g->view.screen.x0 - g->view.x + x + f->x - (f0->x + f0->w / 2); y = g->view.screen.y0 - g->view.y + y + f->y - (f0->y + f0->h / 2);
+	viewBlit(&g->view, s, f, x, y, 0, 0);
 }
 
 /* A larger play screen: the interface's two parts from the panel to their places. The sidebar
@@ -1425,6 +1425,11 @@ static void chromeToScreen(const Game *g, Surface *s)
 	}
 }
 
+static unsigned long botPlayFrames; static uint32_t botPlayStart;   /* frames of play run by the bot, and when the first began */
+static const char *const lapName[] = { "the game's step", "ground and things", "fog", "panels", "the rest of the picture", "the bot's part" };
+static uint32_t lapMs[6], lapAt; static int lapOn;        /* RTSIGH_TIME: where a frame's time goes */
+static void lap(int k) { if (lapOn) { uint32_t t = platMillis(); lapMs[k] += t - lapAt; lapAt = t; } }
+
 /* Draws the frame and returns the surface it is on: `page` (640 x 480) for the full-screen pages
  * and for play at the original's size, the larger one for play on a larger screen. */
 static Surface *draw(Game *g, Surface *page, const Input *in)
@@ -1446,13 +1451,16 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	}
 	swapGhosts(g, 1);
 	worldSortDepth(&g->world);
+	fogPrepare(&g->fog, &g->view, &g->world, s);
 	viewDraw(&g->view, &g->world, s);
 	swapGhosts(g, 0);
 	for (i = 0; i < SIM_MAXPUFFS; i++)
 		if (g->sim.puff[i].age) drawSpark(g, s, g->sim.puff[i].sprite, simPuffFrame(&g->sim.puff[i]), g->sim.puff[i].x, g->sim.puff[i].y);
 	for (i = 0; i < SIM_MAXSHOTS; i++)
 		if (g->sim.shot[i].to) drawSpark(g, s, g->sim.shot[i].sprite, 0, g->sim.shot[i].x >> 8, g->sim.shot[i].y >> 8);
+	lap(1);
 	fogDraw(&g->fog, &g->view, s);
+	lap(2);
 	for (i = 0; i < g->nway; i++) {                     /* way points set so far: a small box on each square (ours: the original's marks not seen) */
 		int x = g->view.screen.x0 - g->view.x + g->way[i][0] * WORLD_SQ + WORLD_SQ / 2, y = g->view.screen.y0 - g->view.y + g->way[i][1] * WORLD_SQ + WORLD_SQ / 2;
 		gfxRect(s, g->view.screen, x - 3 - i, y - 3 - i, x + 3 + i, y + 3 + i, g->selColour);
@@ -1465,6 +1473,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, panel);
 	uiListDraw(&g->ui, &g->world, &g->sim, panel);
 	if (panel != s) chromeToScreen(g, s);
+	lap(3);
 	if (g->selB >= 0) {                                 /* the selected building: a box round its picture (seen) */
 		Rect r = viewThingRect(&g->view, &g->world, g->selB);
 		gfxRect(s, g->view.screen, r.x0, r.y0, r.x1 - 1, r.y1 - 1, g->selColour);
@@ -1528,7 +1537,6 @@ static int writeShot(const char *path, const Surface *s, const uint8_t *pal)
 /* ---- bot mode (bot.h): one report line after each command ---- */
 
 static Bot *bot;                       /* --bot: input from commands, a report after each */
-static unsigned long botPlayFrames; static uint32_t botPlayStart;   /* frames of play run by the bot, and when the first began */
 
 static char botMovie[24];              /* the last cinematic shown, for the bot's next report */
 
@@ -1789,7 +1797,7 @@ static void endMap(Game *g)
 	if (bot) auditFree(&botAudit);                     /* another map: other units */
 	if (!g->mapOn) return;                              /* nothing loaded, or already freed */
 	g->mapOn = 0;
-	aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
+	g->view.dark = g->view.darkGround = g->view.shade = NULL; aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
 	simFree(&g->sim); worldFree(&g->world);
 }
 
@@ -2140,7 +2148,8 @@ int main(int argc, char **argv)
 		while (!g.quit) {
 			uint32_t now;
 			if (bot) {
-				if (!botPlayFrames++) botPlayStart = platMillis();
+				if (!botPlayFrames++) { botPlayStart = lapAt = platMillis(); lapOn = getenv("RTSIGH_TIME") != NULL; }
+				lap(5);
 				if (botPoll(bot, &in)) botOwed = 1;
 				if (bot->set[0] && g.mapOn) {                /* the bots' shortcuts (bot.h) */
 					if (!strcmp(bot->set, "res")) g.sim.resources[PLAYER] = bot->setTo;
@@ -2191,7 +2200,10 @@ int main(int argc, char **argv)
 			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
 			ourSettings(&g, vsyncArg, &noVsync);
 			{
-				Surface *drawn = draw(&g, &screen, &in);
+				Surface *drawn;
+				lap(0);
+				drawn = draw(&g, &screen, &in);
+				lap(4);
 				if (bot) { botAfterFrame(&g, NULL, drawn); continue; }
 				platPresent(drawn);
 			}
@@ -2205,7 +2217,11 @@ int main(int argc, char **argv)
 	}
 	midiClose(&g.midi);
 	if (bot && botPlayFrames && getenv("RTSIGH_TIME"))      /* what a frame of play costs here (game step and picture, nothing shown) */
+	{
+		int k;
 		fprintf(stderr, "rtsigh: %lu frames of play in %lu ms\n", botPlayFrames, (unsigned long)(platMillis() - botPlayStart));
+		for (k = 0; k < 6; k++) fprintf(stderr, "rtsigh:   %s %lu ms\n", lapName[k], (unsigned long)lapMs[k]);
+	}
 	if (!bot) platQuit();
 	if (fromMenu) menuFree(&menu);
 	gfxFree(&screen);

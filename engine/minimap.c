@@ -37,20 +37,27 @@ int minimapInit(Minimap *m, const World *w, Rect area)
 
 void minimapFree(Minimap *m) { free(m->cell); m->cell = NULL; }
 
+#define MM_COLS 512
+
 void minimapDraw(const Minimap *m, const World *w, const Sim *s, const Fog *f, const View *v, Surface *out)
 {
 	int aw = m->area.x1 - m->area.x0, ah = m->area.y1 - m->area.y0, x, y, i;
-	for (y = 0; y < ah; y++)
+	static uint16_t cxOf[MM_COLS], qxOf[MM_COLS];        /* each column's terrain cell and square: no division a pixel */
+	for (x = 0; x < aw && x < MM_COLS; x++) { cxOf[x] = (uint16_t)(x * w->cw / aw); qxOf[x] = (uint16_t)(x * w->gw / aw); }
+	for (y = 0; y < ah; y++) {
+		int cy = y * w->ch / ah, qy = y * w->gh / ah;       /* terrain cell, and a square in it */
+		const uint8_t *cell = m->cell + cy * w->cw, *seen = f->explored + qy * w->gw, *sight = f->visible + qy * w->gw;
+		uint8_t *o = out->px + (m->area.y0 + y) * out->pitch + m->area.x0;
+		int off = f->style == FOG_OFF;
 		for (x = 0; x < aw; x++) {
-			int cx = x * w->cw / aw, cy = y * w->ch / ah;                 /* terrain cell */
-			int qx = x * w->gw / aw, qy = y * w->gh / ah;                 /* a square in it */
-			uint8_t c = 0;
-			if (f->style == FOG_OFF || f->explored[qy * w->gw + qx]) {
-				c = m->cell[cy * w->cw + cx];
-				if (!fogSees(f, qx, qy)) c = f->shade[2][c];
-			} else c = f->black;
-			out->px[(m->area.y0 + y) * out->pitch + m->area.x0 + x] = c;
+			int cx = x < MM_COLS ? cxOf[x] : x * w->cw / aw, qx = x < MM_COLS ? qxOf[x] : x * w->gw / aw;
+			uint8_t c;
+			if (off) c = cell[cx];
+			else if (seen[qx]) { c = cell[cx]; if (!sight[qx]) c = f->shade[2][c]; }
+			else c = f->black;
+			o[x] = c;
 		}
+	}
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		int px, py;
