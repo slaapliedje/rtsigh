@@ -438,6 +438,77 @@ static uint8_t lookAt(const Sim *s, const Unit *u, int x, int y, int avoid, int 
 	return avoid == 2 && abs(x - sx) <= 2 && abs(y - sy) <= 2 && o && &s->unit[o - 1] != u ? 3 : 1;
 }
 
+/* The pieces of land: every square that is not blocked gets the number of the piece it lies in
+ * (squares joined side to side; a diagonal step needs both squares beside it, so it joins nothing
+ * more). Made again when the map's blocked squares are not what they were (compared, so nothing
+ * has to remember to say so). NULL without memory or with more than 65535 pieces. Uses S.q. */
+static struct { uint8_t *was; uint16_t *part; int n, gw, ok; } land;
+
+static const uint16_t *landParts(const World *w)
+{
+	int n = w->gw * w->gh, k, next = 0;
+	if (land.n != n || land.gw != w->gw || !land.part) {
+		free(land.was); free(land.part);
+		land.was = malloc((size_t)n); land.part = malloc(sizeof *land.part * (size_t)n);
+		if (!land.was || !land.part) { free(land.was); free(land.part); land.was = NULL; land.part = NULL; land.n = 0; return NULL; }
+		land.n = n; land.gw = w->gw; land.ok = 0;
+		land.was[0] = (uint8_t)!w->blocked[0];             /* not what it is: made below */
+	}
+	if (!memcmp(land.was, w->blocked, (size_t)n)) return land.ok ? land.part : NULL;
+	memcpy(land.was, w->blocked, (size_t)n);
+	memset(land.part, 0, sizeof *land.part * (size_t)n);
+	land.ok = 0;
+	for (k = 0; k < n; k++) {
+		int head = 0, tail = 0;
+		if (land.part[k] || w->blocked[k]) continue;
+		if (++next > 0xffff) return NULL;
+		land.part[k] = (uint16_t)next; S.q[tail++] = k;
+		while (head < tail) {
+			int q = S.q[head++], x = S.x[q], y = S.y[q];
+			if (x > 0 && !land.part[q - 1] && !w->blocked[q - 1]) { land.part[q - 1] = (uint16_t)next; S.q[tail++] = q - 1; }
+			if (x < w->gw - 1 && !land.part[q + 1] && !w->blocked[q + 1]) { land.part[q + 1] = (uint16_t)next; S.q[tail++] = q + 1; }
+			if (y > 0 && !land.part[q - w->gw] && !w->blocked[q - w->gw]) { land.part[q - w->gw] = (uint16_t)next; S.q[tail++] = q - w->gw; }
+			if (y < w->gh - 1 && !land.part[q + w->gw] && !w->blocked[q + w->gw]) { land.part[q + w->gw] = (uint16_t)next; S.q[tail++] = q + w->gw; }
+		}
+	}
+	land.ok = 1;
+	return land.part;
+}
+
+/* The pieces of land unit u can be on, walking from (sx, sy): the start's own, and those joined to
+ * it through the building it is walking out of (and the one before), whose squares it may stand
+ * on. Returns how many, 0 for "not known" (then nothing is ruled out). */
+#define PARTS_MAX 12
+static int landOf(const World *w, const Unit *u, const uint16_t *part, int sx, int sy, uint16_t ids[PARTS_MAX])
+{
+	int n = 0, pass, b, x, y, j;
+	if (part[sy * w->gw + sx]) ids[n++] = part[sy * w->gw + sx];
+	for (pass = 0; pass < 2; pass++)
+		for (b = 0; b < 2; b++) {
+			const int16_t *r = b ? u->out : u->in;
+			int touch = 0;
+			if (!r[2]) continue;
+			if (sx >= r[0] && sy >= r[1] && sx < r[2] && sy < r[3]) touch = 1;
+			for (y = r[1] - 1; y <= r[3] && !touch; y++)
+				for (x = r[0] - 1; x <= r[2] && !touch; x++) {
+					if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || ((x < r[0] || x >= r[2]) && (y < r[1] || y >= r[3]))) continue;   /* not the corners outside */
+					for (j = 0; j < n; j++) if (part[y * w->gw + x] == ids[j]) touch = 1;
+				}
+			if (!touch) continue;
+			for (y = r[1] - 1; y <= r[3]; y++)
+				for (x = r[0] - 1; x <= r[2]; x++) {
+					int pc;
+					if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || ((x < r[0] || x >= r[2]) && (y < r[1] || y >= r[3]))) continue;
+					if (!(pc = part[y * w->gw + x])) continue;
+					for (j = 0; j < n && ids[j] != pc; j++) ;
+					if (j < n) continue;
+					if (n == PARTS_MAX) return 0;
+					ids[n++] = (uint16_t)pc;
+				}
+		}
+	return n;
+}
+
 #define LOOK_AGAIN 1500                 /* squares a search may take before it asks whether its goal is sealed off */
 #define SEAL_MAX 512                    /* a place of more squares than this is not looked through to its end */
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
@@ -445,6 +516,9 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 	const World *w = s->world;
 	static const int dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
 	int n = w->gw * w->gh, best, bestH, k, budget = 20000, i, floorH, exact, cur = 0, cx = 0, cy = 0, h = 0;
+	const uint16_t *part = NULL;                        /* the pieces of land, for the second look at the floor */
+	uint16_t parts[PARTS_MAX];
+	int nparts = 0;
 	if (S.n != n || S.gw != w->gw) {                    /* the first search, or a map of another size */
 		free(S.g); free(S.from); free(S.f); free(S.heap); free(S.state); free(S.stand); free(S.bite); free(S.x); free(S.y); free(S.pk); free(S.q);
 		S.g = malloc(sizeof *S.g * (size_t)n); S.from = malloc(sizeof *S.from * (size_t)n);
@@ -476,6 +550,8 @@ static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int a
 	exact = 0;
 floor:
 	floorH = dist(sx, sy, tx, ty);
+	nparts = 0;
+	if (exact && !u->swims && !u->amphib && (part = landParts(w)) != NULL) nparts = landOf(w, u, part, sx, sy, parts);
 	for (i = 0; 10 * i < floorH; i++) {
 		int x, y;
 		for (y = ty - i; y <= ty + i; y++)
@@ -490,6 +566,10 @@ floor:
 					 * a hole between buildings) and no search will end on them. */
 					uint32_t *pk = S.pk, mine = S.gen * 4;
 					int c = y * w->gw + x, head = 0, tail = 0, open = pk[c] == mine + 3, j;
+					if (nparts && part[c]) {                          /* on a piece of land the unit is not on (an island, the far shore): never */
+						for (j = 0; j < nparts && parts[j] != part[c]; j++) ;
+						if (j == nparts) continue;
+					}
 					if (pk[c] == mine + 2) continue;
 					if (!open) { S.q[tail++] = c; pk[c] = mine + 1; }
 					while (!open && head < tail) {
@@ -512,6 +592,9 @@ floor:
 			}
 	}
 	if (exact) goto floored;
+	/* (Taking the second look at once when the floor's square lies on another piece of land would
+	 * save the LOOK_AGAIN squares too, but it changed a game: the heap's keys change in place, so
+	 * a search that goes on can still find a shorter way to the square it ends on.) */
 	S.g[best] = 0; S.f[best] = bestH; S.from[best] = -1; S.state[best] = 1;
 	heapPush(best);
 	while (S.nheap && budget--) {

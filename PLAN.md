@@ -244,12 +244,23 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       reaches (it tested every square of the disc's box with two multiplications): it was a
       quarter of a battle frame's work on the PC. Every game unchanged again. On the V4 the
       step of a battle frame costs 3.6 ms (6.8), of a standing one 3.1 (4.5).
-- [ ] Left: such a step is still six searches of some 8000 squares across the map, about
-      half a second on the V4, and a player's order to a large group far away costs the
-      same. Nothing that keeps every game unchanged removes that: the searches have to be
-      spread over several steps (units think before a long walk), which changes play and is
-      a decision to make. Also orders to places that cannot be reached at all behind more
-      than 512 open squares (Shama'Li 2 with made-up orders: 1.4 s for ten game seconds).
+- [x] Orders to the far shore: a group sent across water walked all the land it stands on,
+      a unit (Shama'Li 2 with made-up orders: one step of 5.7 ms on the PC, 1.3 s for ten
+      game seconds on the V4). The long search's second look now knows the pieces of land
+      (squares joined side to side, made again when the blocked squares are not what they
+      were) and leaves out squares on a piece the unit is not on. Every game unchanged; that
+      step 2.1 ms on the PC. Not timed on the V4 yet.
+- [ ] Left, and each changes play, so they wait for a decision:
+      - The search's heap changes keys in place, so a search that goes on can find a shorter
+        way to a square it has finished with. For that reason no search may stop earlier
+        than it does without some path changing: taking the second look at once for a goal
+        on another piece of land halves the far-shore step again (1.1 ms) and changed one
+        game of six (a path one step longer). A heap that keeps each entry's own key would
+        make the paths the shortest ones and every early stop exact, and change every
+        game's sums once.
+      - A step with six searches of some 8000 squares across the map (a group sent far) is
+        still about half a second on the V4. Spreading a group's searches over several
+        steps (units think before a long walk) removes the hitch.
 - [x] The whole engine as a 68k program (`make build/v4/rtsigh`, platform/amiga.c): in its bot
       mode it shows the same as the PC build. `make v4-tour` plays a recorded tour (menus, a
       scenario, the game menu, help, a command bar, scrolling, quick save and load) on both,
