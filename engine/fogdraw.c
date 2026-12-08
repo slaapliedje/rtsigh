@@ -43,12 +43,23 @@ static const uint8_t *darkGround(Fog *f, const View *v, const World *w, const Su
 	}
 	if (f->darkChange != change || f->darkStyle != f->style || f->darkX != v->screen.x0 || f->darkY != v->screen.y0) {
 		const uint8_t *sh = f->shade[FOG_SHADES - 1];
-		for (y = 0; y < vh; y++) {
-			const uint8_t *in = g + (size_t)y * vw;
-			uint8_t *out = f->dark + (size_t)y * vw;
-			if (f->style == FOG_CLASSIC) for (x = 0; x < vw; x++) out[x] = ((v->screen.x0 + x + v->screen.y0 + y) & 1) ? f->black : in[x];
-			else for (x = 0; x < vw; x++) out[x] = sh[in[x]];
+		Rect part[2];
+		int n = 1, k, dx, dy;
+		part[0] = (Rect){ 0, 0, vw, vh };
+		/* the ground only moved, and this is as of the ground before: moved the same way, and the
+		 * strips made (the classic fog's black pixels keep their places only over an even move) */
+		if (f->darkStyle == f->style && f->darkX == v->screen.x0 && f->darkY == v->screen.y0 && change == f->darkChange + 1 &&
+		    viewGroundMoved(&dx, &dy) && (f->style != FOG_CLASSIC || !((dx + dy) & 1))) {
+			viewShift(f->dark, vw, vh, dx, dy);
+			n = viewStrips(vw, vh, dx, dy, part);
 		}
+		for (k = 0; k < n; k++)
+			for (y = part[k].y0; y < part[k].y1; y++) {
+				const uint8_t *in = g + (size_t)y * vw;
+				uint8_t *out = f->dark + (size_t)y * vw;
+				if (f->style == FOG_CLASSIC) for (x = part[k].x0; x < part[k].x1; x++) out[x] = ((v->screen.x0 + x + v->screen.y0 + y) & 1) ? f->black : in[x];
+				else for (x = part[k].x0; x < part[k].x1; x++) out[x] = sh[in[x]];
+			}
 		f->darkChange = change; f->darkStyle = f->style; f->darkX = v->screen.x0; f->darkY = v->screen.y0;
 	}
 	return f->dark;
@@ -108,14 +119,22 @@ void fogDraw(Fog *f, const View *v, Surface *s)
 				if (f->style == FOG_CLASSIC) {                    /* the original: every other pixel black */
 					for (i = ix0; i < ix1; i++, val += step)
 						if (lightOf[val] < 8 && ((px0 + i + py0 + j) & 1)) row[i] = f->black;
-				} else if (!step && kOf[lightOf[val]][0] == FOG_SHADES - 1) {   /* a row all in the dark: one table */
-					const uint8_t *sh = f->shade[FOG_SHADES - 1];
-					for (i = ix0; i < ix1; i++) row[i] = sh[row[i]];
-				} else
-					for (i = ix0; i < ix1; i++, val += step) {    /* shade 0..FOG_SHADES-1 from darkness, dithered between steps */
-						int k = kOf[lightOf[val]][bay[(px0 + i) & 3]];
-						if (k) row[i] = f->shade[k][row[i]];
+				} else {
+					/* Shade 0..FOG_SHADES-1 from darkness, dithered between steps. The light takes few
+					 * values along a row, so the four shade tables of a light value (one for each
+					 * column of the dither) are looked up when it changes, and a pixel is one table
+					 * read with no test: shade 0 is the colour itself. */
+					const uint8_t *sh[4];
+					int cur = -1;
+					for (i = ix0; i < ix1; i++, val += step) {
+						int lv = lightOf[val];
+						if (lv != cur) {
+							const uint8_t *k = kOf[cur = lv];
+							sh[0] = f->shade[k[bay[0]]]; sh[1] = f->shade[k[bay[1]]]; sh[2] = f->shade[k[bay[2]]]; sh[3] = f->shade[k[bay[3]]];
+						}
+						row[i] = sh[(px0 + i) & 3][row[i]];
 					}
+				}
 			}
 			}
 		}

@@ -14,34 +14,63 @@ void viewScroll(View *v, const World *w, int dx, int dy)
 	if (v->y < 0) v->y = 0;
 }
 
-/* The ground: every terrain cell's base picture and the edge over it. */
-static void drawGround(const View *v, const World *w, Surface *s)
+/* The ground: every terrain cell's base picture and the edge over it, inside `in` (a part of the
+ * view's place on the surface). */
+static void drawGround(const View *v, const World *w, Surface *s, Rect in)
 {
-	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0;
-	int cx0 = v->x / WORLD_TILE, cy0 = v->y / WORLD_TILE;
-	int cx1 = (v->x + vw - 1) / WORLD_TILE, cy1 = (v->y + vh - 1) / WORLD_TILE, cx, cy;
 	int ox = v->screen.x0 - v->x, oy = v->screen.y0 - v->y;   /* map -> screen */
+	int cx0, cy0, cx1, cy1, cx, cy;
+	if (in.x0 >= in.x1 || in.y0 >= in.y1) return;
+	cx0 = (in.x0 - ox) / WORLD_TILE; cy0 = (in.y0 - oy) / WORLD_TILE; cx1 = (in.x1 - 1 - ox) / WORLD_TILE; cy1 = (in.y1 - 1 - oy) / WORLD_TILE;
 	for (cy = cy0; cy <= cy1 && cy < w->ch; cy++)
 		for (cx = cx0; cx <= cx1 && cx < w->cw; cx++) {
 			const WorldCell *c = &w->cell[cy * w->cw + cx];
 			int sx = ox + cx * WORLD_TILE, sy = oy + cy * WORLD_TILE;
-			if (c->base) gfxBlit(s, v->screen, c->base, sx + c->base->x, sy + c->base->y, 1);
-			else gfxFillClip(s, v->screen, (Rect){ sx, sy, sx + WORLD_TILE, sy + WORLD_TILE }, 0);
+			if (c->base) gfxBlit(s, in, c->base, sx + c->base->x, sy + c->base->y, 1);
+			else gfxFillClip(s, in, (Rect){ sx, sy, sx + WORLD_TILE, sy + WORLD_TILE }, 0);
 			if (c->edge) {
 				/* transition frames are cropped inside the cell: clip them to it */
 				Rect cr = { sx, sy, sx + WORLD_TILE, sy + WORLD_TILE };
-				if (cr.x0 < v->screen.x0) cr.x0 = v->screen.x0;
-				if (cr.y0 < v->screen.y0) cr.y0 = v->screen.y0;
-				if (cr.x1 > v->screen.x1) cr.x1 = v->screen.x1;
-				if (cr.y1 > v->screen.y1) cr.y1 = v->screen.y1;
+				if (cr.x0 < in.x0) cr.x0 = in.x0;
+				if (cr.y0 < in.y0) cr.y0 = in.y0;
+				if (cr.x1 > in.x1) cr.x1 = in.x1;
+				if (cr.y1 > in.y1) cr.y1 = in.y1;
 				gfxBlit(s, cr, c->edge, sx + c->edge->x, sy + c->edge->y, 0);
 			}
 		}
 }
 
 /* The ground does not change while the view stands still, and putting it together from its
- * cells is most of a picture's work on a slow machine: it is kept, and copied row by row. */
-static struct { uint8_t *px; int w, h, x, y; unsigned made, change; const void *cell; } ground;
+ * cells is most of a picture's work on a slow machine: it is kept, and copied row by row. When
+ * the view moves by less than its size the kept ground moves with it, and only the strips that
+ * came into view are put together. */
+static struct { uint8_t *px; int w, h, x, y; unsigned made, change; const void *cell; int moved, dx, dy; } ground;
+
+int viewGroundMoved(int *dx, int *dy)
+{
+	*dx = ground.dx; *dy = ground.dy;
+	return ground.moved;
+}
+
+/* A kept picture of w x h pixels moved by (dx, dy), as the view over it moved: what was at
+ * (x + dx, y + dy) is now at (x, y). The strips that came into view hold nonsense. */
+void viewShift(uint8_t *px, int w, int h, int dx, int dy)
+{
+	long k = (long)dy * w + dx, n = (long)w * h;
+	if (k > 0) memmove(px, px + k, (size_t)(n - k));
+	else if (k < 0) memmove(px - k, px, (size_t)(n + k));
+}
+
+/* The (at most two) strips that came into a w x h view that moved by (dx, dy). */
+int viewStrips(int w, int h, int dx, int dy, Rect out[2])
+{
+	int n = 0;
+	if (dx > 0) out[n++] = (Rect){ w - dx, 0, w, h };
+	if (dx < 0) out[n++] = (Rect){ 0, 0, -dx, h };
+	if (dy > 0) out[n++] = (Rect){ 0, h - dy, w, h };
+	if (dy < 0) out[n++] = (Rect){ 0, 0, w, -dy };
+	return n;
+}
 
 const uint8_t *viewGround(const View *v, const World *w, unsigned *change)
 {
@@ -55,27 +84,62 @@ const uint8_t *viewGround(const View *v, const World *w, unsigned *change)
 	if (ground.cell != w->cell || ground.made != w->made || ground.x != v->x || ground.y != v->y) {
 		Surface g = { vw, vh, vw, ground.px };
 		View at = { v->x, v->y, { 0, 0, vw, vh }, NULL, 0, 0, NULL, NULL, 0 };
-		drawGround(&at, w, &g);
+		int dx = v->x - ground.x, dy = v->y - ground.y;
+		if (ground.cell == w->cell && ground.made == w->made && dx > -vw && dx < vw && dy > -vh && dy < vh) {
+			Rect strip[2];
+			int i, n = viewStrips(vw, vh, dx, dy, strip);
+			viewShift(ground.px, vw, vh, dx, dy);
+			for (i = 0; i < n; i++) drawGround(&at, w, &g, strip[i]);
+			ground.moved = 1; ground.dx = dx; ground.dy = dy;
+		} else {
+			drawGround(&at, w, &g, at.screen);
+			ground.moved = 0;
+		}
 		ground.cell = w->cell; ground.made = w->made; ground.x = v->x; ground.y = v->y; ground.change++;
 	}
 	if (change) *change = ground.change;
 	return ground.px;
 }
 
+/* Which square a column or a row of the view lies on, without a division for every sprite row:
+ * tables for the view as it stands, made again when it moves. A division is 20 cycles on the
+ * 68080 and there were a few for every row of every picture. */
+#define SQ_MAX 2048
+static struct { int x, y, vw, vh, darkW, ok; int16_t col[SQ_MAX]; uint8_t left[SQ_MAX]; int32_t row[SQ_MAX]; } sq;
+
+static void squares(const View *v)
+{
+	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0, i, q, r;
+	if (sq.ok && sq.x == v->x && sq.y == v->y && sq.vw == vw && sq.vh == vh && sq.darkW == v->darkW) return;
+	for (i = 0, q = v->x / WORLD_SQ, r = v->x % WORLD_SQ; i < vw && i < SQ_MAX; i++) {
+		sq.col[i] = (int16_t)q; sq.left[i] = (uint8_t)(WORLD_SQ - r);
+		if (++r == WORLD_SQ) { r = 0; q++; }
+	}
+	for (i = 0, q = v->y / WORLD_SQ, r = v->y % WORLD_SQ; i < vh && i < SQ_MAX; i++) {
+		sq.row[i] = q * v->darkW;
+		if (++r == WORLD_SQ) { r = 0; q++; }
+	}
+	sq.x = v->x; sq.y = v->y; sq.vw = vw; sq.vh = vh; sq.darkW = v->darkW; sq.ok = 1;
+}
+#define COL_SQ(C)   ((C) < SQ_MAX ? sq.col[C] : (v->x + (C)) / WORLD_SQ)              /* C, R: from the view's left and top */
+#define COL_LEFT(C) ((C) < SQ_MAX ? sq.left[C] : WORLD_SQ - (v->x + (C)) % WORLD_SQ)
+#define ROW_OFF(R)  ((R) < SQ_MAX ? sq.row[R] : (v->y + (R)) / WORLD_SQ * v->darkW)
+
 void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int mirror, int faint)
 {
 	int cx0 = v->screen.x0 < 0 ? 0 : v->screen.x0, cy0 = v->screen.y0 < 0 ? 0 : v->screen.y0;
 	int cx1 = v->screen.x1 > s->w ? s->w : v->screen.x1, cy1 = v->screen.y1 > s->h ? s->h : v->screen.y1;
-	int ox = v->screen.x0 - v->x, oy = v->screen.y0 - v->y, j, any = 0;
+	int j, any = 0;
 	const uint32_t *runs;
 	if (!f || !f->pixels) return;
 	if (v->dark) {                                      /* does it lie on a square out of sight? */
-		int x0 = x < cx0 ? cx0 : x, y0 = y < cy0 ? cy0 : y, x1 = x + f->w > cx1 ? cx1 : x + f->w, y1 = y + f->h > cy1 ? cy1 : y + f->h, qx, qy;
+		int x0 = x < cx0 ? cx0 : x, y0 = y < cy0 ? cy0 : y, x1 = x + f->w > cx1 ? cx1 : x + f->w, y1 = y + f->h > cy1 ? cy1 : y + f->h, qx, o, o1;
 		if (x0 >= x1 || y0 >= y1) return;
-		x0 = (x0 - ox) / WORLD_SQ; x1 = (x1 - 1 - ox) / WORLD_SQ; y0 = (y0 - oy) / WORLD_SQ; y1 = (y1 - 1 - oy) / WORLD_SQ;
-		if (x0 < 0 || y0 < 0 || x1 >= v->darkW || y1 >= v->darkH) return;   /* beside the map: never */
-		for (qy = y0; qy <= y1 && !any; qy++)
-			for (qx = x0; qx <= x1; qx++) if (v->dark[qy * v->darkW + qx]) { any = 1; break; }
+		squares(v);
+		x0 = COL_SQ(x0 - v->screen.x0); x1 = COL_SQ(x1 - 1 - v->screen.x0); o = ROW_OFF(y0 - v->screen.y0); o1 = ROW_OFF(y1 - 1 - v->screen.y0);
+		if (x1 >= v->darkW || o1 >= v->darkW * v->darkH) return;   /* beside the map: never */
+		for (; o <= o1 && !any; o += v->darkW)
+			for (qx = x0; qx <= x1; qx++) if (v->dark[o + qx]) { any = 1; break; }
 	}
 	if (!any) {
 		if (faint) gfxBlitFaint(s, v->screen, f, x, y, mirror);
@@ -92,7 +156,7 @@ void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int m
 		uint8_t *dst;
 		if (yy < cy0 || yy >= cy1) continue;
 		dst = s->px + (size_t)yy * s->pitch;
-		dk = v->dark + ((yy - oy) / WORLD_SQ) * v->darkW;
+		dk = v->dark + ROW_OFF(yy - v->screen.y0);
 		whole[0] = 0; whole[1] = f->w;
 		if (runs) { p = (const uint16_t *)(runs + f->h) + runs[j]; n = *p++; }
 		for (; n; n--, p += 2) {
@@ -102,15 +166,20 @@ void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int m
 			if (xa < cx0) { si += step * (cx0 - xa); xa = cx0; }
 			if (xb > cx1) xb = cx1;
 			if (xa >= xb) continue;
-			q = (xa - ox) / WORLD_SQ; left = WORLD_SQ - (xa - ox) % WORLD_SQ;
+			q = COL_SQ(xa - v->screen.x0); left = COL_LEFT(xa - v->screen.x0);
 			while (xa < xb) {
 				int e = xa + left > xb ? xb : xa + left, d = dk[q];
-				for (; xa < e; xa++, si += step) {
-					uint8_t c = src[si];
-					if (!c || (faint && !((xa + yy) & 1))) continue;
-					if (d) c = v->shade ? v->shade[c] : ((xa + yy) & 1) ? v->black : c;
-					dst[xa] = c;
-				}
+				if (runs && !faint) {                       /* every pixel of the run has colour */
+					if (!d) for (; xa < e; xa++, si += step) dst[xa] = src[si];
+					else if (v->shade) { const uint8_t *sh = v->shade; for (; xa < e; xa++, si += step) dst[xa] = sh[src[si]]; }
+					else for (; xa < e; xa++, si += step) dst[xa] = ((xa + yy) & 1) ? v->black : src[si];
+				} else
+					for (; xa < e; xa++, si += step) {
+						uint8_t c = src[si];
+						if (!c || (faint && !((xa + yy) & 1))) continue;
+						if (d) c = v->shade ? v->shade[c] : ((xa + yy) & 1) ? v->black : c;
+						dst[xa] = c;
+					}
 				q++; left = WORLD_SQ;
 			}
 		}
@@ -123,7 +192,7 @@ void viewDraw(const View *v, const World *w, Surface *s)
 	int ox = v->screen.x0 - v->x, oy = v->screen.y0 - v->y;   /* map -> screen */
 	const uint8_t *g = v->screen.x0 >= 0 && v->screen.y0 >= 0 && v->screen.x1 <= s->w && v->screen.y1 <= s->h ? viewGround(v, w, NULL) : NULL;
 	if (g) for (i = 0; i < vh; i++) memcpy(s->px + (size_t)(v->screen.y0 + i) * s->pitch + v->screen.x0, g + (size_t)i * vw, (size_t)vw);
-	else drawGround(v, w, s);
+	else drawGround(v, w, s, (Rect){ v->screen.x0 < 0 ? 0 : v->screen.x0, v->screen.y0 < 0 ? 0 : v->screen.y0, v->screen.x1 > s->w ? s->w : v->screen.x1, v->screen.y1 > s->h ? s->h : v->screen.y1 });
 	if (g && v->dark && v->darkGround) {                /* the squares out of sight: from the ground as it looks there, a run of them at a time */
 		int sx0 = v->x / WORLD_SQ, sy0 = v->y / WORLD_SQ, sx1 = (v->x + vw - 1) / WORLD_SQ, sy1 = (v->y + vh - 1) / WORLD_SQ, qx, qy;
 		for (qy = sy0; qy <= sy1 && qy < v->darkH; qy++) {

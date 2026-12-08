@@ -23,6 +23,11 @@ void viewDraw(const View *v, const World *w, Surface *s);
 const uint8_t *viewGround(const View *v, const World *w, unsigned *change);
 /* A picture over the view's ground (colour 0 lets it through), cut to the view: as it is, or as
  * the fog leaves it where it lies on squares out of sight. faint: every other pixel only. */
+/* Was the ground's last change a move of the view (by dx, dy) that kept the rest? Then what was
+ * made from the ground can move the same way (viewShift) and make only the strips (viewStrips). */
+int  viewGroundMoved(int *dx, int *dy);
+void viewShift(uint8_t *px, int w, int h, int dx, int dy);
+int  viewStrips(int w, int h, int dx, int dy, Rect out[2]);
 void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int mirror, int faint);
 /* Screen rectangle of thing i's current frame (x1, y1 exclusive). */
 Rect viewThingRect(const View *v, const World *w, int i);
