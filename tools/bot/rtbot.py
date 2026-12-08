@@ -376,12 +376,54 @@ class Bot:
             self.send("key esc")
         return self.eng.rep
 
+    def walk_keys(self):
+        """The help (F1, a link, back, Escape), Backspace, a number group, the message line."""
+        r = self.send("key f1")
+        if r.get("scr") != "help" or r.get("page") != "1405" or r.get("links") != "11":
+            self.log.issue(self.eng, "help", "F1 gave %s page %s with %s links" % (r.get("scr"), r.get("page"), r.get("links")))
+            return self.send("key esc")
+        r = self.send("click 75 82")
+        if r.get("page") != "1406":
+            self.log.issue(self.eng, "help", "the first link went to page %s, not 1406" % r.get("page"))
+        r = self.send("click 100 50")
+        if r.get("page") != "1417":
+            self.log.issue(self.eng, "help", "Hall of Heroes went to page %s, not 1417" % r.get("page"))
+        r = self.send("click 428 398")
+        r = self.send("click 428 398")
+        if r.get("page") != "1405":
+            self.log.issue(self.eng, "help", "back twice gave page %s, not the contents" % r.get("page"))
+        for page in range(1405, 1643, 7):
+            self.send("key down")
+        r = self.send("click 246 398")
+        if r.get("scr") != "play":
+            self.log.issue(self.eng, "help", "the tick left the screen at %s" % r.get("scr"))
+            r = self.send("key esc")
+        r = self.send("key backspace")
+        n = int(r.get("sel", 0))
+        if n < 1:
+            self.log.issue(self.eng, "keys", "Backspace selected nothing")
+            return r
+        self.send("hold shift"); self.send("key 1"); r = self.send("release shift")
+        r = self.send("rclick 5 5") if False else r
+        r = self.send("key 2")
+        r = self.send("key 1")
+        if int(r.get("sel", 0)) != n:
+            self.log.issue(self.eng, "keys", "group 1 gave %s units, %d were kept" % (r.get("sel"), n))
+        r = self.send("key return")
+        r = self.send("type !golden boy")
+        res = int(r.get("res", 0))
+        r = self.send("key return")
+        r = self.send("wait 2")
+        if int(r.get("res", 0)) < res + 10000 - 500:
+            self.log.issue(self.eng, "keys", "the message line's resources cheat gave %d" % (int(r.get("res", 0)) - res))
+        return r
+
     def walk_save(self):
         r = self.send("wait 30")
         tick = r.get("tick")
         r = self.send("key f5")
         r = self.send("wait 60")
-        r = self.send("key f9")
+        r = self.send("key f8")
         r = self.send("wait 1")
         if r.get("scr") != "play":
             self.log.issue(self.eng, "save", "after quick load the screen is %s" % r.get("scr"))
@@ -438,6 +480,7 @@ class Bot:
                 if r.get("scr") != "gamemenu":
                     self.log.issue(self.eng, "game menu", "Escape gave %s" % r.get("scr"))
                 r = self.send("key esc")
+                r = self.walk_keys()
                 r = self.walk_bars(r)
                 r = self.walk_save()
             self.eng.close()
@@ -528,7 +571,7 @@ class Bot:
         if y < 0.8:
             return "click %d %d" % (rng.randrange(MINIMAP[0], MINIMAP[2]), rng.randrange(MINIMAP[1], MINIMAP[3]))
         if y < 0.9:
-            return "key " + rng.choice(["left", "right", "up", "down", "esc", "f5", "f9", "return", "a", "s", "b"])
+            return "key " + rng.choice(["left", "right", "up", "down", "esc", "f5", "f8", "return", "a", "s", "b"])
         return "wait %d" % rng.choice([5, 30, 100, 300])
 
     def monkey(self, steps):

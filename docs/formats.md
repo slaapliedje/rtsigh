@@ -1133,3 +1133,16 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   in the 5 x 5 round it (that square too) half a roll, units less armour, at least 1, every side.
 - Scout drone: after its zig-zag it hovers for 240 steps divided by ceil((game speed + 1) / 2),
   then falls: 2-12 on its square, 1-2 round it.
+
+### The help (F1)
+- Seen in the game and matched: a box over the whole screen (the seeded 16 x 16 pieces, 36 x 25
+  inner pieces at 16, 24), text from 40, 43 in font 231 + 4 x race, 16 a line, links underlined;
+  the options kit's (RES.004 10 + race) strip, frame 6, at 207, 362 with the up / down button
+  (frame 9) at +105, +14; pressed: 7 tick, 8 back, 10 up, 11 down.
+- The contents page is RES.000 1405. `[Text^N]` links to the string that item N of the list 1643
+  names (not 1406 + N: the list skips the "continued" pages). A page that starts `[^pN]` is drawn
+  over the 640 x 480 picture that item N of the list 1644 names in RES.004, text from 18, 28, laid
+  out with spaces, the same strip over it. The game palette shows these pictures as they are (it
+  differs from the menu palette, RES.004 24, in 15 colours they do not use).
+- Up and down show the string before and after (seen: from a topic list to its neighbour), back
+  the page come from, the tick closes.

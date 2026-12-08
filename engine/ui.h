@@ -53,6 +53,11 @@ typedef struct {
 	int hint;                          /* command whose name the hint line shows, -1 none */
 	char hire[64];                     /* the Hire hint of the open bar's recruit: "Hire NAME (nR)" */
 	char msg[256]; int msgTicks;        /* a message at the top left of the view, and steps left */
+	/* the help (F1): the page shown (a RES.000 string), the pages come from, its lines and links */
+	int helpOn, helpPage, helpStack[32], helpDepth, helpLines, nHelpLink;
+	char helpText[6144];               /* the lines, each ended by 0 */
+	struct { int16_t line, x0, x1; int16_t page; } helpLink[64];
+	D3gr helpPic; int helpPicOk;       /* a picture page's picture (RES.004) */
 } Ui;
 
 /* dir: the War Wind folder. The race is the one most of the player's units belong to. */
@@ -79,6 +84,8 @@ void uiMessage(Ui *ui, int k);
 /* Any RES.000 string as the message. */
 #define UI_STR_BUILD_RESOURCES 926     /* "More resources needed to construct buildings." */
 void uiMessageString(Ui *ui, int index);
+void uiMessageText(Ui *ui, const char *text);   /* our own words (the engine's additions) */
+void uiLine(Ui *ui, World *w, Surface *out, const char *text);   /* a line of text in the hint line's place */
 #define UI_MSG_TICKS (5 * SIM_HZ)      /* how long it stays (seen: at least 4 s; assumed 5) */
 /* The command of the icon at screen (x, y) on the open bar, or -1. */
 int  uiBarAt(const Ui *ui, int x, int y);
@@ -92,6 +99,16 @@ int  uiCommandKey(Ui *ui, const Sim *s, int u, char key);
  * the picture was found. stat: resources, units in the clan, remaining, lost, buildings
  * finished, units destroyed. */
 int  uiEndOpen(Ui *ui, int won, uint8_t pal[768]);
+/* The game's help (F1): the contents page, links to topics, pages of text and the unit pages over
+ * their pictures (RES.000 1405 on, the link list 1643 and the picture list 1644). The game waits
+ * while it is open. uiHelpClick: a left press at x, y (a link, the tick, up / down, back);
+ * uiHelpStep: -1 the page before, 1 the next, 0 back. Both return 0 once it has closed. */
+void uiHelpOpen(Ui *ui, World *w);
+void uiHelpClose(Ui *ui);
+int  uiHelpClick(Ui *ui, World *w, int x, int y);
+int  uiHelpStep(Ui *ui, World *w, int dir);
+void uiHelpDraw(Ui *ui, World *w, Surface *out, int mx, int my, int held);
+
 /* The briefing before a campaign mission (seen on Tha'Roon 1 and Obblinox 1): the race's
  * menu kit, the text with the clan's name, Accept and Back. pal: the menu palette. */
 int  uiBriefingOpen(Ui *ui, World *w, int slot, const char *clan, uint8_t pal[768]);

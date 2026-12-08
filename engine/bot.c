@@ -12,7 +12,9 @@ void botOpen(Bot *b, FILE *in)
 
 static int keyCode(const char *name)
 {
-	static const char *const names[KEY_COUNT] = { "left", "right", "up", "down", "esc", "f12", "f5", "f9", "backspace", "return", "shift", "ctrl", "alt", "f1" };
+	static const char *const names[KEY_COUNT] = { "left", "right", "up", "down", "esc", "f12", "f5", "f9", "backspace", "return", "shift", "ctrl", "alt", "f1",
+	                                             "home", "end", "space", "plus", "minus", "less", "greater", "lbracket", "rbracket", "f8", "f10", "f11",
+	                                             "0", "1", "2", "3", "4", "5", "6", "7", "8", "9" };
 	int k;
 	for (k = 0; k < KEY_COUNT; k++) if (!strcmp(name, names[k])) return k;
 	return -1;

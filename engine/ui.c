@@ -83,6 +83,7 @@ void uiFree(Ui *ui)
 	if (ui->text.data) resClose(&ui->text);
 	if (ui->menus.data) resClose(&ui->menus);
 	if (ui->optKitOk) d3grFree(&ui->optKit);
+	if (ui->helpPicOk) d3grFree(&ui->helpPic);
 }
 
 static const D3grFrame *frameOf(World *w, unsigned set, int f)
@@ -416,6 +417,170 @@ int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 		if (string(ui, HINTS + 75 * ui->race + cmd[i], buf, sizeof buf) && (p = strchr(buf, '<')) &&
 		    (p[1] | 32) == key) return cmd[i];
 	return -1;
+}
+
+void uiMessageText(Ui *ui, const char *t) { snprintf(ui->msg, sizeof ui->msg, "%s", t); ui->msgTicks = UI_MSG_TICKS; }
+void uiLine(Ui *ui, World *w, Surface *out, const char *t) { text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, t); }
+
+/* ---- the help ---- */
+
+static void gameBox(World *w, Surface *out, int race, int x0, int y0, int bw, int bh);
+
+/* Seen in the game: a box over the whole screen, text from 40, 44 in the hint font, 16 a line,
+ * links underlined; the options kit's button strip (frame 6: tick and back) at 207, 362 with the
+ * up / down button (frame 9) in its middle. A unit page ("[^pN]" first) is drawn over picture N of
+ * the list 1644, its text laid out with spaces from 18, 30, the same strip over it. Up and
+ * down go to the string before and after (a "-MORE-" page's next), back to the page come from. */
+#define HELP_CONTENTS 1405
+#define HELP_LAST 1642
+#define HELP_LINKS 1643
+#define HELP_PICTURES 1644
+#define HELP_X 40
+#define HELP_Y 43
+#define HELP_PIC_X 18                     /* a picture page's text (seen) */
+#define HELP_PIC_Y 28
+#define HELP_DY 16
+#define HELP_WIDTH 560
+#define HELP_STRIP_X 207
+#define HELP_STRIP_Y 362
+
+static int helpList(const Ui *ui, unsigned list, int k)     /* item k of a reference list: its entry number, -1 none */
+{
+	uint32_t n; const uint8_t *p = resEntry(&ui->text, list, &n);
+	if (!p || k < 0 || (uint32_t)k * 4 + 4 > n) return -1;
+	return p[4 * k] | p[4 * k + 1] << 8;
+}
+
+static void helpShow(Ui *ui, World *w, int page)
+{
+	const D3gr *f = worldSet(w, 0, END_FONT + 4 * ui->race);
+	uint32_t n; const uint8_t *src; char line[512]; int len = 0, ll = 0, pic = 0;
+	uint32_t i = 0;
+	if (page < HELP_CONTENTS) page = HELP_CONTENTS;
+	if (page > HELP_LAST) page = HELP_LAST;
+	ui->helpPage = page; ui->helpLines = 0; ui->nHelpLink = 0; line[0] = 0;
+	if (ui->helpPicOk) { d3grFree(&ui->helpPic); ui->helpPicOk = 0; }
+	if (!(src = resEntry(&ui->text, (unsigned)page, &n))) return;
+	if (n > 4 && !memcmp(src, "[^p", 3)) {                  /* a picture page */
+		int k = atoi((const char *)src + 3), e = helpList(ui, HELP_PICTURES, k);
+		uint32_t pn; const uint8_t *pp = e >= 0 ? resEntry(&ui->menus, (uint32_t)e, &pn) : NULL;
+		ui->helpPicOk = pp && !d3grParse(&ui->helpPic, pp, pn);
+		while (i < n && src[i] != ']') i++;
+		if (i < n) i++;
+		pic = 1;
+	}
+#define ENDLINE() do { if (len + ll + 1 < (int)sizeof ui->helpText) { memcpy(ui->helpText + len, line, (size_t)ll + 1); len += ll + 1; ui->helpLines++; } ll = 0; line[0] = 0; } while (0)
+	while (i < n && src[i]) {
+		char word[256]; int wl = 0, link = -1, sp = 0, x0;
+		if (src[i] == 1) { ENDLINE(); i++; continue; }
+		while (i < n && src[i] == ' ') { sp++; i++; }
+		if (i >= n || !src[i] || src[i] == 1) continue;       /* spaces at a line's end */
+		if (src[i] == '[') {                                 /* [Text^N]: a link, kept whole */
+			uint32_t j = i + 1;
+			while (j < n && src[j] && src[j] != '^' && src[j] != ']' && wl < 255) word[wl++] = (char)src[j++];
+			if (j < n && src[j] == '^') { link = atoi((const char *)src + j + 1); while (j < n && src[j] && src[j] != ']') j++; }
+			i = j < n && src[j] == ']' ? j + 1 : j;
+		} else while (i < n && src[i] && src[i] != ' ' && src[i] != 1 && src[i] != '[' && wl < 255) word[wl++] = (char)src[i++];
+		word[wl] = 0;
+		if (!pic && ll) {                                    /* wrapped at word gaps; a line's leading spaces stay */
+			char test[512];
+			snprintf(test, sizeof test, "%s%*s%s", line, sp, "", word);
+			if (textWidth(f, test) > HELP_WIDTH) { ENDLINE(); sp = 0; }
+		}
+		if (ll + sp + wl + 1 >= (int)sizeof line) continue;
+		memset(line + ll, ' ', (size_t)sp); ll += sp; line[ll] = 0;
+		x0 = textWidth(f, line);
+		memcpy(line + ll, word, (size_t)wl + 1); ll += wl;
+		if (link >= 0 && ui->nHelpLink < 64) {
+			int target = helpList(ui, HELP_LINKS, link), k = ui->nHelpLink++;
+			ui->helpLink[k].line = (int16_t)ui->helpLines; ui->helpLink[k].x0 = (int16_t)x0; ui->helpLink[k].x1 = (int16_t)textWidth(f, line);
+			ui->helpLink[k].page = (int16_t)(target >= 0 ? target : HELP_CONTENTS);
+		}
+	}
+	if (ll) ENDLINE();
+#undef ENDLINE
+}
+
+void uiHelpOpen(Ui *ui, World *w)
+{
+	if (!ui->optKitOk && ui->menus.data) {                  /* the buttons: the options kit */
+		uint32_t n; const uint8_t *d = resEntry(&ui->menus, 10 + (uint32_t)ui->race, &n);
+		ui->optKitOk = d && !d3grParse(&ui->optKit, d, n);
+	}
+	ui->helpOn = 1; ui->helpDepth = 0; helpShow(ui, w, HELP_CONTENTS);
+}
+
+void uiHelpClose(Ui *ui)
+{
+	ui->helpOn = 0;
+	if (ui->helpPicOk) { d3grFree(&ui->helpPic); ui->helpPicOk = 0; }
+}
+
+int uiHelpStep(Ui *ui, World *w, int dir)
+{
+	if (dir) { helpShow(ui, w, ui->helpPage + dir); return 1; }
+	if (!ui->helpDepth) { uiHelpClose(ui); return 0; }
+	helpShow(ui, w, ui->helpStack[--ui->helpDepth]);
+	return 1;
+}
+
+enum { HELP_NONE, HELP_TICK, HELP_UP, HELP_DOWN, HELP_BACK };
+static int helpButton(int x, int y)
+{
+	int dx, dy = y - (HELP_STRIP_Y + 36);
+	if (abs(dy) > 24) return HELP_NONE;
+	dx = x - (HELP_STRIP_X + 39); if (dx * dx + dy * dy <= 24 * 24) return HELP_TICK;
+	dx = x - (HELP_STRIP_X + 221); if (dx * dx + dy * dy <= 24 * 24) return HELP_BACK;
+	dx = x - (HELP_STRIP_X + 126); if (dx * dx + dy * dy <= 21 * 21) return dy < 0 ? HELP_UP : HELP_DOWN;
+	return HELP_NONE;
+}
+
+int uiHelpClick(Ui *ui, World *w, int x, int y)
+{
+	int k, b = helpButton(x, y);
+	if (b == HELP_TICK) { uiHelpClose(ui); return 0; }
+	if (b == HELP_BACK) return uiHelpStep(ui, w, 0);
+	if (b == HELP_UP) return uiHelpStep(ui, w, -1);
+	if (b == HELP_DOWN) return uiHelpStep(ui, w, 1);
+	for (k = 0; k < ui->nHelpLink; k++) {
+		int ox = ui->helpPicOk ? HELP_PIC_X : HELP_X, ly = (ui->helpPicOk ? HELP_PIC_Y : HELP_Y) + HELP_DY * ui->helpLink[k].line;
+		if (y < ly - 2 || y >= ly + HELP_DY - 2 || x < ox + ui->helpLink[k].x0 || x >= ox + ui->helpLink[k].x1) continue;
+		if (ui->helpDepth < 32) ui->helpStack[ui->helpDepth++] = ui->helpPage;
+		helpShow(ui, w, ui->helpLink[k].page);
+		return 1;
+	}
+	return 1;
+}
+
+void uiHelpDraw(Ui *ui, World *w, Surface *out, int mx, int my, int held)
+{
+	const D3gr *f = worldSet(w, 0, END_FONT + 4 * ui->race);
+	Rect all = { 0, 0, out->w, out->h };
+	const char *p = ui->helpText;
+	int k, b = held ? helpButton(mx, my) : HELP_NONE, y, ox = ui->helpPicOk ? HELP_PIC_X : HELP_X, oy = ui->helpPicOk ? HELP_PIC_Y : HELP_Y;
+	uint8_t ink = 0;
+	gfxFill(out, all, 0);
+	if (ui->helpPicOk && ui->helpPic.count && ui->helpPic.frame[0].pixels) gfxBlit(out, all, &ui->helpPic.frame[0], 0, 0, 0);
+	else gameBox(w, out, ui->race, 16, 24, 36, 25);
+	if (f && 'H' < f->count && f->frame['H'].pixels) {       /* the underline: the font's own colour */
+		const D3grFrame *g = &f->frame['H'];
+		for (k = 0; k < g->w * g->h && !ink; k++) ink = g->pixels[k];
+	}
+	for (k = 0, y = oy; k < ui->helpLines; k++, y += HELP_DY) { text(f, out, ox, y, p); p += strlen(p) + 1; }
+	for (k = 0; k < ui->nHelpLink && ink; k++) {
+		Rect r = { ox + ui->helpLink[k].x0, oy + HELP_DY * ui->helpLink[k].line + 12, ox + ui->helpLink[k].x1, oy + HELP_DY * ui->helpLink[k].line + 13 };
+		gfxFill(out, r, ink);
+	}
+	if (ui->optKitOk) {
+		Rect a2 = all;
+		const D3gr *kit = &ui->optKit;
+#define KIT(fr, px, py) do { if ((fr) < kit->count && kit->frame[fr].pixels) gfxBlit(out, a2, &kit->frame[fr], (px) + kit->frame[fr].x, (py) + kit->frame[fr].y, 0); } while (0)
+		KIT(6, HELP_STRIP_X, HELP_STRIP_Y);
+		if (b == HELP_TICK) KIT(7, HELP_STRIP_X, HELP_STRIP_Y);
+		if (b == HELP_BACK) KIT(8, HELP_STRIP_X, HELP_STRIP_Y);
+		KIT(b == HELP_UP ? 10 : b == HELP_DOWN ? 11 : 9, HELP_STRIP_X + 105, HELP_STRIP_Y + 14);
+#undef KIT
+	}
 }
 
 /* ---- the end screen ---- */

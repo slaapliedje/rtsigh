@@ -62,7 +62,19 @@ static int keyIndex(SDL_Keycode k)
 	case SDLK_LCTRL: case SDLK_RCTRL: return KEY_CTRL;
 	case SDLK_LALT: case SDLK_RALT: return KEY_ALT;
 	case SDLK_F1: return KEY_F1;
-	default: return -1;
+	case SDLK_HOME: return KEY_HOME;
+	case SDLK_END: return KEY_END;
+	case SDLK_SPACE: return KEY_SPACE;
+	case SDLK_PLUS: case SDLK_EQUALS: case SDLK_KP_PLUS: return KEY_PLUS;
+	case SDLK_MINUS: case SDLK_KP_MINUS: return KEY_MINUS;
+	case SDLK_COMMA: case SDLK_LESS: return KEY_LESS;
+	case SDLK_PERIOD: case SDLK_GREATER: return KEY_GREATER;
+	case SDLK_LEFTBRACKET: return KEY_LBRACKET;
+	case SDLK_RIGHTBRACKET: return KEY_RBRACKET;
+	case SDLK_F8: return KEY_F8;
+	case SDLK_F10: return KEY_F10;
+	case SDLK_F11: return KEY_F11;
+	default: return k >= SDLK_0 && k <= SDLK_9 ? KEY_0 + (int)(k - SDLK_0) : -1;
 	}
 }
 

@@ -80,6 +80,8 @@ typedef struct {
 	void *menu;                        /* the menus (Menu *), for the options panel over a game */
 	int slot;                          /* a campaign mission: LEVELS.DAT slot (race x 7 + mission), -1 not */
 	char cheat[24];                    /* the last letters typed */
+	char say[48]; int saying;          /* the message line (Enter): what is typed so far */
+	int group[10][32], ngroup[10];     /* the number keys' groups: unit indices */
 	int battleX, battleY;              /* the square of the last fight near the player's units, -1 none */
 	int next;                          /* set at the end screen: 1 next mission, 2 the same again, 3 quit */
 	int briefing;                      /* the briefing is up before a campaign mission */
@@ -360,6 +362,72 @@ static void answerSound(Game *g)
 		soundPlay(g->snd, r < 0 ? 437 + g->ui.race * 3 : 437 + r * 3 + (gr == 1 ? 0 : gr == 2 || gr == 3 ? 2 : 1));
 		return;
 	}
+}
+
+/* What was typed on the message line. The game's published cheats, as typed there with the "!":
+ * "!i am the bishop of battle" wins the mission (checked in the game), "!golden boy" gives
+ * resources (how many is not known: 10000, ours), "!the sun also rises" lifts the fog. Anything
+ * else would go to the other players; here it is only shown. */
+static void centreView(Game *g, int mx, int my);
+static void applySight(Game *g);
+static void said(Game *g)
+{
+	char t[48]; int i;
+	for (i = 0; g->say[i]; i++) t[i] = (char)(g->say[i] >= 'A' && g->say[i] <= 'Z' ? g->say[i] + 32 : g->say[i]);
+	t[i] = 0;
+	if (!strcmp(t, "!i am the bishop of battle")) victoryWin(&g->victory, &g->sim);
+	else if (!strcmp(t, "!golden boy")) g->sim.resources[PLAYER] += 10000;
+	else if (!strcmp(t, "!the sun also rises")) { g->fog.style = FOG_OFF; fogUpdate(&g->fog, &g->sim); applySight(g); }
+	else if (t[0]) uiMessageText(&g->ui, g->say);
+}
+
+static int leaderSquare(const Game *g, int *x, int *y)
+{
+	int i;
+	for (i = 0; i < g->sim.nUnit; i++) {
+		const Unit *u = &g->sim.unit[i];
+		if (u->owner == PLAYER && simAlive(u) && g->sim.stats[u->type].group == 1) { *x = u->sx; *y = u->sy; return 1; }
+	}
+	return 0;
+}
+
+/* The keys of the help's "Play Selections" page: Shift + a number keeps the selection as that
+ * group and the number alone selects it and centres on it; Home centres on the leader, End on the
+ * last fight; Backspace selects every unit of the player's on the screen; + and - change the game
+ * speed, < and > the music track. */
+static void playKeys(Game *g, Input *in)
+{
+	int d, i, x, y;
+	for (d = 0; d < 10; d++) {
+		if (!in->hit[KEY_0 + d]) continue;
+		in->hit[KEY_0 + d] = 0;
+		if (in->key[KEY_SHIFT]) {
+			g->ngroup[d] = 0;
+			for (i = 0; i < g->sim.nUnit && g->ngroup[d] < 32; i++) if (g->sim.unit[i].selected && g->sim.unit[i].owner == PLAYER) g->group[d][g->ngroup[d]++] = i;
+		} else if (g->ngroup[d]) {
+			int first = -1;
+			for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
+			g->selB = -1; g->ui.bar.open = 0;
+			for (i = 0; i < g->ngroup[d]; i++) {
+				Unit *u = &g->sim.unit[g->group[d][i]];
+				if (g->group[d][i] >= g->sim.nUnit || u->owner != PLAYER || u->state != UNIT_ALIVE) continue;
+				u->selected = 1; if (first < 0) first = g->group[d][i];
+			}
+			if (first >= 0) centreView(g, g->sim.unit[first].sx * WORLD_SQ + WORLD_SQ / 2, g->sim.unit[first].sy * WORLD_SQ + WORLD_SQ / 2);
+		}
+	}
+	if (in->hit[KEY_HOME] && leaderSquare(g, &x, &y)) centreView(g, x * WORLD_SQ + WORLD_SQ / 2, y * WORLD_SQ + WORLD_SQ / 2);
+	if (in->hit[KEY_END] && g->battleX >= 0) centreView(g, g->battleX * WORLD_SQ + WORLD_SQ / 2, g->battleY * WORLD_SQ + WORLD_SQ / 2);
+	if (in->hit[KEY_BACKSPACE]) {
+		g->selB = -1; g->ui.bar.open = 0;
+		for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = 0;
+		selectAt(g, g->view.screen.x0, g->view.screen.y0, g->view.screen.x1 - 1, g->view.screen.y1 - 1, 0);
+	}
+	if (in->hit[KEY_PLUS] && g->opt.v[OPT_SPEED] < 5) { g->opt.v[OPT_SPEED]++; uiMessageText(&g->ui, "Faster"); }   /* the words seen in the game */
+	if (in->hit[KEY_MINUS] && g->opt.v[OPT_SPEED] > 0) { g->opt.v[OPT_SPEED]--; uiMessageText(&g->ui, "Slower"); }
+	if (in->hit[KEY_GREATER]) g->opt.v[OPT_TRACK] = (g->opt.v[OPT_TRACK] + 1) % 10;
+	if (in->hit[KEY_LESS]) g->opt.v[OPT_TRACK] = (g->opt.v[OPT_TRACK] + 9) % 10;
+	in->hit[KEY_HOME] = in->hit[KEY_END] = in->hit[KEY_BACKSPACE] = in->hit[KEY_PLUS] = in->hit[KEY_MINUS] = in->hit[KEY_GREATER] = in->hit[KEY_LESS] = 0;
 }
 
 static void orderAt(Game *g, int x, int y)
@@ -798,6 +866,17 @@ static void step(Game *g, Input *in)
 		in->ntyped = 0;
 		return;
 	}
+	if (g->ui.helpOn) {                                 /* the help: the game waits */
+		in->ntyped = 0;
+		if (in->quit) { g->quit = g->exitAll = 1; return; }
+		if (in->key[KEY_ESCAPE] || in->hit[KEY_F1]) uiHelpClose(&g->ui);
+		else if (in->hit[KEY_UP]) uiHelpStep(&g->ui, &g->world, -1);
+		else if (in->hit[KEY_DOWN]) uiHelpStep(&g->ui, &g->world, 1);
+		else if (in->hit[KEY_BACKSPACE]) uiHelpStep(&g->ui, &g->world, 0);
+		else if (pressed & 1) uiHelpClick(&g->ui, &g->world, in->pmx, in->pmy);
+		in->key[KEY_ESCAPE] = 0; in->hit[KEY_F1] = in->hit[KEY_UP] = in->hit[KEY_DOWN] = in->hit[KEY_BACKSPACE] = 0;
+		return;
+	}
 	if (g->gmenu) {                                     /* the game menu: the game waits */
 		int at = (pressed & 1) ? uiGameMenuAt(&g->ui, g->gask, in->pmx, in->pmy) : -1;
 		in->ntyped = 0;
@@ -849,9 +928,19 @@ static void step(Game *g, Input *in)
 		in->ntyped = 0;
 		return;
 	}
-	if (in->hit[KEY_F5]) saveNow(g, SAVE_PLAYING);     /* F5 quick save, F9 quick load */
-	if (in->hit[KEY_F9]) { quickPath(g->loadPath, sizeof g->loadPath); g->wantLoad = 1; }
-	in->hit[KEY_F5] = in->hit[KEY_F9] = 0;
+	if (in->hit[KEY_F5]) saveNow(g, SAVE_PLAYING);     /* F5 quick save, F8 quick load (ours; F9-F12 are the game's own) */
+	if (in->hit[KEY_F8]) { quickPath(g->loadPath, sizeof g->loadPath); g->wantLoad = 1; }
+	in->hit[KEY_F5] = in->hit[KEY_F8] = 0;
+	if (g->saying) {                                    /* the message line: Enter sends it (the cheats), Escape drops it */
+		int k;
+		for (k = 0; k < in->ntext; k++) { size_t n = strlen(g->say); if (n + 1 < sizeof g->say) { g->say[n] = in->text[k]; g->say[n + 1] = 0; } }
+		if (in->hit[KEY_BACKSPACE] && g->say[0]) g->say[strlen(g->say) - 1] = 0;
+		if (in->key[KEY_ESCAPE]) { g->saying = 0; in->key[KEY_ESCAPE] = 0; }
+		else if (in->hit[KEY_RETURN]) { g->saying = 0; said(g); }
+		in->ntyped = in->ntext = 0; memset(in->hit, 0, sizeof in->hit);
+	} else if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; g->saying = 1; g->say[0] = 0; in->ntyped = in->ntext = 0; }
+	playKeys(g, in);
+	if (in->hit[KEY_F1]) { in->hit[KEY_F1] = 0; g->ui.bar.open = 0; g->pending = -1; g->placing = -1; uiHelpOpen(&g->ui, &g->world); return; }   /* F1: the help (WW.EXE) */
 	if (g->victory.state == GAME_ON && g->sim.tick % SIM_HZ == 0) victoryStep(&g->victory, &g->sim, PLAYER);
 	if (g->victory.state != GAME_ON && g->sim.tick - g->victory.endTick >= END_DELAY) { endScreen(g, g->victory.state); return; }
 	if (g->sim.news[PLAYER] > 0) {                     /* "<discovery> Researched": RES.000 674 + 18 x race + discovery */
@@ -898,11 +987,8 @@ static void step(Game *g, Input *in)
 	if ((pressed & 2) && g->placing >= 0) { g->placing = -1; g->ui.hint = -1; pressed &= ~2u; }
 	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
 	if ((pressed & 3) && in->pmx >= 531 && in->pmx < 591 && in->pmy >= 27 && in->pmy < 101) {   /* the leader's portrait (help): right centres on the leader, left on the last fight */
-		int x = -1, y = -1, i;
-		if (pressed & 2) for (i = 0; i < g->sim.nUnit; i++) {
-			const Unit *u = &g->sim.unit[i];
-			if (u->owner == PLAYER && simAlive(u) && g->sim.stats[u->type].group == 1) { x = u->sx; y = u->sy; break; }
-		}
+		int x = -1, y = -1;
+		if (pressed & 2) leaderSquare(g, &x, &y);
 		if (pressed & 1) { x = g->battleX; y = g->battleY; }
 		if (x >= 0) centreView(g, x * WORLD_SQ + WORLD_SQ / 2, y * WORLD_SQ + WORLD_SQ / 2);
 		pressed &= ~3u;
@@ -966,6 +1052,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 	int i;
 	if (g->briefing && g->hallState >= 0) { uiHallDraw(&g->ui, &g->world, &g->sim, s, &g->hall, g->hallState, g->slot % 7 + 1, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->briefing) { uiBriefingDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
+	if (g->ui.helpOn) { uiHelpDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return; }
 	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return; }
 	swapGhosts(g, 1);
 	worldSortDepth(&g->world);
@@ -1011,6 +1098,7 @@ static void draw(Game *g, Surface *s, const Input *in)
 		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
+	if (g->saying) { char line[64]; snprintf(line, sizeof line, "%s_", g->say); uiLine(&g->ui, &g->world, s, line); }
 	if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, s, g->gask, in ? in->mx : -1, in ? in->my : -1);
 	if (g->ui.opt.open) optPanelDraw(&g->ui.opt, s, in);
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
@@ -1068,13 +1156,14 @@ static void botReportGame(Game *g)
 	const View *v = &g->view;
 	int i, n, sel = 0, first = -1;
 	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? "briefing" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
-	                  g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
+	                  g->ui.helpOn ? "help" : g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
 	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { sel++; if (first < 0) first = i; }
 	printf("@S f=%lu scr=%s map=%s slot=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, g->sim.tick,
 	       g->mapOn ? (long)g->sim.resources[PLAYER] : 0L, g->mapOn ? (long)g->sim.influence[PLAYER] : 0L, v->x, v->y, sel);
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
 	if (g->gmenu) printf(" ask=%d", g->gask);
+	if (g->ui.helpOn) printf(" page=%d lines=%d links=%d", g->ui.helpPage, g->ui.helpLines, g->ui.nHelpLink);
 	if (g->ui.bar.open) {
 		printf(" bar=%d@%d,%d:", g->ui.bar.unit, g->ui.bar.x, g->ui.bar.y);
 		for (i = 0; i < g->ui.bar.n; i++) printf("%s%d", i ? "," : "", g->ui.bar.cmd[i]);
@@ -1210,7 +1299,7 @@ int main(int argc, char **argv)
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
 	const char *loadFile = NULL, *menuShot = NULL;
 	int fromMenu; static Menu menu;
-	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1;
+	int i, ax = -1, ay = -1, scale = 2, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
@@ -1239,6 +1328,7 @@ int main(int argc, char **argv)
 			if (c) sscanf(c + 1, "%ld,%ld,%ld,%ld,%ld,%ld", &endStats[0], &endStats[1], &endStats[2], &endStats[3], &endStats[4], &endStats[5]);
 			a += 2;
 		}
+		else if (!strcmp(argv[a], "--help-page") && a + 1 < argc) helpShot = atoi(argv[a + 1]), a += 2;   /* shot: the help at RES.000 string N */
 		else if (!strcmp(argv[a], "--game-menu") && a + 1 < argc) gmenuShot = atoi(argv[a + 1]), a += 2;   /* shot: 0 the game menu, or a question 1053-1055 */
 		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
@@ -1361,6 +1451,7 @@ int main(int argc, char **argv)
 			if (row >= 0) command(&g, row);
 		}
 		if (!briefShot) g.briefing = 0;
+		if (helpShot >= 0) { g.briefing = 0; uiHelpOpen(&g.ui, &g.world); if (helpShot > 0) { uiHelpStep(&g.ui, &g.world, helpShot - 1405); } }
 		if (gmenuShot >= 0) { g.briefing = 0; g.gmenu = 1; g.gask = gmenuShot; }
 		if (gmenuShot == 1) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL, 0); }   /* 1: the options panel */
 		if (gmenuShot == 2) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL, 1); }   /* 2: the sound panel */

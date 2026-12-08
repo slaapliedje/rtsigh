@@ -624,3 +624,13 @@ attacking it (it did not in 10 s at 6 squares).
   worker, but does not hunt creatures for the influence research costs.
 - It makes an attack drone when it has the discovery and 6000 to spare, and sends it at the
   nearest enemy within 48 squares. It lays no mines or bridges and makes no scout drones.
+
+## Keys (the help's "Play Selections" page; engine status)
+- In: F1 help; Shift + number keeps a group, the number selects it and centres on it; Home the
+  leader, End the last fight; Backspace selects every unit of yours on the screen; + and - the
+  game speed ("Faster", "Slower", the words seen in the game); < and > the music track; Enter
+  the message line (the cheats: `!i am the bishop of battle`, `!golden boy` - 10000, the amount
+  ours - and `!the sun also rises`).
+- Ours: F5 quick save, F8 quick load (F9-F12 are the game's recruiting keys).
+- The original orders with the left button (left click on the ground moves the selected units, a
+  right click on empty ground unselects); the engine orders with the right button. Not decided.
