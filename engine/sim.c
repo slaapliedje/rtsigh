@@ -2380,7 +2380,13 @@ static const Training trainings[4][7] = {
 	}
 };
 
-int simRank(int type) { return !rules2 && type >= 12 && type < 52 ? (type - 12) % 10 + 1 : 0; }
+/* War Wind II (WARWIND2.EXE 0x45afe0): each side's leaders are its first types, 12-13, 31-32, 49-51
+ * and 66-69; they are rank 1 here and its other types have no rank yet. */
+int simRank(int type)
+{
+	if (rules2) return type == 12 || type == 13 || type == 31 || type == 32 || (type >= 49 && type <= 51) || (type >= 66 && type <= 69);
+	return type >= 12 && type < 52 ? (type - 12) % 10 + 1 : 0;
+}
 
 static int countRank(const Sim *s, int owner, int race, int rank)
 {

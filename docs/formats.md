@@ -555,7 +555,7 @@ SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutoria
 | 0x14a | u32 game type: 0 Build Your Forces, 1 Battle Royal, 2 Team Up, 3 Computer Opponent, 4 Rabbit (the game's "Show Me" list; matches the descriptions) |
 | 0x14e | u32 victory condition (values 0-2 seen) |
 | 0x152 | three blocks of 8 bytes, one per player slot (header 1, 8): probably alliances, races, slot types (Melee Mountain: 0s; 0 1 2 3; 3 3 3 3) |
-| 0x182 | four arrays of 8 x u32 without headers, one number a player slot. The second (0x1a2) is taken as the resources a player starts with (10 000-12 000 on most multiplayer maps, 1000 on Badlands; not checked in the game's code). The third (0-5000) is probably influence; the first (0-6000) and fourth (10-3000) are not identified |
+| 0x182 | four arrays of 8 x u32 without headers, one number a player slot. The second (0x1a2) is taken as the resources a player starts with (10 000-12 000 on most multiplayer maps, 1000 on Badlands, 0 to 25 000 in the campaign maps; not checked in the game's code). The third (0-5000) is probably influence; the first (0-6000) and fourth (10-3000) are not identified |
 | 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
 | 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
 | then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3), below |
@@ -771,6 +771,12 @@ buildings of the type's word 26 and the research of its word 25 and pays the typ
 supplies and butanium. The change itself comes 16 steps after it is started. Which building the
 unit goes to is not read yet: the engine sends it into the nearest of the player's that lists the
 training (building table +82, +86, +90).
+
+**Leaders** (0x45afe0). Each side's leaders are its first unit types: 12-13 (the Shama'Li and
+Eaggra side), 31-32 (Tha'Roon and Obblinox), 49-51 (the Marines), 66-69 (the Descendants). The
+one the player chose is looked up among the player's units of those types when a map starts, and
+the game complains about a multiplayer map that gives a player none. The engine gives these types
+the leader's rank: a side that starts with one is out when it has none left (the help's rule).
 
 ### War Wind II campaigns
 Four campaigns of 12 missions each, in LEVELS.DAT order:

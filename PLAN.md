@@ -250,7 +250,9 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       in the nearest building that lists it. The engine has no orders for any of it on screen.
       Not done: supplies and butanium (stocks, limits, what makes them, what units use),
       the Workbot, building and the times in the building table, research (so the types that
-      need it cannot be trained), stealing, items, who a side's leader is.
+      need it cannot be trained), stealing, items.
+      Leaders are the eleven types the game's code names (12-13, 31-32, 49-51, 66-69): a
+      side that starts with one is out when it dies.
       Next: building, supplies and butanium, research; then the interface, computer players,
       the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

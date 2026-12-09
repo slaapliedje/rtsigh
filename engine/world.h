@@ -52,7 +52,7 @@ typedef struct {
 	Res mapArchive;                    /* when it came from a level archive */
 	char title[64];
 	int game;                          /* 1 War Wind, 2 War Wind II */
-	long startResources[9];            /* War Wind II: what player 1-8 starts with, as the map has it (0 in a campaign map) */
+	long startResources[9];            /* War Wind II: what player 1-8 starts with, as the map's header has it */
 	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
 	int markX, markY;                  /* the mission's designated location (block 8), squares; -1 none */
