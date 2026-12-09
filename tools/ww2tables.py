@@ -19,14 +19,14 @@ def main():
     name = lambda i: res[offs[i]:offs[i + 1]].split(b'\0')[0].decode('latin1').split('  ')[0]
     fo = lambda va: va - 0x4b3000 + 0xb1600
     out = ['# War Wind II tables (WARWIND2.EXE)', '',
-           '| type | name | class | hp | move | speed | close | far | delay | reaction | aim | range | stealth | sight | armour | mana | price | supplies | butanium | from | carry | attack | size | skills |',
-           '|' + '---|' * 24]
+           '| type | name | class | hp | move | speed | close | far | delay | reaction | aim | range | stealth | sight | armour | mana | price | supplies | butanium | from | carry | attack | size | flags | skills |',
+           '|' + '---|' * 25]
     for t in range(104):
-        v = struct.unpack_from('<46i', exe, fo(0x4bc4c8) + 184 * t)
+        v = struct.unpack_from('<46i', exe, fo(0x4bc4d0) + 184 * t)   # where the game's code reads a type's record
         dmg = lambda a: '%dx%d-%d' % (v[a + 2], v[a], v[a + 1]) if v[a + 1] else ''
-        sk = ' '.join('%d:%d' % (k, v[33 + k]) for k in range(12) if v[33 + k] != -1)
-        out.append('| %d | %s | %d | %d | %d | %d | %s | %s | %d | %d | %d | %d-%d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %s |' % (
-            t, name(247 + t), v[2], v[3], v[4], v[5], dmg(6), dmg(9), v[12], v[13], v[14], v[16], v[15], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[26], v[29], v[32], v[45], sk))
+        sk = ' '.join('%d:%d' % (k, v[31 + k]) for k in range(12) if v[31 + k] != -1)
+        out.append('| %d | %s | %d | %d | %d | %d | %s | %s | %d | %d | %d | %d-%d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %08x | %s |' % (
+            t, name(247 + t), v[0], v[1], v[2], v[3], dmg(4), dmg(7), v[10], v[11], v[12], v[14], v[13], v[15], v[16], v[17], v[18], v[19], v[20], v[21], v[24], v[27], v[30], v[43], v[45] & 0xffffffff, sk))
     out += ['', '| type | name | needs | kind | hp | door | w x h | price | butanium |', '|' + '---|' * 9]
     for t in range(45):
         o = fo(0x4ca5c0) + 110 * t

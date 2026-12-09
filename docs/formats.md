@@ -582,6 +582,10 @@ Object record (644 bytes; u16 unless noted; most of the rest is game state, most
 | +12 | frame |
 | +78 | byte, owner: player 1-8, 11 neutral (villages, creatures), 0 none (plants, walls; also 46 units on Badlands, not identified). On Badlands each of the three players has its buildings and exactly one unit (probably its leader) |
 | +82, +84 | x, y in squares (24 pixels) |
+| +90 | u32 flags: 0x20 inside something (a vehicle, a mount, a building); 0x80 on most units (not understood) |
+| +190, +194, +198, +202 | a vehicle: the numbers of up to four units inside it (the driver first). They stand in the map on a square the vehicle covers and have 0x20 set at +90; the squares name the vehicle |
+| +492 | a mount (unit type 24): the number of its rider, a unit of its own on the same square |
+| +498 | a unit that belongs to a building (a townsperson to its hut, a guard to its tower): the building's number |
 | +86 | sprite entry |
 | +88 | 0x8000 + archive number: 1 = RES.001, 8 = RES.008 |
 | +206 | hit points (units 25-200, buildings 250-1000, walls 30-75) |
@@ -625,36 +629,58 @@ Found 2026-12-08 by searching the program's data for the prices and hit points t
 no code read. GOG build: the data section is at 0x4b3000 in memory, 0xb1600 in the file.
 `tools/ww2tables.py DIR out/ww2-tables.md` prints both with names; `engine/ww2exe.c` reads them.
 
-**Units, 0x4bc4c8: 104 records of 184 bytes (46 int32), one per map type** (RES.000 name
+**Units, 0x4bc4d0: 104 records of 184 bytes (46 int32), one per map type** (RES.000 name
 247 + type; the list starts with 12 creatures, then each side's units, the townspeople at 86-95,
-and the mission characters). By int32 index:
+and the mission characters). The game's code reads a type's record from 0x4bc4d0 + 184 x type
+(the first note here had the table 8 bytes earlier, with every record's last two numbers as the
+next one's first two). By int32 index:
 
 | index | what |
 |---|---|
-| 0, 1 | not understood (1 may be flag bits) |
-| 2 | 1 a being, 2 a vehicle |
-| 3 | hit points |
-| 4 | how it moves, bits: 1 normal, 2 roadster, 4 off-road, 8 water, 16 burrows, 32 hovers, 64 ?, 128 flies |
-| 5 | speed 1-7: the help's crawl ... fast (1 crawl, 3 slow, 4 medium/slow, 5 medium, 6 medium/fast, 7 fast) |
-| 6, 7, 8 | damage at range 1: lowest, highest, shots |
-| 9, 10, 11 | damage beyond it: lowest, highest, shots |
-| 12 | time between attacks: 14 rapid, 21 average, 32 slow, 47 very slow, 71 on what does not attack |
-| 13 | reaction: 1 fast, 2 slow (0 and 3 occur) |
-| 14 | aim: -15 on the help's "inaccurate" units, 0, 200 on flame, laser and freeze attacks (never miss) |
-| 15, 16 | range: farthest, nearest |
-| 17, 18, 19, 20 | stealth, sight, armour, mana |
-| 21, 22, 23 | price in resources, supplies, butanium |
-| 25 | 1-7, rising with the unit's worth (not understood) |
-| 26 | the type it is made from (a Farmer from townsperson 88, a Defender from Farmer 14), 0 none |
-| 27, 28 | bit masks: 27 one bit per special unit, 28 one bit per place that trains it (not checked) |
-| 29 | what it can carry |
-| 32 | kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob blast, 4 and 7 missile blast, 6 mental jolt, 8 flame, 10 freeze ray, 11 laser, 13 none |
-| 33-44 | skills, -1 without: 33 animal handling, 34 bomb planting, 35 building, 36 construction, 37 destruction, 38 detection, 40 magic, 41 persuasion, 42 stealth (39, 43, 44 not understood) |
-| 45 | squares a side: 1 or 2 |
+| 0 | 1 a being, 2 a vehicle |
+| 1 | hit points |
+| 2 | how it moves, bits: 1 normal, 2 roadster, 4 off-road, 8 water, 16 burrows, 32 hovers, 64 ?, 128 flies |
+| 3 | speed 0-7: the help's crawl ... fast (0 does not move, 1 crawl, 3 slow, 4 medium/slow, 5 medium, 6 medium/fast, 7 fast) |
+| 4, 5, 6 | damage at range 1: lowest, highest, shots |
+| 7, 8, 9 | damage beyond it: lowest, highest, shots |
+| 10 | time between attacks: 14 rapid, 21 average, 32 slow, 47 very slow, 71 on what does not attack |
+| 11 | reaction: 1 fast, 2 slow (0 and 3 occur) |
+| 12 | aim, added to the chance to hit: -15 on the help's "inaccurate" units, 0, 200 on flame, laser and freeze attacks (never miss) |
+| 13, 14 | range: farthest, nearest |
+| 15, 16, 17, 18 | stealth, sight, armour, mana |
+| 19, 20, 21 | price in resources, supplies, butanium |
+| 23 | 1-7, rising with the unit's worth (not understood) |
+| 24 | the type it is made from (a Farmer from townsperson 88, a Defender from Farmer 14), 0 none |
+| 25, 26 | bit masks: 25 one bit per special unit, 26 one bit per place that trains it (not checked) |
+| 27 | what it can carry |
+| 30 | kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob blast, 4 and 7 missile blast, 6 mental jolt, 8 flame, 10 freeze ray, 11 laser, 13 none |
+| 31-42 | skills, -1 without: 31 animal handling, 32 bomb planting, 33 building, 34 construction, 35 destruction, 36 detection, 38 magic, 39 persuasion, 40 stealth (37, 41, 42 not understood) |
+| 43 | squares a side: 1 or 2 (a 2 covers 2 x 2 squares from the one its record names) |
+| 45 | flags: 0x20000 a humanoid (harder to hit), 0x40000 a machine (the Destruction skill multiplies damage to it), 0x80000 on the three plants (Grabby Briar, Slink Weed, Snipethorn), 0x10000000 on the creatures and a few more; the rest not understood |
 
 Checked against the help's unit pages (docs/rules-ww2.md): hit points, mana, damage and shots,
 range, sight, armour, carry, price and the skills agree for every unit looked at. A unit "with
 potential" is a type of its own (two Farmers, two Engineers ...).
+
+**In memory** the game keeps an object as the map has it less the first four bytes (640 bytes
+at 0x5c8d60 + 640 x number: its code's offset + 4 is the map's), so what the code does with a
+field says what the map's field is: +78 the owner, +186 whom it last fought, +206 hit points,
++246 its armour, +278 its Destruction skill, +338 status bits.
+
+**An attack** (code at 0x4518d0, 0x450e40, 0x4260d0, 2026-12-08). The chance to hit starts at 65;
+in a single-player game at a number by the difficulty setting instead, one list for the player's
+units (0x4c3be0: 90, 78, 65, 65, 60, 55) and one for everyone else's (0x4c3bc8: 55, 65, 65, 65,
+80, 90). Added: 15 at range 1, 15 from inside a tower (building types 4, 14, 25, 35), the
+attacker's aim, 10 and 30 for two things not identified (a side's flag, a unit's status bit:
+the help's War Song and Bionic Senses fit), less 30 for each of two shortages of the side (hunger
+and fuel fit); by the target: less 10 and less 20 for two of its flags (the help's moving target
+and stealth fit, which is which not known), 10 more for a vehicle, 10 less for a humanoid, 30
+more for a building, less 30 for a flag of its side (the Travel Song fits). Never below 0. Then
+it rolls once per shot (the close attack's shots at range 1 or for a hand-to-hand type, else the
+far one's): under the chance, the damage is lowest + 1 .. highest, less the target's armour, not
+below 0; the shots' sum is what the target loses. Before that the sum is halved for a lob at a
+target with the 0x200000 flag, multiplied by the attacker's Destruction skill + 1 against a
+building or a machine, and raised by several side and status flags not identified.
 
 **Buildings, 0x4ca5c0: 45 records of 110 bytes** (RES.000 name 613 + type):
 

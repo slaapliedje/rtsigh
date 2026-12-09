@@ -239,6 +239,32 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	}
 	free(slotClass);
 	if (sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");
+	/* Who starts aboard what: a vehicle's record names up to four units inside it (u32 at +190,
+	 * +194, +198, +202) and a mount's its rider (+492, type 24 only). Such a unit has bit 0x20 of
+	 * its flags (+90) set and stands in the map on a square the carrier covers (a big vehicle
+	 * covers 2 x 2). Looked up now that the things have their final places. */
+	if (!(w->carrier = malloc(sizeof *w->carrier * (size_t)w->capThing))) return fail(err, errlen, "%s", "out of memory");
+	for (i = 0; i < w->capThing; i++) w->carrier[i] = -1;
+	for (pos = 0; warmap2NextObject(&m, &pos, &o); ) {
+		int k, n = o.cls == 2 ? 4 : o.cls == 1 && o.type == WW2_MOUNT ? 1 : 0, c = -1;
+		for (i = 0; i < w->nThing && c < 0 && n; i++) {
+			const Thing *t = &w->thing[i];
+			if (t->kind == THING_UNIT && t->x == (int)o.x * WORLD_SQ && t->y == (int)o.y * WORLD_SQ && t->type == o.type && w->carrier[i] < 0) c = i;
+		}
+		for (k = 0; k < n && c >= 0; k++) {
+			const uint8_t *f = o.rec + (o.cls == 2 ? 190 + 4 * k : 492);
+			unsigned who = (unsigned)(f[0] | f[1] << 8 | f[2] << 16) | (unsigned)f[3] << 24;
+			Warmap2Object p; uint32_t q; int found = 0, r = -1;
+			if (!who) continue;
+			for (q = 0; !found && warmap2NextObject(&m, &q, &p); ) found = p.slot == who;
+			if (!found || p.cls != 1 || !(p.rec[90] & 0x20) || p.x < o.x || p.y < o.y || p.x > o.x + 1 || p.y > o.y + 1) continue;
+			for (i = 0; i < w->nThing && r < 0; i++) {
+				const Thing *t = &w->thing[i];
+				if (i != c && t->kind == THING_UNIT && t->x == (int)p.x * WORLD_SQ && t->y == (int)p.y * WORLD_SQ && t->type == p.type && w->carrier[i] < 0) r = i;
+			}
+			if (r >= 0) w->carrier[r] = c;
+		}
+	}
 	worldIndexBuildings(w);
 	if (!(w->order = malloc(sizeof *w->order * (size_t)w->capThing))) return fail(err, errlen, "%s", "out of memory");
 	for (i = 0; i < w->nThing; i++) w->order[i] = i;

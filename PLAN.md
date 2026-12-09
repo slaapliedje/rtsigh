@@ -225,10 +225,20 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       water, land and what nothing passes, per square; boats swim, hovercraft and flyers cross
       both, the rest keep to land. Units walk with War Wind's frame layout (their sets have
       the same 44 frames).
-      Next: the walls of class 6, trees as the resource, War Wind II's
-      combat (shots, hit chance 65% and its modifiers, attack kinds), and taking War Wind's
-      type-number rules out of its way (the simulation still treats types 80-87 as War Wind's
-      vehicles and drones); then the interface, the economy's three goods, the campaigns.
+      An attack is the game's own (from its code at 0x4518d0): 65 % plus aim, 15 more at
+      range 1, less 10 for a moving target or a humanoid, 10 more for a vehicle, 30 for a
+      building; a roll per shot, each less the armour; Destruction multiplies against buildings.
+      War Wind's type-number rules no longer touch its maps (vehicles are what its table says;
+      no ranks, races, drones, inns or building roles yet), its wild creatures fight, drivers,
+      passengers and riders start aboard as the map says, flyers stand anywhere.
+      `make sweep2 WW2=...` runs every one of its 89 maps with all fighters at the nearest
+      enemy and the rule checks each step (89 pass).
+      Not done in it: units of 2 x 2 squares (they hold one), flyers on a level of their own,
+      blast, flame, freeze and shotgun attacks (all hit one target), reaction time, the
+      difficulty's hit chance, songs, hunger and fuel, stealth.
+      Next: the walls of class 6, trees as the resource, who its leaders and workers are, its
+      buildings (what each trains, from the table) and the three goods; then the interface,
+      computer players, the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

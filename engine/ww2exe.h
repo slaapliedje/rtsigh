@@ -30,6 +30,7 @@ typedef struct {
 	int carry;
 	int attack;                            /* the kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob, 4 and 7 missile, 8 flame, 10 freeze, 11 laser, 13 none */
 	int size;                              /* squares a side: 1 or 2 */
+	unsigned flags;                        /* 0x20000 a humanoid (10 % harder to hit), 0x40000 a machine, 0x10000000 a creature; the rest not understood */
 	int skill[WW2_SKILLS];                 /* -1 none: 0 animal handling, 1 bomb planting, 2 building, 3 construction, 4 destruction, 5 detection, 7 magic, 8 persuasion, 9 stealth */
 } Ww2Unit;
 

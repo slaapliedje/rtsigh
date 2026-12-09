@@ -65,6 +65,13 @@ $(B)/movietest: tests/movietest.c engine/movie.c engine/movie.h | $(B)
 $(B)/sweep: tests/sweep.c tests/check.h tests/plan.h tests/plans.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/sweep.c $(SIM_SRC)
 
+$(B)/sweep2: tests/sweep2.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ww2exe.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tests/sweep2.c $(SIM_SRC)
+
+# make sweep2 WW2="..." [MINUTES=3]: every War Wind II map, every side's fighters at the nearest enemy
+sweep2: $(B)/sweep2
+	$(B)/sweep2 "$(WW2)" $(or $(MINUTES),3)
+
 # make sweep WW="..." [MINUTES=10]: every campaign mission and scenario, the computer on every side
 sweep: $(B)/sweep
 	$(B)/sweep "$(WW)" $(or $(MINUTES),10)
@@ -119,7 +126,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: sweep2 v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

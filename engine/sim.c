@@ -33,9 +33,20 @@ static const uint8_t innKind[4][2] = { { 85, 10 }, { 10, 85 }, { 30, 35 }, { 10,
 
 static void newMage(Sim *s, Unit *u);
 
+/* Which game's numbers the questions about a type are asked of, set when a game starts
+ * (simInit; one game runs at a time). War Wind's are fixed: race units 12-51, ten a race in
+ * rank order; vehicles from SIM_VEHICLE; two drones; race buildings 0-23, race x 6 + role (0 the
+ * leader's seat, 1 the inn, 2 homes, 3-5 the schools). War Wind II's vehicles are what its unit
+ * table says; its ranks, races, drones and the roles of its buildings are not in yet, so none of
+ * the rules that ask for them applies to its maps. */
+static int rules2;
+static uint8_t vehicle2[256];
+#define RACE_BUILDINGS (rules2 ? 0 : 24)
+#define ROLE(type) (rules2 ? -1 : (int)((type) % 6))
+
 /* War Wind II's numbers (WARWIND2.EXE's tables, ww2exe.h) in the shape the simulation has for
- * War Wind's. Not carried over yet: the shots of an attack (2x1-5 hits once here), its reaction
- * time and kind, supplies and butanium, skills. Speed: the help's levels 1-7 are taken as War
+ * War Wind's. Not carried over yet: an attack's reaction time, supplies and butanium, skills
+ * but Destruction. Speed: the help's levels 1-7 are taken as War
  * Wind's 3-9 (assumed: its medium is 7 there too). */
 static int loadStats2(Sim *s, const char *exe)
 {
@@ -50,12 +61,15 @@ static int loadStats2(Sim *s, const char *exe)
 		u->speed = (uint8_t)(w->speed ? w->speed + 2 : 0);
 		u->armour = (uint8_t)w->armour; u->stealth = (uint8_t)w->stealth; u->sight = (uint8_t)w->sight;
 		u->mana = (uint8_t)(w->mana > 255 ? 255 : w->mana);
-		u->melee = (uint8_t)w->closeMax; u->meleeMin = (uint8_t)(w->closeMin > 0 ? w->closeMin - 1 : 0);   /* a hit rolls low + 1 .. high */
-		u->ranged = (uint8_t)w->farMax; u->rangedMin = (uint8_t)(w->farMin > 0 ? w->farMin - 1 : 0);
+		u->melee = (uint8_t)w->closeMax; u->meleeMin = (uint8_t)w->closeMin;   /* a hit rolls low + 1 .. high, as War Wind's (WARWIND2.EXE 0x425300) */
+		u->ranged = (uint8_t)w->farMax; u->rangedMin = (uint8_t)w->farMin;
+		u->shotsClose = (uint8_t)w->closeShots; u->shotsFar = (uint8_t)w->farShots; u->kind = (uint8_t)w->attack; u->cls = (uint8_t)w->cls;
+		u->aim = (int16_t)w->aim; u->flags = w->flags; u->destruction = (int8_t)w->skill[4];
 		u->delay = (uint8_t)(w->fireDelay > 255 ? 255 : w->fireDelay);
 		u->range = (uint8_t)(w->range > 0 ? w->range : 1);
 		u->price = (uint16_t)w->price;
-		u->group = (uint8_t)(t < 12 ? 11 : 1);              /* the creatures come first, as in War Wind */
+		u->group = (uint8_t)(t < 12 ? 11 : 5);              /* the creatures come first, as in War Wind; the rest a plain rank until its leaders and workers are known */
+		vehicle2[t] = w->cls == 2;
 		u->move = (uint8_t)w->move;
 		u->known = 1;
 	}
@@ -182,7 +196,7 @@ static void event(Sim *s, int kind, int a, int32_t x, int32_t y);
 static int launch(Sim *s, Unit *u, int tx, int ty);
 static uint16_t shotSprite(int type)       /* unit types 12-51: ten per race, in race order */
 {
-	return type >= 12 && type < 52 ? (uint16_t)(SHOT_SPRITE + (type - 12) / 10) : SHOT_OTHER;
+	return !rules2 && type >= 12 && type < 52 ? (uint16_t)(SHOT_SPRITE + (type - 12) / 10) : SHOT_OTHER;
 }
 
 static void setFrame(Sim *s, Unit *u)
@@ -237,7 +251,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (g & GROUND_PAVED) { level += 2; cap = 10; }
 	else if (g & GROUND_ROCKROAD) level += 1;
-	else if ((g & GROUND_FOREST) && !(u->type >= 32 && u->type <= 41)) level -= 1;   /* 32-41: Eaggra */
+	else if ((g & GROUND_FOREST) && !(!rules2 && u->type >= 32 && u->type <= 41)) level -= 1;   /* 32-41: Eaggra */
 	if (level > cap) level = cap;
 	if (level < 4) level = 4;
 	return (level - 3) * 105;                           /* 12.3 px/s * 256 / 30 steps */
@@ -266,6 +280,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
 	for (t = 0; t < SIM_BUILDING_TYPES; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; s->bstats[t].step = 11; }
+	rules2 = w->game == 2; memset(vehicle2, 0, sizeof vehicle2);
 	if (exe && (w->game == 2 ? loadStats2(s, exe) : loadStats(s, exe))) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
 	s->rng = 0x5eed1234u;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT || (w->thing[i].kind == THING_VEHICLE && w->thing[i].type < 6)) n++;
@@ -318,6 +333,7 @@ int simInit(Sim *s, World *w, const char *exe)
 			th->kind = THING_GONE; continue;
 		}
 		if (th->kind != THING_UNIT) continue;
+		if (w->game == 2 && th->owner == 11 && s->stats[th->type].group == 11) th->owner = 0;   /* War Wind II's wild creatures are side 11's, with the villagers: nobody's here, so that they fight and are fought as War Wind's (assumed) */
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
 		u->hp = s->stats[u->type].hp;
@@ -326,9 +342,9 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
 		u->swims = (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) != 0;
-		if (w->game == 2) {                               /* War Wind II: by how the type moves; flyers and hovercraft cross land and water alike */
+		if (w->game == 2) {                               /* War Wind II: by how the type moves; hovercraft cross land and water alike, flyers anything (they still hold a square: no two levels yet) */
 			int mv = s->stats[u->type].move;
-			u->amphib = (mv & (WW2_MOVE_HOVER | WW2_MOVE_FLY)) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
+			u->amphib = (mv & WW2_MOVE_FLY) ? 2 : (mv & WW2_MOVE_HOVER) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
 			u->swims = !u->amphib && (mv & WW2_MOVE_WATER);
 		} else
 		if (u->type == SIM_VEHICLE + 2) u->amphib = 1, u->swims = 0;   /* the Cruiser goes over land and water (help) */
@@ -356,7 +372,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	}
 	for (i = 0; i < s->nUnit; i++) {                      /* units placed on a vehicle's square start aboard it (Eaggra 2's barges) */
 		Unit *v = &s->unit[i]; int j;
-		if (!simIsVehicle(v->type)) continue;
+		if (!simIsVehicle(v->type) || w->game == 2) continue;
 		for (j = 0; j < s->nUnit && simPassengers(v) < SIM_CARGO; j++) {
 			Unit *p = &s->unit[j];
 			int wet = p->type >= 12 && p->type < 72 && (w->ground[p->sy * w->gw + p->sx] & GROUND_WATER);   /* a race unit on the water by it: aboard, whoever's (map 80) */
@@ -365,6 +381,15 @@ int simInit(Sim *s, World *w, const char *exe)
 		}
 		if (s->occ[v->sy * w->gw + v->sx] == 0) s->occ[v->sy * w->gw + v->sx] = (uint16_t)(i + 1);
 	}
+	if (w->carrier)                                     /* War Wind II: the map says who sits in which vehicle or on which mount */
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *p = &s->unit[i]; int j, c = w->carrier[p->thing];
+			if (c < 0) continue;
+			for (j = 0; j < s->nUnit && s->unit[j].thing != c; j++) ;
+			if (j == s->nUnit || j == i || s->unit[j].state != UNIT_ALIVE) continue;
+			getIn(s, p, j);
+			s->occ[s->unit[j].sy * w->gw + s->unit[j].sx] = (uint16_t)(j + 1);
+		}
 	return 0;
 }
 
@@ -377,6 +402,7 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 {
 	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
 	if (u->swims) return (w->ground[y * w->gw + x] & GROUND_WATER) != 0;
+	if (u->amphib == 2) return 1;                       /* a flyer: over anything */
 	if (u->amphib && (w->ground[y * w->gw + x] & GROUND_WATER)) return 1;
 	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return 1;   /* walking out of a building */
 	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return 1;   /* or out of the one before */
@@ -1086,12 +1112,61 @@ static int32_t isqrt(int64_t v)
 #define CENTRE ((WORLD_TILE / 2) << 8)
 
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg);
+static void hurtBuilding(Sim *s, Unit *u, int k, int dmg);
 static int carries(const Sim *s, const Unit *u, int kind)   /* it has an item of that kind */
 {
 	return (u->item[0] && s->item[u->item[0] - 1] == kind) || (u->item[1] && s->item[u->item[1] - 1] == kind);
 }
 static int wanders(const Sim *s, const Unit *u);
 static void strikeBuilding(Sim *s, Unit *u, int k, int ranged);
+
+/* War Wind II's attack (WARWIND2.EXE 0x4518d0, 0x450e40, 0x4260d0): the chance to hit is 65 %
+ * (the single-player game sets it by difficulty, not done) plus the attacker's aim, 15 more next
+ * to the target, 10 less against a moving target (assumed to be what the target's flag 2 says;
+ * the help has it), 10 more against a vehicle, 10 less against a humanoid; next to the target or hand-to-hand it rolls the
+ * close damage as often as the close attack has shots, else the far one; every roll that hits
+ * is low + 1 .. high less the target's armour, not below 0, and the sum is taken off. Not done:
+ * 15 more from inside a tower, the songs, hunger and fuel, the cybernetics, stealth, a target
+ * under ground. */
+static void strike2(Sim *s, Unit *u, Unit *v, int ranged)
+{
+	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
+	int close = !ranged || a->kind == 9, shots = close ? a->shotsClose : a->shotsFar;
+	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged;
+	int chance = 65 + a->aim + (ranged ? 0 : 15) - (v->npath ? 10 : 0) + (d->cls == 2 ? 10 : 0) - (d->flags & 0x20000 ? 10 : 0), total = 0, hit = 0, k;
+	u->struck = s->tick ? s->tick : 1;
+	if (v->dormant) {
+		v->dormant = 0; v->waking = 1;
+		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
+	}
+	for (k = 0; k < shots && max; k++) {
+		int dmg;
+		if ((int)rnd(s, 100) >= chance) continue;
+		dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) - d->armour;
+		total += dmg > 0 ? dmg : 0; hit = 1;
+	}
+	if (!hit) { s->misses++; return; }
+	s->hits++;
+	hurt(s, u, v, total);
+}
+
+/* The same against a building: 30 more to hit, no armour (a building's is not found yet), and
+ * the sum times the attacker's Destruction skill + 1 (0x4260d0). */
+static void strikeBuilding2(Sim *s, Unit *u, int k, int ranged)
+{
+	const UnitStats *a = &s->stats[u->type];
+	int close = !ranged || a->kind == 9, shots = close ? a->shotsClose : a->shotsFar;
+	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged, chance = 65 + a->aim + 30 + (ranged ? 0 : 15), total = 0, hit = 0, i;
+	u->struck = s->tick ? s->tick : 1;
+	for (i = 0; i < shots && max; i++) {
+		if ((int)rnd(s, 100) >= chance) continue;
+		total += lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0); hit = 1;
+	}
+	if (!hit) { s->misses++; return; }
+	s->hits++;
+	if (a->destruction > 0) total *= a->destruction + 1;
+	hurtBuilding(s, u, k, total);
+}
 
 static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 {
@@ -1103,6 +1178,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
 	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) - (v->npath ? 10 : 0), max, lo, add, dmg, far;
 	int useRanged = ranged;                             /* next to the target always melee: a Grenadier (melee 0-0) does nothing there (seen) */
+	if (s->world->game == 2) { strike2(s, u, v, ranged); return; }
 	max = useRanged ? a->ranged : a->melee;
 	lo = useRanged ? a->rangedMin : a->meleeMin;
 	add = useRanged ? a->rangedAdd : a->meleeAdd;
@@ -1146,7 +1222,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		for (b = 0; b < 5; b++) n += v->bio >> b & 1;
 		newItem(s, v->sx, v->sy, ITEM_BIOSLAG, n);
 	}
-	if (!v->illusion && !simIsVehicle(v->type) && (v->type == 0 || v->type == 5))   /* a Bonca's or Ionic Brakus's treasure */
+	if (!rules2 && !v->illusion && !simIsVehicle(v->type) && (v->type == 0 || v->type == 5))   /* a Bonca's or Ionic Brakus's treasure */
 		newItem(s, v->sx, v->sy, ITEM_RESOURCES, v->type == 0 ? 400 + (int)rnd(s, 200) : 600 + (int)rnd(s, 400));
 	if (simIsVehicle(v->type)) {                          /* those aboard go down with it (WW.EXE kills each on its loss; assumed for land vehicles too) */
 		int j;
@@ -1328,6 +1404,7 @@ static void strikeBuilding(Sim *s, Unit *u, int k, int ranged)
 	int useRanged = ranged, max = useRanged ? a->ranged : a->melee;
 	int lo = useRanged ? a->rangedMin : a->meleeMin, add = useRanged ? a->rangedAdd : a->meleeAdd, dmg;
 	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 70) + 10 + (useRanged ? -a->aimRanged : 10 + a->aimMelee);
+	if (s->world->game == 2) { strikeBuilding2(s, u, k, ranged); return; }
 	u->struck = s->tick ? s->tick : 1;
 	if ((int)rnd(s, 100) >= chance || !max) { s->misses++; return; }
 	s->hits++;
@@ -1412,9 +1489,9 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 /* The Slinck Weed bites what comes beside it and does not follow [seen, 2026-12-07: an Initiate
  * beside one died in about 6 s; a Cavalier that rode off 20 squares was not followed]. The
  * Snipethorn (a plant too) and the Countenance (speed 0 in the table) are taken to be the same. */
-static int rooted(const Sim *s, const Unit *u) { return s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10 || u->type == 11); }
+static int rooted(const Sim *s, const Unit *u) { return rules2 ? (s->stats[u->type].flags & 0x80000) != 0 : s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10 || u->type == 11); }   /* War Wind II: the flag its three plants carry (assumed to say so) */
 
-static int wanders(const Sim *s, const Unit *u) { return s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1); }
+static int wanders(const Sim *s, const Unit *u) { return !rules2 && s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1); }
 
 static void fight(Sim *s, Unit *u)
 {
@@ -1494,7 +1571,7 @@ int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 {
 	const World *w = s->world; const BuildingStats *b;
 	int x, y;
-	if (type < 0 || type >= 24) return 0;
+	if (type < 0 || type >= RACE_BUILDINGS) return 0;
 	b = &s->bstats[type];
 	if (sx < 0 || sy < 0 || sx + b->w > w->gw || sy + b->h > w->gh) return 0;
 	for (y = sy; y < sy + b->h; y++)
@@ -1705,7 +1782,7 @@ static int courthouse(const Sim *s, const Unit *u)
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		long dx, dy, d;
-		if (t->kind != THING_BUILDING || t->owner != u->owner || t->type >= 24 || t->type % 6) continue;
+		if (t->kind != THING_BUILDING || t->owner != u->owner || t->type >= RACE_BUILDINGS || t->type % 6) continue;
 		for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) break;
 		if (j < SIM_MAXSITES) continue;                   /* still going up */
 		dx = t->x / WORLD_SQ - u->sx; dy = t->y / WORLD_SQ - u->sy; d = dx * dx + dy * dy;
@@ -1858,7 +1935,7 @@ static int finished(const Sim *s, int i)
 {
 	const Thing *t = &s->world->thing[i];
 	int j;
-	if (t->kind != THING_BUILDING || t->type >= 24 || t->hidden || !s->bhp[i]) return 0;
+	if (t->kind != THING_BUILDING || t->type >= RACE_BUILDINGS || t->hidden || !s->bhp[i]) return 0;
 	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) return 0;
 	return 1;
 }
@@ -1867,7 +1944,7 @@ static int hasRole(const Sim *s, int owner, int role)
 {
 	int i;
 	EACH_BUILDING(s->world, i)
-		if (s->world->thing[i].owner == owner && s->world->thing[i].type % 6 == role && finished(s, i)) return 1;
+		if (s->world->thing[i].owner == owner && ROLE(s->world->thing[i].type) == role && finished(s, i)) return 1;
 	return 0;
 }
 
@@ -1877,7 +1954,7 @@ int simHousing(const Sim *s, int owner)
 	int i, n = 0;
 	EACH_BUILDING(s->world, i) {
 		const Thing *t = &s->world->thing[i];
-		if (t->owner == owner && t->type % 6 == 2 && finished(s, i)) n += perHome[t->type / 6];
+		if (t->owner == owner && ROLE(t->type) == 2 && finished(s, i)) n += perHome[t->type / 6];
 	}
 	return n;
 }
@@ -1923,7 +2000,7 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	World *w = s->world;
 	Unit *u; int k;
 	if (s->nUnit >= s->capUnit) return -1;
-	const D3gr *set = simIsVehicle(type) || simIsDrone(type) ? worldSet(w, 0, s->vehicleSprite[type - SIM_VEHICLE]) : worldUnitSet(w, (unsigned)type);
+	const D3gr *set = !rules2 && (simIsVehicle(type) || simIsDrone(type)) ? worldSet(w, 0, s->vehicleSprite[type - SIM_VEHICLE]) : worldUnitSet(w, (unsigned)type);
 	if ((k = worldAddThing(w, sx, sy, THING_UNIT, (unsigned)type, (unsigned)owner, set, 0)) < 0) return -1;
 	u = &s->unit[s->nUnit];
 	memset(u, 0, sizeof *u);
@@ -2021,7 +2098,7 @@ static void inns(Sim *s)
 		if ((int)rnd(s, 100) >= innChance[plan][miss]) { s->innMiss[p] = (uint8_t)(miss + 1 < 5 ? miss + 1 : plan == RECRUIT_HERO ? 0 : 4); continue; }
 		s->innMiss[p] = 0;
 		for (i = 0; i < s->world->nThing; i++)
-			if (s->world->thing[i].kind == THING_BUILDING && s->world->thing[i].owner == p && s->world->thing[i].type % 6 == 1 && finished(s, i)) arrive(s, i);
+			if (s->world->thing[i].kind == THING_BUILDING && s->world->thing[i].owner == p && ROLE(s->world->thing[i].type) == 1 && finished(s, i)) arrive(s, i);
 	}
 }
 
@@ -2107,7 +2184,7 @@ static const Training trainings[4][7] = {
 	}
 };
 
-int simRank(int type) { return type >= 12 && type < 52 ? (type - 12) % 10 + 1 : 0; }
+int simRank(int type) { return !rules2 && type >= 12 && type < 52 ? (type - 12) % 10 + 1 : 0; }
 
 static int countRank(const Sim *s, int owner, int race, int rank)
 {
@@ -2120,7 +2197,7 @@ static int countRank(const Sim *s, int owner, int race, int rank)
 }
 
 /* Unit u's race (0-3), or -1 for creatures and others. */
-static int raceOf(const Unit *u) { return u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : -1; }
+static int raceOf(const Unit *u) { return !rules2 && u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : -1; }
 
 static const Training *training(const Unit *u, int kind)
 {
@@ -2153,7 +2230,7 @@ static int nearestRole(const Sim *s, const Unit *u, int role)
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		long dx, dy, d;
-		if (t->owner != u->owner || t->type % 6 != role || !finished(s, i)) continue;
+		if (t->owner != u->owner || ROLE(t->type) != role || !finished(s, i)) continue;
 		dx = t->x / WORLD_SQ - u->sx; dy = t->y / WORLD_SQ - u->sy; d = dx * dx + dy * dy;
 		if (best < 0 || d < bd) { best = i; bd = d; }
 	}
@@ -2316,7 +2393,7 @@ static int researchBuilding(const Sim *s, const Unit *u)
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		int role = t->type % 6;
-		if (t->owner == u->owner && t->type < 24 && role >= 3 && finished(s, i) && insideThing(s, u, i)) return role;
+		if (t->owner == u->owner && t->type < RACE_BUILDINGS && role >= 3 && finished(s, i) && insideThing(s, u, i)) return role;
 	}
 	return -1;
 }
@@ -2397,7 +2474,7 @@ static int techInside(const Sim *s, const Unit *u)
 	const World *w = s->world; int i;
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
-		if (t->owner == u->owner && t->type < 24 && t->type % 6 == 4 && finished(s, i) && insideThing(s, u, i)) return 1;
+		if (t->owner == u->owner && t->type < RACE_BUILDINGS && t->type % 6 == 4 && finished(s, i) && insideThing(s, u, i)) return 1;
 	}
 	return 0;
 }
@@ -3453,7 +3530,7 @@ static const uint8_t repairPrice[4] = { 2, 1, 1, 2 };   /* per point, by race (t
 int simRuin(const Sim *s, int k)
 {
 	const Thing *t = &s->world->thing[k];
-	return t->kind == THING_BUILDING && t->type < 24 && !s->bhp[k];
+	return t->kind == THING_BUILDING && t->type < RACE_BUILDINGS && !s->bhp[k];
 }
 
 int simOrderRepair(Sim *s, int owner, int wi, int k)
@@ -3464,7 +3541,7 @@ int simOrderRepair(Sim *s, int owner, int wi, int k)
 	if (wi < 0 || wi >= s->nUnit || k < 0 || k >= s->world->nThing) return SIM_CANNOT;
 	t = &s->world->thing[k];
 	if (u->owner != owner || u->state != UNIT_ALIVE || (g != 2 && g != 3) || raceOf(u) < 0) return SIM_CANNOT;
-	if (t->kind != THING_BUILDING || t->type >= 24 || simSiteAt(s, owner, t->x / WORLD_SQ, t->y / WORLD_SQ) >= 0) return SIM_CANNOT;
+	if (t->kind != THING_BUILDING || t->type >= RACE_BUILDINGS || simSiteAt(s, owner, t->x / WORLD_SQ, t->y / WORLD_SQ) >= 0) return SIM_CANNOT;
 	if (!simRuin(s, k) && (t->owner != owner || s->bhp[k] >= s->bstats[t->type].hp)) return SIM_CANNOT;
 	u->job = JOB_REPAIR; u->repairB = (uint16_t)(k + 1); u->jobt = 0; u->tries = 0;
 	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->tgx = u->tgy = -1; u->repath = 0;
@@ -3547,7 +3624,7 @@ int simMayBuild(const Sim *s, int bi, int type)
 	const Unit *u = &s->unit[bi];
 	const BuildRule *r;
 	int race = raceOf(u), role;
-	if (type < 0 || type >= 24 || race < 0) return -1;
+	if (type < 0 || type >= RACE_BUILDINGS || race < 0) return -1;
 	role = type % 6;
 	if (simForbiddenRole(s, type / 6, role)) return SIM_FORBIDDEN;
 	r = &buildRules[type / 6][role];
@@ -4148,7 +4225,7 @@ void simStep(Sim *s)
 			Thing *t = &w->thing[i];
 			const BuildingStats *b;
 			int x0, y0, inside = 0;
-			if (t->kind != THING_BUILDING || t->type >= 24 || !finished(s, i)) continue;
+			if (t->kind != THING_BUILDING || t->type >= RACE_BUILDINGS || !finished(s, i)) continue;
 			b = &s->bstats[t->type]; x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
 			for (j = 0; j < s->nUnit && !inside; j++) {
 				const Unit *v = &s->unit[j];
@@ -4371,7 +4448,7 @@ int simItemAt(const Sim *s, int sx, int sy)
 
 int simFreeSlots(const Sim *s, const Unit *u)
 {
-	int g = s->stats[u->type].group, slots = (g == 2 || g == 3 || u->type == 32 || u->type == 57 || (u->bio & SIM_BIO_STRENGTH)) ? SIM_LOADS : 1;   /* workers, the Prime Maker and Tywald carry 2, others 1, 2 with Strength (WW.EXE) */
+	int g = s->stats[u->type].group, slots = (g == 2 || g == 3 || (!rules2 && (u->type == 32 || u->type == 57)) || (u->bio & SIM_BIO_STRENGTH)) ? SIM_LOADS : 1;   /* workers, the Prime Maker and Tywald carry 2, others 1, 2 with Strength (WW.EXE) */
 	int n = slots - u->loads - (u->item[0] != 0) - (u->item[1] != 0);
 	return n < 0 ? 0 : n;
 }
@@ -4534,7 +4611,7 @@ static int inCourthouse(const Sim *s, const Unit *u)
 	int i;
 	for (i = 0; i < s->world->nThing; i++) {
 		const Thing *t = &s->world->thing[i];
-		if (t->kind == THING_BUILDING && t->type < 24 && t->type % 6 == 0 && t->owner >= 1 && t->owner <= 8 && finished(s, i) && insideThing(s, u, i)) return i;
+		if (t->kind == THING_BUILDING && t->type < RACE_BUILDINGS && t->type % 6 == 0 && t->owner >= 1 && t->owner <= 8 && finished(s, i) && insideThing(s, u, i)) return i;
 	}
 	return -1;
 }
@@ -4542,7 +4619,7 @@ int simCanSteal(const Sim *s, int ui)
 {
 	const Unit *u = &s->unit[ui];
 	int g = s->stats[u->type].group, k;
-	if (u->state != UNIT_ALIVE || u->recruit || !(g == 2 || g == 3 || u->type == 32 || u->type == 57) || simFreeSlots(s, u) <= 0) return 0;
+	if (u->state != UNIT_ALIVE || u->recruit || !(g == 2 || g == 3 || (!rules2 && (u->type == 32 || u->type == 57))) || simFreeSlots(s, u) <= 0) return 0;
 	return (k = inCourthouse(s, u)) >= 0 && s->resources[s->world->thing[k].owner] > 0;
 }
 int simOrderSteal(Sim *s, int owner, int ui)
@@ -4572,9 +4649,9 @@ static void dropAll(Sim *s, Unit *u)                      /* a fallen unit's ite
 /* ---- Vehicles (WW.EXE: four passenger slots each, units inside count as the side's; the way
  * in and out is assumed: walking up to it, and Unload onto the squares round it) ---- */
 
-int simIsVehicle(int type) { return type >= SIM_VEHICLE && type < SIM_VEHICLE + 6; }
+int simIsVehicle(int type) { return rules2 ? (unsigned)type < 256 && vehicle2[type] : type >= SIM_VEHICLE && type < SIM_VEHICLE + 6; }
 int simUnitLaunch(Sim *s, int unit, int sx, int sy) { return unit >= 0 && unit < s->nUnit ? launch(s, &s->unit[unit], sx, sy) : SIM_CANNOT; }
-int simIsDrone(int type) { return type == SIM_DRONE || type == SIM_DRONE + 1; }
+int simIsDrone(int type) { return !rules2 && (type == SIM_DRONE || type == SIM_DRONE + 1); }
 int simAlive(const Unit *u) { return u->state == UNIT_ALIVE || u->state == UNIT_ABOARD; }
 
 int simPassengers(const Unit *v)

@@ -52,6 +52,7 @@ typedef struct {
 	Res mapArchive;                    /* when it came from a level archive */
 	char title[64];
 	int game;                          /* 1 War Wind, 2 War Wind II */
+	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
 	int markX, markY;                  /* the mission's designated location (block 8), squares; -1 none */
 } World;
@@ -69,6 +70,7 @@ int  worldLoad(World *w, const char *dir, const char *map, char *err, int errlen
 /* War Wind II things of kind THING_FEATURE, by type: a building's roof, a ground piece (wall,
  * pipe, dirt), and what is not understood yet (map classes 4 and 5). */
 enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203 };
+#define WW2_MOUNT 24                    /* War Wind II's unit type for a mount with its rider (the rider is a unit of its own on the same square) */
 #define WORLD_WW2_UNITSETS 7           /* RES.001: unit type t is entry 7 + t */
 void worldFree(World *w);
 const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game, 1 editor */

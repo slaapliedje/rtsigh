@@ -28,7 +28,7 @@ static int check(const Sim *s, uint32_t tick)
 		if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] != me) { printf("tick %u: unit %d steps into %d,%d held by %d\n", tick, i, u->nx, u->ny, s->occ[u->ny * w->gw + u->nx]); return 1; }
 		int inside = u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3];
 		inside |= u->out[2] && u->sx >= u->out[0] && u->sy >= u->out[1] && u->sx < u->out[2] && u->sy < u->out[3];
-		if (!inside && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx] && !(u->amphib && (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER)))) { printf("tick %u: unit %d (type %d owner %d) stands on a blocked square %d,%d (in %d,%d-%d,%d entering %d job %d site %d npath %d nx %d)\n", tick, i, u->type, u->owner, u->sx, u->sy, u->in[0], u->in[1], u->in[2], u->in[3], u->entering, u->job, u->site, u->npath, u->nx); return 1; }
+		if (!inside && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx] && u->amphib != 2 && !(u->amphib && (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER)))) { printf("tick %u: unit %d (type %d owner %d) stands on a blocked square %d,%d (in %d,%d-%d,%d entering %d job %d site %d npath %d nx %d)\n", tick, i, u->type, u->owner, u->sx, u->sy, u->in[0], u->in[1], u->in[2], u->in[3], u->entering, u->job, u->site, u->npath, u->nx); return 1; }
 	}
 	return 0;
 }

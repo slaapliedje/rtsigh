@@ -5,7 +5,7 @@
 
 /* The GOG build: .data is at 0x4b3000 in memory and 0xb1600 in the file. */
 #define FILE_OF(va) ((long)((va) - 0x4b3000u + 0xb1600u))
-#define UNITS      0x4bc4c8u               /* 104 records of 184 bytes: 46 int32 */
+#define UNITS      0x4bc4d0u               /* 104 records of 184 bytes: 46 int32 (the game's code reads 0x4bc4d0 + 184 x type) */
 #define UNIT_SIZE  184
 #define BUILDINGS  0x4ca5c0u               /* 45 records of 110 bytes */
 #define BUILDING_SIZE 110
@@ -42,15 +42,15 @@ int ww2ExeUnits(const char *exe, Ww2Unit out[WW2_UNIT_TYPES])
 	for (t = 0; t < WW2_UNIT_TYPES; t++) {
 		const uint8_t *r = buf + t * UNIT_SIZE;
 		Ww2Unit *u = &out[t];
-		u->cls = i32(r + 8); u->hp = i32(r + 12); u->move = i32(r + 16); u->speed = i32(r + 20);
-		u->closeMin = i32(r + 24); u->closeMax = i32(r + 28); u->closeShots = i32(r + 32);
-		u->farMin = i32(r + 36); u->farMax = i32(r + 40); u->farShots = i32(r + 44);
-		u->fireDelay = i32(r + 48); u->reaction = i32(r + 52); u->aim = i32(r + 56);
-		u->range = i32(r + 60); u->rangeMin = i32(r + 64); u->stealth = i32(r + 68); u->sight = i32(r + 72);
-		u->armour = i32(r + 76); u->mana = i32(r + 80); u->price = i32(r + 84); u->supplies = i32(r + 88); u->butanium = i32(r + 92);
-		u->from = i32(r + 104); u->carry = i32(r + 116); u->attack = i32(r + 128);
-		for (k = 0; k < WW2_SKILLS; k++) u->skill[k] = i32(r + 132 + 4 * k);
-		u->size = i32(r + 180);
+		u->cls = i32(r + 0); u->hp = i32(r + 4); u->move = i32(r + 8); u->speed = i32(r + 12);
+		u->closeMin = i32(r + 16); u->closeMax = i32(r + 20); u->closeShots = i32(r + 24);
+		u->farMin = i32(r + 28); u->farMax = i32(r + 32); u->farShots = i32(r + 36);
+		u->fireDelay = i32(r + 40); u->reaction = i32(r + 44); u->aim = i32(r + 48);
+		u->range = i32(r + 52); u->rangeMin = i32(r + 56); u->stealth = i32(r + 60); u->sight = i32(r + 64);
+		u->armour = i32(r + 68); u->mana = i32(r + 72); u->price = i32(r + 76); u->supplies = i32(r + 80); u->butanium = i32(r + 84);
+		u->from = i32(r + 96); u->carry = i32(r + 108); u->attack = i32(r + 120);
+		for (k = 0; k < WW2_SKILLS; k++) u->skill[k] = i32(r + 124 + 4 * k);
+		u->size = i32(r + 172); u->flags = (unsigned)i32(r + 180);
 		if ((u->cls != 1 && u->cls != 2) || u->hp < 1 || u->hp > 2000 || u->speed < 0 || u->speed > 9 || u->sight < 0 || u->sight > 40 ||
 		    u->price < 0 || u->price > 20000 || u->size < 1 || u->size > 2 || u->closeMax < 0 || u->closeMax > 255 || u->farMax < 0 || u->farMax > 255) return -2;
 	}

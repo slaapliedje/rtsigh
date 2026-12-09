@@ -19,6 +19,11 @@ typedef struct {
 	uint16_t price;
 	uint8_t known;                     /* 1 when read from the game's tables */
 	uint8_t move;                      /* War Wind II: how it moves (ww2exe.h, WW2_MOVE_ bits), 0 in War Wind */
+	uint8_t shotsClose, shotsFar;      /* War Wind II: rolls an attack makes next to the target and farther off */
+	uint8_t kind, cls;                 /* War Wind II: kind of attack (9 hand-to-hand), 1 a being or 2 a vehicle */
+	int8_t destruction;                /* War Wind II: the Destruction skill, -1 none */
+	int16_t aim;                       /* War Wind II: added to the chance to hit (200: never misses) */
+	uint32_t flags;                    /* War Wind II: the type's flags (ww2exe.h) */
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
@@ -114,7 +119,7 @@ typedef struct {
 	uint8_t fly, nway;                 /* UNIT_FLYING: 1 taking off, 2 flying, 3 hovering (the scout, until its fuel is gone), 4 diving or falling; waypoints left */
 	int16_t wayX[3], wayY[3];          /* the drone's waypoints, the last its end */
 	uint32_t flyT;                     /* steps in the present stage */
-	uint8_t vehType, amphib;           /* JOB_VEHICLE: the vehicle being made (0 Truck, 1 Barge, 2 Cruiser); goes on land and water (the Cruiser) */
+	uint8_t vehType, amphib;           /* JOB_VEHICLE: the vehicle being made (0 Truck, 1 Barge, 2 Cruiser); amphib 1 goes on land and water (the Cruiser), 2 flies over anything (War Wind II) */
 	int16_t vehX, vehY;                /* JOB_VEHICLE: where it will stand */
 	int8_t layDx, layDy;               /* and the way the line runs */
 	int16_t layX, layY, layPendX, layPendY;   /* the next square; a solid wall piece waiting for the worker to step off (-1 none) */

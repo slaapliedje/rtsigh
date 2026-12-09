@@ -83,7 +83,7 @@ static const char *auditStep(Audit *a, const Sim *s)
 			if (!(a->told[i] >> 1)) a->told[i] |= (uint8_t)((w->blocked[u->sy * w->gw + u->sx] ? 2 : 1) << 1);
 			else if (moved) a->told[i] = (uint8_t)((a->told[i] & 1) | 2);
 		}
-		if (!inside && (a->told[i] >> 1) != 2 && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx] && !(u->amphib && (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER))))
+		if (!inside && (a->told[i] >> 1) != 2 && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx] && u->amphib != 2 && !(u->amphib && (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER))))
 			AUDIT_FAIL("unit %d (type %d owner %d) stands on the blocked square %d,%d", i, u->type, u->owner, u->sx, u->sy);
 		for (k = 0; k < u->npath; k++)
 			if (u->path[k][0] < 0 || u->path[k][1] < 0 || u->path[k][0] >= w->gw || u->path[k][1] >= w->gh) AUDIT_FAIL("unit %d (type %d) has a path off the map (%d,%d)", i, u->type, u->path[k][0], u->path[k][1]);
