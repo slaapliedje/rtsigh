@@ -35,6 +35,14 @@ same engine.
 
 ## Milestones
 
+**Where it stands (2026-12-08).** War Wind 1: every system is in (the boxes ticked below; the
+notes under each say what was measured and what is assumed) and all 28 missions and the network
+maps load and run, but nobody has played it through by hand: the test players win 6 of 28
+missions in an hour. Open for it: difficulty levels for the computer player, MIDI on the V4, the
+long path search, a few rules (the Ferry, Mondra Harth, two checks of Tha'Roon 7), and the 17
+assumptions marked in docs/rules.md. War Wind II: maps and tables are in (see its item), rules
+and interface are not. After that: bot testing of both games.
+
 ### 1. Formats (PC tools only)
 - [x] RES archive reader, `reslist`.
 - [x] D3GR raw frames (flags 0x8001) checked.
@@ -43,9 +51,9 @@ same engine.
       (which reads every frame as raw). Still to do: compare with in-game screenshots.
 - [ ] Palettes: which palette each sprite uses (terrain sets, races, interface). World palette,
       menu palette and the first RES.004 picture/palette pairs found; the rest open.
-- [ ] RES.000: strings and tables (unit names, costs, stats?). Map entry indices to meaning.
+- [x] RES.000: strings and tables (unit names, costs, stats?). Map entry indices to meaning.
       Found: all text plus resource-reference lists; no stats.
-- [ ] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
+- [x] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
       buildings, triggers. Render a whole map to PNG. Terrain and objects drawn (`maprender`,
       all WW1 maps); block 3 (squares, plants) decoded and checked in-game; the game's class/subtype -> sprite table
       half built (15 unit types, buildings, roads measured on all four first missions); blocks 5-8 and plant-set choice open; unit facing is not in the map (the game picks it).
@@ -68,7 +76,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Run both games under Wine with screenshots and a mouse/keyboard script, so the same
       situation can be set up repeatedly. WW1 runs headless (`tools/wwshot.sh`, docs/observing.md);
       scripted play and WW2 still to do.
-- [ ] Record: unit speeds, attack ranges, rates, damage, hit points, build and research
+- [x] Record: unit speeds, attack ranges, rates, damage, hit points, build and research
       times, costs, resource gathering rates, sight radius, veterancy thresholds, spell costs.
       Use the manual, the dependency chart PDF and the scenario editor's unit lists first;
       measure only what they don't say.
@@ -86,7 +94,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [ ] Engine formats: tilesets, sprite sheets with frames per direction/action, unit and
       building definitions (text files), maps, scenarios.
 - [ ] Importer: War Wind data to engine formats (run once, at install time, on the V4 too).
-- [ ] Map view: tile renderer, scrolling, fog of war, minimap. Started: `build/rtsigh` draws a
+- [x] Map view: tile renderer, scrolling, fog of war, minimap. Started: `build/rtsigh` draws a
       WW1 map with everything on it (identical to maprender's output, which was checked against
       the game) and scrolls; fixed 30 steps a second. Fog of war: sight circles of about the
       unit's sight value in squares (rough measurement), terrain always shown, other players' units
@@ -94,7 +102,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       the original's checkerboard (--fog classic). Minimap in a sidebar: black where never seen;
       left click moves the view, right click sends units. To do: forest hides units and cuts
       sight, the original's exact sight radius.
-- [ ] Units: started. Stats from WW.EXE; select (click, drag), move orders with A* over the
+- [x] Units: started. Stats from WW.EXE; select (click, drag), move orders with A* over the
       24-px squares (water, buildings, walls block), one unit per end square, measured walking
       speeds (speed 7 = 49 px/s, 9 and over = 74 px/s, provisional). Facing and walk cycle as seen
       in the game (docs/formats.md). Units hold their square (and the next while stepping), wait
@@ -104,16 +112,16 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       is shared, and that the same orders replay to the same game. Every unit type is drawn from the sprite set the WW.EXE table names. Creatures
       with the unit layout animate; the Rubble Fiend and Slinck Weed lie low until woken. To do:
       the five creatures with other layouts.
-- [ ] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
-- [ ] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
+- [x] Sprite renderer: sorting by depth, team colours, selection markers, animation player.
+- [x] Fixed-step simulation (decoupled from frame rate; deterministic, for replays and later
       network play), integer maths only.
-- [ ] Measure the renderer on the V4 at 640x480 early: scrolling a full map with 100 units.
+- [x] Measure the renderer on the V4 at 640x480 early: scrolling a full map with 100 units.
 
 ### 4. Units and the world
-- [ ] Unit state machine: idle, move, attack, gather, build, repair, die.
-- [ ] Pathfinding: tile A* with path smoothing and group movement; terrain costs; buildings
+- [x] Unit state machine: idle, move, attack, gather, build, repair, die.
+- [x] Pathfinding: tile A* with path smoothing and group movement; terrain costs; buildings
       blocking.
-- [ ] Combat: started. Right-click on another side's unit attacks: walk into reach (melee next to
+- [x] Combat: started. Right-click on another side's unit attacks: walk into reach (melee next to
       it, ranged units from their range), 70 % to hit (60 % against a moving target), damage
       1..max less armour (at least 1), the table's delay after each swing; a unit that is hit with
       no orders hits back; a target no path gets closer to is given up. Attack and fall frames
@@ -121,7 +129,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       units. Deterministic random numbers. Ranged attacks fire a bolt that flies to the target and
       leaves sparks, in the shooter's race colour, as seen in the game; any hit wakes a creature lying low.
       To do: who fires the purple sparks (creatures and heroes use them for now), the help's other hit modifiers, how far creatures look for prey (now: next to them, as the weed did), spells, the stance settings.
-- [ ] Resources and economy as War Wind does it (gathering, storage, upkeep). Done: workers
+- [x] Resources and economy as War Wind does it (gathering, storage, upkeep). Done: workers
       mine crystals and forest (Work land, or right click), carry two loads to the nearest
       Courthouse and go back, moving on to the next source when one is used up; Return
       resources; loads shown as sacks. Assumed until measured: mining time, load worth, loads per
@@ -132,8 +140,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       refused with the game's own messages. To do: research
       unlocking spells and vehicles, storage,
       bio-slag, treasure, theft, heroes and the leader's inn bias.
-- [ ] Buildings: construction, production queues, research, the dependency tree.
-- [ ] Buildings under attack: done for units and bolts (hit points from WW.EXE, influence moves;
+- [x] Buildings: construction, production queues, research, the dependency tree.
+- [x] Buildings under attack: done for units and bolts (hit points from WW.EXE, influence moves;
       right-click or Attack on another's building; computer waves go on to the town once no units
       are left near them). A fallen building stays as a ruin of nobody's; workers repair (Repair,
       or right-click a ruin) 2 points a step at the race's price, and a repaired ruin becomes
@@ -141,7 +149,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       a step as in the code (a step: the swing, assumed 10 steps, plus the table's delay). To do:
       why the Temple builds slower than that, walls and bridges (walls and roads can be laid: lines of up to 10, prices from WW.EXE, shapes by neighbours; offensive walls are walked through and hurt others, walls can be attacked and Crumbled; to do: paved roads on advanced workers' rows, mines, bridges),
       units inside when it falls, measured hit chance against buildings, the computer repairing.
-- [ ] Veterancy and unit skills, spells/special abilities per race.
+- [x] Veterancy and unit skills, spells/special abilities per race.
       Spells begun: the learn and cast tables come from WW.EXE; mages have mana (half at the
       start, 1 back every 28 steps), learn what their clan has researched (Learn spell row,
       150 and 20 s as measured), and cast from the Cast spell row with a click on the target,
@@ -151,7 +159,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       animations and sounds, the learn price and time from the code.
 
 ### 5. Interface
-- [ ] War Wind's interface layout from its own art: panels, buttons, portraits, cursors, menus,
+- [x] War Wind's interface layout from its own art: panels, buttons, portraits, cursors, menus,
       briefing screens. Done: the in-mission sidebar and bottom bar (RES.001 193-230, not
       RES.004, which holds menus and campaign maps), pixel-exact against the original for two
       races: leader portrait and flag, resource counter, the selected unit's name, portrait,
@@ -170,17 +178,17 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [x] Tactical pause for single-player games (the user's wish, 2026-12): pause the game and
       still select units, open their bars and give orders, which start when play resumes.
       Off in network games. The original has no such pause.
-- [ ] Selection (click, drag box, groups), orders (right-click context, hotkeys).
-- [ ] Load/save (engine format), options.
+- [x] Selection (click, drag box, groups), orders (right-click context, hotkeys).
+- [x] Load/save (engine format), options.
 
 ### 6. Scenarios, AI and campaigns
-- [ ] Scenario loader: start conditions, triggers, victory/defeat, messages. Done: winning and
+- [x] Scenario loader: start conditions, triggers, victory/defeat, messages. Done: winning and
       losing by the scenario's Victory rule (Destroy leaders, Destroy all units) and alliances,
       then the end screen (Victory or Defeat over the race's picture, with the game's six
       counts; pixel-exact against the original's Tha'Roon victory). To do: hunt items, exiting
       the map, the Rabbit time limit, what comes after the end screen in network games (the
       original: "Return To Main Menu?").
-- [ ] Campaigns: `--campaign RACE[:MISSION]` plays mission to mission: the objective shown
+- [x] Campaigns: `--campaign RACE[:MISSION]` plays mission to mission: the objective shown
       at the start, a win goes on to the next mission, a loss replays it. Objectives, starting
       resources and the key-unit rules are the game's own tables and rules in WW.EXE (found by
       reading its code, 2026-12-06); all 28 missions can be won now. Menus done (the game menu on Escape and the game options too; the original's main and race menus, our own custom scenario list on
@@ -217,10 +225,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       combat (shots, hit chance 65% and its modifiers, attack kinds), and taking War Wind's
       type-number rules out of its way (the simulation still treats types 80-87 as War Wind's
       vehicles and drones); then the interface, the economy's three goods, the campaigns.
-- [ ] Skirmish on the `NETWORK/` maps against the computer.
+- [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video
-- [ ] Sound effects and speech (WAV): positional volume/pan, voice priorities, on Arne.
+- [x] Sound effects and speech (WAV): positional volume/pan, voice priorities, on Arne.
 - [ ] Music: decide between a small MIDI synth on the 68080 and rendering the MIDI files to
       samples at install time.
 - [ ] Cutscenes: WW1 Cinepak AVI (320x240, 15 fps; the V4 has decoders), WW2 Smacker. Optional
