@@ -31,6 +31,7 @@ typedef struct {
 	unsigned special;                      /* one bit a type that has to be researched first, 0 none */
 	unsigned trainer;                      /* bits: the buildings a player needs one of to make it (sim.c, needs2) */
 	int carry;
+	int stance;                        /* the stance a new unit starts with (16 bits at +180): 0 aggressive, 1 defensive, 2 reactive, 3 evasive */
 	int attack;                            /* the kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob, 4 and 7 missile, 8 flame, 10 freeze, 11 laser, 13 none */
 	int size;                              /* squares a side: 1 or 2 */
 	unsigned flags;                        /* 0x20000 a humanoid (10 % harder to hit), 0x40000 a machine, 0x10000000 a creature; the rest not understood */

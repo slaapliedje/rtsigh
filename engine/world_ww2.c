@@ -200,7 +200,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		if (o.archive != 1 && o.archive != 8) continue;
 		switch (o.cls) {
 		case 1: case 2:                                     /* units and vehicles: one list of types */
-			addThing(w, (int)o.x, (int)o.y, THING_UNIT, o.type, o.owner, set, o.frame);
+			if ((t = addThing(w, (int)o.x, (int)o.y, THING_UNIT, o.type, o.owner, set, o.frame))) t->stance = o.rec[496] & 3;   /* its stance (16 bits at +496) */
 			break;
 		case 3:
 			/* frames 0-2 are the base (ruined, damaged, whole), 3-4 the roof over it (ruined, whole):

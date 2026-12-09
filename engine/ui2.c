@@ -20,6 +20,7 @@
 #define TO_DO      693u                /* a building's list; frame 112 the cross over what cannot be had now */
 #define CROSS      112
 #define STR_COMMAND  102               /* + command */
+#define STR_STANCE   193               /* + stance */
 #define STR_TO_BUILD 130               /* + place in the build list */
 #define STR_TO_DO    43                /* + frame of TO_DO */
 #define STR_NO_INFLUENCE 954           /* the four "not now" and the busy building (0x471f00) */
@@ -124,7 +125,7 @@ static int leaderOf(const Sim *s, int player)
 	return simLeader2(s, player);
 }
 
-static void unitPanel(const Ui2 *u, World *w, const Sim *s, const Unit *v, Surface *out)
+static void unitPanel(Ui2 *u, World *w, const Sim *s, const Unit *v, Surface *out)
 {
 	Rect all = { 0, 0, out->w, out->h };
 	const UnitStats *st = &s->stats[v->type];
@@ -156,7 +157,18 @@ static void unitPanel(const Ui2 *u, World *w, const Sim *s, const Unit *v, Surfa
 		kit(u, w, out, all, F_SLOT, 46 * k, 0);
 		if (sl && kind >= 0 && (it = frameOf(w, ITEMS, kind))) gfxBlit(out, all, it, sl->x + 46 * k + ((int)sl->w - (int)it->w) / 2, sl->y + ((int)sl->h - (int)it->h) / 2, 0);
 	}
-	for (k = 0; k < 4; k++) kit(u, w, out, all, F_MODES + 2 * k, 0, 0);   /* the four ways to behave: drawn, not yet working */
+	for (k = 0; k < 4; k++) {                              /* the four stances (0x466dd0): aggressive, defensive, reactive, evasive, 30 apart from 505,223 */
+		kit(u, w, out, all, F_MODES + 2 * k, 0, 0);
+		if (u->nButton < UI2_BUTTONS) {
+			Ui2Button *b = &u->button[u->nButton++];
+			b->kind = U2B_STANCE; b->value = (int16_t)k; b->no = 0; b->hint = (int16_t)(STR_STANCE + k); b->icon = 0; b->x = (int16_t)(505 + 30 * k); b->y = 223;
+		}
+	}
+	{                                                     /* a frame two thick round the one it has, its colour going 8..15 and back */
+		int c = (int)(s->tick / 2 % 14), x0 = 505 + 30 * (v->stance & 3);
+		uint8_t col = (uint8_t)(8 + (c < 7 ? c : 14 - c));
+		gfxRect(out, all, x0, 223, x0 + 27, 250, col); gfxRect(out, all, x0 + 1, 224, x0 + 26, 249, col);
+	}
 }
 
 static void buildingPanel(const Ui2 *u, World *w, const Sim *s, int thing, Surface *out)

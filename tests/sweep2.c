@@ -143,6 +143,34 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (getenv("SWEEP_TRACE")) for (p = 1; p <= 8; p++) if (simSuppliesUsed2(&s, p) || simButaniumUsed2(&s, p) || simSuppliesLimit2(&s, p))
 		printf("%-34s   player %d starts with %ld butanium (%d made, %d used, stores hold %d), %ld supplies (%d made, %d used), %ld influence\n", map, p, s.butanium[p], simButaniumMade2(&s, p), simButaniumUsed2(&s, p), simButaniumLimit2(&s, p), s.supplies[p], simSuppliesMade2(&s, p), simSuppliesUsed2(&s, p), s.influence[p]);
 	if (check(&s, 0)) { printf("%-34s broken at the start (above)\n", map); return 1; }
+	if (getenv("SWEEP_STANCES")) {                          /* every unit given one stance, nobody ordered about, a minute: what the stance allows and no more */
+		int st = atoi(getenv("SWEEP_STANCES")) & 3, n = 0, took = 0, moved = 0, t2;
+		static int16_t at[65536][2]; static uint8_t had[65536];
+		memset(had, 0, sizeof had);
+		for (i = 0; i < s.nUnit; i++) { simUnitStance2(&s, i, st); at[i][0] = s.unit[i].sx; at[i][1] = s.unit[i].sy; n += s.unit[i].type >= 12 && s.unit[i].state == UNIT_ALIVE; }
+		for (t2 = 0; t2 < 60 * SIM_HZ; t2++) {
+			simStep(&s);
+			if (check(&s, s.tick)) return 1;
+			for (i = 0; i < s.nUnit; i++) {
+				const Unit *u = &s.unit[i];
+				if (u->type < 12 || u->state != UNIT_ALIVE) continue;
+				if (u->stance != st) { printf("%-34s unit %d (type %d) has stance %d, not %d\n", map, i, u->type, u->stance, st); return 1; }
+				if (u->target && !had[i]) { had[i] = 1; took++; }
+				if ((st == STANCE2_REACTIVE || st == STANCE2_EVASIVE) && u->target && !s.hits) {
+					printf("%-34s stance %d: unit %d (type %d, player %d) at %d,%d took a target before anybody was hit\n", map, st, i, u->type, u->owner, u->sx, u->sy); return 1;
+				}
+				if (st == STANCE2_EVASIVE && u->target && !u->hitBy) {
+					printf("%-34s evasive: unit %d (type %d, player %d) at %d,%d has a target and was never hit\n", map, i, u->type, u->owner, u->sx, u->sy); return 1;
+				}
+				if (st == STANCE2_DEFENSIVE && (u->sx != at[i][0] || u->sy != at[i][1])) {
+					printf("%-34s defensive: unit %d (type %d, player %d) left %d,%d for %d,%d\n", map, i, u->type, u->owner, at[i][0], at[i][1], u->sx, u->sy); return 1;
+				}
+			}
+		}
+		for (i = 0; i < s.nUnit; i++) moved += s.unit[i].type >= 12 && s.unit[i].state == UNIT_ALIVE && (s.unit[i].sx != at[i][0] || s.unit[i].sy != at[i][1]);
+		printf("%-34s stance %d: %3d units, %3d took a target, %3d moved, %4d hits\n", map, st, n, took, moved, (int)s.hits);
+		return 0;
+	}
 	if (getenv("SWEEP_ITEMS")) {                            /* the things to carry: counted, whole, and one picked up and put down */
 		int lying = 0, held = 0, r, quest = 0;
 		for (i = 0; i < w.nThing; i++) if (simItemKind2(&s, i) >= 0) { lying += w.thing[i].kind == THING_FEATURE; held += w.thing[i].kind != THING_FEATURE; quest += simItemKind2(&s, i) >= ITEM2_QUEST; }

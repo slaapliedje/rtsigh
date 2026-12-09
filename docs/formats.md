@@ -589,7 +589,9 @@ Object record (644 bytes; u16 unless noted; most of the rest is game state, most
 | +86 | sprite entry |
 | +88 | 0x8000 + archive number: 1 = RES.001, 8 = RES.008 |
 | +206 | hit points (units 25-200, buildings 250-1000, walls 30-75) |
-| +238, +250, +254, +258, +314 | set on units and vehicles only; not player (checked), perhaps stance, facing, AI group |
+| +238, +250, +254, +258, +314 | set on units and vehicles only; not player (checked), perhaps facing, AI group |
+| +338 | a second flag word; bits 8, 0x10 and 0x20 follow the stance |
+| +496 | units and vehicles: the stance, 0 aggressive, 1 defensive, 2 reactive, 3 evasive (see "Stances") |
 
 Unlike WW1, every object names the sprite the game draws: checked in-game on Badlands, where the
 buildings, the vehicle, the pipes, the dirt and the plants all match pixel for pixel outside the
@@ -1020,6 +1022,45 @@ A class 7 object is a thing a being can carry. There are 29 kinds, named by RES.
 - Class 6 types 16-28 use the same pictures: mines and alarms as set objects.
 
 Not read: what any of the things does when used.
+
+#### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
+
+Every unit and vehicle has one of four stances, a 16-bit number at +496 of its map record
+(+0x1ec in memory): 0 aggressive, 1 defensive, 2 reactive, 3 evasive. On the 89 maps 4329 units
+have 0, 6956 have 1, 413 have 2 and 23 have 3; everybody to be rescued (player 10) is reactive.
+A unit made during play gets its type's stance from the unit table (16 bits at +180 of the
+type's record): defensive for most leaders and a few others, evasive for six types, aggressive
+for the rest.
+
+Each step (0x432a70) the number is turned into three bits of the unit's second flag word
+(+338 in the file): 8 for reactive and evasive, 0x10 for defensive and evasive, 0x20 for evasive
+alone. The code tests the bits:
+
+- **8, does not look for a fight.** Every 16 steps (staggered by unit number) an idle unit of
+  players 0-4 without the bit looks for a target (0x494f40): the nearest object in its sight
+  (the type's sight, more with an upgrade or in a tower) that passes 0x4943e0: a unit, vehicle
+  or standing building of players 1-4, of another player that is not an ally, that it can see,
+  where one of the two players has the first bit of its player flags set (taken to be: is a
+  person). The members of its group that are idle attack the same target. The computer's own
+  unit loops (0x498800, 0x4989b0) do the same for its players. A nobody's unit that is
+  reactive never looks.
+- **0x10, holds its ground.** When its target is out of reach (0x42e0f0) such a unit gives up a
+  target it took by itself (a fourth bit, 0x80000000, marks those) instead of walking after it;
+  an attack it was ordered to make it follows.
+- **0x20, gets away.** Fired on (0x450ed0), it first tries to run from the attacker's square
+  (0x453d80) and fights only if that fails or the attacker is where it can be hit.
+
+0x450ed0 is the answer to an attack: own units, vehicles and buildings in a box round the one
+attacked (a square max(6, sight) across for a being, 5 for a vehicle) that are free to do so
+are sent at the attacker; one holding its ground only if the attacker is in its reach.
+0x446d30, which calls it, compares the two sides' strength first: a unit with bit 8 facing more
+than twice its strength walks away instead, and a leader under half its life does too.
+
+The four orders (0x436130 and the three after it) set the number for a unit or vehicle; a
+click on the map with a modifier held steps a unit's stance on by one (not in the engine).
+On the play screen the four buttons are frames 24, 26, 28 and 30 of the side's kit, 30 apart
+from 505,223; the stance the unit has is framed from x to x + 27, 223 to 250, two pixels thick,
+in a colour that goes from 8 to 15 and back.
 
 The map file ends with two markers, each a block of one 4-byte record (x and y as 16-bit
 numbers, 200 for none): the end marker 372 bytes before the end of the file, the start marker

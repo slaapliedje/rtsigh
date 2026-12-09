@@ -25,6 +25,7 @@ typedef struct {
 	int16_t aim;                       /* War Wind II: added to the chance to hit (200: never misses) */
 	uint32_t flags;                    /* War Wind II: the type's flags (ww2exe.h) */
 	uint8_t carry, from;               /* War Wind II: loads or items it carries; the type it is hired or trained from, 0 none */
+	uint8_t stance;                    /* War Wind II: the stance a new unit of the type has (STANCE2_) */
 	int8_t build, construct;           /* War Wind II: the two skills buildings ask for, -1 none */
 	int8_t persuasion, gatherer;       /* War Wind II: the Persuasion skill, -1 none; 1 when it goes on cutting until it is full */
 	uint32_t special, trainer;         /* War Wind II: the research it needs (a bit), the buildings it needs (bits: sim.c) */
@@ -151,6 +152,8 @@ typedef struct {
 	uint16_t aboard;                   /* UNIT_ABOARD: 1 + the vehicle; JOB_BOARD: 1 + the vehicle it walks to */
 	uint8_t hall;                      /* brought from the Hall of Heroes: 1 + its slot there, 0 not */
 	uint8_t sflags;                    /* a mission script's behaviour bits: SF_PASSIVE, SF_AGGRESSIVE, SF_HUNT */
+	uint8_t stance;                    /* War Wind II: STANCE2_ */
+	uint8_t autoT;                     /* War Wind II: its target is its own choice, not an order (a unit holding its ground lets such a one go) */
 	uint8_t squad;                     /* 1 + its squad (a mission script's), 0 none */
 	uint16_t hitBy;                    /* 1 + the unit that last hurt it, 0 none */
 	int16_t homeX, homeY;              /* a wandering creature's first square (set with wanderAt) */
@@ -168,6 +171,10 @@ enum { EFF_NONE, EFF_SHIELD, EFF_BOIL, EFF_LANDVISION, EFF_GROUNDFRIEND, EFF_REG
 
 /* A mission script's unit behaviour (WW.EXE's unit flags 0x100, 0x400, 0x2000: docs/formats.md) */
 enum { SF_PASSIVE = 1, SF_AGGRESSIVE = 2, SF_HUNT = 4 };
+/* War Wind II's stances, by the game's numbers (a unit's 16 bits at +0x1ec; WARWIND2.EXE 0x432a70):
+ * aggressive fires on sight and follows; defensive fires on sight and holds its ground; reactive
+ * fires when fired on, then follows; evasive gets away from who fires on it and fights when it cannot. */
+enum { STANCE2_AGGRESSIVE = 0, STANCE2_DEFENSIVE = 1, STANCE2_REACTIVE = 2, STANCE2_EVASIVE = 3 };
 
 #define SIM_TRIGGERS 64
 typedef struct {                       /* a mission script's trigger, made at the start (docs/formats.md) */
@@ -366,6 +373,9 @@ int  simOrderSteal(Sim *s, int owner, int u);
 int  simItemAt(const Sim *s, int sx, int sy);
 /* War Wind II: the kind of the item thing (ITEM2_), -1 not one; lying about or carried. */
 int  simItemKind2(const Sim *s, int thing);
+/* War Wind II: the stance for every selected unit and vehicle of `owner` (0x436130 and the three after it); for one unit. */
+void simOrderStance2(Sim *s, int owner, int stance);
+void simUnitStance2(Sim *s, int unit, int stance);
 int  simFreeSlots(const Sim *s, const Unit *u);
 int  simOrderTake(Sim *s, int owner, int unit, int thing);
 int  simOrderDrop(Sim *s, int owner, int unit);

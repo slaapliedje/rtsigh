@@ -49,7 +49,7 @@ int ww2ExeUnits(const char *exe, Ww2Unit out[WW2_UNIT_TYPES])
 		u->range = i32(r + 52); u->rangeMin = i32(r + 56); u->stealth = i32(r + 60); u->sight = i32(r + 64);
 		u->armour = i32(r + 68); u->mana = i32(r + 72); u->price = i32(r + 76); u->supplies = i32(r + 80); u->butanium = i32(r + 84);
 		u->eats = i32(r + 112); u->burns = i32(r + 116);
-		u->from = i32(r + 96); u->special = (unsigned)i32(r + 100); u->trainer = (unsigned)i32(r + 104); u->carry = i32(r + 108); u->attack = i32(r + 120);
+		u->from = i32(r + 96); u->special = (unsigned)i32(r + 100); u->trainer = (unsigned)i32(r + 104); u->carry = i32(r + 108); u->attack = i32(r + 120); u->stance = r[180] & 3;
 		for (k = 0; k < WW2_SKILLS; k++) u->skill[k] = i32(r + 124 + 4 * k);
 		u->size = i32(r + 172); u->flags = (unsigned)i32(r + 180);
 		if ((u->cls != 1 && u->cls != 2) || u->hp < 1 || u->hp > 2000 || u->speed < 0 || u->speed > 9 || u->sight < 0 || u->sight > 40 ||

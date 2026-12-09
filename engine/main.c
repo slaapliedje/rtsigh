@@ -1000,6 +1000,7 @@ static void button2(Game *g, const Ui2Button *b)
 {
 	g->pending = -1; g->hint2 = -1;
 	if (b->no) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)b->no, buf, sizeof buf)); return; }
+	if (b->kind == U2B_STANCE) { simOrderStance2(&g->sim, PLAYER, b->value); return; }   /* for everybody selected */
 	if (b->kind == U2B_BUILD && g->ui2.build >= 0) { g->placing = b->value; g->builder = g->ui2.build; g->hint2 = b->hint; }
 	else if (b->kind == U2B_RESEARCH && g->selB >= 0) report2(g, simOrderResearch2(&g->sim, PLAYER, g->selB, b->value));
 	else if (b->kind == U2B_GREATER && g->selB >= 0) report2(g, simOrderGreater2(&g->sim, PLAYER, g->selB));
@@ -1801,6 +1802,7 @@ static void botReportGame(Game *g)
 				if (bu < 0 || d < bd) { bu = i; bt = k; bd = d; }
 			}
 		}
+		{ int f = firstSelected(g); printf(" stance=%d", f >= 0 ? g->sim.unit[f].stance : -1); }
 		printf(" things=%d take=%d:%d:%d:%d:%d:%d carry=", lying, bu, bu < 0 ? -1 : g->sim.unit[bu].sx, bu < 0 ? -1 : g->sim.unit[bu].sy, bt < 0 ? -1 : simItemKind2(&g->sim, bt),
 		       bt < 0 ? -1 : w->thing[bt].x / WORLD_SQ, bt < 0 ? -1 : w->thing[bt].y / WORLD_SQ);
 		for (i = 0; i < g->sim.nUnit && n < 16; i++) {

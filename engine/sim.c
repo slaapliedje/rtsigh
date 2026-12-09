@@ -83,6 +83,7 @@ static int loadStats2(Sim *s, const char *exe)
 		u->group = (uint8_t)(t < 12 ? 11 : 5);              /* the creatures come first, as in War Wind; the rest a plain rank until its leaders and workers are known */
 		vehicle2[t] = w->cls == 2;
 		u->carry = (uint8_t)(w->carry > 0 && w->carry < 8 ? w->carry : 0);
+		u->stance = (uint8_t)(w->stance & 3);
 		u->from = (uint8_t)(w->from > 0 && w->from < 255 ? w->from : 0);
 		u->persuasion = (int8_t)w->skill[8]; u->gatherer = w->skill[2] >= 0 || w->skill[3] >= 0;   /* building or construction (0x426050, 0x425f40) */
 		u->build = (int8_t)w->skill[2]; u->construct = (int8_t)w->skill[3];
@@ -377,6 +378,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
 		u->hp = s->stats[u->type].hp;
+		if (w->game == 2) u->stance = th->stance & 3;
 		newMage(s, u);
 		u->x = th->x << 8; u->y = th->y << 8;
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
@@ -1102,7 +1104,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 		if (simIsDrone(u->type)) { launch(s, u, s->unit[target].sx, s->unit[target].sy); continue; }
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
 		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
-		u->tgx = u->tgy = -1; u->repath = 0;
+		u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 0;
 	}
 }
 
@@ -1251,6 +1253,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 
 /* Unit u takes dmg hit points off v: v hits back if idle, or falls (and the clans' counts and
  * influence change). */
+static void fired2(Sim *s, Unit *u, Unit *v);
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 {
 	if (v->state != UNIT_ALIVE) return;                /* a drone in the air is never hurt (WW.EXE 0x45abbd) */
@@ -1262,6 +1265,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	if (v->hp > dmg) {
 		v->hp = (uint16_t)(v->hp - dmg);
 		event(s, SIM_EV_HURT, (int)(v - s->unit), v->x, v->y);
+		if (rules2 && u && v->type >= 12) { fired2(s, u, v); return; }   /* War Wind II: by its stance */
 		if (u && !v->target && (!v->npath || wanders(s, v)) && (s->stats[v->type].melee || s->stats[v->type].ranged))
 			{ v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }   /* hits back */
 		return;
@@ -1594,6 +1598,7 @@ static void fight(Sim *s, Unit *u)
 		return;
 	}
 	if (rooted(s, u)) { u->target = 0; return; }        /* a plant does not follow */
+	if (rules2 && u->autoT && (u->stance & 1)) { u->target = 0; u->autoT = 0; return; }   /* War Wind II: holding its ground (defensive, evasive), it lets go of a target it chose itself (0x42e0f0) */
 	if (u->repath) { u->repath--; return; }
 	if (u->npath && v->sx == u->tgx && v->sy == u->tgy) return;
 	/* walk towards it, round units standing still, to the nearest square it can reach; it stops
@@ -2169,6 +2174,7 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	memset(u, 0, sizeof *u);
 	u->thing = k; u->type = (uint8_t)type; u->owner = (uint8_t)owner;
 	u->hp = s->stats[type].hp;
+	if (rules2) u->stance = s->stats[type].stance;      /* the unit table's (0x427630) */
 	newMage(s, u);
 	u->x = (sx * WORLD_SQ) << 8; u->y = (sy * WORLD_SQ) << 8;
 	u->sx = (int16_t)sx; u->sy = (int16_t)sy; u->nx = u->ny = -1;
@@ -4775,6 +4781,94 @@ static void runTriggers(Sim *s)
 	}
 }
 
+/* ---- War Wind II's stances (WARWIND2.EXE 0x432a70, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0) ----
+ * The game keeps a number 0-3 with each unit and turns it into three bits every step: 8 "does
+ * not look for a fight" (reactive, evasive), 0x10 "holds its ground" (defensive, evasive), 0x20
+ * "gets away" (evasive). Here:
+ * - Every 16 steps an idle unit without bit 8 looks for the nearest enemy unit in its sight
+ *   that it would take on (the game: of players 1-4, not allied, seen, and one of the two
+ *   players a person: selfTarget) and attacks it. One holding its ground only takes what it
+ *   can hit from where it stands, and lets a target of its own choice go when it is out of
+ *   reach; an attack it was ordered to make it follows as before.
+ * - Fired on: an evasive unit walks three squares away from who did it, and fights if there is
+ *   no way; the others fire back, one holding its ground only at what it can reach. Idle
+ *   units of its side nearby (the game: in a box max(6, sight) across, centred on it) that do
+ *   not hold their ground come to help; those that do help if they can reach.
+ * Not in: the game's group (a unit's group mates join its target), enemy buildings as targets of
+ * an idle unit, a unit with bit 8 running from an enemy more than twice as strong as it
+ * (0x446d30), leaders running under half their life, the computer's changes of stance. */
+static int canReach2(const Sim *s, const Unit *u, const Unit *v) { return squaresApart(u, v) <= reach(u, &s->stats[u->type]); }
+static int armed(const Sim *s, const Unit *u) { return s->stats[u->type].melee || s->stats[u->type].ranged; }
+
+static void take2(Sim *s, Unit *u, const Unit *v)        /* a target of its own choosing */
+{
+	u->target = (uint16_t)(v - s->unit + 1); u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 1;
+}
+
+static int evade2(Sim *s, Unit *v, const Unit *u)        /* three squares away from u, or to either side of that; 0: no way */
+{
+	static const int8_t dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 }, turn[5] = { 0, 1, 7, 2, 6 };
+	const World *w = s->world; int d = facingOf(v->sx - u->sx, v->sy - u->sy), k;
+	if (!s->stats[v->type].speed || v->nx >= 0 || v->npath) return v->npath > 0 || v->nx >= 0;   /* already on its way */
+	for (k = 0; k < 5; k++) {
+		int dd = (d + turn[k]) % 8, x = v->sx + 3 * dx[dd], y = v->sy + 3 * dy[dd];
+		if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || s->occ[y * w->gw + x]) continue;
+		moveOne(s, (int)(v - s->unit), x, y);
+		if (v->npath) return 1;
+	}
+	return 0;
+}
+
+static void fired2(Sim *s, Unit *u, Unit *v)             /* u has hurt v */
+{
+	int i, half, away = 0;
+	if (v->owner == u->owner) return;
+	if (v->stance == STANCE2_EVASIVE && !v->target) away = evade2(s, v, u);
+	if (!away && !v->target && (!v->npath || v->stance == STANCE2_EVASIVE) && armed(s, v) && (!(v->stance & 1) || canReach2(s, v, u))) take2(s, v, u);
+	half = simSight(s, v) > 6 ? simSight(s, v) / 2 : 3;
+	for (i = 0; i < s->nUnit; i++) {                         /* those of its side nearby */
+		Unit *f = &s->unit[i];
+		if (f == v || f->owner != v->owner || f->state != UNIT_ALIVE || f->type < 12 || f->recruit || f->dormant || busy(f) || !armed(s, f)) continue;
+		if (cheb(f->sx, f->sy, v->sx, v->sy) > half || f->stance == STANCE2_EVASIVE || !simHostile(s, f, u)) continue;
+		if ((f->stance & 1) && !canReach2(s, f, u)) continue;
+		take2(s, f, u);
+	}
+}
+
+static void stances2(Sim *s)
+{
+	int i, j;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i]; int best = -1, bd = 0, sight;
+		if ((s->tick + (uint32_t)i) % 16 || u->state != UNIT_ALIVE || u->type < 12 || !u->owner || (u->stance & 2) || u->recruit || u->dormant || busy(u) || !armed(s, u)) continue;
+		sight = simSight(s, u);
+		for (j = 0; j < s->nUnit; j++) {
+			const Unit *v = &s->unit[j]; int d;
+			if (v->state != UNIT_ALIVE || v->owner == u->owner || abs(v->sx - u->sx) > sight || abs(v->sy - u->sy) > sight) continue;
+			if (!simHostile(s, u, v) || v->recruit || !selfTarget(s, u, v) || simSeenAs(s, u->owner, v) >= 4) continue;
+			if ((u->stance & 1) && !canReach2(s, u, v)) continue;
+			d = cheb(u->sx, u->sy, v->sx, v->sy);
+			if (best < 0 || d < bd) { best = j; bd = d; }
+		}
+		if (best >= 0) take2(s, u, &s->unit[best]);
+	}
+}
+
+void simUnitStance2(Sim *s, int unit, int stance)
+{
+	Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return;
+	u = &s->unit[unit];
+	if (!simAlive(u) || (s->stats[u->type].cls != 1 && s->stats[u->type].cls != 2)) return;
+	u->stance = (uint8_t)(stance & 3);
+}
+
+void simOrderStance2(Sim *s, int owner, int stance)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].selected && s->unit[i].owner == owner && !s->unit[i].recruit) simUnitStance2(s, i, stance);
+}
+
 /* Units of the sides a script runs, each half second (WW.EXE 0x4771f4): an idle unit that is not
  * passive attacks an enemy within its sight + 3 squares, and the idle members of its squad join
  * it (those near enough, or all if it is aggressive); an idle unit that hunts goes for the
@@ -5026,6 +5120,7 @@ void simStep(Sim *s)
 	clouds(s);
 	wander(s);
 	scriptUnits(s);
+	if (rules2) stances2(s);
 	if (!s->creaturesListed) listCreatures(s);
 	meteors(s);
 	if (rules2) { supplies2(s); labs2(s); }

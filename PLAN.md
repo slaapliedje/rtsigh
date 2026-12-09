@@ -284,8 +284,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       screen"): the side's frame, the top bar's resources, butanium and supplies, the
       leader with name, picture, health and influence, the minimap in its box, and the
       selected unit's or building's plate with its numbers. 640 x 480 only so far.
-      Not there: the four stance buttons (drawn, they do nothing), a unit's state
-      pictures, the songs, the help button.
+      Not there: a unit's state pictures, the songs, the help button.
+      Stances (formats.md "Stances", rules-ww2.md): each unit has the map's, the four
+      panel buttons set it, and it decides who an idle unit attacks, whether it
+      follows, and what it does when hurt. `SWEEP_STANCES=N build/sweep2` gives
+      everybody stance N for a minute on every map and checks nobody does what the
+      stance forbids; `make bot-ww2-stances` clicks the buttons.
       Orders on screen (formats.md "War Wind II's orders on screen"): the game's command
       bar beside a unit (Move, Attack, Stop, Build, Harvest, Persuade, Group move, by
       pointer or key), the builder's list of its side's buildings in the panel, and a

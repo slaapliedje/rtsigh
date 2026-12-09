@@ -277,6 +277,26 @@ others. A computer player works by the same orders and rules as a person:
   at the nearest enemy unit or building they can walk to, on to whatever is near them after,
   and home when nothing is; not more than a wave a minute.
 
+## Stances
+From WARWIND2.EXE's code (formats.md, "Stances"). In the engine (engine/sim.c, `stances2`,
+`fired2`):
+- Each unit starts with the stance its map record gives it; a new unit with its type's.
+- Aggressive: idle, it attacks the nearest enemy unit in its sight and follows it.
+- Defensive: idle, it attacks the nearest enemy unit it can hit from where it stands, and lets
+  it go when it is out of reach. An attack it is ordered to make it follows.
+- Reactive: it attacks only who hurt it, and follows.
+- Evasive: hurt, it walks three squares away from who did it; with no way out it fights what
+  it can reach.
+- When a unit is hurt, the idle units of its side around it (half its sight, at least three
+  squares) attack who did it; a defensive one only if it can reach, an evasive one never.
+- As in the game an idle unit only picks a fight where one of the two players is a person
+  (with nobody at the machine, as in the sweeps, everybody does).
+- The four buttons of a unit's panel set the stance of everybody selected.
+- Not there: buildings as an idle unit's target, a unit's group joining its target, running
+  from an enemy more than twice as strong, a leader running under half its life, the
+  computer changing its units' stances, the stance click on the map. Creatures (types under
+  12) keep the engine's own rule: they bite what comes next to them.
+
 ## Things to carry
 From WARWIND2.EXE's code (formats.md, "Things to carry"). In the engine (engine/sim.c, `pickUp2`,
 `cashItems2`):
@@ -314,7 +334,7 @@ leader dies and won when its goal record holds, tested once a second here (the g
   start marker, else a new leader of the side's first type put there (assumed for the later
   maps, where the game brings the leader of the map before).
 - Only the players the game's set-up makes whole computer players build and attack; the
-  others' units stand and fight what comes near (assumed: their stances are not in yet).
+  others' units act by their stances (see "Stances").
 - After "Victory" a click brings the campaign's next map in the file's order, after "Defeat"
   the same map again. The game's branches, briefing screen and films are not there.
 
