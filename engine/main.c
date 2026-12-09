@@ -76,6 +76,7 @@ static int thePlayer = 1;
 #define PEND2_TAME     2005            /* on the animal to tame, */
 #define PEND2_PACIFY   2006            /* on the creature to pacify, */
 #define PEND2_MOUNT    2007            /* on the Bonca the Cavalier is to mount (caster), */
+#define PEND2_BURROW   2008            /* on the square the selected Burrowers are to come up on, */
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
 #define PEND2_CAST     2050            /* + the spell (SPELL2_): on the square it is cast at (caster), */
@@ -1050,7 +1051,7 @@ static void command2(Game *g, int cmd)
 		return;
 	}
 	g->caster = unit;
-	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : cmd == U2_TAME ? PEND2_TAME : cmd == U2_PACIFY ? PEND2_PACIFY : cmd == U2_MOUNT ? PEND2_MOUNT : -1;
+	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : cmd == U2_TAME ? PEND2_TAME : cmd == U2_PACIFY ? PEND2_PACIFY : cmd == U2_MOUNT ? PEND2_MOUNT : cmd == U2_BURROW ? PEND2_BURROW : -1;
 	if (g->pending >= 0) g->hint2 = 102 + cmd;
 }
 
@@ -1134,6 +1135,11 @@ static void pendingAt(Game *g, int x, int y)
 			int i, t = v ? (int)(v - g->sim.unit) : -1;
 			for (i = 0; i < g->sim.nUnit && t >= 0; i++)
 				if (g->sim.unit[i].selected || i == g->caster) { if (g->pending == PEND2_TAME) simOrderTame2(&g->sim, PLAYER, i, t); else simOrderPacify2(&g->sim, PLAYER, i, t); }
+			goto done;
+		}
+		if (g->pending == PEND2_BURROW) {                   /* everybody selected that may (order 0xae) */
+			int i;
+			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderBurrow2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
 			goto done;
 		}
 		if (g->pending == PEND2_MOUNT) { if (v) simOrderMount2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit)); goto done; }   /* 0xe0: only on a Bonca */
@@ -2176,7 +2182,7 @@ static void botReportGame(Game *g)
 			const Unit *u = &g->sim.unit[i];
 			if (u->owner != PLAYER || (u->state != UNIT_ALIVE && u->state != UNIT_ABOARD && u->state != UNIT_FLYING)) continue;
 			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->sx, u->sy, u->job, u->hp, u->mana,
-			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0) | (u->air ? 128 : 0) | (u->lift ? 256 : 0));
+			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0) | (u->air ? 128 : 0) | (u->lift ? 256 : 0) | (simBurrowed2(&g->sim, i) ? 512 : 0));
 		}
 		printf(" mine=");
 		for (i = 0, n = 0; i < g->world.nThing; i++) {

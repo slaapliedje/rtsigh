@@ -335,7 +335,7 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	const Unit *v; const UnitStats *st; unsigned m = 0;
 	if (unit < 0 || unit >= s->nUnit) return 0;
 	v = &s->unit[unit]; st = &s->stats[v->type];
-	if (v->state != UNIT_ALIVE) return 0;
+	if (v->state != UNIT_ALIVE || simBurrowed2(s, unit)) return 0;   /* nothing for a Burrower going under, under or coming up (0x487e60) */
 	if (v->note) m |= 1u << U2_TALK;                        /* it has something to say, whoever's it is (0x487e60, bit 25) */
 	if (v->sells) m |= 1u << U2_PURCHASE;                   /* a trader, whoever's it is (bit 26) */
 	if (simCanHireDirect2(s, player, unit)) m |= 1u << U2_HIRE;   /* nobody's, and it may join (bit 12) */
@@ -343,6 +343,7 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (st->speed && !simGrounded2(s, unit) && v->type != 28 && v->type != 29) m |= 1u << U2_MOVE | 1u << U2_GROUP;   /* not one that only flies while it is down, nor the two drones (0x487e60) */
 	if (simCanFly2(s, unit)) m |= 1u << U2_FLY;             /* bit 7: a flier on the ground */
 	else if (simCanLand2(s, unit)) m |= 1u << U2_LAND;      /* bit 8: in the air over a square it can stand on */
+	if (simCanBurrow2(s, unit)) m |= 1u << U2_BURROW;       /* bit 9: the Burrower */
 	if (simCanUnload2(s, unit)) m |= 1u << U2_UNLOAD;       /* bit 19: a vehicle with somebody in it, the mounted Cavalier */
 	if (simCanPacify2(s, unit)) m |= 1u << U2_PACIFY;       /* bit 21: Animal handling above 1 */
 	if (simCanTame2(s, unit)) m |= 1u << U2_TAME;           /* bit 16: above 2, and room for another tamed animal */

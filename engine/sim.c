@@ -292,6 +292,7 @@ static void setFrame(Sim *s, Unit *u)
 		if (u->state != UNIT_ALIVE) { t->frame = 20; t->mirror = 0; }
 		else if (!u->owner && n > 21) { t->frame = 21; t->mirror = 0; }
 		else if (u->lift && n >= 37) { t->frame = (uint16_t)(32 + liftFrame2(u)); t->mirror = 0; }
+		else if (u->dig && n >= 27) { t->frame = (uint16_t)(22 + ((u->dig > 0 ? u->dig : -u->dig) - 1) / LIFT2_STEP); t->mirror = 0; }   /* the Burrower going under, and the same backwards coming up (0x49bad0, 0x427f30) */
 		else if (u->swing) t->frame = (uint16_t)(10 + dir * 2 + ((u->swing - 1) / SWING_STEP & 1));
 		else if (u->air && n >= 32) t->frame = (uint16_t)(22 + dir * 2 + (s->tick / AIR2_STEP & 1));
 		else t->frame = (uint16_t)(dir * 2 + (u->nx >= 0 ? (u->walked / WALK_STEP) & 1 : 0));
@@ -397,6 +398,7 @@ static int cheb(int ax, int ay, int bx, int by);
 static int canStand(const World *w, const Unit *u, int x, int y);
 static void setMover2(const Sim *s, Unit *u);
 static int fly2(Sim *s, Unit *u);
+static int burrow2(Sim *s, Unit *u);
 static void unload2(Sim *s, Unit *v);
 static void animal2(Sim *s, Unit *u);
 static int riderOut2(Sim *s, const Unit *v, Unit *p)       /* War Wind II: off a lost vehicle; 0 when there is no square for it */
@@ -1717,6 +1719,7 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 {
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
 	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
+	if (rules2 && (v->under || v->dig)) return 0;       /* nor anything the Burrower while it is going under, under or coming up (0x453ae0) */
 	return !s->human || u->owner == s->human || v->owner == s->human || u->owner == 9 || u->owner == 11;
 }
 
@@ -1779,6 +1782,7 @@ static void fight(Sim *s, Unit *u)
 	if (v->state != UNIT_ALIVE) { u->target = 0; return; }
 	if (u->nx >= 0) return;                             /* finish the step first */
 	if (rules2 && v->air && a->kind > 7) { u->target = 0; u->autoT = 0; return; }   /* War Wind II: out of its attack's reach in the air (0x42e0f0) */
+	if (rules2 && (v->under || v->dig)) { u->target = 0; u->autoT = 0; return; }   /* a Burrower in the ground is no target (0x453ae0) */
 	range = reach(u, a);
 	if (rules2 && airFight2(s, u, squaresApart(u, v) <= range, v, -1, range)) return;
 	if (squaresApart(u, v) <= range) {
@@ -4778,6 +4782,7 @@ static void mineCheck(Sim *s, Unit *u)
 	World *w = s->world;
 	int i;
 	if (!(w->ground[u->sy * w->gw + u->sx] & GROUND_MINE)) return;
+	if (rules2 && u->under) return;                         /* under the ground nothing on it touches the Burrower (0x432a70) */
 	if (rules2) {                                          /* War Wind II (0x432a70): a Trip Mine of another owner */
 		for (i = 0; i < w->nThing; i++) {
 			const Thing *t = &w->thing[i];
@@ -5941,6 +5946,7 @@ void simStep(Sim *s)
 			continue;
 		}
 		if (rules2 && fly2(s, u)) { setFrame(s, u); continue; }   /* taking off or landing: nothing else meanwhile */
+		if (rules2 && burrow2(s, u)) { setFrame(s, u); continue; }   /* going under or coming up: the same */
 		if (spellEffects(s, u)) { if (u->state != UNIT_ALIVE) continue; }
 		else {
 			if (u->cast) { if (rules2) cast2(s, u); else castStep(s, u); }
@@ -6520,7 +6526,7 @@ static void blast2(Sim *s, int by, int byType, int kind, int cx, int cy)
 		Unit *v = &s->unit[i];
 		const UnitStats *d = &s->stats[v->type];
 		int ring, dmg = 0, hit = 1;
-		if (v->state != UNIT_ALIVE || abs(v->sx - cx) > r || abs(v->sy - cy) > r) continue;
+		if (v->state != UNIT_ALIVE || v->under || abs(v->sx - cx) > r || abs(v->sy - cy) > r) continue;   /* not a Burrower under the ground (assumed) */
 		ring = abs(v->sx - cx) > abs(v->sy - cy) ? abs(v->sx - cx) : abs(v->sy - cy);
 		switch (kind) {
 		case ITEM2_POISON: if (!organic) continue; dmg = (16 + (int)rnd(s, 60)) / (ring ? 2 : 1); break;
@@ -7526,6 +7532,7 @@ int simOrderMake2(Sim *s, int owner, int ui, int type, int tx, int ty)
 static void setMover2(const Sim *s, Unit *u)
 {
 	int mv = s->stats[u->type].move;
+	if (u->under) { u->amphib = 2; u->swims = 0; return; }   /* the Burrower under the ground goes under anything (0x42d770, 0x444cb0) */
 	if ((mv & WW2_MOVE_FLY) && (u->air || u->lift > 0 || mv == WW2_MOVE_FLY || !simFlies2(s, u->type))) { u->amphib = 2; u->swims = 0; return; }   /* taking off: where it is sent now, it goes by air */
 	mv &= ~WW2_MOVE_FLY;
 	u->amphib = (mv & WW2_MOVE_HOVER) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
@@ -7578,6 +7585,100 @@ static int fly2(Sim *s, Unit *u)
 		return 0;
 	}
 	if (u->wish2 == 2) { u->wish2 = 0; if (mayLand2(s, u)) { land2(s, u); return 1; } }
+	return 0;
+}
+
+/* ---- War Wind II: Burrow (sim.h; WARWIND2.EXE 0x487e60 bit 9, 0x43c030 orders 0xae and 0xaf,
+ * 0x427f30 the two counters, 0x42fc60 and 0x42e0f0 state 0xad, 0x444cb0 and 0x42d770 the way
+ * under anything, 0x453ae0 no target, 0x432a70 nothing on the ground touches it, 0x40b420 and
+ * 0x487e60 no orders, 0x49bad0 frames 22-26) ----
+ * The order takes the square clicked or, where the Burrower could not stand there, the next
+ * one towards itself, and so on back to its own square. It goes under in five frames, then
+ * travels; where its way ends and it can stand, it comes up in the same five frames backwards.
+ * Ours: under the ground it still holds its square (one level, as with fliers), so its way
+ * goes round other units; it is not drawn; where it cannot stand at the end of its way (the
+ * game waits there) it makes for the nearest free square within eight where it can. */
+int simCanBurrow2(const Sim *s, int unit)
+{
+	const Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit];
+	return u->state == UNIT_ALIVE && u->type == 26 && u->owner && !u->under && !u->dig;
+}
+
+int simBurrowed2(const Sim *s, int unit)
+{
+	const Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit];
+	return u->dig > 0 || u->wish2 == 3 ? 1 : u->under ? 2 : u->dig < 0 ? 3 : 0;
+}
+
+static int upAt2(const Sim *s, const Unit *u, int x, int y)   /* could it stand on this square once it is up? */
+{
+	Unit g = *u;
+	g.under = 0; g.dig = 0; g.in[2] = g.out[2] = 0;
+	setMover2(s, &g);
+	return canStand(s->world, &g, x, y);
+}
+
+int simOrderBurrow2(Sim *s, int owner, int unit, int sx, int sy)
+{
+	const World *w = s->world; Unit *u; int x = sx, y = sy;
+	if (!simCanBurrow2(s, unit) || s->unit[unit].owner != owner || sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh) return -1;
+	u = &s->unit[unit];
+	while ((x != u->sx || y != u->sy) && !upAt2(s, u, x, y)) {   /* back towards itself until it could stand there (0x43c030, order 0xae) */
+		x += (u->sx > x) - (u->sx < x); y += (u->sy > y) - (u->sy < y);
+	}
+	u->digX = (int16_t)x; u->digY = (int16_t)y;
+	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; u->swing = 0; u->selected = 0;
+	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; u->wish2 = 3; }   /* between two squares: from the next one */
+	else { u->dig = 1; u->wish2 = 0; }
+	return 0;
+}
+
+/* The Burrower's step; 1 while it is going under or coming up, when it does nothing else. */
+static int burrow2(Sim *s, Unit *u)
+{
+	const World *w = s->world; Thing *t = &s->world->thing[u->thing];
+	int ui = (int)(u - s->unit), r, x, y, bx = -1, by = -1, best = 1 << 30;
+	if (u->type != 26) return 0;
+	if (u->dig > 0) {
+		u->selected = 0;                                      /* no orders from here on (0x40b420, 0x487e60) */
+		if (++u->dig > 5 * LIFT2_STEP) {
+			u->dig = 0; u->under = 1; u->tries = 0; t->hidden = 1;
+			u->npath = 0; u->wayN = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0;   /* whatever it was told while it went under */
+			setMover2(s, u);
+			if (u->sx != u->digX || u->sy != u->digY) moveOne(s, ui, u->digX, u->digY);
+		}
+		return 1;
+	}
+	if (u->dig < 0) { u->dig++; return 1; }
+	if (u->wish2 == 3) {
+		if (u->nx >= 0 || u->npath) return 0;
+		u->wish2 = 0; u->dig = 1;
+		return 1;
+	}
+	if (!u->under) return 0;
+	u->selected = 0; u->target = 0; u->targetB = 0; u->job = JOB_NONE; u->wayN = 0;   /* no orders, no fight (0x40b420, 0x487e60) */
+	if (u->nx >= 0 || u->npath) return 0;                    /* on its way */
+	if ((u->sx != u->digX || u->sy != u->digY) && u->tries < 4) { u->tries++; moveOne(s, ui, u->digX, u->digY); return 0; }
+	if (upAt2(s, u, u->sx, u->sy)) {                         /* 0x42fc60, state 0xad: there, and it may stand: up (order 0xaf) */
+		u->under = 0; u->dig = (int8_t)-(5 * LIFT2_STEP); t->hidden = 0;
+		setMover2(s, u);
+		return 1;
+	}
+	if (u->repath) { u->repath--; return 0; }
+	u->repath = SIM_HZ / 2;
+	for (r = 1; r <= 8 && bx < 0; r++)
+		for (y = u->sy - r; y <= u->sy + r; y++)
+			for (x = u->sx - r; x <= u->sx + r; x++) {
+				int d;
+				if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || s->occ[y * w->gw + x] || !upAt2(s, u, x, y)) continue;
+				d = (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy);
+				if (d < best) { best = d; bx = x; by = y; }
+			}
+	if (bx >= 0) { u->digX = (int16_t)bx; u->digY = (int16_t)by; u->tries = 0; moveOne(s, ui, bx, by); }
 	return 0;
 }
 
@@ -7650,7 +7751,7 @@ int simCanUnload2(const Sim *s, int unit)
 	const Unit *v;
 	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
 	v = &s->unit[unit];
-	return v->state == UNIT_ALIVE && (simIsVehicle(v->type) || v->type == WW2_MOUNT) && simPassengers(v) > 0;   /* bit 19: a vehicle with somebody in it, and the mounted Cavalier */
+	return v->state == UNIT_ALIVE && !v->under && !v->dig && (simIsVehicle(v->type) || v->type == WW2_MOUNT) && simPassengers(v) > 0;   /* bit 19: a vehicle with somebody in it, and the mounted Cavalier */
 }
 
 /* The rider is off (order 0xe1 of 0x42fc60, 0x4293a0, 0x4264e0): what the mount carried lies on
@@ -8008,7 +8109,7 @@ int simOrderBoard(Sim *s, int owner, int ui, int vi)
 	if (u->owner != owner || (v->owner != owner && v->owner != 0) || u->state != UNIT_ALIVE || v->state != UNIT_ALIVE || u->recruit
 	    || simIsVehicle(u->type) || !simIsVehicle(v->type) || s->stats[u->type].group == 11 || simPassengers(v) >= SIM_CARGO) return -1;
 	if (needsKeys26(s, u, v)) return -1;
-	if (rules2 && (v->air || v->lift)) return -1;            /* War Wind II: nobody gets into what is in the air (assumed) */
+	if (rules2 && (v->air || v->lift || v->under || v->dig)) return -1;   /* War Wind II: nobody gets into what is in the air or in the ground (assumed) */
 	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0;
 	u->job = JOB_BOARD; u->aboard = (uint16_t)(vi + 1); u->tries = 0;
 	walkToVehicle(s, u, v);
@@ -8039,7 +8140,7 @@ static int needsKeys26(const Sim *s, const Unit *u, const Unit *v) { return rule
 static void board(Sim *s, Unit *u)
 {
 	Unit *v = u->aboard ? &s->unit[u->aboard - 1] : NULL;
-	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner) || needsKeys26(s, u, v) || (rules2 && (v->air || v->lift))) { u->job = JOB_NONE; u->aboard = 0; return; }
+	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner) || needsKeys26(s, u, v) || (rules2 && (v->air || v->lift || v->under || v->dig))) { u->job = JOB_NONE; u->aboard = 0; return; }
 	{
 		int reach = v->swims && !u->swims ? 2 : 1;              /* a boat off the shore: from two squares (assumed) */
 		if (abs(u->sx - v->sx) <= reach && abs(u->sy - v->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }

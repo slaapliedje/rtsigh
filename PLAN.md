@@ -421,8 +421,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Bonca become the mounted Cavalier and Unload parts them again; Boncas
       and the Ionic Brakus leave Supplies and Resources. `SWEEP_ANIMALS=1
       build/sweep2` and `make bot-ww2-animals` check it. Not there: how a
-      Rook is made (not found in the code), the computer using the three;
-      Burrow, Explore, Waypoint, Unmorph, Berserk.
+      Rook is made (not found in the code), the computer using the three.
+      Burrow: the Burrower goes under, travels under anything to the square
+      (or the nearest one back towards itself it can stand on) and comes up,
+      untouchable and without orders meanwhile. `SWEEP_BURROW=1 build/sweep2`
+      and `make bot-ww2-burrow` check it. Not there: Explore, Waypoint,
+      Unmorph, Berserk.
       Not there: the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

@@ -170,7 +170,10 @@ typedef struct {
 	uint8_t must, note;                /* War Wind II: its death loses the mission; 1 + its place in World.note, 0 none */
 	uint8_t air;                       /* War Wind II: in the air (Fly and Land; the map's flag 0x200000) */
 	int8_t lift;                       /* War Wind II: taking off (1 and up) or landing (below 0), in steps; 0 neither */
-	uint8_t wish2;                     /* War Wind II: ordered between two squares: 1 take off, 2 land, once it is on its square */
+	uint8_t wish2;                     /* War Wind II: ordered between two squares: 1 take off, 2 land, 3 burrow, once it is on its square */
+	int8_t dig;                        /* War Wind II, the Burrower: going under (1 and up) or coming up (below 0), in steps; 0 neither */
+	uint8_t under;                     /* War Wind II, the Burrower: under the ground, on its way to (digX, digY) */
+	int16_t digX, digY;
 	uint16_t tame;                     /* War Wind II: 1 + the unit its attack is to tame (order 5); it counts while that is its target */
 	uint16_t tamer;                    /* War Wind II: 1 + the unit that tamed this animal */
 	uint8_t tamed;                     /* War Wind II: how many animals it has tamed that live */
@@ -663,6 +666,13 @@ int  simOrderFly2(Sim *s, int owner, int unit);
 int  simCanLand2(const Sim *s, int unit);
 int  simOrderLand2(Sim *s, int owner, int unit);
 int  simCanUnload2(const Sim *s, int unit);
+/* War Wind II: Burrow (docs/formats.md, "Burrow"). The Burrower (type 26) goes under where it
+ * stands, travels under anything to the square, or the nearest one towards itself that it could
+ * stand on, and comes up there with whoever is in it. Going under, under and coming up it takes
+ * no orders and nothing reaches it. -1 when the order cannot be given. */
+int  simCanBurrow2(const Sim *s, int unit);
+int  simOrderBurrow2(Sim *s, int owner, int unit, int sx, int sy);
+int  simBurrowed2(const Sim *s, int unit);               /* 0 no, 1 going under, 2 under, 3 coming up */
 /* War Wind II: Pacify, Tame and Mount (docs/formats.md, "Tame, Pacify and Mount").
  * Pacify: a unit with Animal handling above 1 goes up to a being; one of the creature types
  * (below 12) stops what it does and is evasive from then on. Tame: with the skill above 2 and

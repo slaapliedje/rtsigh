@@ -1328,6 +1328,149 @@ static int flFree(const Sim *s, int x, int y)
 	q = y * w->gw + x;
 	return !w->blocked[q] && !s->occ[q] && !(w->ground[q] & (GROUND_WATER | GROUND_FOREST | GROUND_MINE | GROUND_CRYSTAL | GROUND_BUTANIUM | GROUND_OFFWALL));
 }
+/* SWEEP_BURROW: Burrow (sim.c, "Burrow"). On every map: only a player's Burrower is offered it.
+ * Where a player is free and there is open ground: a Burrower with a rider goes under in
+ * fifteen steps on its square, showing frames 22-26, is hidden and under anything while it
+ * travels, is no target, takes no second order and lets nobody in or out, and comes up on the
+ * square in the frames backwards; sent at water it comes up on the last land towards itself;
+ * sent at its own square it comes up there; with the square taken meanwhile, beside it. */
+static int buLook(const Sim *s, const char *map)
+{
+	const World *w = s->world; int i;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = SU(i); int b = simBurrowed2(s, i);
+		if (u->state == UNIT_DEAD) continue;
+		if ((u->under || u->dig) && (u->type != 26 || u->state != UNIT_ALIVE || !u->owner)) FL_FAIL("unit %d (type %d, state %d, owner %d) is in the ground", i, u->type, u->state, u->owner);
+		if (u->under && u->dig) FL_FAIL("unit %d is under and still going under or coming up (%d)", i, u->dig);
+		if (b != (u->dig > 0 || u->wish2 == 3 ? 1 : u->under ? 2 : u->dig < 0 ? 3 : 0)) FL_FAIL("unit %d: burrowed %d", i, b);
+		if (u->type != 26 || u->state != UNIT_ALIVE) continue;
+		if (w->thing[u->thing].hidden != (u->under != 0)) FL_FAIL("Burrower %d: under %d, hidden %d", i, u->under, w->thing[u->thing].hidden);
+		if ((u->amphib == 2) != (u->under != 0)) FL_FAIL("Burrower %d: under %d, goes over anything %d", i, u->under, u->amphib);
+		if (u->dig && (u->nx >= 0 || u->swing)) FL_FAIL("Burrower %d moves or strikes while it goes under or comes up", i);
+		if ((u->under || u->dig) && (u->selected || u->swing)) FL_FAIL("Burrower %d in the ground is selected or strikes", i);
+		if (u->dig) { int f = 22 + ((u->dig > 0 ? u->dig : -u->dig) - 1) / 3; if (w->thing[u->thing].frame != f || f < 22 || f > 26) FL_FAIL("Burrower %d (dig %d) shows frame %d, not %d", i, u->dig, w->thing[u->thing].frame, f); }
+		else if (!u->under && w->thing[u->thing].frame >= 22 && w->thing[u->thing].frame <= 26) FL_FAIL("Burrower %d on the ground shows frame %d", i, w->thing[u->thing].frame);
+		if (b && simCanBurrow2(s, i)) FL_FAIL("Burrower %d in the ground is offered Burrow", i);
+		if (b && simCanUnload2(s, i)) FL_FAIL("Burrower %d in the ground is offered Unload", i);
+	}
+	for (i = 0; i < s->nUnit; i++) if (SU(i)->state == UNIT_ALIVE && SU(i)->target && (SU(SU(i)->target - 1)->under) && SU(i)->swing) FL_FAIL("unit %d strikes at a Burrower under the ground", i);
+	return 0;
+}
+static int buStep(Sim *s, const char *map, int n) { while (n-- > 0) { simStep(s); if (buLook(s, map)) return -1; } return 0; }
+/* One trip: ordered at (tx, ty), expected up on (ex, ey) (ex < 0: anywhere within `near` of tx, ty). 1 done, -1 failed. */
+static int buP = -1;                                      /* one of the Burrower's player's that asks to get in */
+static int buTrip(Sim *s, const char *map, int B, int R, int q, int tx, int ty, int ex, int ey, int near, int block, int foe)
+{
+	const World *w = s->world; int T, x0 = SU(B)->sx, y0 = SU(B)->sy, hp = SU(B)->hp, down = 0, up = 0, was, blk = -1;
+	if (!simCanBurrow2(s, B) || simOrderBurrow2(s, q == 2 ? 3 : 2, B, tx, ty) != -1 || simOrderBurrow2(s, q, B, -1, ty) != -1 || simOrderBurrow2(s, q, B, tx, w->gh) != -1) FL_FAIL("the Burrower's Burrow: offered %d, or taken from another player or off the map", simCanBurrow2(s, B));
+	if (simOrderBurrow2(s, q, B, tx, ty) != 0) FL_FAIL("Burrow at %d,%d is not taken", tx, ty);
+	if (ex >= 0 && (SU(B)->digX != ex || SU(B)->digY != ey)) FL_FAIL("Burrow at %d,%d from %d,%d: bound for %d,%d, not %d,%d", tx, ty, x0, y0, SU(B)->digX, SU(B)->digY, ex, ey);
+	if (simBurrowed2(s, B) != 1 || SU(B)->dig != 1) FL_FAIL("after the order: burrowed %d, dig %d", simBurrowed2(s, B), SU(B)->dig);
+	for (T = 0; T < 60 && SU(B)->dig > 0; T++) {
+		was = SU(B)->dig;
+		if (simOrderBurrow2(s, q, B, tx, ty) != -1 || simOrderUnload2(s, q, B, x0, y0) != -1) FL_FAIL("a Burrower going under takes Burrow or Unload");
+		if (buStep(s, map, 1)) return -1;
+		if (SU(B)->sx != x0 || SU(B)->sy != y0) FL_FAIL("the Burrower leaves its square going under");
+		if (SU(B)->dig && SU(B)->dig != was + 1) FL_FAIL("going under: %d after %d", SU(B)->dig, was);
+		down++;
+	}
+	if (down != 15 || !SU(B)->under) FL_FAIL("going under took %d steps (15), under %d", down, SU(B)->under);
+	if (block) { blk = simAddUnit(s, SU(R)->type, q, tx, ty); if (blk < 0) FL_FAIL("no room for the unit that takes the Burrower's square"); simUnitStance2(s, blk, STANCE2_EVASIVE); }
+	for (T = 0; T < 60 * SIM_HZ && SU(B)->under; T++) {
+		if (simOrderBurrow2(s, q, B, x0, y0) != -1 || simOrderUnload2(s, q, B, SU(B)->sx, SU(B)->sy) != -1 || (buP >= 0 && SU(buP)->state == UNIT_ALIVE && simOrderBoard(s, q, buP, B) == 0)) FL_FAIL("a Burrower under the ground takes Burrow or Unload, or lets somebody in");
+		if (T % 7 == 3) SU(B)->selected = 1;                 /* the test's own hand: selected all the same; gone by the next step */
+		if (foe >= 0 && T % 20 == 0) simUnitAttack(s, foe, B);   /* sent at it again and again: never a blow */
+		if (buStep(s, map, 1)) return -1;
+		if (foe >= 0 && SU(foe)->target == B + 1 && T % 20 > 2) FL_FAIL("unit %d keeps a Burrower under the ground as its target", foe);
+		if (SU(B)->hp != hp) FL_FAIL("the Burrower under the ground lost life (%d of %d)", SU(B)->hp, hp);
+		if (SU(R)->state != UNIT_ABOARD || SU(R)->aboard != B + 1) FL_FAIL("the rider is not in the Burrower any more");
+	}
+	if (SU(B)->under) FL_FAIL("the Burrower sent from %d,%d at %d,%d is still under after a minute, at %d,%d (bound for %d,%d)", x0, y0, tx, ty, SU(B)->sx, SU(B)->sy, SU(B)->digX, SU(B)->digY);
+	x0 = SU(B)->sx; y0 = SU(B)->sy;
+	if (ex >= 0 ? (x0 != ex || y0 != ey) : (abs(x0 - tx) > near || abs(y0 - ty) > near)) FL_FAIL("the Burrower comes up on %d,%d (sent at %d,%d, wanted %d,%d within %d)", x0, y0, tx, ty, ex, ey, near);
+	if (w->ground[y0 * w->gw + x0] & (GROUND_WATER | GROUND_FOREST) || w->blocked[y0 * w->gw + x0] || s->occ[y0 * w->gw + x0] != B + 1) FL_FAIL("the Burrower comes up on %d,%d, where it cannot stand", x0, y0);
+	if (SU(B)->dig != -15 || simBurrowed2(s, B) != 3) FL_FAIL("coming up starts at %d", SU(B)->dig);
+	for (T = 0; T < 60 && SU(B)->dig < 0; T++) {
+		was = SU(B)->dig;
+		if (simOrderBurrow2(s, q, B, tx, ty) != -1 || simOrderUnload2(s, q, B, x0, y0) != -1) FL_FAIL("a Burrower coming up takes Burrow or Unload");
+		if (buStep(s, map, 1)) return -1;
+		if (SU(B)->sx != x0 || SU(B)->sy != y0 || SU(B)->dig != was + 1) FL_FAIL("coming up: %d after %d, at %d,%d", SU(B)->dig, was, SU(B)->sx, SU(B)->sy);
+		up++;
+	}
+	if (up != 15 || simBurrowed2(s, B) || !simCanBurrow2(s, B) || !simCanUnload2(s, B) || SU(B)->hp != hp) FL_FAIL("coming up took %d steps (15); burrowed %d, offered Burrow %d, Unload %d", up, simBurrowed2(s, B), simCanBurrow2(s, B), simCanUnload2(s, B));
+	if (SU(R)->state != UNIT_ABOARD || SU(R)->sx != x0 || SU(R)->sy != y0) FL_FAIL("the rider after the trip: state %d at %d,%d", SU(R)->state, SU(R)->sx, SU(R)->sy);
+	if (blk >= 0) orGone(s, blk);
+	return 1;
+}
+static int burrowCheck(Sim *s, const char *map, int cnt[12])
+{
+	World *w = s->world; int i, k, x, y, q = 0, p, t, T, n0 = s->nUnit, gx = -1, gy = -1, wx = -1, wy = -1, r, B, R, E, hand = -1, ex, ey;
+	if (buLook(s, map)) return -1;
+	for (i = 0; i < n0; i++) {
+		const Unit *u = SU(i);
+		if (u->state != UNIT_ALIVE) continue;
+		if (simCanBurrow2(s, i) != (u->type == 26 && u->owner != 0)) FL_FAIL("unit %d (type %d, owner %d): offered Burrow %d", i, u->type, u->owner, simCanBurrow2(s, i));
+		if (simOrderBurrow2(s, u->owner == 1 ? 2 : 1, i, u->sx, u->sy) != -1) FL_FAIL("unit %d takes another player's Burrow", i);
+		if (u->type != 26 && simOrderBurrow2(s, u->owner, i, u->sx, u->sy) != -1) FL_FAIL("unit %d (type %d) takes Burrow", i, u->type);
+		cnt[0] += 2; cnt[1] += u->type == 26;
+	}
+	for (p = 8; p >= 2 && !q; p--) {                        /* a player nobody plays */
+		int used = 0;
+		for (i = 0; i < s->nUnit && !used; i++) used = SU(i)->owner == p && SU(i)->state != UNIT_DEAD;
+		for (k = 0; k < w->nThing && !used; k++) used = w->thing[k].owner == p && (w->thing[k].kind == THING_BUILDING || w->thing[k].kind == THING_WALL);
+		if (!used) q = p;
+	}
+	if (!q) { cnt[2] = 1; return 0; }
+	s->human = 1;
+	for (y = 5; y < w->gh - 5 && gx < 0; y++) for (x = 6; x < w->gw - 6 && gx < 0; x++) {   /* open ground, eleven by nine, with nothing and nobody near */
+		int ok = 1, dx, dy;
+		for (dy = -4; dy <= 4 && ok; dy++) for (dx = -5; dx <= 5 && ok; dx++) ok = flFree(s, x + dx, y + dy) && simItemAt(s, x + dx, y + dy) < 0;
+		for (i = 0; i < s->nUnit && ok; i++) {
+			int m = SU(i)->owner == 1 ? 11 : 4;
+			if (SU(i)->state != UNIT_DEAD && abs(SU(i)->sx - x) <= 5 + m && abs(SU(i)->sy - y) <= 4 + m) ok = 0;
+		}
+		if (ok) { gx = x; gy = y; }
+	}
+	if (gx < 0) { cnt[2] = 2; return 0; }
+	for (t = 12; t <= 85 && hand < 0; t++) {
+		const UnitStats *st = &s->stats[t];
+		if (st->cls == 1 && st->speed && st->move == WW2_MOVE_NORMAL && !(st->flags & 0x40000) && st->kind == 9 && st->melee) hand = t;
+	}
+	if (hand < 0) FL_FAIL("no type that fights by hand");
+	B = simAddUnit(s, 26, q, gx - 3, gy); R = simAddUnit(s, hand, q, gx - 3, gy + 1); E = simAddUnit(s, hand, 1, gx, gy + 3);
+	if (B < 0 || R < 0 || E < 0) FL_FAIL("no room for the test's units");
+	simUnitStance2(s, B, STANCE2_EVASIVE); simUnitStance2(s, E, STANCE2_REACTIVE);
+	buP = simAddUnit(s, hand, q, gx + 4, gy + 3);
+	if (buP < 0) FL_FAIL("no room for the test's units");
+	simUnitStance2(s, buP, STANCE2_EVASIVE);
+	if (simOrderBoard(s, q, R, B) != 0) FL_FAIL("the rider's order to get in is not taken");
+	for (T = 0; T < 10 * SIM_HZ && SU(R)->state != UNIT_ABOARD; T++) if (buStep(s, map, 1)) return -1;
+	if (SU(R)->state != UNIT_ABOARD) FL_FAIL("the rider does not get into the Burrower");
+	if (buTrip(s, map, B, R, q, gx + 3, gy, gx + 3, gy, 0, 0, E) < 0) return -1;      /* six squares east, past a unit sent at it */
+	cnt[3]++;
+	if (buTrip(s, map, B, R, q, gx + 3, gy, gx + 3, gy, 0, 0, -1) < 0) return -1;     /* its own square: down and up again */
+	cnt[4]++;
+	if (buTrip(s, map, B, R, q, gx - 3, gy - 2, -1, -1, 2, 1, -1) < 0) return -1;     /* the square is taken while it is under: up beside it */
+	cnt[5]++;
+	for (r = 1; r <= 30 && wx < 0; r++)                     /* the nearest water with water all round it */
+		for (y = gy - r; y <= gy + r && wx < 0; y++) for (x = gx - r; x <= gx + r && wx < 0; x++) {
+			int ok = 1, dx, dy;
+			if (abs(x - gx) != r && abs(y - gy) != r) continue;
+			for (dy = -1; dy <= 1 && ok; dy++) for (dx = -1; dx <= 1 && ok; dx++)
+				ok = x + dx >= 0 && y + dy >= 0 && x + dx < w->gw && y + dy < w->gh && (w->ground[(y + dy) * w->gw + x + dx] & GROUND_WATER) != 0;
+			if (ok) { wx = x; wy = y; }
+		}
+	if (wx < 0) { cnt[7]++; return 0; }
+	ex = wx; ey = wy;                                       /* said again here: back towards itself to the first square a walker's vehicle stands on */
+	while ((ex != SU(B)->sx || ey != SU(B)->sy) && (w->blocked[ey * w->gw + ex] || (w->ground[ey * w->gw + ex] & (GROUND_WATER | GROUND_FOREST)))) { ex += (SU(B)->sx > ex) - (SU(B)->sx < ex); ey += (SU(B)->sy > ey) - (SU(B)->sy < ey); }
+	if (s->occ[ey * w->gw + ex] && s->occ[ey * w->gw + ex] != B + 1) { cnt[7]++; return 0; }
+	for (i = 0; i < s->nUnit; i++) if (SU(i)->state == UNIT_ALIVE && i != B && abs(SU(i)->sx - ex) <= 4 && abs(SU(i)->sy - ey) <= 4) { cnt[7]++; return 0; }   /* somebody there: not tried */
+	x = SU(B)->sx; y = SU(B)->sy;
+	if (buTrip(s, map, B, R, q, wx, wy, ex, ey, 0, 0, -1) < 0) return -1;             /* at water: up on the last land before it */
+	cnt[6]++;
+	if (abs(ex - x) > cnt[8]) cnt[8] = abs(ex - x) > abs(ey - y) ? abs(ex - x) : abs(ey - y);
+	return 0;
+}
 /* SWEEP_ANIMALS: Pacify, Tame, Mount and getting off (sim.c, "Pacify, Tame and Mount"). On every
  * map: who is offered which, that every mounted Cavalier of the map has its Cavalier in it, and
  * up to two of them get off and on again. Where a player is free and there is open ground: whom a
@@ -2937,6 +3080,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (cnt[10]) printf("; %d wander, %d got somewhere", cnt[10], cnt[11]);
 		printf("\n");
 		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		return 0;
+	}
+	if (getenv("SWEEP_BURROW")) {                           /* Burrow */
+		int cnt[12] = { 0 };
+		if (burrowCheck(&s, map, cnt) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s answers %d, Burrowers on the map %d;%s%s trips: across %d, on the spot %d, square taken %d, at water %d (not tried %d, farthest %d)\n",
+		       map, cnt[0], cnt[1], cnt[2] == 1 ? " no free player;" : "", cnt[2] == 2 ? " no open ground;" : "", cnt[3], cnt[4], cnt[5], cnt[6], cnt[7], cnt[8]);
 		return 0;
 	}
 	if (getenv("SWEEP_ANIMALS")) {                          /* Pacify, Tame, Mount */

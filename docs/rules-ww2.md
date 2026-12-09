@@ -532,6 +532,23 @@ fliers"). In the engine (engine/sim.c, `simOrderFly2`, `simOrderLand2`, `simOrde
   Troop, a Bio-Droid and a satellite through every rule above); `make bot-ww2-fly` through
   the screen.
 
+## Burrow
+
+Read from the game's code (formats.md, "Burrow").
+
+- **Burrow** is in the Burrower's row and waits for a click on the map. It aims for that
+  square or, where it could not stand there, the nearest one back towards itself.
+- It goes under where it stands (five frames), travels under trees, water and buildings, and
+  comes up at the end (the same frames backwards), with whoever is in it.
+- From going under until it is up again it takes no orders, has no commands, cannot be
+  attacked, and mines and fences do not touch it.
+- Our own or assumed: formats.md lists them (above all: it still holds its square under the
+  ground, so it goes round other units; it is not drawn while under).
+- Checks: `SWEEP_BURROW=1 build/sweep2` (every map: who is offered it; on open ground a
+  Burrower with a rider across the ground past a unit sent at it, on the spot, onto a square
+  that is taken meanwhile, and at the nearest water); `make bot-ww2-burrow` through the
+  screen.
+
 ## Tame, Pacify, Mount
 
 Read from the game's code (formats.md, "Tame, Pacify and Mount"). All three go by the Animal

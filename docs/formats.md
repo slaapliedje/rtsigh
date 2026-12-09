@@ -1950,9 +1950,6 @@ squares the owner's own things hold, up to 50 of them. It stops at the first rid
 no place. With the last one out the vehicle is nobody's (owner 0), its supplies and butanium
 come off the player's counts, and the in-the-air flag is cleared.
 
-**Read and not in the engine.** Burrow (0xae, 0xad, 0xaf): the Burrower goes under, travels,
-and comes up where there is room. (Mount and getting off are in the next section.)
-
 In the engine (engine/sim.c: `setFrame`, `setMover2`, `fly2`, `airFight2`, `simCanFly2`,
 `simOrderFly2`, `simCanLand2`, `simOrderLand2`, `simCanUnload2`, `simOrderUnload2`,
 `ridersOut2`, `unload2`; engine/world_ww2.c for the two map fields; engine/ui2.c
@@ -1984,8 +1981,48 @@ target in the air, as above. Ours or assumed:
   still picture.
 - Not there: two levels of squares and drawing fliers above everything; the line of sight that
   an airborne unit always has; flag 0x4000; a flier set upon taking off unless its stance makes
-  it fight back; Burrow; computer players giving any of the three
+  it fight back; computer players giving any of the three
   orders; the sounds.
+
+#### Burrow (WARWIND2.EXE 0x487e60, 0x488de0, 0x40b420, 0x43c030, 0x427f30, 0x42fc60, 0x42e0f0, 0x444cb0, 0x42d770, 0x453ae0, 0x432a70, 0x49bad0, 0x481c50, read 2026-12-09)
+
+Burrow (bar picture 9, bit 0x200) is offered to type 26, the Burrower, by its type alone; the
+bar puts the pointer into mode 0xc and a click on the map gives order 0xae. The hints are
+RES.000 2838-2840.
+
+**The order (0x43c030, case 0xae).** The square clicked is taken as it is where the Burrower
+could stand on it (0x47c6e0) and nothing of class 3 is on it. Otherwise the square next to it
+towards the Burrower is tried, and so on until one will do or the Burrower's own square is
+reached. That square is the one waypoint of its way; the state is 0xae.
+
+**Going under (0x427f30).** In state 0xae a counter goes 0 to 5, one frame each; at 5 the
+state is 0xad. The picture (0x49bad0) is frame 22 + the counter, so 22-26.
+
+**Under (state 0xad).** The way goes straight to the square: the way finder (0x444cb0) and the
+step's test of the next square (0x42d770) are both skipped for 0xae and 0xad. Meanwhile:
+- a click on the map gives it no order (0x40b420) and its bar is empty (0x487e60, also in
+  0xae and 0xaf); a group with one in it loses the commands the rest would share (0x487d00);
+- it is no target for anybody (0x453ae0, with 0xae and 0xaf);
+- what lies on the ground does not touch it: the step's tests for fences, mines and the like
+  are skipped (0x432a70);
+- its owner hears a sound of its own, 0xd9, where others hear nothing (0x481c50).
+When it has arrived (0x40e730) and its type may stand on the square (0x409230), order 0xaf:
+the counter runs back from 5 to 0 with the same frames and the state is 0 again, or 1 where a
+flag (0x80) says it was on its way to attack. Where it may not stand it stays under.
+
+In the engine (engine/sim.c: `simCanBurrow2`, `simOrderBurrow2`, `simBurrowed2`, `burrow2`,
+`upAt2`, the under cases of `setMover2`, `setFrame`, `selfTarget`, `fight`, `mineCheck`;
+engine/ui2.c `ui2Commands`; engine/main.c `command2` and the waiting click 2008): the above,
+with those inside travelling along. Ours or assumed:
+- Each of the five frames lasts three steps, as taking off does.
+- Under the ground the Burrower still holds its square (one level of squares, as with
+  fliers), so its way goes round other units, not under them. It goes under everything else.
+- It is not drawn while it is under (whether the game draws it was not read).
+- Where its way ends on a square it may not stand on, it makes for the nearest free square
+  within eight where it may. The game waits there.
+- A blast does not reach it under the ground; nobody gets in or out while it is in the ground.
+- An order given while it goes under is dropped.
+Not there: the attack on coming up (flag 0x80), the owner's sound, computer players using it.
 
 #### Tame, Pacify and Mount (WARWIND2.EXE 0x487e60, 0x472760, 0x40b420, 0x43c030, 0x42fc60, 0x42dd30, 0x42e0f0, 0x453f40, 0x4264e0, 0x4293a0, 0x49c070, 0x450ed0, 0x44f000, 0x4252f0, 0x4518d0, read 2026-12-09)
 
