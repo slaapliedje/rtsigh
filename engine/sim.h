@@ -18,6 +18,7 @@ typedef struct {
 	uint8_t aimMelee, aimRanged;       /* WW.EXE unit table +11, +12: added to the chance to hit in melee, taken off it at range */
 	uint16_t price;
 	uint8_t known;                     /* 1 when read from the game's tables */
+	uint8_t move;                      /* War Wind II: how it moves (ww2exe.h, WW2_MOVE_ bits), 0 in War Wind */
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };

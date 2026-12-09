@@ -42,6 +42,14 @@ typedef struct {
 	int price, butanium;
 } Ww2Building;
 
+#define WW2_TILE_FRAMES 39                 /* the most a terrain set has */
+#define WW2_FEATURES    370
+/* What the ground of a square is (WARWIND2.EXE 0x47c6e0): tile[set][frame * 16 + (y & 3) * 4 +
+ * (x & 3)] for the 96-pixel terrain picture it lies in, 0 nothing passes, 1 land, 2 water; and
+ * where that is not 0, a plant or rock on the square (a feature frame under 370) with
+ * feature[frame] 0 blocks it. Returns as the others. */
+int ww2ExeGround(const char *exe, unsigned char tile[3][WW2_TILE_FRAMES * 16], unsigned char feature[WW2_FEATURES]);
+
 /* dir/WARWIND2.EXE, however the folder spells it: 0 and the path, or -1. */
 int ww2ExeFind(const char *dir, char *path, size_t n);
 /* Both return 0, -1 if the file cannot be read, -2 if the records do not look right (another build). */

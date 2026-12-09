@@ -72,3 +72,18 @@ int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES])
 	}
 	return 0;
 }
+
+int ww2ExeGround(const char *exe, unsigned char tile[3][WW2_TILE_FRAMES * 16], unsigned char feature[WW2_FEATURES])
+{
+	static const uint32_t at[3] = { 0x4c70b8u, 0x4c7328u, 0x4c7568u };   /* 39, 36 and 32 pictures of 16 bytes, then the features at 0x4c77a8 */
+	static const int frames[3] = { 39, 36, 32 };
+	int k, i;
+	memset(tile, 0, 3 * WW2_TILE_FRAMES * 16);
+	for (k = 0; k < 3; k++) {
+		if (readAt(exe, at[k], tile[k], (size_t)frames[k] * 16)) return -1;
+		for (i = 0; i < frames[k] * 16; i++) if (tile[k][i] > 2) return -2;
+	}
+	if (readAt(exe, 0x4c77a8u, feature, WW2_FEATURES)) return -1;
+	for (i = 0; i < WW2_FEATURES; i++) if (feature[i] > 2) return -2;
+	return 0;
+}

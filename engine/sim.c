@@ -56,6 +56,7 @@ static int loadStats2(Sim *s, const char *exe)
 		u->range = (uint8_t)(w->range > 0 ? w->range : 1);
 		u->price = (uint16_t)w->price;
 		u->group = (uint8_t)(t < 12 ? 11 : 1);              /* the creatures come first, as in War Wind */
+		u->move = (uint8_t)w->move;
 		u->known = 1;
 	}
 	for (t = 0; t < WW2_BUILDING_TYPES; t++) {
@@ -325,6 +326,11 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
 		u->swims = (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) != 0;
+		if (w->game == 2) {                               /* War Wind II: by how the type moves; flyers and hovercraft cross land and water alike */
+			int mv = s->stats[u->type].move;
+			u->amphib = (mv & (WW2_MOVE_HOVER | WW2_MOVE_FLY)) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
+			u->swims = !u->amphib && (mv & WW2_MOVE_WATER);
+		} else
 		if (u->type == SIM_VEHICLE + 2) u->amphib = 1, u->swims = 0;   /* the Cruiser goes over land and water (help) */
 		/* Sprite sets of 44 frames or more, units' and most creatures': walk, attack and fall
 		 * frames for 5 directions, N, NE, E, SE, S; the west side is the east side mirrored. Seen

@@ -10,6 +10,7 @@
  * every 45). */
 #include "world.h"
 #include "../src/warmap2.h"
+#include "ww2exe.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -215,6 +216,21 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 			addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_OTHER, o.owner, set, o.frame);
 			break;
 		}
+	}
+	/* the ground as the game's own tables have it (ww2exe.h): water, and what nothing walks over */
+	{
+		static unsigned char tile[3][WW2_TILE_FRAMES * 16], feat[WW2_FEATURES];
+		char exe[1024];
+		if (!ww2ExeFind(dir, exe, sizeof exe) && !ww2ExeGround(exe, tile, feat))
+			for (y = 0; y < w->gh; y++)
+				for (x = 0; x < w->gw; x++) {
+					unsigned frame, set, f = warmap2SquareFeature(&m, x, y); int g;
+					warmap2Cell(&m, x / 4, y / 4, &frame, &set);
+					g = set < 3 && frame < WW2_TILE_FRAMES ? tile[set][frame * 16 + (y & 3) * 4 + (x & 3)] : 1;
+					if (g == 2) w->ground[y * w->gw + x] |= GROUND_WATER;
+					if (!g || (f < WW2_FEATURES && !feat[f])) w->blocked[y * w->gw + x] = 1;
+				}
+		else fprintf(stderr, "rtsigh: no ground tables in WARWIND2.EXE, every square is open land\n");
 	}
 	/* a square under a building is the building's: the map names the object standing on each */
 	for (i = 0; i < w->gw * w->gh; i++) {

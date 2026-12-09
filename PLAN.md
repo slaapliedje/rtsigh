@@ -221,7 +221,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       45 building types with hit points, speed, damage, range, sight, armour, mana, prices,
       skills and footprints; the simulation takes its numbers from them. An object's number in
       a map comes after its record (the squares name it): buildings block their own footprint.
-      Next: what blocks the ground (water, rocks, walls), the units' frames, War Wind II's
+      The ground is the game's own (2026-12-08, from its code at 0x47c6e0 and four tables):
+      water, land and what nothing passes, per square; boats swim, hovercraft and flyers cross
+      both, the rest keep to land. Units walk with War Wind's frame layout (their sets have
+      the same 44 frames).
+      Next: the walls of class 6, trees as the resource, War Wind II's
       combat (shots, hit chance 65% and its modifiers, attack kinds), and taking War Wind's
       type-number rules out of its way (the simulation still treats types 80-87 as War Wind's
       vehicles and drones); then the interface, the economy's three goods, the campaigns.

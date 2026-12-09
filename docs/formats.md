@@ -672,6 +672,17 @@ potential" is a type of its own (two Farmers, two Engineers ...).
 The sizes agree with the squares a building's number is written on in the maps (all of the
 footprint but, where someone is inside, the door square). Armour is not in the fields found.
 
+**The ground** (read from the game's code, 2026-12-08: the function at 0x47c6e0 answers what
+a square is). In memory the game keeps the terrain cells (frame, set) and the squares as the map
+has them. For square x, y it takes the byte `table[set][frame * 16 + (y & 3) * 4 + (x & 3)]` of
+the 96-pixel picture the square lies in: 0 nothing passes, 1 land, 2 water. The three tables are
+at 0x4c70b8 (set 0, 39 pictures: 30-32 all water, 33-38 all land, 0-29 the shores between), 0x4c7328 (set 1, 36
+pictures of land and 0) and 0x4c7568 (set 2, 32 pictures). Then, where that is not 0 and the
+square has a feature frame under 370, the byte for that frame in the table at 0x4c77a8 decides:
+0 and the square is blocked (rocks, trunks), 1 or 2 and it stays what it was (2, frames 172-183,
+is not told apart yet). The same tables serve both climates. Against the 89 maps: every boat
+stands on water, 10 792 of 10 832 land units on land, none on a blocked square.
+
 ### War Wind II campaigns
 Four campaigns of 12 missions each, in LEVELS.DAT order:
 
