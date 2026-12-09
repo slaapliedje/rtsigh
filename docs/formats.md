@@ -790,6 +790,58 @@ purpose: with Use Food on a farm that falls takes 4 off what is made, not the 5 
 the first settling is not at step 0; a slower walk is one speed level; a Workbot goes to the
 nearest free square beside the butanium.
 
+**Research** (0x468410 the list a building shows, 0x4543f0 what each asks, order 0x77 at
+0x43c5b7, the end of it in 0x40cca0). Research is a building's own job; no unit goes in. The
+building table's +74 is a word of bits, one for each research done in that building. Bit k is the
+game's research number 0x68 + k, and the same bit is set in the player's record (+0x408) when it
+is known:
+
+| bit | research | bit | research |
+|---|---|---|---|
+| 0 | Stealth Cannon (unit 27) | 11 | the better Dog |
+| 1 | Drone (28, 29) | 12 | WASP (81) |
+| 2 | Raging Spirit (30) | 13 | Missile Tower (82) |
+| 3 | Cannon (46) | 14 | Workbot (83) |
+| 4 | Jump Troop (47) | 15 | Satellite (84, 85) |
+| 5 | Colossus (48) | 16-18 | Cybernetics, three steps |
+| 6 | Techie (62) | 19 | Animal Training |
+| 7 | Viper (59) | 20 | Vehicle Upgrades |
+| 8 | Legionnaire (65) | 21-27 | spell levels (see below) |
+| 9 | Bio-Droid (64) | | |
+| 10 | Frogman (61) | | |
+
+The unit numbers come from the unit table's word 25, the bit a type waits for before it may be
+trained. Each research costs 5000 resources and 5000 influence, paid when it is ordered; the
+building is marked busy (object flag 0x80000), its timer 9 runs 100 steps, and then the bit is
+set. A busy building shows its list greyed. The second and third Cybernetics are only listed when
+the one before is known. For bits 0-15 the list also leaves out a research whose unit type is
+marked in a byte table at 0x8ee670 (taken as: types the map does not allow; not read further).
+
+Bits 21-27 of +74 are spell levels, not kept in the engine yet: research numbers 0x7d and 0x7e
+raise two counters in the player's record (+0x428 and +0x42c), the bit saying which counter and
+whether it stops at 4 or 6 in that building.
+
+Which building has what: 3 Drone; 4 Stealth Cannon; 6 Animal Training; 7 and 8 the Cybernetics;
+8 also Raging Spirit; 13 Colossus; 14 Cannon; 17 Cybernetics 1-2 and Vehicle Upgrades; 18 the
+same with the third step and Jump Troop; 23 Techie; 24 Viper; 26 Legionnaire; 27 Bio-Droid and
+Frogman; 29 Cybernetics; 34 Satellite; 35 Missile Tower; 38 WASP and Vehicle Upgrades; 39 Workbot
+and Cybernetics 2-3 (`tools/ww2tables.py` prints the word as its two halves, +74 and +76).
+
+**A unit's skills and extended training** (order 0x20 in 0x404c90, order 0x76, 0x425640). The game
+copies the unit table's skill words onto each unit (object +258 + 4k) and tests those. Extended
+training raises them: the unit walks to its player's nearest town centre of its own side (types
+1, 11, 22, 32; the greater one counts), pays 500 resources when it stands against it, and 60
+steps later every skill it has goes up by one, as far as a table at 0x4c6378 allows (five rows of
+19 words; the row is chosen by four of the type's flag bits, and all but a few leader types use
+the last). The limits there: animal handling 4, bomb planting 1, building 3, construction 3,
+destruction 6, detection 3, persuasion 3, stealth 4. The two magic skills (6 and 7) go up only
+while they are below the player's spell-level counter as well; the engine leaves them alone. A
+skill the type does not have (-1) stays missing.
+
+The engine keeps the number of trainings on the unit and works the skill out from the type's
+number, which gives the same result while nothing else changes a skill. Assumed: a unit trained
+into another type starts again from that type's skills.
+
 **Hiring** (0x42f830, order 0x72). A unit with the Persuasion skill (39) hires a unit that belongs
 to nobody (owner 9 or 11). It costs (85 - 10 x skill) x 15 resources, x 10 instead when the player's
 number at +0x404 is 5000 (probably influence at its limit), plus the butanium of the unit's type;

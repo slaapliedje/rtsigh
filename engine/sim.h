@@ -29,11 +29,13 @@ typedef struct {
 	int8_t persuasion, gatherer;       /* War Wind II: the Persuasion skill, -1 none; 1 when it goes on cutting until it is full */
 	uint32_t special, trainer;         /* War Wind II: the research it needs (a bit), the buildings it needs (bits: sim.c) */
 	uint8_t eats, burns;               /* War Wind II: supplies and butanium it uses while it lives */
+	int8_t skill[10];                  /* War Wind II: the type's ten skills, -1 none (ww2exe.h); a unit's own: simSkill2 */
+	uint8_t side5;                     /* War Wind II: which row of the highest skills is its (0-4, from the type's flags) */
 	uint8_t priceSupplies, priceButanium;   /* War Wind II: and what making it takes of each */
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND };
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
        ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
@@ -64,11 +66,13 @@ typedef struct {
 	uint8_t greater;                   /* War Wind II: the building type it can be made into, 0 none */
 	uint8_t store, trains[3];          /* War Wind II: loads are brought here; the unit types it trains, 0 none */
 	uint8_t supplies, butanium;        /* War Wind II: what the player has to have of each to build it (asked for, not taken) */
+	uint32_t offers;                   /* War Wind II: bits, the research done in it */
 } BuildingStats;
 
 /* A building ordered by a player: a site until its builder arrives, then going up, then done. */
 enum { SITE_FREE, SITE_WAITING, SITE_RISING, SITE_DONE };
 #define SIM_MAXSITES 128
+#define SIM_LABS 16                    /* War Wind II: researches under way at once */
 #define SIM_SPARE_UNITS 512            /* room for units that arrive during play */
 typedef struct {
 	uint8_t state, type, owner;
@@ -113,6 +117,7 @@ typedef struct {
 	uint16_t jobt;                     /* steps into the load being mined */
 	uint8_t srckind, tries;            /* the source's GROUND_ kind; attempts to get there */
 	uint8_t recruit;                   /* waiting in an Inn to be hired: only Hire and Send away */
+	uint8_t trained;                   /* War Wind II: extended trainings it has had (each raises its skills by one) */
 	uint8_t trainTo, researchRole;     /* JOB_TRAIN: the rank it becomes; JOB_RESEARCH: where */
 	uint8_t mana;                      /* now; the full mana is its type's */
 	uint8_t spells;                    /* learned: the bits of its race's learn records */
@@ -240,6 +245,8 @@ typedef struct {
 	long supplies[9], butanium[9];     /* War Wind II, per player: the two stocks */
 	uint8_t food;                      /* War Wind II's "Use Food": 0 supplies only count who may be made (the game's default), 1 they are a stock that is eaten */
 	uint8_t hungry[9], dry[9];         /* War Wind II: out of supplies, out of butanium when they were last settled */
+	int8_t skillMax[5][10];            /* War Wind II: the highest extended training takes each skill, by side5 */
+	struct { int32_t thing; uint16_t left; uint8_t bit, owner; } lab[SIM_LABS];   /* War Wind II: research under way in a building; left 0 = free */
 	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
 	uint8_t ally[9];
 	uint8_t scripted[13];              /* a mission script runs the side: 1 with no plan of its own (modes 0-3), 2 with one */
@@ -416,6 +423,20 @@ int  simBuildingSide2(int type);                         /* and of a building ty
  * room for the greater footprint) or SIM_NEED_RESOURCES. */
 int  simMayGreater2(const Sim *s, int owner, int thing);
 int  simOrderGreater2(Sim *s, int owner, int thing);
+/* War Wind II's research and extended training (sim.c, "research"). A research is a building's
+ * job: bit 0-20 of Sim.discovered. simMayResearch2: 0, -1 (not offered there, known already, not
+ * the player's), SIM_CANNOT (the building is busy), SIM_NEED_RESEARCH - bit (the one it builds
+ * on), SIM_NEED_RESOURCES or SIM_NEED_INFLUENCE. simSkill2: a unit's own skill k (0-9), -1 none.
+ * simExtendGains2: how many of a unit's skills an extended training would raise;
+ * simOrderExtend2 sends it to the player's nearest town centre for one: 0, -1 or
+ * SIM_NEED_RESOURCES. */
+#define SIM_RESEARCH2 21
+int  simMayResearch2(const Sim *s, int owner, int thing, int bit);
+int  simOrderResearch2(Sim *s, int owner, int thing, int bit);
+int  simResearching2(const Sim *s, int thing);          /* the bit, or -1 */
+int  simSkill2(const Sim *s, const Unit *u, int k);
+int  simExtendGains2(const Sim *s, const Unit *u);
+int  simOrderExtend2(Sim *s, int owner, int unit);
 /* War Wind II's supplies and butanium (sim.c, "supplies and butanium"). Made and used are counted
  * from what stands and lives; simOrderButanium2 sends a Workbot to a butanium square next to which
  * it works (7 more butanium each time while it does): 0 or -1. */

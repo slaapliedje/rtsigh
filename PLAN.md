@@ -273,8 +273,14 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       The sweep sends Workbots to butanium and checks that no stock goes below nothing or
       grows past what the stores hold, with Use Food off and on. Not there: items that
       bring supplies or butanium, the unit states that change what a unit uses.
-      Next: research, a unit's own skills (extended training); then the interface,
-      computer players, the campaigns.
+      Research and extended training are in (formats.md): a building researches one of
+      21 things for 5000 resources and 5000 influence in 100 steps, which opens the unit
+      types that wait for it; a unit pays 500 at its town centre and each skill it has
+      goes up one, to the game's limits, so every side's builders reach the higher
+      buildings. The sweep researches and trains on all 89 maps. Not there: spell
+      levels, the magic skills, cybernetics and the other researches that change units
+      rather than open them, the map's list of forbidden types.
+      Next: the interface (side panel, orders on screen), computer players, the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

@@ -24,6 +24,10 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == 
 #define SUPPLIES2_STEPS TICKS2(720)    /* supplies are settled every 45 s, butanium every 75 (WARWIND2.EXE 0x4c6088, 0x4c6090) */
 #define BUTANIUM2_STEPS TICKS2(1200)
 #define WORKBOT 83
+#define RESEARCH2_STEPS TICKS2(100)    /* a research (0x43c5b7: timer 9 at 100), an extended training (order 0x76: timer 10 at 60) */
+#define EXTEND2_STEPS   TICKS2(60)
+#define RESEARCH2_PRICE 5000
+#define EXTEND2_PRICE   500
 #define CRYSTAL_LOADS 4
 #define FOREST_LOADS  8
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
@@ -60,6 +64,7 @@ static int loadStats2(Sim *s, const char *exe)
 	static Ww2Unit un[WW2_UNIT_TYPES]; static Ww2Building bd[WW2_BUILDING_TYPES];
 	int t, r;
 	if ((r = ww2ExeUnits(exe, un)) || (r = ww2ExeBuildings(exe, bd))) return r;
+	{ signed char mx[5][WW2_SKILLS]; int a, b2; if ((r = ww2ExeSkillMax(exe, mx))) return r; for (a = 0; a < 5; a++) for (b2 = 0; b2 < 10; b2++) s->skillMax[a][b2] = mx[a][b2]; }
 	for (t = 0; t < WW2_UNIT_TYPES; t++) {
 		const Ww2Unit *w = &un[t];
 		UnitStats *u = &s->stats[t];
@@ -82,6 +87,8 @@ static int loadStats2(Sim *s, const char *exe)
 		u->persuasion = (int8_t)w->skill[8]; u->gatherer = w->skill[2] >= 0 || w->skill[3] >= 0;   /* building or construction (0x426050, 0x425f40) */
 		u->build = (int8_t)w->skill[2]; u->construct = (int8_t)w->skill[3];
 		u->special = w->special; u->trainer = w->trainer;
+		{ int k; for (k = 0; k < 10; k++) u->skill[k] = (int8_t)(w->skill[k] < -1 || w->skill[k] > 100 ? -1 : w->skill[k]); }
+		u->side5 = (uint8_t)(w->flags & 0x800000 ? 0 : w->flags & 0x1000000 ? 2 : w->flags & 0x2000000 ? 3 : w->flags & 0x400000 ? 1 : 4);   /* 0x427c10 */
 		u->eats = (uint8_t)(w->eats > 0 && w->eats < 255 ? w->eats : 0); u->burns = (uint8_t)(w->burns > 0 && w->burns < 255 ? w->burns : 0);
 		u->priceSupplies = (uint8_t)(w->supplies > 0 && w->supplies < 255 ? w->supplies : 0); u->priceButanium = (uint8_t)(w->butanium > 0 && w->butanium < 255 ? w->butanium : 0);
 		u->move = (uint8_t)w->move;
@@ -99,6 +106,7 @@ static int loadStats2(Sim *s, const char *exe)
 		b->need = b->first + (uint32_t)((bd[t].hp + 1) / 2 * b->per * SIM_HZ / 16);
 		b->step = (uint16_t)(b->per * SIM_HZ / 16);
 		for (r = 0; r < 3; r++) b->trains[r] = (uint8_t)bd[t].trains[r];
+		b->offers = bd[t].offers;
 	}
 	return 0;
 }
@@ -1192,7 +1200,7 @@ static void strikeBuilding2(Sim *s, Unit *u, int k, int ranged)
 	}
 	if (!hit) { s->misses++; return; }
 	s->hits++;
-	if (a->destruction > 0) total *= a->destruction + 1;
+	if (simSkill2(s, u, 4) > 0) total *= simSkill2(s, u, 4) + 1;
 	hurtBuilding(s, u, k, total);
 }
 
@@ -1730,7 +1738,7 @@ int simOrderResume(Sim *s, int owner, int unit, int site)
 	if (unit < 0 || unit >= s->nUnit || site < 0 || site >= SIM_MAXSITES) return -1;
 	u = &s->unit[unit]; t = &s->site[site]; b = &s->bstats[t->type];
 	g = s->stats[u->type].group;
-	if (rules2) g = s->stats[u->type].build >= 1 ? 2 : 0;   /* whoever has the building skill */
+	if (rules2) g = simSkill2(s, u, 2) >= 1 ? 2 : 0;   /* whoever has the building skill */
 	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || t->owner != owner ||
 	    (t->state != SITE_WAITING && t->state != SITE_RISING)) return -1;
 	if (t->builder && t->builder - 1 != unit) {             /* one builder at a time */
@@ -2462,6 +2470,158 @@ static void workbot2(Sim *s, Unit *u)
 	toButanium(s, u);
 }
 
+/* ---- War Wind II: research and extended training ----
+ * Read from WARWIND2.EXE (0x468410 what a building offers, 0x4543f0 what it asks, 0x43c5b7 order
+ * 0x77, 0x40cca0 the end of it; 0x404c90 order 0x20, 0x43c5b7 order 0x76, 0x425640 the skills).
+ *
+ * Research is a building's own job, no unit in it: the building table's +74 has a bit for each
+ * research done there, bit k the game's research 0x68 + k: 0 Stealth Cannon, 1 Drone, 2 Raging
+ * Spirit, 3 Cannon, 4 Jump Troop, 5 Colossus, 6 Techie, 7 Viper, 8 Legionnaire, 9 Bio-Droid,
+ * 10 Frogman, 11 the better Dog, 12 WASP, 13 Missile Tower, 14 Workbot, 15 Satellite, 16-18 the
+ * three Cybernetics (each needs the one before), 19 Animal Training, 20 Vehicle Upgrades. It costs
+ * 5000 resources and 5000 influence, paid at the order, and is known 100 steps later; a building
+ * does one thing at a time. The unit table's word 25 is the bit a type waits for (simMayTrain2).
+ * Not kept: bits 21-27 of +74, the spell levels (two counters in the player's record), and the
+ * map's own list of types that may not be made, which hides the research for them.
+ *
+ * Extended training (500): the unit goes to the player's nearest town centre of its side (the
+ * greater one counts), pays when it stands next to it, and 60 steps later each skill it has goes
+ * up one, as far as the table at 0x4c6378 lets it (animal handling 4, bomb planting 1, building
+ * and construction 3, destruction 6, detection 3, persuasion 3, stealth 4). The game keeps the
+ * ten numbers on the unit; as nothing else changes them here, the unit keeps how many trainings it
+ * has had. Not kept: the two magic skills, which also wait for the player's spell level. Assumed:
+ * a unit trained into another type starts from that type's skills. */
+int simSkill2(const Sim *s, const Unit *u, int k)
+{
+	const UnitStats *st = &s->stats[u->type];
+	int base, top;
+	if (!rules2 || k < 0 || k > 9) return -1;
+	base = st->skill[k];
+	if (base < 0 || k == 6 || k == 7 || !u->trained) return base;
+	top = s->skillMax[st->side5][k];
+	return base >= top ? base : base + u->trained > top ? top : base + u->trained;
+}
+
+int simExtendGains2(const Sim *s, const Unit *u)
+{
+	const UnitStats *st = &s->stats[u->type];
+	int k, n = 0;
+	if (!rules2) return 0;
+	for (k = 0; k < 10; k++) if (k != 6 && k != 7 && st->skill[k] >= 0 && simSkill2(s, u, k) < s->skillMax[st->side5][k]) n++;
+	return n;
+}
+
+static int townCentre2(const Sim *s, const Unit *u)       /* 0x494390, 0x492330: the nearest standing one of the unit's side */
+{
+	static const uint8_t tc[5] = { 0, 1, 11, 22, 32 };
+	const World *w = s->world; int i, best = -1, side = simSide2(u->type); long bd = 0;
+	if (!side) return -1;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		long dx, dy, d;
+		if (t->owner != u->owner || (t->type != tc[side] && t->type != tc[side] + 1) || !standing2(s, i)) continue;
+		dx = labs((long)(u->sx - s->bstats[t->type].w / 2 - t->x / WORLD_SQ)); dy = labs((long)(u->sy - s->bstats[t->type].h / 2 - t->y / WORLD_SQ));
+		d = dx > dy ? dx : dy;
+		if (best < 0 || d < bd) { best = i; bd = d; }
+	}
+	return best;
+}
+
+static int beside2(const Sim *s, const Unit *u, int thing)   /* does the unit stand against the building's footprint */
+{
+	const Thing *t = &s->world->thing[thing]; const BuildingStats *b = &s->bstats[t->type];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ;
+	return u->sx >= x0 - 1 && u->sy >= y0 - 1 && u->sx <= x0 + b->w && u->sy <= y0 + b->h;
+}
+
+static void toBuilding2(Sim *s, Unit *u, int thing)       /* to the nearest free square round it */
+{
+	const World *w = s->world; const Thing *t = &w->thing[thing]; const BuildingStats *b = &s->bstats[t->type];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x, y, bx = -1, by = -1; long bd = -1;
+	for (y = y0 - 1; y <= y0 + b->h; y++) for (x = x0 - 1; x <= x0 + b->w; x++) {
+		long d;
+		if ((x >= x0 && x < x0 + b->w && y >= y0 && y < y0 + b->h) || x < 0 || y < 0 || x >= w->gw || y >= w->gh || !canStand(w, u, x, y) || s->occ[y * w->gw + x]) continue;
+		d = (long)(x - u->sx) * (x - u->sx) + (long)(y - u->sy) * (y - u->sy);
+		if (bd < 0 || d < bd) { bd = d; bx = x; by = y; }
+	}
+	if (bx >= 0) moveOne(s, (int)(u - s->unit), bx, by);
+}
+
+int simOrderExtend2(Sim *s, int owner, int unit)
+{
+	Unit *u; int k;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return -1;
+	u = &s->unit[unit];
+	if (u->owner != owner || u->state != UNIT_ALIVE || (k = townCentre2(s, u)) < 0) return -1;
+	if (s->resources[owner] < EXTEND2_PRICE) return SIM_NEED_RESOURCES;
+	u->target = 0; u->site = 0; u->job = JOB_EXTEND; u->jobt = 0; u->tries = 0; u->takeT = (uint16_t)(k + 1);
+	if (!beside2(s, u, k)) toBuilding2(s, u, k);
+	return 0;
+}
+
+static void extend2(Sim *s, Unit *u)
+{
+	int k = u->takeT ? u->takeT - 1 : -1;
+	if (k < 0 || !standing2(s, k) || s->world->thing[k].owner != u->owner) { u->job = JOB_NONE; u->takeT = 0; return; }
+	if (u->npath || u->nx >= 0) return;
+	if (!u->jobt) {
+		if (!beside2(s, u, k)) {
+			if (++u->tries > 4) { u->job = JOB_NONE; u->takeT = 0; return; }
+			toBuilding2(s, u, k);
+			return;
+		}
+		if (s->resources[u->owner] < EXTEND2_PRICE) { u->job = JOB_NONE; u->takeT = 0; return; }
+		s->resources[u->owner] -= EXTEND2_PRICE;
+	}
+	if (++u->jobt < EXTEND2_STEPS && !s->quickWork) return;
+	if (u->trained < 20) u->trained++;
+	u->job = JOB_NONE; u->takeT = 0; u->jobt = 0;
+	event(s, SIM_EV_DONE, u->owner, u->x, u->y);
+}
+
+int simResearching2(const Sim *s, int thing)
+{
+	int i;
+	for (i = 0; i < SIM_LABS; i++) if (s->lab[i].left && s->lab[i].thing == thing) return s->lab[i].bit;
+	return -1;
+}
+
+int simMayResearch2(const Sim *s, int owner, int thing, int bit)
+{
+	const World *w = s->world;
+	if (!rules2 || owner < 1 || owner > 8 || thing < 0 || thing >= w->nThing || bit < 0 || bit >= SIM_RESEARCH2) return -1;
+	if (w->thing[thing].owner != owner || !standing2(s, thing) || !(s->bstats[w->thing[thing].type].offers >> bit & 1) || (s->discovered[owner] >> bit & 1)) return -1;
+	if ((bit == 17 || bit == 18) && !(s->discovered[owner] >> (bit - 1) & 1)) return SIM_NEED_RESEARCH - (bit - 1);
+	if (simResearching2(s, thing) >= 0) return SIM_CANNOT;
+	if (s->resources[owner] < RESEARCH2_PRICE) return SIM_NEED_RESOURCES;
+	if (s->influence[owner] < RESEARCH2_PRICE) return SIM_NEED_INFLUENCE;
+	return 0;
+}
+
+int simOrderResearch2(Sim *s, int owner, int thing, int bit)
+{
+	int r = simMayResearch2(s, owner, thing, bit), i;
+	if (r) return r;
+	for (i = 0; i < SIM_LABS && s->lab[i].left; i++) ;
+	if (i == SIM_LABS) return SIM_CANNOT;
+	s->resources[owner] -= RESEARCH2_PRICE; s->influence[owner] -= RESEARCH2_PRICE;
+	s->lab[i].thing = thing; s->lab[i].bit = (uint8_t)bit; s->lab[i].owner = (uint8_t)owner;
+	s->lab[i].left = (uint16_t)(s->quickWork ? 1 : RESEARCH2_STEPS);
+	return 0;
+}
+
+static void labs2(Sim *s)
+{
+	const World *w = s->world; int i;
+	for (i = 0; i < SIM_LABS; i++) {
+		if (!s->lab[i].left) continue;
+		if (!standing2(s, s->lab[i].thing) || w->thing[s->lab[i].thing].owner != s->lab[i].owner) { s->lab[i].left = 0; continue; }   /* lost with the building */
+		if (--s->lab[i].left) continue;
+		s->discovered[s->lab[i].owner] |= 1u << s->lab[i].bit;
+		event(s, SIM_EV_DONE, s->lab[i].owner, w->thing[s->lab[i].thing].x, w->thing[s->lab[i].thing].y);
+	}
+}
+
 /* Hiring (0x42f830, order 0x72): a unit with the Persuasion skill hires a unit that is nobody's
  * (owner 9 or 11) for (85 - 10 x skill) x 15 resources (x 10 with influence at its limit of 5000:
  * not kept here). A townsperson becomes the worker of its race, a Human an Enlistee or, for the
@@ -2472,7 +2632,7 @@ static void workbot2(Sim *s, Unit *u)
 int simHirePrice2(const Sim *s, int hirer)
 {
 	int p;
-	if (!rules2 || hirer < 0 || hirer >= s->nUnit || (p = s->stats[s->unit[hirer].type].persuasion) < 1) return -1;
+	if (!rules2 || hirer < 0 || hirer >= s->nUnit || (p = simSkill2(s, &s->unit[hirer], 8)) < 1) return -1;
 	return (85 - 10 * p) * (s->influence[s->unit[hirer].owner <= 8 ? s->unit[hirer].owner : 0] >= INFLUENCE_MAX ? 10 : 15);
 }
 
@@ -2919,6 +3079,7 @@ static void becomes(Sim *s, Unit *u, int type)            /* trained: the same u
 	u->hp = (uint16_t)((long)u->hp * s->stats[type].hp / full);   /* keeps its share of hit points (assumed) */
 	if (!u->hp) u->hp = 1;
 	u->type = (uint8_t)type; t->type = (uint8_t)type;
+	u->trained = 0;                                       /* War Wind II: the new type's skills (assumed) */
 	if (s->stats[type].mana && !u->mana && !u->spells) newMage(s, u);   /* a new mage (assumed: as if made) */
 	t->set = worldUnitSet(s->world, (unsigned)type);
 	u->animates = t->set && t->set->count >= 44;
@@ -4105,11 +4266,10 @@ static const struct { int8_t build, construct, need[3][2]; } rule2[40] = {
 
 static int mayBuild2(const Sim *s, const Unit *u, int type)
 {
-	const UnitStats *st = &s->stats[u->type];
 	int k, side = simBuildingSide2(type);
 	if (!side || side != simSide2(u->type) || !rule2[type].build) return -1;
-	if (st->build < rule2[type].build) return SIM_NEED_BUILDER - rule2[type].build;
-	if (st->construct < rule2[type].construct) return SIM_NEED_BUILDER - 4 - rule2[type].construct;
+	if (simSkill2(s, u, 2) < rule2[type].build) return SIM_NEED_BUILDER - rule2[type].build;
+	if (simSkill2(s, u, 3) < rule2[type].construct) return SIM_NEED_BUILDER - 4 - rule2[type].construct;
 	for (k = 0; k < 3; k++) {
 		int a = rule2[type].need[k][0], b = rule2[type].need[k][1];
 		if (a >= 0 && !owns2(s, u->owner, a, b >= 0 ? b : a)) return SIM_NEED_BUILDING - a;
@@ -4751,7 +4911,7 @@ void simStep(Sim *s)
 	scriptUnits(s);
 	if (!s->creaturesListed) listCreatures(s);
 	meteors(s);
-	if (rules2) supplies2(s);
+	if (rules2) { supplies2(s); labs2(s); }
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
@@ -4822,6 +4982,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_BOARD) board(s, u);
 		else if (u->job == JOB_HIRE) hire2(s, u);
 		else if (u->job == JOB_BUTANIUM) workbot2(s, u);
+		else if (u->job == JOB_EXTEND) extend2(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */

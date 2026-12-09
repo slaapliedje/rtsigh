@@ -72,7 +72,7 @@ int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES])
 		b->price = i32(r + 32); b->supplies = i32(r + 36); b->butanium = i32(r + 40);
 		b->time = i32(r + 48) >= 0 && i32(r + 48) <= 10 ? i32(times + 4 * i32(r + 48)) : 0;
 		b->research = (unsigned)i32(res + 4 * t);
-		b->store = r[69] != 0;
+		b->store = r[69] != 0; b->offers = (unsigned)i32(r + 74);
 		b->upgrade = i32(r + 78); b->trains[0] = i32(r + 82); b->trains[1] = i32(r + 86); b->trains[2] = i32(r + 90);
 		if (b->upgrade < 0 || b->upgrade >= WW2_BUILDING_TYPES || b->trains[0] < 0 || b->trains[0] >= WW2_UNIT_TYPES || b->trains[1] < 0 || b->trains[1] >= WW2_UNIT_TYPES || b->trains[2] < 0 || b->trains[2] >= WW2_UNIT_TYPES) return -2;
 		if (b->hp < 50 || b->hp > 5000 || b->w < 1 || b->w > 12 || b->h < 1 || b->h > 12 || b->kind < 0 || b->kind > 2 || b->price < 0 || b->price > 20000) return -2;
@@ -85,6 +85,18 @@ int ww2ExeBuildingArt(const char *exe, unsigned art[4])
 	uint8_t b[16]; int k;
 	if (readAt(exe, 0x4c5f78u, b, sizeof b)) return -1;
 	for (k = 0; k < 4; k++) { if (((uint32_t)i32(b + 4 * k) & 0xffff0000u) != 0x80010000u) return -2; art[k] = (unsigned)i32(b + 4 * k) & 0xffff; }
+	return 0;
+}
+
+int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS])
+{
+	uint8_t b[5 * 76]; int s, k;
+	if (readAt(exe, 0x4c6378u, b, sizeof b)) return -1;
+	for (s = 0; s < 5; s++) for (k = 0; k < WW2_SKILLS; k++) {
+		int v = i32(b + 76 * s + 4 * k);
+		if (v < 0 || v > 20) return -2;
+		max[s][k] = (signed char)v;
+	}
 	return 0;
 }
 

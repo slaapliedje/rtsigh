@@ -64,7 +64,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s;
 	static int sx[4096], sy[4096]; static uint32_t moved[4096]; static uint8_t owner0[4096], type0[4096];
-	long most[9], cut = 0, wasB[9], wasS[9], limB[9] = { 0 }, limS[9] = { 0 }, gotB = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p, bots = 0, atWork = 0, dry = 0, hungry = 0;
+	long most[9], cut = 0, wasB[9], wasS[9], limB[9] = { 0 }, limS[9] = { 0 }, gotB = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p, researched = 0, extended = 0, bots = 0, atWork = 0, dry = 0, hungry = 0;
 	char err[256], exe[1024];
 	int i, j, start = 0, left = 0, stuck = 0;
 	uint32_t t, steps = (uint32_t)minutes * 60 * SIM_HZ;
@@ -165,6 +165,28 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 						if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: player %d makes a building into type %d\n", map, t / (double)SIM_HZ, p, w.thing[i].type);
 						break;
 					}
+		if (t % (10 * SIM_HZ) == 8 * SIM_HZ)                    /* one research a side, in the first building that may do one */
+			for (p = 1; p <= 8; p++) {
+				int bit, done = 0;
+				for (i = 0; i < w.nThing && !done; i++)
+					if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == p)
+						for (bit = 0; bit < SIM_RESEARCH2 && !done; bit++)
+							if (!simOrderResearch2(&s, p, i, bit)) {
+								done = 1; researched++;
+								if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: player %d researches %d in building type %d\n", map, t / (double)SIM_HZ, p, bit, w.thing[i].type);
+							}
+			}
+		if (t % (10 * SIM_HZ) == 9 * SIM_HZ)                    /* and one extended training: a builder first, then anyone it would teach */
+			for (p = 1; p <= 8; p++) {
+				int pass, done = 0;
+				for (pass = 0; pass < 2 && !done; pass++)
+					for (i = 0; i < s.nUnit && !done; i++) {
+						const Unit *u = &s.unit[i];
+						if (u->state != UNIT_ALIVE || u->owner != p || u->job || u->site || u->target || u->npath || !simExtendGains2(&s, u)) continue;
+						if (!pass && s.stats[u->type].skill[2] < 0) continue;
+						if (!simOrderExtend2(&s, p, i)) { done = 1; if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: player %d sends unit %d (type %d, building skill %d) for extended training\n", map, t / (double)SIM_HZ, p, i, u->type, simSkill2(&s, u, 2)); }
+					}
+			}
 		for (p = 1; p <= 8; p++) { wasB[p] = s.butanium[p]; wasS[p] = s.supplies[p]; }
 		if (s.tick % (1200 * SIM_HZ / 16) == 0 || s.tick % (720 * SIM_HZ / 16) == 0) for (p = 1; p <= 8; p++) { limB[p] = simButaniumLimit2(&s, p); limS[p] = simSuppliesLimit2(&s, p); }
 		simStep(&s);
@@ -195,9 +217,21 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if ((owner0[i] == 9 || owner0[i] == 11) && s.unit[i].owner >= 1 && s.unit[i].owner <= 8) hired++;
 		else if (s.unit[i].type != type0[i]) trained++;
 	}
-	for (p = 1; p <= 8; p++) { cut += s.gathered[p]; built += (int)s.built[p]; dry += s.dry[p]; hungry += s.hungry[p]; }
+	for (p = 1; p <= 8; p++) {
+		uint32_t d = s.discovered[p];
+		cut += s.gathered[p]; built += (int)s.built[p]; dry += s.dry[p]; hungry += s.hungry[p];
+		if (d >> SIM_RESEARCH2) { printf("%-34s player %d has research %08x\n", map, p, (unsigned)d); return 1; }
+	}
+	researched = 0;
+	for (p = 1; p <= 8; p++) { uint32_t d = s.discovered[p]; for (; d; d &= d - 1) researched++; }
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *u = &s.unit[i]; int k;
+		extended += u->trained;
+		for (k = 0; k < 10; k++)
+			if (u->state == UNIT_ALIVE && u->trained && simSkill2(&s, u, k) > s.stats[u->type].skill[k] && simSkill2(&s, u, k) > s.skillMax[s.stats[u->type].side5][k]) { printf("%-34s unit %d (type %d) has skill %d at %d\n", map, i, u->type, k, simSkill2(&s, u, k)); return 1; }
+	}
 	for (i = 0; i < s.nUnit; i++) if (s.unit[i].state == UNIT_ALIVE && s.unit[i].type == 83 && s.unit[i].owner >= 1 && s.unit[i].owner <= 8) { bots++; atWork += s.unit[i].job == JOB_BUTANIUM && s.unit[i].jobt; }
-	printf("%-34s %-22.22s %4d units, %4d after %d min; %5u hits %5u misses %4u fell; %6ld cut, %2d hired, %2d trained, %d of %d built, %d made greater; butanium +%ld, %d of %d Workbots at work, %d dry %d hungry; %d stood a minute\n", map, w.title, start, left, minutes, (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.deaths, cut, hired, trained, built, ordered, greater, gotB, atWork, bots, dry, hungry, stuck);
+	printf("%-34s %-22.22s %4d units, %4d after %d min; %5u hits %5u misses %4u fell; %6ld cut, %2d hired, %2d trained, %d of %d built, %d made greater, %d researched, %d extended; butanium +%ld, %d of %d Workbots at work, %d dry %d hungry; %d stood a minute\n", map, w.title, start, left, minutes, (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.deaths, cut, hired, trained, built, ordered, greater, researched, extended, gotB, atWork, bots, dry, hungry, stuck);
 	return 0;
 }
 

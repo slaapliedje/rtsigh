@@ -49,6 +49,7 @@ typedef struct {
 	int upgrade;                           /* the building type it is made into (House of Justice: Sanctuary), 0 none */
 	int trains[3];                         /* unit types it trains, 0 none */
 	int store;                             /* 1: loads are brought here (the town centres, the Silo and the Warehouse) */
+	unsigned offers;                       /* bits: the research done here (+74; bit k is the game's research 0x68 + k, 21-27 spell levels) */
 } Ww2Building;
 
 #define WW2_TILE_FRAMES 39                 /* the most a terrain set has */
@@ -66,4 +67,6 @@ int ww2ExeUnits(const char *exe, Ww2Unit out[WW2_UNIT_TYPES]);
 int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES]);
 /* The RES.001 entry of building type 0's picture for each terrain set (0x4c5f78); a type's is that + the type. */
 int ww2ExeBuildingArt(const char *exe, unsigned art[4]);
+/* The highest each of the ten skills goes by extended training (0x4c6378), for the game's five kinds of unit (sim.c, side5). */
+int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS]);
 #endif
