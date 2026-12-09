@@ -69,6 +69,9 @@ static int thePlayer = 1;
 #define PLAYER thePlayer               /* the human player's number on the map: 1, or the slot chosen for a scenario */
 #define DRAG 4                         /* a press that moves less than this is a click */
 
+#define PEND2_PERSUADE 2000            /* War Wind II's waiting orders in g->pending: a click on who is to be hired, */
+#define PEND2_EXTEND   2001            /* on the unit that takes extended training, */
+#define PEND2_TRAIN    2100            /* + the type: on the unit to train into it */
 #define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
 #define PLACE_VEHICLE 200              /* at or above: a vehicle, PLACE_VEHICLE + 0 Truck, 1 Barge, 2 Cruiser */
 
@@ -134,6 +137,7 @@ typedef struct {
 	int mapDrag;                       /* left button went down on the minimap */
 	long resources;                    /* --resources, -1 = the scenario's */
 	int pending;                       /* command waiting for a left click on the map, -1 none */
+	int hint2;                         /* War Wind II: the RES.000 string of the order that waits for a click, -1 none */
 	int placing, builder;              /* building type being placed (-1 none; PLACE_PIECE + kind: a wall or road) and who builds it */
 	int selB;                          /* the selected building, -1 none (a click on it with no unit there) */
 	int caster;                        /* the unit whose spell (pending = CMD_SPELLS + spell) waits for its target */
@@ -711,6 +715,22 @@ static int groupMove(Game *g, int sx, int sy, int anchor)
 
 static int inView(const Game *g, int x, int y) { return x >= g->view.screen.x0 && y >= g->view.screen.y0 && x < g->view.screen.x1 && y < g->view.screen.y1; }
 
+/* War Wind II: the game's own words for a refusal (RES.000 953-958). */
+static void report2(Game *g, int r)
+{
+	char buf[96];
+	int k = r == SIM_NEED_RESOURCES ? 955 : r == SIM_NEED_INFLUENCE ? 954 : r == SIM_NEED_SUPPLIES ? 956 : r == SIM_NEED_BUTANIUM ? 957 : r == SIM_CANNOT ? 958 : 0;
+	if (k) uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)k, buf, sizeof buf));
+}
+
+static int butaniumAt(Game *g, int mx, int my)      /* War Wind II: the selected Workbots go to work at that butanium; 1 if any did */
+{
+	int i, n = 0;
+	for (i = 0; i < g->sim.nUnit; i++)
+		if (g->sim.unit[i].selected && g->sim.unit[i].type == 83 && simOrderButanium2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ) == 0) n++;
+	return n > 0;
+}
+
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
@@ -732,6 +752,11 @@ static void orderAt(Game *g, int x, int y)
 			}
 		}
 		if (g->alt || g->nway) { wayPoint(g, mx / WORLD_SQ, my / WORLD_SQ, !g->alt, v && v->selected); return; }   /* ALT: way points */
+		if (g->two && v && (v->owner == 9 || v->owner == 11)) {           /* War Wind II: on someone who belongs to nobody, a selected unit that can hire does (ours: the game's way is the Persuade command) */
+			int i;
+			for (i = 0; i < g->sim.nUnit; i++)
+				if (g->sim.unit[i].selected && simHirePrice2(&g->sim, i) >= 0) { report2(g, simOrderHire2(&g->sim, PLAYER, i, (int)(v - g->sim.unit))); return; }
+		}
 		if (v && v->owner != PLAYER && !(v->owner == 0 && simIsVehicle(v->type))) {
 			if (g->space) simOrderAttackClose(&g->sim, PLAYER, (int)(v - g->sim.unit));   /* SPACE: hand to hand */
 			else simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit));
@@ -744,7 +769,11 @@ static void orderAt(Game *g, int x, int y)
 				if (g->sim.unit[i].selected && simOrderBoard(&g->sim, PLAYER, i, (int)(v - g->sim.unit)) == 0) any = 1;
 			if (any) return;
 		}
-		if (v && v->selected && g->two) return;                           /* War Wind II: its orders are in the side panel (to come) */
+		if (v && v->selected && g->two) {                                 /* War Wind II: its row of commands */
+			ui2BarOpen(&g->ui2, &g->sim, (int)(v - g->sim.unit), g->view.screen, g->view.x, g->view.y);
+			return;
+		}
+		if (g->two && butaniumAt(g, mx, my)) return;                      /* War Wind II: Workbots to butanium */
 		if (v && v->selected) {                                           /* own selected unit: its bar */
 			Thing *th = &g->world.thing[v->thing];
 			uiBarOpen(&g->ui, &g->sim, (int)(v - g->sim.unit), g->view.screen.x0 - g->view.x + th->x,
@@ -944,6 +973,34 @@ static void command(Game *g, int cmd)
 	g->ui.hint = g->pending;
 }
 
+/* War Wind II: a command from the bar or its key (ui2.h). Move, Attack, Group move, Harvest and
+ * Persuade wait for a click; Build puts the builder's list in the panel. */
+static void command2(Game *g, int cmd)
+{
+	int unit = g->ui2.bar.open ? g->ui2.bar.unit : firstSelected(g);
+	g->ui2.bar.open = 0; g->pending = -1; g->ui.hint = -1; g->hint2 = -1;
+	if (unit < 0) return;
+	if (cmd == U2_STOP) { simOrderStop(&g->sim, PLAYER); return; }
+	if (cmd == U2_BUILD) { g->ui2.build = unit; return; }
+	g->caster = unit;
+	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : -1;
+	if (g->pending >= 0) g->hint2 = 102 + cmd;
+}
+
+/* War Wind II: a button of the panel's middle. A crossed one says why; a building goes to its
+ * outline; research and the greater building start at once; a training waits for a click on
+ * the unit that is to take it (0x471f00). */
+static void button2(Game *g, const Ui2Button *b)
+{
+	g->pending = -1; g->hint2 = -1;
+	if (b->no) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)b->no, buf, sizeof buf)); return; }
+	if (b->kind == U2B_BUILD && g->ui2.build >= 0) { g->placing = b->value; g->builder = g->ui2.build; g->hint2 = b->hint; }
+	else if (b->kind == U2B_RESEARCH && g->selB >= 0) report2(g, simOrderResearch2(&g->sim, PLAYER, g->selB, b->value));
+	else if (b->kind == U2B_GREATER && g->selB >= 0) report2(g, simOrderGreater2(&g->sim, PLAYER, g->selB));
+	else if (b->kind == U2B_TRAIN) { g->pending = PEND2_TRAIN + b->value; g->hint2 = b->hint; }
+	else if (b->kind == U2B_EXTEND) { g->pending = PEND2_EXTEND; g->hint2 = b->hint; }
+}
+
 /* The left click that completes a Move or Attack. */
 static void pendingAt(Game *g, int x, int y)
 {
@@ -961,12 +1018,16 @@ static void pendingAt(Game *g, int x, int y)
 			goto done;                                  /* no target there: nothing happens */
 		}
 		if (g->pending == CMD_GROUP) { groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, g->caster); goto done; }
+		if (g->pending == CMD_WORKLAND && g->two && butaniumAt(g, mx, my)) goto done;
+		if (g->pending == PEND2_PERSUADE) { if (v && v != &g->sim.unit[g->caster]) report2(g, simOrderHire2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit))); goto done; }
+		if (g->pending == PEND2_EXTEND) { if (v && v->owner == PLAYER) report2(g, simOrderExtend2(&g->sim, PLAYER, (int)(v - g->sim.unit))); goto done; }
+		if (g->pending >= PEND2_TRAIN) { if (v && v->owner == PLAYER) report2(g, simOrderTrain(&g->sim, PLAYER, (int)(v - g->sim.unit), g->pending - PEND2_TRAIN)); goto done; }
 		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
 		if (g->pending == CMD_REPAIR) { repairAt(g, mx, my, 0); goto done; }
 	}
 	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
 done:
-	g->pending = -1; g->ui.hint = -1;
+	g->pending = -1; g->ui.hint = -1; g->hint2 = -1;
 }
 
 /* The building outline under the mouse: its top-left square, and whether it may go there (seen in
@@ -1317,12 +1378,25 @@ static void step(Game *g, Input *in)
 	}
 	{                                                   /* typed command letters */
 		int k, u = firstSelected(g);
-		for (k = 0; k < in->ntyped && u >= 0; k++) {
+		for (k = 0; k < in->ntyped && u >= 0 && g->two; k++) {
+			int cmd = ui2CommandKey(&g->ui2, &g->sim, u, in->typed[k]);
+			if (cmd >= 0) command2(g, cmd);
+		}
+		for (k = 0; k < in->ntyped && u >= 0 && !g->two; k++) {
 			int cmd = uiCommandKey(&g->ui, &g->sim, u, in->typed[k]);
 			if (cmd < 0 && in->typed[k] == 's') cmd = CMD_STOP;
 			if (cmd >= 0) command(g, cmd);
 		}
 		in->ntyped = 0;
+	}
+	if ((pressed & 1) && g->two && g->ui2.bar.open) {  /* War Wind II's bar: the same */
+		int cmd = ui2BarAt(&g->ui2, in->pmx, in->pmy);
+		if (cmd >= 0) { fx(g, 145); command2(g, cmd); pressed &= ~1u; }
+		else g->ui2.bar.open = 0;
+	}
+	if ((pressed & 1) && g->two) {                     /* and a button of its panel */
+		const Ui2Button *b = ui2ButtonAt(&g->ui2, in->pmx, in->pmy);
+		if (b) { fx(g, 145); g->placing = -1; button2(g, b); pressed &= ~1u; }
 	}
 	if ((pressed & 1) && g->ui.bar.open) {             /* a click on the bar, or anywhere: it closes */
 		int cmd = uiBarAt(&g->ui, in->pmx, in->pmy);
@@ -1334,11 +1408,11 @@ static void step(Game *g, Input *in)
 		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) &&
 		    (g->placing >= PLACE_VEHICLE ? simOrderVehicle(&g->sim, PLAYER, g->builder, g->placing - PLACE_VEHICLE, sx, sy) :
 		     g->placing >= PLACE_PIECE ? simOrderLay(&g->sim, PLAYER, g->builder, g->placing - PLACE_PIECE, sx, sy) : simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy)) == 0) {
-			g->placing = -1; g->ui.hint = -1;
+			g->placing = -1; g->ui.hint = -1; g->hint2 = -1; if (g->two) g->ui2.build = -1;
 		}
 		pressed &= ~1u;
 	}
-	if ((pressed & 2) && g->placing >= 0) { g->placing = -1; g->ui.hint = -1; pressed &= ~2u; }
+	if ((pressed & 2) && g->placing >= 0) { g->placing = -1; g->ui.hint = -1; g->hint2 = -1; pressed &= ~2u; }
 	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
 	if ((pressed & 3) && in->pmx - ox >= 531 && in->pmx - ox < 591 && in->pmy >= 27 && in->pmy < 101) {   /* the leader's portrait (help): right centres on the leader, left on the last fight */
 		int x = -1, y = -1;
@@ -1347,7 +1421,11 @@ static void step(Game *g, Input *in)
 		if (x >= 0) centreView(g, x * WORLD_SQ + WORLD_SQ / 2, y * WORLD_SQ + WORLD_SQ / 2);
 		pressed &= ~3u;
 	}
-	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; pressed &= ~2u; } }
+	if ((pressed & 2) && g->two) {                     /* War Wind II: the right button puts the bar and the build list away */
+		if (g->ui2.bar.open && ui2BarAt(&g->ui2, in->pmx, in->pmy) < 0) g->ui2.bar.open = 0;
+		if (g->ui2.build >= 0 && g->pending < 0) { g->ui2.build = -1; pressed &= ~2u; }
+	}
+	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; g->hint2 = -1; pressed &= ~2u; } }
 	if (pressed & 1) {
 		int mx, my;
 		if (minimapToMap(&g->minimap, &g->world, in->pmx - ox, in->pmy, &mx, &my)) g->mapDrag = 1;
@@ -1397,8 +1475,9 @@ static void step(Game *g, Input *in)
 		loopSounds(g, !g->paused && !g->ended);
 	}
 	if (g->ui.msgTicks) g->ui.msgTicks--;
-	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0)) {   /* Escape cancels first */
+	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0 || (g->two && (g->ui2.bar.open || g->ui2.build >= 0)))) {   /* Escape cancels first */
 		g->ui.bar.open = 0; g->pending = -1; g->placing = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
+		g->hint2 = -1; if (g->two) { g->ui2.bar.open = 0; g->ui2.build = -1; }
 	}
 	if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; g->gmenu = 1; g->gask = 0; }   /* the game menu */
 	if (in->quit) g->quit = g->exitAll = 1;
@@ -1537,6 +1616,12 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
 		else if (g->paused) ui2Line(&g->ui2, &g->world, s, "Paused");
 		else if (g->ui.msgTicks) ui2Line(&g->ui2, &g->world, s, g->ui.msg);
+		else {                                          /* what the pointer is on, else the order that waits for its click */
+			int h = in ? ui2Hover(&g->ui2, in->mx, in->my) : -1;
+			if (h < 0) h = g->hint2;
+			if (h >= 0) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, (unsigned)h, words, sizeof words)); }
+		}
+		ui2DrawBar(&g->ui2, &g->world, s, g->view.screen, in ? in->mx : -1, in ? in->my : -1);
 	} else {
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (g->paused) uiTextAt(&g->ui, &g->world, s, g->view.screen.x0 + 8, g->view.screen.y0 + 6, "Paused");
@@ -1680,6 +1765,12 @@ static void botReportGame(Game *g)
 	}
 	printf(" hint=%d placing=%d pending=%d msg=", g->ui.hint, g->placing, g->pending);
 	quoted(stdout, g->ui.msgTicks > 0 ? g->ui.msg : "");
+	if (g->two && g->mapOn) {                           /* War Wind II: the open bar's commands with the middle of each, and the panel's buttons: kind:value:crossed:x:y */
+		printf(" bar=");
+		for (i = 0; g->ui2.bar.open && i < g->ui2.bar.n; i++) printf("%s%d:%d:%d", i ? ";" : "", g->ui2.bar.cmd[i], g->ui2.bar.x + g->ui2.bar.step * 24 * i + 12, g->ui2.bar.y + 12);
+		printf(" btn=");
+		for (i = 0; i < g->ui2.nButton; i++) printf("%s%d:%d:%d:%d:%d", i ? ";" : "", g->ui2.button[i].kind, g->ui2.button[i].value, g->ui2.button[i].no != 0, g->ui2.button[i].x + 14, g->ui2.button[i].y + 14);
+	}
 	if (g->mapOn && !g->briefing && g->hallState < 0) {        /* what is on the map view, in screen pixels (the middle of each) */
 		int x0 = v->screen.x0 - v->x, y0 = v->screen.y0 - v->y;
 		printf(" own=");
@@ -1779,7 +1870,7 @@ static int startMap(Game *g, char *err, int errlen)
 	g->view.screen = g->two ? UI2_VIEW : (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
 	if (g->view.screen.x1 - g->view.screen.x0 > g->world.pw) g->view.screen.x1 = g->view.screen.x0 + g->world.pw;   /* never more than the map */
 	if (g->view.screen.y1 - g->view.screen.y0 > g->world.ph) g->view.screen.y1 = g->view.screen.y0 + g->world.ph;
-	g->pending = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0; g->selB = -1;
+	g->pending = -1; g->hint2 = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0; g->selB = -1;
 	g->okColour = nearestColour(g->world.palette, 0, 152, 0);
 	g->badColour = nearestColour(g->world.palette, 248, 0, 0);
 	if (!g->fogForced) g->fogMode = g->opt.v[OPT_SMOOTHFOG] ? FOG_SMOOTH : FOG_CLASSIC;

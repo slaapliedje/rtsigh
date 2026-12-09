@@ -69,4 +69,9 @@ int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES]);
 int ww2ExeBuildingArt(const char *exe, unsigned art[4]);
 /* The highest each of the ten skills goes by extended training (0x4c6378), for the game's five kinds of unit (sim.c, side5). */
 int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS]);
+/* What a builder's list offers, in the list's order (0x4c6920): 11 for the first side, then 12, 13
+ * and 16; a building type, or from 71 up a unit type (a vehicle or machine). The list's place is
+ * also the picture's frame in RES.001 entry 690 and RES.000 string 130 + place. */
+#define WW2_BUILD_LIST 52
+int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST]);
 #endif

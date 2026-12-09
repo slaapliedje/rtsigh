@@ -1,5 +1,6 @@
 #include "ui2.h"
 #include "ui.h"
+#include "ww2exe.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -13,10 +14,22 @@
 #define STR_UNIT     247               /* + unit type */
 #define STR_SIDE     459               /* + side */
 #define STR_BUILDING 613               /* + building type */
+#define COMMANDS   696u                /* a unit's commands: frame n, n + 28 the one pointed at */
+#define TO_BUILD   690u                /* a builder's list: frame = the place in the list */
+#define TO_DO      693u                /* a building's list; frame 112 the cross over what cannot be had now */
+#define CROSS      112
+#define STR_COMMAND  102               /* + command */
+#define STR_TO_BUILD 130               /* + place in the build list */
+#define STR_TO_DO    43                /* + frame of TO_DO */
+#define STR_NO_INFLUENCE 954           /* the four "not now" and the busy building (0x471f00) */
+#define STR_NO_RESOURCES 955
+#define STR_NO_SUPPLIES  956
+#define STR_NO_BUTANIUM  957
+#define STR_BUSY         958
 
 /* Frames of the kit (each has its own place): */
 enum { F_TOP = 0, F_PANEL = 1, F_BOTTOM = 2, F_SUPPLIES = 3, F_INFLUENCE = 6, F_UNIT = 16, F_MANA = 17, F_BURNS = 18, F_EATS = 19,
-       F_ARMOUR = 21, F_MAGIC = 22, F_ATTACK = 23, F_MODES = 24, F_SLOT = 32, F_FULL = 41, F_LEFT = 42 };
+       F_ARMOUR = 21, F_MAGIC = 22, F_ATTACK = 23, F_MODES = 24, F_SLOT = 32, F_FULL = 41, F_LEFT = 42, F_PLATE = 61 };
 
 #define BAR_HEALTH 0x4d                /* palette colours of the two bars (0x466460, 0x466dd0) */
 #define BAR_MANA   0x0f
@@ -32,6 +45,8 @@ int ui2Init(Ui2 *u, const char *dir, const Sim *s, int player)
 	for (i = 2; i <= 4; i++) if (n[i] > n[u->side]) u->side = i;
 	snprintf(path, sizeof path, "%s/DATA/RES.000", dir);
 	u->textOk = !resOpen(&u->text, path);
+	u->build = -1;
+	u->listOk = !ww2ExeFind(dir, path, sizeof path) && !ww2ExeBuildList(path, u->list);
 	return 0;
 }
 
@@ -73,6 +88,15 @@ static const char *name(const Ui2 *u, unsigned index, char *buf, size_t len)
 	uint32_t size; const uint8_t *e = u->textOk ? resEntry(&u->text, index, &size) : NULL;
 	size_t n = 0;
 	if (e) while (n < size && n + 1 < len && e[n]) { buf[n] = (char)e[n]; n++; }
+	buf[n] = 0;
+	return buf;
+}
+
+const char *ui2Text(const Ui2 *u, unsigned index, char *buf, size_t len)
+{
+	size_t i, n = 0;
+	name(u, index, buf, len);
+	for (i = 0; buf[i]; i++) if (buf[i] != '<' && buf[i] != '>') buf[n++] = buf[i];
 	buf[n] = 0;
 	return buf;
 }
@@ -142,6 +166,174 @@ static void buildingPanel(const Ui2 *u, World *w, const Sim *s, int thing, Surfa
 	gfxFill(out, (Rect){ 540, 176, 540 + (len < 1 ? 1 : len), 180 }, BAR_HEALTH);
 }
 
+/* What the game's "may it" answers come to here: 0 offered, a string it is crossed out with
+ * (the player cannot pay, or the building is busy), -1 not shown at all. */
+static int why(int r)
+{
+	return r == 0 ? 0 : r == SIM_NEED_RESOURCES ? STR_NO_RESOURCES : r == SIM_NEED_INFLUENCE ? STR_NO_INFLUENCE :
+	       r == SIM_NEED_SUPPLIES ? STR_NO_SUPPLIES : r == SIM_NEED_BUTANIUM ? STR_NO_BUTANIUM : r == SIM_CANNOT ? STR_BUSY : -1;
+}
+
+static int button(Ui2 *u, World *w, Surface *out, int kind, int value, int no, unsigned set, int icon, int hint, int x, int y)
+{
+	Rect all = { 0, 0, out->w, out->h };
+	const D3grFrame *fr;
+	Ui2Button *b;
+	if (no < 0 || u->nButton >= UI2_BUTTONS) return 0;
+	b = &u->button[u->nButton++];
+	b->kind = (uint8_t)kind; b->value = (int16_t)value; b->no = (int16_t)no; b->hint = (int16_t)hint; b->icon = (int16_t)icon;
+	b->x = (int16_t)x; b->y = (int16_t)y;
+	kit(u, w, out, all, F_PLATE, x, y);
+	if ((fr = frameOf(w, set, icon))) gfxBlit(out, all, fr, x + 2, y + 2, 0);
+	if (no && (fr = frameOf(w, TO_DO, CROSS))) gfxBlit(out, all, fr, x + 2, y + 2, 0);
+	return 1;
+}
+
+/* A builder's list (0x469d90 and the three after it): four to a row from 505,96, 30 across and
+ * 32 down, the buildings of its side in the list's order. What it has not the skill or the
+ * buildings for is left out; what the player cannot pay for is crossed. The game's lists go on
+ * with the side's machines and with roads, walls, bridges and mines, which the engine cannot
+ * make yet. */
+static void buildList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
+{
+	static const uint8_t from[6] = { 0, 0, 11, 23, 36, 52 };
+	const Unit *v = &s->unit[unit];
+	int side = simSide2(v->type), k, n = 0;
+	if (!u->listOk || side < 1 || side > 4) return;
+	for (k = from[side]; k < from[side + 1]; k++) {
+		int type = u->list[k], no;
+		if (type >= 71 || type >= SIM_BUILDING_TYPES) continue;
+		if ((no = why(simMayBuild(s, unit, type))) < 0) continue;
+		n += button(u, w, out, U2B_BUILD, type, no, TO_BUILD, k, STR_TO_BUILD + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));
+	}
+}
+
+/* A building's list (0x468410): its researches down the left from 506,119, 28 apart; what it
+ * trains in the middle from 550,188; on the right extended training at the town centres, and at
+ * 594,287 making it the greater building. The game's grants (cybernetics, an animal's or a
+ * vehicle's) and the spell levels are not in the engine. */
+static void buildingList(Ui2 *u, World *w, const Sim *s, int thing, Surface *out)
+{
+	static const uint8_t trained[][2] = { { 18, 0 }, { 20, 1 }, { 22, 2 }, { 30, 3 }, { 37, 4 }, { 39, 6 }, { 41, 5 }, { 47, 7 }, { 48, 8 },
+		{ 54, 13 }, { 56, 12 }, { 61, 11 }, { 62, 10 }, { 63, 14 }, { 65, 9 }, { 72, 17 }, { 74, 16 }, { 76, 15 } };   /* 0x47b090: a type's picture */
+	static const uint8_t centre[] = { 1, 2, 11, 12, 22, 23, 32, 33 };
+	const Thing *t = &w->thing[thing];
+	const BuildingStats *b;
+	int p = u->player, k, n, j;
+	if (t->owner != p || t->type >= SIM_BUILDING_TYPES || simSiteAt(s, p, t->x / WORLD_SQ, t->y / WORLD_SQ) >= 0) return;
+	b = &s->bstats[t->type];
+	for (k = n = 0; k < SIM_RESEARCH2; k++) {
+		if (!(b->offers >> k & 1) || (s->discovered[p] >> k & 1)) continue;
+		n += button(u, w, out, U2B_RESEARCH, k, why(simMayResearch2(s, p, thing, k)), TO_DO, 18 + k, STR_TO_DO + 18 + k, 506, 119 + 28 * n);
+	}
+	for (k = n = 0; k < 3; k++) {
+		int to = b->trains[k], no;
+		if (!to || simMayTrain2(s, p, to)) continue;
+		for (j = 0; j < (int)(sizeof trained / sizeof *trained) && trained[j][0] != to; j++) ;
+		if (j == (int)(sizeof trained / sizeof *trained)) continue;
+		no = s->resources[p] < s->stats[to].price ? STR_NO_RESOURCES : s->butanium[p] < s->stats[to].priceButanium ? STR_NO_BUTANIUM :
+		     s->food && s->supplies[p] < s->stats[to].priceSupplies ? STR_NO_SUPPLIES : 0;
+		n += button(u, w, out, U2B_TRAIN, to, no, TO_DO, trained[j][1], STR_TO_DO + trained[j][1], 550, 188 + 28 * n);
+	}
+	for (k = 0; k < (int)sizeof centre; k++)
+		if (centre[k] == t->type) button(u, w, out, U2B_EXTEND, 0, s->resources[p] < 500 ? STR_NO_RESOURCES : 0, TO_DO, 45, STR_TO_DO + 45, 594, 119);
+	if (b->greater) {
+		int r = simMayGreater2(s, p, thing);
+		button(u, w, out, U2B_GREATER, b->greater, r == SIM_CANNOT ? -1 : why(r), TO_DO, 55, STR_TO_DO + 55, 594, 287);
+	}
+}
+
+const Ui2Button *ui2ButtonAt(const Ui2 *u, int x, int y)
+{
+	int k;
+	for (k = 0; k < u->nButton; k++)
+		if (x >= u->button[k].x && x < u->button[k].x + 28 && y >= u->button[k].y && y < u->button[k].y + 28) return &u->button[k];
+	return NULL;
+}
+
+/* What a unit of the player's is offered (0x487e60), as far as the engine has the orders: Move
+ * and Group move for what moves, Attack for what has an attack, Stop while it has something to
+ * do, Build with a building or construction skill above nothing, Harvest for whoever has one of
+ * those two skills at all and for the Workbot, Persuade (hiring) with that skill. */
+unsigned ui2Commands(const Sim *s, int unit, int player)
+{
+	const Unit *v; const UnitStats *st; unsigned m = 0;
+	if (unit < 0 || unit >= s->nUnit) return 0;
+	v = &s->unit[unit]; st = &s->stats[v->type];
+	if (v->owner != player || v->state != UNIT_ALIVE) return 0;
+	if (st->speed) m |= 1u << U2_MOVE | 1u << U2_GROUP;
+	if (st->kind != 13) m |= 1u << U2_ATTACK;
+	if (v->job != JOB_NONE || v->npath || v->target) m |= 1u << U2_STOP;
+	if (simSkill2(s, v, 2) > 0 || simSkill2(s, v, 3) > 0) m |= 1u << U2_BUILD;
+	if (simSkill2(s, v, 2) >= 0 || simSkill2(s, v, 3) >= 0 || v->type == 83) m |= 1u << U2_HARVEST;
+	if (simHirePrice2(s, unit) >= 0) m |= 1u << U2_PERSUADE;
+	return m;
+}
+
+/* The bar is a row of 24 x 24 pictures on the unit's row: from the square to its right where
+ * the unit is in the view's left twelve columns, else from the square to its left and leftwards.
+ * Several selected: what all of them may do, without Build; Stop if any is doing something. */
+void ui2BarOpen(Ui2 *u, const Sim *s, int unit, Rect view, int viewX, int viewY)
+{
+	const Unit *v = &s->unit[unit];
+	unsigned m = ui2Commands(s, unit, u->player), stop = 0; int i, many = 0, col = (v->sx * WORLD_SQ - viewX) / WORLD_SQ;
+	for (i = 0; i < s->nUnit; i++) {
+		unsigned o;
+		if (!s->unit[i].selected || i == unit || !(o = ui2Commands(s, i, u->player))) continue;
+		many = 1; stop |= o & 1u << U2_STOP; m = (m & o) | (m & 1u << U2_STOP);
+	}
+	if (many) m &= ~(1u << U2_BUILD);
+	m |= stop;
+	u->bar.n = 0;
+	for (i = 0; i < U2_COMMANDS; i++) if (m >> i & 1) u->bar.cmd[u->bar.n++] = (uint8_t)i;
+	u->bar.open = u->bar.n > 0; u->bar.unit = unit;
+	u->bar.step = col < 12 ? 1 : -1;
+	u->bar.x = view.x0 + (v->sx + u->bar.step) * WORLD_SQ - viewX;
+	u->bar.y = view.y0 + v->sy * WORLD_SQ - viewY - 1;
+}
+
+int ui2BarAt(const Ui2 *u, int x, int y)
+{
+	int k;
+	if (!u->bar.open || y < u->bar.y || y >= u->bar.y + 24) return -1;
+	for (k = 0; k < u->bar.n; k++) {
+		int x0 = u->bar.x + u->bar.step * 24 * k;
+		if (x >= x0 && x < x0 + 24) return u->bar.cmd[k];
+	}
+	return -1;
+}
+
+void ui2DrawBar(const Ui2 *u, World *w, Surface *out, Rect clip, int mx, int my)
+{
+	int k, hot = ui2BarAt(u, mx, my);
+	if (!u->bar.open) return;
+	for (k = 0; k < u->bar.n; k++) {
+		const D3grFrame *fr = frameOf(w, COMMANDS, u->bar.cmd[k] + (u->bar.cmd[k] == hot ? U2_COMMANDS : 0));
+		if (fr) gfxBlit(out, clip, fr, u->bar.x + u->bar.step * 24 * k, u->bar.y, 0);
+	}
+}
+
+int ui2CommandKey(const Ui2 *u, const Sim *s, int unit, char key)
+{
+	unsigned m = ui2Commands(s, unit, u->player); int k;
+	char buf[80], *p;
+	for (k = 0; k < U2_COMMANDS; k++) {
+		if (!(m >> k & 1)) continue;
+		name(u, STR_COMMAND + (unsigned)k, buf, sizeof buf);
+		if ((p = strchr(buf, '<')) && p[1] && p[2] == '>' && (p[1] | 0x20) == key) return k;
+	}
+	return -1;
+}
+
+int ui2Hover(const Ui2 *u, int mx, int my)
+{
+	const Ui2Button *b;
+	int c = ui2BarAt(u, mx, my);
+	if (c >= 0) return STR_COMMAND + c;
+	if ((b = ui2ButtonAt(u, mx, my))) return b->hint;
+	return -1;
+}
+
 void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out)
 {
 	Rect all = { 0, 0, out->w, out->h };
@@ -167,8 +359,12 @@ void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out)
 	number(w, out, FONT, 37, 7, 98, s->resources[p]);
 	number(w, out, s->butanium[p] < simButaniumLimit2(s, p) ? FONT : FONT_FULL, 208, 7, 98, s->butanium[p]);
 	if (s->food) number(w, out, s->supplies[p] < simSuppliesLimit2(s, p) ? FONT : FONT_FULL, 379, 7, 98, s->supplies[p]);
-	if (sel >= 0 && sel < s->nUnit && s->unit[sel].state == UNIT_ALIVE) unitPanel(u, w, s, &s->unit[sel], out);
-	else if (selB >= 0 && selB < w->nThing && w->thing[selB].kind == THING_BUILDING) buildingPanel(u, w, s, selB, out);
+	u->nButton = 0;
+	if (u->build >= 0 && (u->build != sel || s->unit[sel].state != UNIT_ALIVE || s->unit[sel].owner != p)) u->build = -1;   /* its builder is no longer the one selected */
+	if (u->bar.open && (u->bar.unit >= s->nUnit || !s->unit[u->bar.unit].selected || s->unit[u->bar.unit].state != UNIT_ALIVE)) u->bar.open = 0;
+	if (u->build >= 0) buildList(u, w, s, u->build, out);    /* in place of the unit's plate (0x469340) */
+	else if (sel >= 0 && sel < s->nUnit && s->unit[sel].state == UNIT_ALIVE) unitPanel(u, w, s, &s->unit[sel], out);
+	else if (selB >= 0 && selB < w->nThing && w->thing[selB].kind == THING_BUILDING) { buildingPanel(u, w, s, selB, out); buildingList(u, w, s, selB, out); }
 }
 
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text)

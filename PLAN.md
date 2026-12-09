@@ -284,10 +284,16 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       screen"): the side's frame, the top bar's resources, butanium and supplies, the
       leader with name, picture, health and influence, the minimap in its box, and the
       selected unit's or building's plate with its numbers. 640 x 480 only so far.
-      Not there: orders in the panel (the four behaviour buttons are drawn but do
-      nothing), a unit's carried things and state pictures, the songs, the help button.
-      Next: orders on screen (the panel's buttons and lists), computer players, the
-      campaigns.
+      Not there: the four stance buttons (drawn, they do nothing), a unit's carried
+      things and state pictures, the songs, the help button.
+      Orders on screen (formats.md "War Wind II's orders on screen"): the game's command
+      bar beside a unit (Move, Attack, Stop, Build, Harvest, Persuade, Group move, by
+      pointer or key), the builder's list of its side's buildings in the panel, and a
+      building's researches, trainings, extended training and greater building, crossed
+      out when the player cannot pay. `make bot-ww2` plays them through the screen on
+      Anchor Lake (tools/bot/ww2orders.py). Not there: the stance buttons, the side's
+      machines and the things laid on the ground, the grants, spells.
+      Next: computer players, the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

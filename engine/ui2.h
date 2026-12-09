@@ -5,6 +5,7 @@
  * frame and the top, 0x466dd0 the selected thing); docs/formats.md, "War Wind II's play screen". */
 #ifndef UI2_H
 #define UI2_H
+#include <stddef.h>
 #include "gfx.h"
 #include "world.h"
 #include "sim.h"
@@ -13,9 +14,28 @@
 #define UI2_VIEW    ((Rect){ 8, 26, 488, 457 })     /* the map between the left strip, the top bar, the panel and the bottom bar */
 #define UI2_MINIMAP ((Rect){ 500, 325, 628, 453 })  /* inside the panel's lowest box */
 
+/* A unit's commands, by the game's numbers (0x487e60): RES.000 string 102 + n names one and
+ * RES.001 entry 696 frame n is its picture. The engine has these of the 28. */
+enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_PERSUADE = 15, U2_GROUP = 17, U2_COMMANDS = 28 };
+/* A button in the panel's middle: what a builder may put up, or what a building does. */
+enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER };
+typedef struct {
+	uint8_t kind;                      /* U2B_ */
+	int16_t value;                     /* a building type, a research's bit, the unit type trained into */
+	int16_t no;                        /* 0, or the RES.000 string that says why not now (it is drawn crossed) */
+	int16_t hint;                      /* the RES.000 string that names it */
+	int16_t icon;                      /* frame of RES.001 690 (to build) or 693 (the rest) */
+	int16_t x, y;                      /* its 28 x 28 plate */
+} Ui2Button;
+#define UI2_BUTTONS 24
+
 typedef struct {
 	int side, player;                  /* 1-4: S.U.N., Overlords, Marines, Descendants */
 	Res text; int textOk;              /* RES.000: names */
+	struct { int open, unit, x, y, step, n; uint8_t cmd[U2_COMMANDS]; } bar;   /* the row of commands beside a unit */
+	int build;                         /* the unit whose build list fills the panel's middle, -1 none */
+	int list[52], listOk;              /* the build lists (ww2exe.h) */
+	Ui2Button button[UI2_BUTTONS]; int nButton;   /* what the panel offers now: set by ui2Draw */
 } Ui2;
 
 int  ui2Init(Ui2 *u, const char *dir, const Sim *s, int player);
@@ -24,4 +44,18 @@ void ui2Free(Ui2 *u);
 void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out);
 /* A line of words in the bottom bar. */
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text);
+/* RES.000's string `index` without the brackets round a command's key letter. */
+const char *ui2Text(const Ui2 *u, unsigned index, char *buf, size_t len);
+/* The command bar (0x487d00, 0x4878e0): opened on a selected unit of the player's (viewX, viewY:
+ * the map pixel at the view's corner), it offers what every selected unit may do. ui2BarAt: the
+ * command under a point, -1 none. ui2CommandKey: the command of the unit's whose key letter was
+ * typed, -1. */
+unsigned ui2Commands(const Sim *s, int unit, int player);
+void ui2BarOpen(Ui2 *u, const Sim *s, int unit, Rect view, int viewX, int viewY);
+int  ui2BarAt(const Ui2 *u, int x, int y);
+void ui2DrawBar(const Ui2 *u, World *w, Surface *out, Rect clip, int mx, int my);
+int  ui2CommandKey(const Ui2 *u, const Sim *s, int unit, char key);
+const Ui2Button *ui2ButtonAt(const Ui2 *u, int x, int y);
+/* The RES.000 string for what is under the pointer (a command, a button), -1 nothing. */
+int  ui2Hover(const Ui2 *u, int mx, int my);
 #endif

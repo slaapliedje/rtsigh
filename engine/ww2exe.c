@@ -100,6 +100,17 @@ int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS])
 	return 0;
 }
 
+int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST])
+{
+	uint8_t b[WW2_BUILD_LIST * 4]; int k;
+	if (readAt(exe, 0x4c6920u, b, sizeof b)) return -1;
+	for (k = 0; k < WW2_BUILD_LIST; k++) {
+		list[k] = i32(b + 4 * k);
+		if (list[k] < 0 || list[k] >= 71 + WW2_UNIT_TYPES) return -2;
+	}
+	return list[1] == 1 && list[12] == 11 ? 0 : -2;     /* the first two town centres */
+}
+
 int ww2ExeGround(const char *exe, unsigned char tile[3][WW2_TILE_FRAMES * 16], unsigned char feature[WW2_FEATURES])
 {
 	static const uint32_t at[3] = { 0x4c70b8u, 0x4c7328u, 0x4c7568u };   /* 39, 36 and 32 pictures of 16 bytes, then the features at 0x4c77a8 */

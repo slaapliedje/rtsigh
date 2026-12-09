@@ -1007,8 +1007,85 @@ state and its player's songs add (0x4260d0, not in the engine).
 type at 539,120; health bar at 540,176. For the player's own the research list follows (see
 Research), and with Use Food off three or four lines about its supplies on frame 36.
 
-Not read yet: the orders' buttons and lists (0x468410 on, 0x469340), the minimap's drawing, the
-skills page of a unit (frames 54 on), the hidden panel.
+The four buttons of frames 24-31 are the unit's stance (hints 193-196: aggressive, defensive,
+reactive, evasive), at 505, 535, 565 and 595, 223, each 28 square.
+
+Not read yet: the minimap's drawing, the skills page of a unit (frames 54 on), the hidden panel.
+
+## War Wind II's orders on screen
+
+Read from WARWIND2.EXE (0x487d00 and 0x487e60 the command bar, 0x4878e0 its drawing, 0x469340
+the panel's middle, 0x469d90 on the build lists, 0x468410 a building's list, 0x47b090 the
+pictures, 0x471f00 the clicks, 0x456130 the hints); not yet compared with the running game.
+
+**The command bar** is War Wind's: a right click on a selected unit of the player's opens a row
+of 24 x 24 pictures on the unit's own row, from the square to its right where the unit stands
+in the view's left twelve columns, else from the square to its left and leftwards, so that the
+first command is always next to the unit. Pictures: RES.001 entry 696, frame = the command's
+number, + 28 for the one the pointer is on; its name is RES.000 string 102 + number, the key in
+angle brackets. The 28 commands: 0 Move, 1 Attack, 2 Stop, 3 Build, 4 Harvest, 5 Store, 6 Drop,
+7 Fly, 8 Land, 9 Burrow, 10 Detonate, 11 Cast spell, 12 Hire, 13 Repair, 14 Take resources, 15
+Persuade, 16 Tame animal, 17 Group move, 18 Buy influence, 19 Unload vehicle, 20 Mount, 21
+Pacify animal, 22 Explore map, 23 Waypoint move, 24 Unmorph, 25 Talk to, 26 Purchase, 27
+Berserk. Which a unit is offered:
+
+- Move, Group move and Explore: its type moves (and a flyer's kind only in one of its two
+  states); Waypoint move with them when 0x472c80 says so (not read).
+- Attack: the type's kind of attack is not 13 (none), and the player's flags 0x90000000 (two of
+  the leader's songs, it seems) are off.
+- Stop: it has an order.
+- Build: the type has the Building or the Construction skill and the unit's own is above 0;
+  Repair with the type's skill alone.
+- Harvest: the unit has the Building or the Construction skill at all, be it 0; and the Workbot.
+- Store: it carries resources; Drop: it carries anything.
+- Take resources: it stands on a building that stores them (table byte +69).
+- Cast spell: it has mana and a spell level.
+- Persuade: its Persuasion skill is above 0. Pacify with Animal handling above 1, Tame above 2
+  while it has tamed fewer than the skill less 2.
+- Buy influence: it is the player's leader. Fly, Land, Burrow, Mount, Unload, Berserk: by type.
+- Hire is what a unit that belongs to nobody (owner 9, or 11 of the player's side) offers.
+
+With several units selected the bar has what all of them are offered, never Build or Mount,
+and Stop if any has an order. The lists are kept apart by a number: 0 these commands, 1 the
+buildings, 2 the spells, each with its own routine for a click.
+
+**The build list.** Build puts a list in the panel's middle in place of the unit's plate: a
+plate (kit frame 61) every 30 pixels from 505, four to a row, rows 32 apart from 96, the picture
+2 pixels in. A side's list is a run of the table at 0x4c6920 (52 numbers: places 0-10 the first
+side, 11-22, 23-35, 36-51): building types, then from 71 up unit types, the side's machines.
+A place's picture is frame = place of RES.001 entry 690 and its hint RES.000 string 130 +
+place. After them come nine things laid on the ground, pictures entry 689 frames 0-8 and
+hints strings 2-11: road, barricade, fence, bridge, control bridge, the mines, alarm and bomb.
+Each is asked of the game's "may it be built" (0x490fc0, 0x454260). If only what the player
+has is short (influence, resources, supplies, butanium: bits 28-31 of the answer, messages
+954-957) it is shown with a cross over it (entry 693 frame 112) and a click says which;
+anything else missing (skill, buildings, research) and it is not shown, the others closing up.
+
+**A building's list** is drawn with the selected building's plate, in three columns:
+
+- left, plates at 506 from 119 down, 28 apart: the researches it offers that the player has
+  not got (command 0x68 + bit). Pictures are entry 693, frame 18 + bit, hints string 43 + frame.
+- middle, at 550 from 188 down: up to three trainings (the building table's unit types at +82),
+  shown when the type's research is known and the buildings it needs stand. Frames, by type
+  trained into: 18 0, 20 1, 22 2, 30 3, 37 4, 39 6, 41 5, 47 7, 48 8, 54 13, 56 12, 61 11, 62 10,
+  63 14, 65 9, 72 17, 74 16, 76 15.
+- right, at 594 from 119 down: extended training (frame 45) at the buildings with bit 0x800 of
+  the table's +70, the eight town centres; then what the researched upgrades let it grant
+  (the cybernetics: frames 34-36 with hints 99-101; an animal's or a vehicle's: frames 46-53).
+  At 594,287: making it the greater building (frame 55, command 0xa1).
+
+The same cross marks what the player cannot pay for, and everything while the building is busy
+(message 958). A click on a research or on the greater building orders it at once. A click on
+a training or a grant changes the pointer, and the next click on a unit gives it the order.
+
+In the engine (engine/ui2.c, main.c): the bar with Move, Attack, Stop, Build, Harvest, Persuade
+and Group move, by the pointer or the key; the build list with the side's buildings; a
+building's researches, trainings, extended training and greater building. A right click on a
+unit that belongs to nobody hires it where a selected unit can (ours), and one on butanium
+sends the selected Workbots there. Not there: the other commands, the side's machines and the
+things laid on the ground, the grants, the spell levels, the changed pointer (the bottom line
+names the order that waits instead).
+
 
 ## WW.EXE data tables (War Wind 1)
 WW.EXE (GOG build, md5 6c76007334d1bbd37f759cc796a8a8f7) keeps the unit and building stats as plain
