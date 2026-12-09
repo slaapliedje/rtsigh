@@ -336,6 +336,10 @@ int simInit(Sim *s, World *w, const char *exe)
 		else if (s->item[i] == ITEM_SCROLL && !(t->x / WORLD_SQ == 23 && t->y / WORLD_SQ == 179) && !(t->x / WORLD_SQ == 1 && t->y / WORLD_SQ == 73))
 			s->item[i] = (uint8_t)(rnd(s, 100) > 50 ? ITEM_RESEARCHSCROLL : ITEM_SPELLSCROLL);   /* but the missions' own documents (Obblinox 4, Eaggra 8) */
 	}
+	if (w->game == 2) for (i = 0; i < w->nThing; i++) {   /* War Wind II's: the loader made the frame the kind */
+		const Thing *t = &w->thing[i];
+		if (t->type == WORLD_WW2_ITEM && (t->kind == THING_FEATURE || t->kind == THING_GONE) && t->frame < ITEM2_KINDS) s->item[i] = (uint8_t)(t->frame + 1);
+	}
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].type < SIM_BUILDING_TYPES) s->bhp[i] = s->bstats[w->thing[i].type].hp;
 	for (i = 0; i < w->nThing; i++) if (isWall(&w->thing[i])) s->bhp[i] = WALL_HP;
 	for (i = 0; i < w->nThing; i++)                       /* the maps' own mines, armed (frame 0) */
@@ -425,6 +429,16 @@ int simInit(Sim *s, World *w, const char *exe)
 			if (j == s->nUnit || j == i || s->unit[j].state != UNIT_ALIVE) continue;
 			getIn(s, p, j);
 			s->occ[s->unit[j].sy * w->gw + s->unit[j].sx] = (uint16_t)(j + 1);
+		}
+	if (w->carrier)                                     /* and who starts with which thing in hand */
+		for (i = 0; i < w->nThing; i++) {
+			int j, k, c = w->carrier[i];
+			if (!s->item[i] || w->thing[i].kind != THING_GONE) continue;
+			if (c < 0) { s->item[i] = 0; continue; }       /* hidden on the map and in nobody's hands: not there */
+			for (j = 0; j < s->nUnit && s->unit[j].thing != c; j++) ;
+			for (k = 0; j < s->nUnit && k < SIM_SLOTS && s->unit[j].item[k]; k++) ;
+			if (j < s->nUnit && k < SIM_SLOTS) s->unit[j].item[k] = (uint16_t)(i + 1);
+			else s->item[i] = 0;                            /* nobody's: gone */
 		}
 	return 0;
 }
@@ -1818,7 +1832,11 @@ static void buildSites(Sim *s)
 			event(s, SIM_EV_FOUND, t->owner, ((t->sx * WORLD_SQ) << 8), ((t->sy * WORLD_SQ) << 8));
 			t->thing = k; t->state = SITE_RISING; s->bhp[k] = 2;       /* rises from nothing, 2 points a step (WW.EXE) */
 			for (y = t->sy; y < t->sy + b->h; y++)
-				for (x = t->sx; x < t->sx + b->w; x++) { w->blocked[y * w->gw + x] = 1; pathsStale(); }
+				for (x = t->sx; x < t->sx + b->w; x++) {
+					int it = rules2 ? simItemAt(s, x, y) : -1;
+					w->blocked[y * w->gw + x] = 1; pathsStale();
+					if (it >= 0) { s->item[it] = 0; w->thing[it].kind = THING_GONE; }   /* War Wind II: what lies under a new building is gone (0x4926e0) */
+				}
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
 		if (rules2) {                                           /* nothing for the first half of its time, then 2 points a step of its own */
@@ -1895,9 +1913,47 @@ static int crystalRoll(Sim *s)
 	int r = (int)rnd(s, 100);
 	return r < 50 ? 100 : r < 70 ? 200 : r < 80 ? 300 : r < 90 ? 400 : 500;
 }
+int simItemKind2(const Sim *s, int thing) { return rules2 && thing >= 0 && thing < s->world->nThing && s->item[thing] ? s->item[thing] - 1 : -1; }
+
+/* War Wind II, at a store (0x42d0f0, order 12 at 0x43c030): of what a unit carries the store
+ * takes Resources (the item's amount, 500 where it has none), Canisters and Butanium Tanks
+ * (butanium: the amount, or 1) and, with Use Food, Supplies (the amount, or 1), each only where
+ * the player's limit has the room; the rest stays with the unit (the game puts it down). */
+static int cashable2(const Sim *s, const Unit *u)
+{
+	int j;
+	for (j = 0; j < SIM_SLOTS; j++) {
+		int k = u->item[j] ? s->item[u->item[j] - 1] - 1 : -1;
+		if (k == ITEM2_RESOURCES || k == ITEM2_CANISTER || k == ITEM2_TANK || (k == ITEM2_SUPPLIES && s->food)) return 1;
+	}
+	return 0;
+}
+static void cashItems2(Sim *s, Unit *u)
+{
+	int j, p = u->owner;
+	for (j = 0; j < SIM_SLOTS; j++) {
+		int t = u->item[j] - 1, k = t >= 0 ? s->item[t] - 1 : -1, amt = t >= 0 ? s->itemAmt[t] : 0;
+		if (k == ITEM2_RESOURCES) {
+			if (!amt) amt = 500;
+			if (s->resources[p] + amt > simStoreLimit(s, p)) continue;
+			s->resources[p] += amt; s->gathered[p] += amt;
+		} else if (k == ITEM2_CANISTER || k == ITEM2_TANK) {
+			if (!amt) amt = 1;
+			if (s->butanium[p] + amt > simButaniumLimit2(s, p)) continue;
+			s->butanium[p] += amt;
+		} else if (k == ITEM2_SUPPLIES && s->food) {
+			if (!amt) amt = 1;
+			if (s->supplies[p] + amt > simSuppliesLimit2(s, p)) continue;
+			s->supplies[p] += amt;
+		} else continue;
+		s->item[t] = 0; s->world->thing[t].kind = THING_GONE; u->item[j] = 0;
+	}
+}
+
 int simCashable(const Sim *s, const Unit *u)
 {
 	int j;
+	if (rules2) return cashable2(s, u);
 	for (j = 0; j < 2; j++)
 		if (u->item[j]) { int k = s->item[u->item[j] - 1]; if ((k >= ITEM_LUMBER && k <= ITEM_BIOSLAG) || k == ITEM_NATURALSLAG) return 1; }
 	return 0;
@@ -1905,6 +1961,7 @@ int simCashable(const Sim *s, const Unit *u)
 static void cashItems(Sim *s, Unit *u)
 {
 	int j;
+	if (rules2) { cashItems2(s, u); return; }
 	for (j = 0; j < 2; j++) {
 		int t, k, v;
 		if (!u->item[j]) continue;
@@ -4962,6 +5019,9 @@ void simStep(Sim *s)
 	findStealth(s);
 	if (!rules2) winOver(s);
 	else if (s->tick % 4 == 0) rescue2(s);
+	if (rules2 && s->tick == 0 && !s->food)                 /* without Use Food the game takes the Supplies off the map (0x40c9f0) */
+		for (i = 0; i < s->world->nThing; i++)
+			if (s->item[i] == ITEM2_SUPPLIES + 1 && s->world->thing[i].kind == THING_FEATURE) { s->item[i] = 0; s->world->thing[i].kind = THING_GONE; }
 	if (s->nTrig) runTriggers(s);
 	clouds(s);
 	wander(s);
@@ -5236,7 +5296,7 @@ int simItemAt(const Sim *s, int sx, int sy)
 
 int simFreeSlots(const Sim *s, const Unit *u)
 {
-	if (rules2) { int f = (s->stats[u->type].cls == 1 ? s->stats[u->type].carry : 0) - u->loads - (u->item[0] != 0) - (u->item[1] != 0); return f < 0 ? 0 : f; }
+	if (rules2) { int f = (s->stats[u->type].cls == 1 ? s->stats[u->type].carry : 0) - u->loads - (u->item[0] != 0) - (u->item[1] != 0) - (u->item[2] != 0) - (u->item[3] != 0); return f < 0 ? 0 : f; }
 	int g = s->stats[u->type].group, slots = (g == 2 || g == 3 || (!rules2 && (u->type == 32 || u->type == 57)) || (u->bio & SIM_BIO_STRENGTH)) ? SIM_LOADS : 1;   /* workers, the Prime Maker and Tywald carry 2, others 1, 2 with Strength (WW.EXE) */
 	int n = slots - u->loads - (u->item[0] != 0) - (u->item[1] != 0);
 	return n < 0 ? 0 : n;
@@ -5353,7 +5413,7 @@ int simOrderDrop(Sim *s, int owner, int ui)
 	if (ui < 0 || ui >= s->nUnit) return -1;
 	u = &s->unit[ui];
 	if (u->owner != owner || u->state != UNIT_ALIVE) return -1;
-	j = u->item[1] ? 1 : u->item[0] ? 0 : -1;
+	for (j = SIM_SLOTS - 1; j >= 0 && !u->item[j]; j--) ;     /* the last thing taken */
 	if (j < 0 || !putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing)) return -1;
 	u->item[j] = 0;
 	event(s, SIM_EV_DROP, ui, u->x, u->y);
@@ -5373,9 +5433,30 @@ static void newItem(Sim *s, int x, int y, int kind, int amt)
 /* Picked up by stepping onto it (WW.EXE 0x439439): units of players 1-8, into a free slot. A
  * Research Scroll gives a discovery and a Spell Scroll teaches a mage a spell of its race's, and
  * are used up, if they can; otherwise they are carried like the rest. */
+/* War Wind II (0x432a70, 0x4326c0): a being of the person's that comes onto a square where a
+ * thing lies takes it into its first free place. (The game: of players 1-8 whose flag 2 is off,
+ * taken to be the players a person plays.) Resources are left lying by a unit that is cutting
+ * trees; a Medical Kit is good for three uses. */
+static void pickUp2(Sim *s, Unit *u)
+{
+	int k, kind, j;
+	if (u->owner < 1 || u->owner > 8 || u->owner != s->human || s->stats[u->type].cls != 1 || u->type < 12) return;
+	if ((k = simItemAt(s, u->sx, u->sy)) < 0 || simFreeSlots(s, u) <= 0) return;
+	kind = s->item[k] - 1;
+	if (kind == ITEM2_RESOURCES && u->job == JOB_MINE) return;
+	if (kind == ITEM2_SUPPLIES && !s->food) { s->item[k] = 0; s->world->thing[k].kind = THING_GONE; return; }   /* without Use Food there are none (0x40c9f0) */
+	if (kind == ITEM2_MEDKIT && (s->itemAmt[k] < 1 || s->itemAmt[k] > 3)) s->itemAmt[k] = 3;
+	for (j = 0; j < SIM_SLOTS && u->item[j]; j++) ;
+	if (j == SIM_SLOTS) return;
+	u->item[j] = (uint16_t)(k + 1);
+	s->world->thing[k].kind = THING_GONE;
+	event(s, SIM_EV_PICKUP, (int)(u - s->unit), u->x, u->y);
+}
+
 static void pickUp(Sim *s, Unit *u)
 {
 	int k, kind, race = raceOf(u), j;
+	if (rules2) { pickUp2(s, u); return; }
 	if (u->owner < 1 || u->owner > 8 || u->recruit || simIsVehicle(u->type) || s->stats[u->type].group == 11 || u->illusion) return;
 	if ((k = simItemAt(s, u->sx, u->sy)) < 0) return;
 	kind = s->item[k];
@@ -5431,7 +5512,7 @@ int simOrderSteal(Sim *s, int owner, int ui)
 static void dropAll(Sim *s, Unit *u)                      /* a fallen unit's items stay where it fell (WW.EXE) */
 {
 	int j;
-	for (j = 0; j < 2; j++)
+	for (j = 0; j < SIM_SLOTS; j++)
 		if (u->item[j]) { putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing); u->item[j] = 0; }
 }
 

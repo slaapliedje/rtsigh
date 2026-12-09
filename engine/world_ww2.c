@@ -211,7 +211,16 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		case 6:                                             /* walls, pipes, dirt: 24-pixel pieces drawn where they are */
 			if ((t = addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_GROUND, o.owner, set, o.frame))) { t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y; }
 			break;
-		case 7: break;                                      /* markers: the game draws nothing */
+		case 7: {                                           /* things to carry (RES.001 entry 846, a frame a kind) */
+			/* the kind of one lying about is its picture: the game makes that its type when it is
+			 * picked up (0x4326c0), and on nine maps the type is wrong; of one carried, the type */
+			int held = (o.rec[90] & 0x20) != 0; unsigned kind = held ? o.type : o.frame;
+			if (kind == 11) break;                          /* Fog Devices: the game takes them off every map (0x40c9f0) */
+			if (!(t = addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_ITEM, 0, set, kind))) break;
+			t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y;
+			if (held) t->kind = THING_GONE;
+			break;
+		}
 		default:                                            /* classes 4 and 5: not understood yet, shown as the map draws them */
 			addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_OTHER, o.owner, set, o.frame);
 			break;
@@ -282,6 +291,28 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 			for (i = 0; i < w->nThing && r < 0; i++) {
 				const Thing *t = &w->thing[i];
 				if (i != c && t->kind == THING_UNIT && t->x == (int)p.x * WORLD_SQ && t->y == (int)p.y * WORLD_SQ && t->type == p.type && w->carrier[i] < 0) r = i;
+			}
+			if (r >= 0) w->carrier[r] = c;
+		}
+	}
+	/* What a being starts with: the same four numbers of its record name the things it carries. */
+	for (pos = 0; warmap2NextObject(&m, &pos, &o); ) {
+		int k, c = -1;
+		if (o.cls != 1 || !(o.rec[190] | o.rec[191] | o.rec[194] | o.rec[195] | o.rec[198] | o.rec[199] | o.rec[202] | o.rec[203])) continue;
+		for (i = 0; i < w->nThing && c < 0; i++) {
+			const Thing *t = &w->thing[i];
+			if (t->kind == THING_UNIT && t->x == (int)o.x * WORLD_SQ && t->y == (int)o.y * WORLD_SQ && t->type == o.type) c = i;
+		}
+		for (k = 0; k < 4 && c >= 0; k++) {
+			const uint8_t *f = o.rec + 190 + 4 * k;
+			unsigned who = (unsigned)(f[0] | f[1] << 8 | f[2] << 16) | (unsigned)f[3] << 24;
+			Warmap2Object p; uint32_t q; int found = 0, r = -1;
+			if (!who) continue;
+			for (q = 0; !found && warmap2NextObject(&m, &q, &p); ) found = p.slot == who;
+			if (!found || p.cls != 7 || !(p.rec[90] & 0x20)) continue;
+			for (i = 0; i < w->nThing && r < 0; i++) {
+				const Thing *t = &w->thing[i];
+				if (t->kind == THING_GONE && t->type == WORLD_WW2_ITEM && t->frame == p.type && t->x == (int)p.x * WORLD_SQ && t->y == (int)p.y * WORLD_SQ && w->carrier[i] < 0) r = i;
 			}
 			if (r >= 0) w->carrier[r] = c;
 		}

@@ -56,7 +56,7 @@ typedef struct {
 	long startButanium[9], startInfluence[9], startSupplies[9];
 	uint8_t slotStance[9], slotProduction[9], slotType[9];   /* War Wind II: the header's three bytes a player (warmap2.h); slotType all 0 on most campaign maps */
 	uint16_t buildingArt;              /* War Wind II: the RES.001 entry of building type 0's picture on this terrain; + the type */
-	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, -1 none; NULL in War Wind */
+	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, or the unit that starts with the item, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
 	int markX, markY;                  /* the mission's designated location (block 8; War Wind II: the end marker), squares; -1 none */
 	int startX, startY;                /* War Wind II: the start marker, where a mission's leader stands; -1 none */
@@ -74,7 +74,7 @@ int  worldIsWW2(const char *dir);      /* the folder is War Wind II's */
 int  worldLoad(World *w, const char *dir, const char *map, char *err, int errlen);
 /* War Wind II things of kind THING_FEATURE, by type: a building's roof, a ground piece (wall,
  * pipe, dirt), and what is not understood yet (map classes 4 and 5). */
-enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203 };
+enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203, WORLD_WW2_ITEM = 204 };   /* ITEM: a thing to carry, its frame the kind (sim.h, ITEM2_); THING_GONE while carried */
 #define WW2_WALL 29                    /* War Wind II's ground piece (map class 6) that nothing walks through: the defensive wall; 30 is the offensive wall, 31 and 32 the two roads */
 #define WW2_TREES 9                    /* feature frames 0-8 are the trees a load is cut from (WARWIND2.EXE 0x408c90) */
 #define WW2_STUMP 25                   /* and 25-27 the stumps they leave */

@@ -284,8 +284,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       screen"): the side's frame, the top bar's resources, butanium and supplies, the
       leader with name, picture, health and influence, the minimap in its box, and the
       selected unit's or building's plate with its numbers. 640 x 480 only so far.
-      Not there: the four stance buttons (drawn, they do nothing), a unit's carried
-      things and state pictures, the songs, the help button.
+      Not there: the four stance buttons (drawn, they do nothing), a unit's state
+      pictures, the songs, the help button.
       Orders on screen (formats.md "War Wind II's orders on screen"): the game's command
       bar beside a unit (Move, Attack, Stop, Build, Harvest, Persuade, Group move, by
       pointer or key), the builder's list of its side's buildings in the panel, and a
@@ -311,11 +311,19 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       The game's goal records, the lose rule (the leader), the rescue of player 10's,
       the leader at the start marker and which players are whole computer players are
       read from WARWIND2.EXE; the objective's first line shows at the start, and a
-      click after "Victory" brings the next map. 40 of the 48 can be won; the other
-      eight (things carried, a leader to pacify, a mission in two parts) only lost.
+      click after "Victory" brings the next map. 46 of the 48 have a goal the engine
+      checks; the other two (a leader to pacify, a mission in two parts) only lost.
       `SWEEP_GOALS=1 build/sweep2` loads every mission with its goals and checks none
       is won or lost by itself in five minutes; `make bot-ww2-mission` plays mission 1
       through the screen to "Victory" and on into mission 2.
+      Things to carry (formats.md "Things to carry", rules-ww2.md): the 29 kinds lie on
+      the maps, a unit of the person's takes one by walking onto it, holds up to its
+      type's number, shows them in its panel, puts them down with Drop and hands
+      resources, canisters, tanks and supplies in with Store; goals count them.
+      `SWEEP_ITEMS=1 build/sweep2` has a unit take and drop one on every map that
+      allows it; `make bot-ww2-items` does it through the screen.
+      Not there: using any of them (kits, potions, bombs, armour, rations, teleport,
+      tools, mines, alarm).
       Not there: the missions' own scripts (many special cases in the code), the
       game's order where a campaign branches, what a map lets each side build, the
       briefing screen, the films, the leader and resources carried from map to map.

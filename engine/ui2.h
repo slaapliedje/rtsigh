@@ -16,7 +16,7 @@
 
 /* A unit's commands, by the game's numbers (0x487e60): RES.000 string 102 + n names one and
  * RES.001 entry 696 frame n is its picture. The engine has these of the 28. */
-enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_PERSUADE = 15, U2_GROUP = 17, U2_COMMANDS = 28 };
+enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_STORE = 5, U2_DROP = 6, U2_PERSUADE = 15, U2_GROUP = 17, U2_COMMANDS = 28 };
 /* A button in the panel's middle: what a builder may put up, or what a building does. */
 enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER };
 typedef struct {

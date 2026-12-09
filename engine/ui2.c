@@ -14,6 +14,7 @@
 #define STR_UNIT     247               /* + unit type */
 #define STR_SIDE     459               /* + side */
 #define STR_BUILDING 613               /* + building type */
+#define ITEMS      846u                /* the things to carry: frame = kind */
 #define COMMANDS   696u                /* a unit's commands: frame n, n + 28 the one pointed at */
 #define TO_BUILD   690u                /* a builder's list: frame = the place in the list */
 #define TO_DO      693u                /* a building's list; frame 112 the cross over what cannot be had now */
@@ -149,7 +150,12 @@ static void unitPanel(const Ui2 *u, World *w, const Sim *s, const Unit *v, Surfa
 	if (simSkill2(s, v, 7) > 0) { kit(u, w, out, all, F_MAGIC, 0, 0); number(w, out, FONT, 552, 203, 26, simSkill2(s, v, 7)); }
 	kit(u, w, out, all, F_ATTACK, 0, 0); number(w, out, FONT, 588, 203, 24, attack(st));
 	if (!own) return;
-	for (k = 0; k < st->carry && k < 3; k++) kit(u, w, out, all, F_SLOT, 46 * k, 0);   /* what it carries: the slots */
+	for (k = 0; k < st->carry && k < 3; k++) {            /* what it carries: the slots, a thing's picture in each (its place in the slot is ours) */
+		const D3grFrame *sl = frameOf(w, KIT + (unsigned)u->side, F_SLOT), *it;
+		int kind = v->item[k] ? simItemKind2(s, v->item[k] - 1) : -1;
+		kit(u, w, out, all, F_SLOT, 46 * k, 0);
+		if (sl && kind >= 0 && (it = frameOf(w, ITEMS, kind))) gfxBlit(out, all, it, sl->x + 46 * k + ((int)sl->w - (int)it->w) / 2, sl->y + ((int)sl->h - (int)it->h) / 2, 0);
+	}
 	for (k = 0; k < 4; k++) kit(u, w, out, all, F_MODES + 2 * k, 0, 0);   /* the four ways to behave: drawn, not yet working */
 }
 
@@ -252,7 +258,8 @@ const Ui2Button *ui2ButtonAt(const Ui2 *u, int x, int y)
 /* What a unit of the player's is offered (0x487e60), as far as the engine has the orders: Move
  * and Group move for what moves, Attack for what has an attack, Stop while it has something to
  * do, Build with a building or construction skill above nothing, Harvest for whoever has one of
- * those two skills at all and for the Workbot, Persuade (hiring) with that skill. */
+ * those two skills at all and for the Workbot, Persuade (hiring) with that skill, Store with
+ * resources or a thing a store takes, Drop with a thing in hand. */
 unsigned ui2Commands(const Sim *s, int unit, int player)
 {
 	const Unit *v; const UnitStats *st; unsigned m = 0;
@@ -265,6 +272,8 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (simSkill2(s, v, 2) > 0 || simSkill2(s, v, 3) > 0) m |= 1u << U2_BUILD;
 	if (simSkill2(s, v, 2) >= 0 || simSkill2(s, v, 3) >= 0 || v->type == 83) m |= 1u << U2_HARVEST;
 	if (simHirePrice2(s, unit) >= 0) m |= 1u << U2_PERSUADE;
+	if (v->loads || simCashable(s, v)) m |= 1u << U2_STORE;  /* it carries something a store takes */
+	if (v->item[0] || v->item[1] || v->item[2] || v->item[3]) m |= 1u << U2_DROP;   /* a thing in hand (loads of resources are not things here) */
 	return m;
 }
 

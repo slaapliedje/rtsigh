@@ -36,6 +36,11 @@ typedef struct {
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
 enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND };
+/* War Wind II's things to carry (map class 7): Sim.item holds 1 + the kind, their names are
+ * RES.000 218 + kind and their pictures RES.001 entry 846, frame kind. 19-28 are the missions' own. */
+enum { ITEM2_CANISTER = 0, ITEM2_MEDKIT = 1, ITEM2_SUPPLIES = 9, ITEM2_RATIONS = 10, ITEM2_FOG = 11, ITEM2_TOOLS = 13,
+       ITEM2_RESOURCES = 14, ITEM2_TANK = 15, ITEM2_QUEST = 19, ITEM2_KINDS = 29 };
+#define SIM_SLOTS 4                      /* places for things a unit carries: War Wind uses two, War Wind II up to four */
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
        ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
@@ -140,7 +145,7 @@ typedef struct {
 	int16_t vehX, vehY;                /* JOB_VEHICLE: where it will stand */
 	int8_t layDx, layDy;               /* and the way the line runs */
 	int16_t layX, layY, layPendX, layPendY;   /* the next square; a solid wall piece waiting for the worker to step off (-1 none) */
-	uint16_t item[2];                  /* items carried: 1 + their World.thing, 0 none; they share the two slots with a worker's loads */
+	uint16_t item[SIM_SLOTS];          /* items carried: 1 + their World.thing, 0 none; they share the slots with a worker's loads (War Wind: the first two) */
 	uint16_t takeT;                    /* JOB_TAKE: 1 + the item it walks to */
 	uint16_t cargo[SIM_CARGO];         /* a vehicle: 1 + the units aboard, 0 none */
 	uint16_t aboard;                   /* UNIT_ABOARD: 1 + the vehicle; JOB_BOARD: 1 + the vehicle it walks to */
@@ -359,6 +364,8 @@ int  simOrderSteal(Sim *s, int owner, int u);
  * pick it up; putting down what it carries (the second slot first) on its square or the nearest
  * free one round it. */
 int  simItemAt(const Sim *s, int sx, int sy);
+/* War Wind II: the kind of the item thing (ITEM2_), -1 not one; lying about or carried. */
+int  simItemKind2(const Sim *s, int thing);
 int  simFreeSlots(const Sim *s, const Unit *u);
 int  simOrderTake(Sim *s, int owner, int unit, int thing);
 int  simOrderDrop(Sim *s, int owner, int unit);

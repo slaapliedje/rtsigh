@@ -196,7 +196,6 @@ void victoryCampaign2(Victory *v, const Sim *s, int level, int markX, int markY,
 	if (!goal) return;
 	memcpy(v->goal2, goal, VICTORY_GOAL2); v->found2 = v->playable2 = 1;
 	if (alt) { memcpy(v->alt2, alt, VICTORY_GOAL2); v->hasAlt2 = 1; }
-	for (i = 0; i < 10; i++) if (goal[167 + 9 * i] == 6 || goal[167 + 9 * i] == 7) v->playable2 = 0;   /* things carried: not in the engine */
 	if (level == 9 || level == 23) v->playable2 = 0;    /* a leader to pacify; a mission in two parts */
 }
 
@@ -247,7 +246,7 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 		const uint8_t *e = r + 167 + 9 * k;
 		int kind = e[0], cx = v->markX, cy = v->markY, got = 0;
 		if (kind == 255) continue;
-		if (kind != 1 && kind != 2 && kind != 3) return 0;
+		if (kind != 1 && kind != 2 && kind != 3 && kind != 6 && kind != 7) return 0;
 		if (!e[7]) {                                    /* to an object of a class and type: a building's middle */
 			int cls = e[2] | e[3] << 8, type = e[4] | e[5] << 8;
 			cx = cy = -50;
@@ -259,9 +258,22 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 				if (simAlive(&s->unit[i]) && s->unit[i].type == type) { cx = s->unit[i].sx; cy = s->unit[i].sy; }
 		}
 		if (cx < 0 && e[7]) return 0;
-		for (i = 0; i < s->nUnit && kind != 3; i++) {
+		for (i = 0; i < s->nUnit && kind < 3; i++) {
 			const Unit *u = &s->unit[i];
 			if (u->state == UNIT_ALIVE && u->type == e[1] && inBox2(u->sx, u->sy, cx, cy, e[8])) got++;
+		}
+		for (i = 0; i < w->nThing && kind > 3; i++) {       /* a thing to carry: lying there */
+			const Thing *t = &w->thing[i];
+			if (t->kind == THING_FEATURE && simItemKind2(s, i) == e[1] && inBox2(t->x / WORLD_SQ, t->y / WORLD_SQ, cx, cy, e[8])) got++;
+		}
+		for (i = 0; i < s->nUnit && kind > 3; i++) {        /* or in the hands of a unit standing there */
+			const Unit *u = &s->unit[i]; int j, c;
+			if (u->state != UNIT_ALIVE || !inBox2(u->sx, u->sy, cx, cy, e[8])) continue;
+			for (j = 0; j < SIM_SLOTS; j++) got += u->item[j] && simItemKind2(s, u->item[j] - 1) == e[1];
+			for (c = 0; c < SIM_CARGO; c++) {               /* and of whoever rides in a vehicle standing there */
+				const Unit *p = u->cargo[c] ? &s->unit[u->cargo[c] - 1] : NULL;
+				for (j = 0; p && j < SIM_SLOTS; j++) got += p->item[j] && simItemKind2(s, p->item[j] - 1) == e[1];
+			}
 		}
 		for (i = 0; i < w->nThing && kind == 3; i++) {
 			const Thing *t = &w->thing[i];

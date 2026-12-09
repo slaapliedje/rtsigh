@@ -616,7 +616,7 @@ Over all 89 maps (31 network, 58 in LEVELS.DAT), counted 2026-12-08:
 - Owners seen: 0-4, 9, 10, 11, and 90-97 on units and vehicles (War Wind 1 used 90 + k for the
   Hall of Heroes' places; not checked here). No map has more than four players.
 - Class 4 is always type 0 (517 objects), class 5 type 0 (44 objects, owners 1, 3 and 4), class 6
-  types 16-32 (six of them), class 7 types 0-28.
+  types 16-32 (six of them), class 7 types 0-28 (things to carry: see "Things to carry" below).
 
 The engine loads these maps (engine/world_ww2.c): each 96-pixel terrain picture is cut into four
 of its 48-pixel cells, a square under a building is blocked (the square block names the object
@@ -965,7 +965,7 @@ by map number - 1, the four second ones at 0x4b3a90, the tutorials' ten at 0x4b3
 | 56 | 104 | own units to have, a count for each unit type |
 | 160 | 3 x 2 | class and type of objects that must all be gone, whoever owns them (class 255 unused) |
 | 166 | 1 | not 0: the leader within 2 squares of the end marker (maps 5, 42, 44 and 48 have their own squares in the code instead) |
-| 167 | 10 x 9 | things to bring: kind (1 unit, 2 vehicle, 3 building, 6 and 7 a thing carried; 255 unused), type, class and type of an object to bring them to (two 16-bit numbers), how many, 1 = to the end marker instead, reach r. Counted in the box from x - r + 1 to x + r, the same in y |
+| 167 | 10 x 9 | things to bring: kind (1 unit, 2 vehicle, 3 building, 6 and 7 a thing to carry, lying there or in the hands of a unit or a vehicle's passenger there; 255 unused), type, class and type of an object to bring them to (two 16-bit numbers), how many, 1 = to the end marker instead, reach r. Counted in the box from x - r + 1 to x + r, the same in y |
 | 257 | 3 | sides whose players may have no building left: byte k is for player k + 2 (255: that player is not asked) |
 | 260 | 1 | not 0: no creature (unit type under 12) may be left |
 | 261 | 1 | not 255: nothing of player 10's may be left: all rescued or dead |
@@ -978,6 +978,48 @@ vehicle or unit changing hands, 15 also wants one building type gone from the ma
 Player 10's are the ones to rescue (0x40c9f0, every step): a unit or vehicle of player 10 with
 one of the person's units on a square next to it, or a building of player 10 with one in the box
 from one square before its corner to two past its far sides, becomes the person's.
+
+#### Things to carry (map class 7; WARWIND2.EXE 0x4326c0, 0x432a70, 0x425940, 0x40c9f0, read 2026-12-09)
+
+A class 7 object is a thing a being can carry. There are 29 kinds, named by RES.000 string
+218 + kind and drawn from RES.001 entry 846, frame = kind, as a 24-pixel piece on its square:
+
+| Kind | What | Kind | What |
+|---|---|---|---|
+| 0 | canister (butanium) | 10 | rations |
+| 1 | medical kit | 11 | fog device |
+| 2, 3 | two potions | 12 | teleport device |
+| 4-7 | four bombs | 13 | work tools |
+| 8 | armour | 14 | resources |
+| 9 | supplies | 15 | butanium tank |
+| 16, 17 | two mines | 18 | alarm |
+| 19-28 | ten things that belong to missions | | |
+
+- **The kind of a thing lying on the map is its picture number (+12), not its type (+4).** When
+  a unit takes a thing the game copies the frame into the type. On nine campaign maps many
+  things have type 7 and another frame, among them the ones a goal asks for by kind. A thing
+  that starts in a unit's hands (0x20 set at +90) has frame 0 and its kind in the type.
+- A being's four numbers at +190..+202 are the things it holds, as object numbers (the same
+  fields are a vehicle's passengers). Five units on the 58 campaign maps start with one.
+- The amount (+102) is 0 on every map; the code fills in a default where it uses one.
+- How many things a unit type holds: the unit table's number 27 (0-4), one more with one of the
+  unit's upgrade flags (not in the engine).
+- Taking (0x432a70 in the unit's step, then 0x4326c0): a being of players 1-8, with a place
+  free, on the square of a thing that is not hidden. Two more flags are tested, one on the unit
+  and one on the player; what sets them was not followed. The engine takes the player flag to
+  mean a computer player: only the person's units take things (assumed). Resources are left
+  alone by a unit that is cutting; a medical kit taken with an amount outside 1-3 gets 3; a unit
+  without the bomb skill that takes a bomb is told so (message string 1727).
+- Storing (order 12; offered while holding kind 0, 9, 14 or 15): the unit walks to its nearest
+  store. There a canister or tank adds its amount (1 if 0) to the butanium, supplies add theirs
+  (1 if 0) to the supplies when Use Food is on, resources add theirs (500 if 0), each only up
+  to the player's limit; over the limit the thing is put down at the door.
+- Every step (0x40c9f0): supplies lying about are removed when Use Food is off; fog devices are
+  always removed.
+- A building put down removes the things under it (0x4926e0).
+- Class 6 types 16-28 use the same pictures: mines and alarms as set objects.
+
+Not read: what any of the things does when used.
 
 The map file ends with two markers, each a block of one 4-byte record (x and y as 16-bit
 numbers, 200 for none): the end marker 372 bytes before the end of the file, the start marker

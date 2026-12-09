@@ -92,7 +92,7 @@ static const char *auditStep(Audit *a, const Sim *s)
 		if (u->castOn > s->nUnit) AUDIT_FAIL("unit %d (type %d) casts on unit %d of %d", i, u->type, u->castOn - 1, s->nUnit);
 		if (u->loads > SIM_LOADS) AUDIT_FAIL("unit %d (type %d) carries %d loads", i, u->type, u->loads);
 		if (s->stats[u->type].mana && u->mana > s->stats[u->type].mana) AUDIT_FAIL("unit %d (type %d) has %d mana of %d", i, u->type, u->mana, s->stats[u->type].mana);
-		for (c = 0; c < 2; c++)
+		for (c = 0; c < SIM_SLOTS; c++)
 			if (u->item[c] && (u->item[c] > w->nThing)) AUDIT_FAIL("unit %d (type %d) carries item %d of %d things", i, u->type, u->item[c] - 1, w->nThing);
 		for (c = 0; c < SIM_CARGO; c++) {
 			if (!u->cargo[c]) continue;

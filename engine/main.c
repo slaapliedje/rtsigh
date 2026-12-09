@@ -983,6 +983,11 @@ static void command2(Game *g, int cmd)
 	if (unit < 0) return;
 	if (cmd == U2_STOP) { simOrderStop(&g->sim, PLAYER); return; }
 	if (cmd == U2_BUILD) { g->ui2.build = unit; return; }
+	if (cmd == U2_DROP || cmd == U2_STORE) {                 /* at once, for everybody selected */
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { if (cmd == U2_DROP) simOrderDrop(&g->sim, PLAYER, i); else simOrderReturn(&g->sim, PLAYER, i); }
+		return;
+	}
 	g->caster = unit;
 	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : -1;
 	if (g->pending >= 0) g->hint2 = 102 + cmd;
@@ -1784,6 +1789,26 @@ static void botReportGame(Game *g)
 		for (i = 0; g->ui2.bar.open && i < g->ui2.bar.n; i++) printf("%s%d:%d:%d", i ? ";" : "", g->ui2.bar.cmd[i], g->ui2.bar.x + g->ui2.bar.step * 24 * i + 12, g->ui2.bar.y + 12);
 		printf(" btn=");
 		for (i = 0; i < g->ui2.nButton; i++) printf("%s%d:%d:%d:%d:%d", i ? ";" : "", g->ui2.button[i].kind, g->ui2.button[i].value, g->ui2.button[i].no != 0, g->ui2.button[i].x + 14, g->ui2.button[i].y + 14);
+	}
+	if (g->mapOn && g->two) {                           /* War Wind II's things to carry: how many lie about; the being of the player's with a free hand nearest to one, with that thing (unit:sx:sy:kind:sx:sy); who carries what (unit:kind,kind;...) */
+		const World *w = &g->world; int lying = 0, bu = -1, bt = -1, bd = 0, k, n = 0;
+		for (k = 0; k < w->nThing; k++) {
+			if (w->thing[k].kind != THING_FEATURE || simItemKind2(&g->sim, k) < 0) continue;
+			lying++;
+			for (i = 0; i < g->sim.nUnit; i++) {
+				const Unit *u = &g->sim.unit[i]; int dx = abs(u->sx - w->thing[k].x / WORLD_SQ), dy = abs(u->sy - w->thing[k].y / WORLD_SQ), d = dx > dy ? dx : dy;
+				if (u->owner != PLAYER || u->state != UNIT_ALIVE || g->sim.stats[u->type].cls != 1 || u->type < 12 || !g->sim.stats[u->type].speed || simFreeSlots(&g->sim, u) < 1) continue;
+				if (bu < 0 || d < bd) { bu = i; bt = k; bd = d; }
+			}
+		}
+		printf(" things=%d take=%d:%d:%d:%d:%d:%d carry=", lying, bu, bu < 0 ? -1 : g->sim.unit[bu].sx, bu < 0 ? -1 : g->sim.unit[bu].sy, bt < 0 ? -1 : simItemKind2(&g->sim, bt),
+		       bt < 0 ? -1 : w->thing[bt].x / WORLD_SQ, bt < 0 ? -1 : w->thing[bt].y / WORLD_SQ);
+		for (i = 0; i < g->sim.nUnit && n < 16; i++) {
+			const Unit *u = &g->sim.unit[i];
+			if (u->owner != PLAYER || u->state == UNIT_DEAD || !(u->item[0] | u->item[1] | u->item[2] | u->item[3])) continue;
+			printf("%s%d:", n++ ? ";" : "", i);
+			for (k = 0; k < SIM_SLOTS; k++) if (u->item[k]) printf("%d,", simItemKind2(&g->sim, u->item[k] - 1));
+		}
 	}
 	if (g->mapOn && g->two && g->level2) {                    /* a War Wind II mission: the leader, and of those to rescue how many and the one nearest it */
 		int l = simLeader2(&g->sim, PLAYER), held = 0, best = -1, bd = 0;

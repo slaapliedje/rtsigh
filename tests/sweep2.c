@@ -63,6 +63,52 @@ static int nearButanium(const Sim *s, const Unit *u, int *ox, int *oy)
 	return found;
 }
 
+/* Every thing to carry is in one place: lying on the map, or in one place of one unit. */
+static int itemsWhole(const Sim *s, const char *map)
+{
+	const World *w = s->world; int i, j, k;
+	for (i = 0; i < w->nThing; i++) {
+		int held = 0;
+		if (simItemKind2(s, i) < 0) continue;
+		for (j = 0; j < s->nUnit; j++) for (k = 0; k < SIM_SLOTS; k++) held += s->unit[j].state != UNIT_DEAD && s->unit[j].item[k] == i + 1;
+		if (held + (w->thing[i].kind == THING_FEATURE) != 1) { printf("%-34s item %d (kind %d) is held %d times and %s\n", map, i, simItemKind2(s, i), held, w->thing[i].kind == THING_FEATURE ? "lies on the map" : "does not lie on the map"); return 0; }
+	}
+	return 1;
+}
+
+/* SWEEP_ITEMS: a being of player 1's walks to the nearest thing it can reach, must have it in
+ * hand when it gets there, puts it down again and must then have a free hand and the thing at
+ * its feet or beside it. Returns 1 picked up and put down, 0 nothing to try, -1 wrong (printed). */
+static int itemWalk(Sim *s, const char *map)
+{
+	World *w = s->world; int i, k, best = -1, who = -1, bd = 0, kind, t;
+	s->human = 1;
+	for (i = 0; i < s->nUnit && best < 0; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != 1 || u->state != UNIT_ALIVE || s->stats[u->type].cls != 1 || u->type < 12 || !s->stats[u->type].speed || simFreeSlots(s, u) < 1) continue;
+		for (k = 0; k < w->nThing; k++) {
+			int d;
+			if (w->thing[k].kind != THING_FEATURE || simItemKind2(s, k) < 0 || simItemKind2(s, k) == ITEM2_SUPPLIES) continue;
+			if (abs(w->thing[k].x / WORLD_SQ - u->sx) > 40 || abs(w->thing[k].y / WORLD_SQ - u->sy) > 40) continue;
+			d = simPathLength(s, i, w->thing[k].x / WORLD_SQ, w->thing[k].y / WORLD_SQ);
+			if (d > 0 && (best < 0 || d < bd)) { best = k; bd = d; who = i; }
+		}
+	}
+	if (best < 0) return 0;
+	kind = simItemKind2(s, best);
+	simUnitMove(s, who, w->thing[best].x / WORLD_SQ, w->thing[best].y / WORLD_SQ);
+	for (t = 0; t < 120 * SIM_HZ && s->unit[who].state == UNIT_ALIVE && w->thing[best].kind == THING_FEATURE; t++) { simStep(s); if (t % (4 * SIM_HZ) == 4 * SIM_HZ - 1 && !s->unit[who].npath && s->unit[who].nx < 0 && !s->unit[who].target) simUnitMove(s, who, w->thing[best].x / WORLD_SQ, w->thing[best].y / WORLD_SQ);   /* it stopped short (somebody stood there): told again */ if (check(s, s->tick) || !itemsWhole(s, map)) return -1; }
+	if (s->unit[who].state != UNIT_ALIVE) return 0;         /* it fell on the way */
+	for (k = 0; k < SIM_SLOTS && s->unit[who].item[k] != best + 1; k++) ;
+	if (k == SIM_SLOTS && (s->unit[who].target || s->unit[who].targetB || (s->occ[(w->thing[best].y / WORLD_SQ) * w->gw + w->thing[best].x / WORLD_SQ] && s->occ[(w->thing[best].y / WORLD_SQ) * w->gw + w->thing[best].x / WORLD_SQ] != who + 1))) return 0;   /* it was drawn into a fight, or somebody stands on the thing */
+	if (k == SIM_SLOTS && getenv("SWEEP_TRACE")) { int q = (w->thing[best].y / WORLD_SQ) * w->gw + w->thing[best].x / WORLD_SQ; printf("  square: blocked %d ground %x occ %d; unit job %d npath %d free %d loads %d carry %d items %d %d %d %d\n", w->blocked[q], w->ground[q], s->occ[q], s->unit[who].job, s->unit[who].npath, simFreeSlots(s, &s->unit[who]), s->unit[who].loads, s->stats[s->unit[who].type].carry, s->unit[who].item[0], s->unit[who].item[1], s->unit[who].item[2], s->unit[who].item[3]); }
+	if (k == SIM_SLOTS) { printf("%-34s unit %d (type %d) at %d,%d did not take item %d (kind %d) at %d,%d, %d squares off\n", map, who, s->unit[who].type, s->unit[who].sx, s->unit[who].sy, best, kind, w->thing[best].x / WORLD_SQ, w->thing[best].y / WORLD_SQ, bd); return -1; }
+	if (simOrderDrop(s, 1, who) || s->unit[who].item[k] || w->thing[best].kind != THING_FEATURE || abs(w->thing[best].x / WORLD_SQ - s->unit[who].sx) > 3 || abs(w->thing[best].y / WORLD_SQ - s->unit[who].sy) > 3 || simItemKind2(s, best) != kind) {
+		printf("%-34s unit %d could not put item %d (kind %d) down again\n", map, who, best, kind); return -1;
+	}
+	return itemsWhole(s, map) ? 1 : -1;
+}
+
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s; static Ai ai; static Victory v; int useAi = getenv("SWEEP_AI") != NULL, level = 0;
@@ -97,6 +143,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (getenv("SWEEP_TRACE")) for (p = 1; p <= 8; p++) if (simSuppliesUsed2(&s, p) || simButaniumUsed2(&s, p) || simSuppliesLimit2(&s, p))
 		printf("%-34s   player %d starts with %ld butanium (%d made, %d used, stores hold %d), %ld supplies (%d made, %d used), %ld influence\n", map, p, s.butanium[p], simButaniumMade2(&s, p), simButaniumUsed2(&s, p), simButaniumLimit2(&s, p), s.supplies[p], simSuppliesMade2(&s, p), simSuppliesUsed2(&s, p), s.influence[p]);
 	if (check(&s, 0)) { printf("%-34s broken at the start (above)\n", map); return 1; }
+	if (getenv("SWEEP_ITEMS")) {                            /* the things to carry: counted, whole, and one picked up and put down */
+		int lying = 0, held = 0, r, quest = 0;
+		for (i = 0; i < w.nThing; i++) if (simItemKind2(&s, i) >= 0) { lying += w.thing[i].kind == THING_FEATURE; held += w.thing[i].kind != THING_FEATURE; quest += simItemKind2(&s, i) >= ITEM2_QUEST; }
+		if (!itemsWhole(&s, map)) return 1;
+		if ((r = itemWalk(&s, map)) < 0) return 1;
+		printf("%-34s %3d things lie on the map, %d are carried, %d are a mission's own; %s\n", map, lying, held, quest, r ? "one was picked up and put down" : "none in reach of player 1");
+		return 0;
+	}
 	if (getenv("SWEEP_BUTANIUM")) {                         /* how much butanium ground, how much of it blocked, and how many places take a Butanium Synth */
 		int n = 0, bl = 0, places = 0, x, y;
 		for (i = 0; i < w.gw * w.gh; i++) if (w.ground[i] & GROUND_BUTANIUM) { n++; bl += w.blocked[i]; }

@@ -277,6 +277,24 @@ others. A computer player works by the same orders and rules as a person:
   at the nearest enemy unit or building they can walk to, on to whatever is near them after,
   and home when nothing is; not more than a wave a minute.
 
+## Things to carry
+From WARWIND2.EXE's code (formats.md, "Things to carry"). In the engine (engine/sim.c, `pickUp2`,
+`cashItems2`):
+- The things lie on the map with the game's pictures; fog devices are left out, and supplies
+  too when Use Food is off, as the game removes them.
+- A unit holds as many things and loads of resources together as its type's carry number.
+  Units that start with a thing have it.
+- A unit of the person's that walks onto a thing's square takes it (assumed: on every square it
+  steps onto, as in War Wind; and only the person's units, see formats.md). A unit that is
+  cutting leaves resources lying.
+- Drop puts the last thing taken down on the unit's square, or the nearest free one.
+- Store sends the unit to its nearest store: resources (500 where the thing has no amount),
+  canisters and tanks (butanium, 1), supplies with Use Food (1), while the limit has room.
+  Over the limit the unit keeps the thing (the game puts it down at the door).
+- A unit that dies leaves its things where it fell. A new building removes what lies under it.
+- Not there: using any of them (kits, potions, bombs, armour, rations, teleport, tools, mines,
+  alarm), the extra place from an upgrade, the message about bombs.
+
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
 leader dies and won when its goal record holds, tested once a second here (the game: every
@@ -284,8 +302,10 @@ leader dies and won when its goal record holds, tested once a second here (the g
 - The goals that are checked: buildings to own, own units to have, no enemy unit left of a race
   or side, objects of a type gone, the leader at the end marker, units, vehicles and buildings
   brought to a place, players left without buildings, no creature left, everybody rescued.
-- Not checked yet, so these missions can only be lost: goals that ask for a thing carried (six
-  maps: 12, 17, 19, 36, 47, 48), map 9 (a leader made peaceful) and map 23 (two parts).
+- Things to bring count where they lie in the place, or in the hands of a unit standing there,
+  or of a passenger of a vehicle standing there.
+- Not checked yet, so these two missions can only be lost: map 9 (a leader made peaceful) and
+  map 23 (two parts).
 - Not modelled: an enemy whose stance makes it harmless does not count as left in the game;
   here every enemy unit of the race or side counts.
 - Rescue: player 10's units, vehicles and buildings go over to the person when one of their
