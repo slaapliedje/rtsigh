@@ -74,9 +74,11 @@ int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS]);
  * type, the research is not offered either. */
 int ww2ExeResearchUnit(const char *exe, unsigned char type[16]);
 /* What a builder's list offers, in the list's order (0x4c6920): 11 for the first side, then 12, 13
- * and 16; a building type, or from 71 up a unit type (a vehicle or machine). The list's place is
+ * and 16; a building type, or from 45 up 45 + a unit type (a vehicle or machine). The list's place is
  * also the picture's frame in RES.001 entry 690 and RES.000 string 130 + place. */
 #define WW2_BUILD_LIST 52
+#define WW2_LIST_UNITS 45                  /* a list number from here up is this plus a unit type (the first 45 are the building types) */
+enum { WW2_TECHIE = 62, WW2_BIODROID = 64, WW2_SKIFF = 79, WW2_STINGRAY = 60 };
 /* What a builder lays on the ground, by its place in the list (0x4c69f0): 0 road, 1 barricade,
  * 2 electric fence, 3 bridge, 4 control bridge, 5 trip mine, 6 remote mine, 7 security alarm,
  * 8 chemical bomb. ask: the resources the list wants the player to have (0x4c3d08); price,
@@ -91,6 +93,11 @@ int ww2ExePieces(const char *exe, int wall[32], int road[16]);
 typedef struct { int ask, price, butanium, time; } Ww2Laid;
 int ww2ExeLaid(const char *exe, Ww2Laid out[WW2_LAID]);
 int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST]);
+/* What the order to make a machine pays (0x431340: records of 20 bytes by unit type at 0x4c3ce8,
+ * resources, supplies, butanium), for the 19 unit types in the build list (the list's number less
+ * 45); price 0 for every other type. Not always the unit table's price: the list asks by that one. */
+typedef struct { int price, supplies, butanium; } Ww2Make;
+int ww2ExeMakes(const char *exe, Ww2Make out[WW2_UNIT_TYPES]);
 /* The campaigns (0x4c617c, 0x4b3eb0, 0x4b3a90): level[c][m] is the map of campaign c's mission m,
  * 1-48 (LEVELS.DAT slot + 1); goal[level - 1] is that map's record of what wins it, and alt[0..3]
  * a second record for levels 5, 10, 42 and 44, which are also won that way (victory.h reads them). */

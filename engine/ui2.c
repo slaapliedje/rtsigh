@@ -233,9 +233,9 @@ static int button(Ui2 *u, World *w, Surface *out, int kind, int value, int no, u
 
 /* A builder's list (0x469d90 and the three after it): four to a row from 505,96, 30 across and
  * 32 down, the buildings of its side in the list's order. What it has not the skill or the
- * buildings for is left out; what the player cannot pay for is crossed. After them come what it
- * lays on the ground: of the game's nine the two mines, the alarm and the Chemical Bomb. The
- * side's machines, the roads, walls and bridges the engine cannot make yet. */
+ * buildings for is left out; what the player cannot pay for is crossed. The side's machines
+ * follow in the same list (a number from 45 up is 45 + a unit type), then what it lays on the
+ * ground, the game's nine. */
 static void buildList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
 {
 	static const uint8_t from[6] = { 0, 0, 11, 23, 36, 52 };
@@ -244,7 +244,13 @@ static void buildList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
 	if (!u->listOk || side < 1 || side > 4) return;
 	for (k = from[side]; k < from[side + 1]; k++) {
 		int type = u->list[k], no;
-		if (type >= 71 || type >= SIM_BUILDING_TYPES) continue;
+		if (type >= WW2_LIST_UNITS) {                       /* 0x490fc0 hands these to 0x426d50 */
+			int r = simMayMake2(s, unit, type - WW2_LIST_UNITS);
+			if (r == SIM_CANNOT || (no = why(r)) < 0) continue;
+			n += button(u, w, out, U2B_MAKE, type - WW2_LIST_UNITS, no, TO_BUILD, k, STR_TO_BUILD + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));
+			continue;
+		}
+		if (type >= SIM_BUILDING_TYPES) continue;
 		if ((no = why(simMayBuild(s, unit, type))) < 0) continue;
 		n += button(u, w, out, U2B_BUILD, type, no, TO_BUILD, k, STR_TO_BUILD + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));
 	}

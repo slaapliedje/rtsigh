@@ -409,6 +409,35 @@ From WARWIND2.EXE's code (formats.md, "Roads, walls and bridges"). In the engine
   bridges put down, blown up and worked; lines laid by order); `make bot-ww2-walls` through
   the screen.
 
+## The machines a builder makes
+From WARWIND2.EXE's code (formats.md, "The machines a builder makes"). In the engine
+(engine/sim.c, `simMayMake2`, `simMakeRoom2`, `simOrderMake2`, `make2`):
+- A builder's list has its side's machines after the buildings: 19 unit types in all, from the
+  Burrower to the Def. Satellite. A machine is offered when the builder has the Building or
+  Construction its type asks for, its player the buildings and the research, and the map does
+  not forbid it. Short of the price the plate is crossed.
+- Click the plate, then the place: one square of land for the small ones, 2 x 2 squares of
+  land for the vehicles and towers, water at the shore for the Mortar Skiff, 2 x 2 squares
+  half water for the Stingray. The outline is green where it may stand; a click elsewhere does
+  nothing and the order goes on waiting.
+- The builder walks to the place and pays there, from the order's own table (the Viper 5000,
+  not the 4000 the plate asks for; the Workbot no butanium). The machine stands there at once
+  with 1 hit point and gains 2 every step of the game's 16 a second from the 8th on, while the
+  builder stays beside it. A builder called away leaves it as it is.
+- A machine that is a being (drones, cannons, towers, the Workbot, the satellite) is its
+  maker's; a vehicle is nobody's until somebody gets in.
+- A Techie turns into a Bio-Droid: paid at the order, 100 of the game's steps.
+- The Stealth Cannon and the Missile Tower never leave their square (speed 0 in the game's
+  table; its walking routines end at once for them). Before this step they could walk.
+- Our own or assumed: a machine does nothing while it is being worked on; the builder stands
+  within one square of the machine's own square (the game: one or two of the place).
+- Not there: the computer's players making machines, repairing a machine, the Surv. Satellite
+  (the game's list has no plate for it).
+- Checks: `SWEEP_MAKES=1 build/sweep2` (every map: every being's answer for every machine
+  worked out again from the tables; each side's best builder makes each machine it can: price,
+  place, owner, 1 hit point, the exact gain a step, the half-made one left alone, a vehicle got
+  into, the Bio-Droid); `make bot-ww2-makes` through the screen.
+
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
 leader dies and won when its goal record holds, tested once a second here (the game: every
@@ -462,8 +491,8 @@ building types nobody may make on it. In the engine (engine/sim.c, `simForbidden
 - The computer's players build what they like, as in the game, where only the panel asks.
 - Seen on the screen: where everything is forbidden (map 1) Build opens an empty list. What
   the game shows there was not looked at.
-- Not there: what a builder makes besides buildings (vehicles and machines), so that part of
-  the rule has nothing to act on yet.
+- A forbidden machine is not offered in a builder's list either ("The machines a builder
+  makes").
 
 ## From map to map
 From WARWIND2.EXE's code (formats.md, "From map to map: leaders and kept units"). In the engine

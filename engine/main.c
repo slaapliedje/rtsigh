@@ -74,6 +74,7 @@ static int thePlayer = 1;
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
 #define PEND2_TRAIN    2100            /* + the type: on the unit to train into it */
+#define PEND2_MAKE     2300            /* + the unit type: on the square a machine is to be made on (builder) */
 #define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
 #define PLACE_VEHICLE 200              /* at or above: a vehicle, PLACE_VEHICLE + 0 Truck, 1 Barge, 2 Cruiser */
 
@@ -1033,6 +1034,10 @@ static void button2(Game *g, const Ui2Button *b)
 		return;
 	}
 	if (b->kind == U2B_LAY && g->ui2.build >= 0) { g->builder = g->ui2.build; g->pending = PEND2_LAY + b->value; g->hint2 = b->hint; }
+	else if (b->kind == U2B_MAKE && g->ui2.build >= 0) {    /* 0x4896f0: a place on the map next, but for the one a unit turns into */
+		if (simMakeKind2(&g->sim, b->value) == MAKE2_SELF) report2(g, simOrderMake2(&g->sim, PLAYER, g->ui2.build, b->value, -1, -1));
+		else { g->builder = g->ui2.build; g->pending = PEND2_MAKE + b->value; g->hint2 = b->hint; }
+	}
 	else if (b->kind == U2B_BUILD && g->ui2.build >= 0) { g->placing = b->value; g->builder = g->ui2.build; g->hint2 = b->hint; }
 	else if (b->kind == U2B_RESEARCH && g->selB >= 0) report2(g, simOrderResearch2(&g->sim, PLAYER, g->selB, b->value));
 	else if (b->kind == U2B_GREATER && g->selB >= 0) report2(g, simOrderGreater2(&g->sim, PLAYER, g->selB));
@@ -1079,6 +1084,10 @@ static void pendingAt(Game *g, int x, int y)
 			goto done;
 		}
 		if (g->pending >= PEND2_LAY && g->pending < PEND2_LAY + LAY2_KINDS) { report2(g, simOrderLay2(&g->sim, PLAYER, g->builder, g->pending - PEND2_LAY, mx / WORLD_SQ, my / WORLD_SQ)); goto done; }
+		if (g->pending >= PEND2_MAKE) {                     /* where the outline says no, the click does nothing and the order goes on waiting (0x46e0d5) */
+			if (!simMakeRoom2(&g->sim, g->pending - PEND2_MAKE, mx / WORLD_SQ, my / WORLD_SQ)) return;
+			report2(g, simOrderMake2(&g->sim, PLAYER, g->builder, g->pending - PEND2_MAKE, mx / WORLD_SQ, my / WORLD_SQ)); goto done;
+		}
 		if (g->pending == PEND2_EXTEND) { if (v && v->owner == PLAYER) report2(g, simOrderExtend2(&g->sim, PLAYER, (int)(v - g->sim.unit))); goto done; }
 		if (g->pending >= PEND2_TRAIN) { if (v && v->owner == PLAYER) report2(g, simOrderTrain(&g->sim, PLAYER, (int)(v - g->sim.unit), g->pending - PEND2_TRAIN)); goto done; }
 		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
@@ -1774,6 +1783,12 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		else if (g->placing == PLACE_PIECE + PIECE_BRIDGE) bw = bh = 2;
 		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
+	if (in && g->two && g->pending >= PEND2_MAKE && inView(g, in->mx, in->my)) {   /* a machine's place: one square or four, in the colour that says whether it may stand there (0x46e0d5) */
+		int type = g->pending - PEND2_MAKE, kind = simMakeKind2(&g->sim, type), n = kind == MAKE2_BLOCK || kind == MAKE2_BOAT ? 2 : 1;
+		int sx = (in->mx - g->view.screen.x0 + g->view.x) / WORLD_SQ, sy = (in->my - g->view.screen.y0 + g->view.y) / WORLD_SQ;
+		int x0 = g->view.screen.x0 - g->view.x + sx * WORLD_SQ, y0 = g->view.screen.y0 - g->view.y + sy * WORLD_SQ;
+		gfxRect(s, g->view.screen, x0, y0, x0 + n * WORLD_SQ, y0 + n * WORLD_SQ, simMakeRoom2(&g->sim, type, sx, sy) ? g->okColour : g->badColour);
+	}
 	if (g->two) {                                       /* War Wind II: one line of words, in the bottom bar */
 		char line[64];
 		if (g->note2 && g->note2 <= g->sim.nUnit && g->sim.unit[g->note2 - 1].note) ui2Note(&g->ui2, &g->world, s, g->world.note[g->sim.unit[g->note2 - 1].note - 1]);
@@ -1972,6 +1987,7 @@ static void botReportGame(Game *g)
 			}
 		}
 		{ int f = firstSelected(g); printf(" stance=%d", f >= 0 ? g->sim.unit[f].stance : -1); }
+		printf(" but=%ld", (long)g->sim.butanium[PLAYER]);
 		{ int f = firstSelected(g); const Unit *u = f >= 0 ? &g->sim.unit[f] : NULL;   /* the first selected unit: unit:life:sx:sy:armour:rage:frozen:free hands:bomb skill:construction:building */
 		  if (u) printf(" first=%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", f, u->hp, u->sx, u->sy, simArmour2(&g->sim, u), u->rage, u->stunUntil > g->sim.tick, simFreeSlots(&g->sim, u), simSkill2(&g->sim, u, 1), simSkill2(&g->sim, u, 3), simSkill2(&g->sim, u, 2)); else printf(" first=-1"); }
 		{ int q = 0;                                        /* mines and alarms: thing:type:owner:sx:sy:frame:life */
@@ -1984,6 +2000,13 @@ static void botReportGame(Game *g)
 			if (!(t->kind == THING_BRIDGE || (t->kind == THING_WALL && t->type >= WW2_BARRICADE && t->type <= WW2_ROAD_YAVAUN))) continue;
 			if (abs(t->x / WORLD_SQ - g->sim.unit[f].sx) > 8 || abs(t->y / WORLD_SQ - g->sim.unit[f].sy) > 8) continue;
 			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, t->kind, t->type, t->owner, t->x / WORLD_SQ, t->y / WORLD_SQ, t->frame, g->sim.bhp[i]);
+		  } }
+		{ int q = 0, f = firstSelected(g);               /* the machines a builder makes within 8 squares of the first selected unit: unit:type:owner:sx:sy:life:held */
+		  printf(" mach=");
+		  for (i = 0; f >= 0 && i < g->sim.nUnit && q < 40; i++) {
+			const Unit *m = &g->sim.unit[i];
+			if (m->state != UNIT_ALIVE || simMakeKind2(&g->sim, m->type) < 0 || abs(m->sx - g->sim.unit[f].sx) > 8 || abs(m->sy - g->sim.unit[f].sy) > 8) continue;
+			printf("%s%d:%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, m->type, m->owner, m->sx, m->sy, m->hp, m->stunUntil > g->sim.tick);
 		  } }
 		printf(" things=%d take=%d:%d:%d:%d:%d:%d carry=", lying, bu, bu < 0 ? -1 : g->sim.unit[bu].sx, bu < 0 ? -1 : g->sim.unit[bu].sy, bt < 0 ? -1 : simItemKind2(&g->sim, bt),
 		       bt < 0 ? -1 : w->thing[bt].x / WORLD_SQ, bt < 0 ? -1 : w->thing[bt].y / WORLD_SQ);

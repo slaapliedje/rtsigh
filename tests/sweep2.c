@@ -295,6 +295,239 @@ static int setsCheck(Sim *s, const char *map, int cnt[8])
 	return itemsWhole(s, map) ? 2 : -1;
 }
 
+/* SWEEP_MAKES: the machines a builder makes.
+ * As the map starts, every being's answer for each of the 19 machines is worked out here again
+ * from the unit table (its side, what the map forbids, the buildings its player has standing,
+ * its Building and Construction, its player's research, the price) and has to be the engine's.
+ * Then, for each side that has one, the being with the most of the two skills gets all its
+ * extended training, its player every research, resources and butanium, and makes each machine
+ * its side has: the order's price and nothing else is taken when the builder is beside the
+ * place, the machine is there with 1 hit point, a being its maker's and a vehicle nobody's, on
+ * the square asked (a boat on water of its block), and gains exactly 2 for each of the game's
+ * steps from the 8th until it is whole, when the order is over. The first is left half made by
+ * sending the builder away and stays as it was; the first vehicle for 2 x 2 squares is got into
+ * and is then its rider's player's. A machine with speed 0, told to go, stays. A Techie turns
+ * into a Bio-Droid after 100 of the game's steps for the unit table's price. An order with no
+ * room is refused. Last the save round trip. */
+static const struct { uint32_t bit; uint8_t a, b; } nb[] = {
+	{ 0x1, 5, 6 }, { 0x2, 7, 8 }, { 0x4, 15, 16 }, { 0x8, 16, 16 }, { 0x10, 22, 23 }, { 0x20, 27, 27 }, { 0x40, 23, 23 },
+	{ 0x80, 37, 37 }, { 0x100, 32, 33 }, { 0x200, 36, 36 }, { 0x400, 39, 39 }, { 0x800, 38, 38 },
+	{ 0x40000, 26, 26 }, { 0x80000, 28, 28 }, { 0x100000, 18, 18 } };
+
+static int standsFor(const Sim *s, int p, int a, int b)   /* a standing building of the player's of one of two types, -1 none */
+{
+	const World *w = s->world; int i;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *th = &w->thing[i];
+		if (th->kind == THING_BUILDING && th->owner == p && ((int)th->type == a || (int)th->type == b) && !th->hidden && s->bhp[i] && simSiteAt(s, p, th->x / WORLD_SQ, th->y / WORLD_SQ) < 0) return i;
+	}
+	return -1;
+}
+
+static int mayWant(const Sim *s, int ui, int type)
+{
+	static const uint8_t lo[5] = { 0, 12, 31, 49, 66 }, hi[5] = { 0, 30, 48, 65, 85 };
+	const Unit *u = &s->unit[ui]; const UnitStats *t = &s->stats[type];
+	int side = simSide2(u->type), p = u->owner, b = simSkill2(s, u, 2), c = simSkill2(s, u, 3); unsigned k;
+	if (u->state != UNIT_ALIVE || p < 1 || p > 8 || side < 1 || type < lo[side] || type > hi[side]) return SIM_CANNOT;
+	if (simForbidden2(s, type)) return SIM_FORBIDDEN;
+	for (k = 0; k < sizeof nb / sizeof *nb; k++)
+		if ((t->trainer & nb[k].bit) && standsFor(s, p, nb[k].a, nb[k].b) < 0) return SIM_NEED_BUILDING;
+	if (((t->trainer & 0x1000) && b < 2) || ((t->trainer & 0x2000) && b < 3) || ((t->trainer & 0x4000) && c < 1) || ((t->trainer & 0x8000) && c < 2) || ((t->trainer & 0x10000) && c < 3)) return SIM_CANNOT;
+	if ((t->trainer & 0x20000) && u->type != 62) return SIM_CANNOT;
+	if (t->special & ~s->discovered[p]) return SIM_FORBIDDEN;
+	if (s->resources[p] < t->price) return SIM_NEED_RESOURCES;
+	if (s->butanium[p] < t->priceButanium) return SIM_NEED_BUTANIUM;
+	if (s->food && s->supplies[p] < t->priceSupplies) return SIM_NEED_SUPPLIES;
+	return 0;
+}
+
+static int makeKindWant(int type)
+{
+	static const uint8_t one[] = { 26, 27, 28, 29, 43, 45, 83, 85 }, block[] = { 44, 46, 58, 59, 78, 80, 81, 82 };
+	unsigned i;
+	for (i = 0; i < sizeof one; i++) if (one[i] == type) return MAKE2_ONE;
+	for (i = 0; i < sizeof block; i++) if (block[i] == type) return MAKE2_BLOCK;
+	return type == 79 ? MAKE2_SKIFF : type == 60 ? MAKE2_BOAT : type == 64 ? MAKE2_SELF : -1;
+}
+
+/* cnt: 0 answers yes, 1 short of something, 2 no; 3 builders tried, 4 machines made whole, 5 no
+ * place or no way, 6 left half made, 7 got into, 8 Bio-Droids, 9 needs a building, 10 forbidden on
+ * the map, 11 disturbed (the machine was hurt or the builder fell), 12 refused for no room, 13 a
+ * skill the builder's type cannot have, 14 machines with speed 0 told to go.
+ * made[type]: how many of each. */
+static int makesCheck(Sim *s, const char *map, int cnt[16], int made[104])
+{
+	World *w = s->world; int i, t, side, n = 0, halfDone = 0;
+	s->human = 1;
+	for (t = 12; t < 104; t++) {
+		int k = simMakeKind2(s, t);
+		if (k != makeKindWant(t)) SET_FAIL("type %d is put down in way %d, not %d", t, k, makeKindWant(t));
+		if (k < 0) continue;
+		n++;
+		if (simMakePrice2(s, t, NULL) < 100) SET_FAIL("type %d costs %d", t, simMakePrice2(s, t, NULL));
+		for (i = 0; i < s->nUnit; i++) {
+			int r, want;
+			if (s->stats[s->unit[i].type].cls != 1 || s->unit[i].type < 12) continue;
+			r = simMayMake2(s, i, t); want = mayWant(s, i, t);
+			if (r != want) SET_FAIL("unit %d (type %d, player %d): may it make type %d: %d, not %d", i, s->unit[i].type, s->unit[i].owner, t, r, want);
+			cnt[!r ? 0 : r == SIM_NEED_RESOURCES || r == SIM_NEED_BUTANIUM || r == SIM_NEED_SUPPLIES ? 1 : 2]++;
+		}
+	}
+	if (n != 19) SET_FAIL("%d machine types, not 19", n);
+	if (getenv("SWEEP_MAKES_WHO")) {                        /* which of player 1's beings may make what as the map starts, given the means */
+		long r0 = s->resources[1], b0 = s->butanium[1];
+		s->resources[1] = 30000; s->butanium[1] = 99;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *q = &s->unit[i]; int any = 0;
+			if (q->owner != 1 || q->state != UNIT_ALIVE || q->recruit) continue;
+			for (t = 12; t < 104; t++) if (simMakeKind2(s, t) >= 0 && !simMayMake2(s, i, t)) { if (!any++) printf("%-34s who: unit %d type %d at %d,%d may make", map, i, q->type, q->sx, q->sy); printf(" %d", t); }
+			if (any) printf("\n");
+		}
+		s->resources[1] = r0; s->butanium[1] = b0;
+	}
+	for (side = 1; side <= 4; side++) {
+		int b = -1, best = -1, p, boarded = 0;
+		Unit *u;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *q = &s->unit[i]; int sc;
+			if (q->state != UNIT_ALIVE || q->recruit || q->owner < 1 || q->owner > 8 || simSide2(q->type) != side || s->stats[q->type].cls != 1) continue;
+			if (s->stats[q->type].skill[2] < 0 && s->stats[q->type].skill[3] < 0) continue;
+			sc = 4 * (s->stats[q->type].skill[2] >= 0) + 4 * (s->stats[q->type].skill[3] >= 0) + (q->owner == 1);
+			if (sc > best) { best = sc; b = i; }
+		}
+		if (b < 0) continue;
+		u = &s->unit[b]; p = u->owner; cnt[3]++;
+		u->trained = 9; s->discovered[p] = 0xffffffffu; s->food = 0;
+		for (t = 12; t < 104; t++) {
+			int kind = simMakeKind2(s, t), r, x, y, d, got = 0, vi = -1, try_ = 0, T, max = s->stats[t].hp, hurt = 0, last, butTick = 0, uhp;
+			long r0, b0; int lent[4], lentType[4], nLent = 0;
+			Unit *v;
+			if (kind < 0 || kind == MAKE2_SELF || simSide2(t) != side) continue;
+			if (u->state != UNIT_ALIVE) { cnt[11]++; break; }
+			s->resources[p] = 30000; s->butanium[p] = 99; u->hp = s->stats[u->type].hp; u->stunUntil = 0;
+			r = simMayMake2(s, b, t);
+			if (r == SIM_NEED_BUILDING) {                    /* another building of the player's stands in for the one asked, while this one is made */
+				unsigned k; int i;
+				for (k = 0; k < sizeof nb / sizeof *nb; k++) {
+					if (!(s->stats[t].trainer & nb[k].bit) || standsFor(s, p, nb[k].a, nb[k].b) >= 0) continue;
+					for (i = 0; i < w->nThing && nLent < 4; i++) {
+						unsigned j; int needed = 0;
+						if (w->thing[i].kind != THING_BUILDING || w->thing[i].owner != p || standsFor(s, p, w->thing[i].type, w->thing[i].type) != i) continue;
+						for (j = 0; j < sizeof nb / sizeof *nb; j++) needed |= (s->stats[t].trainer & nb[j].bit) && ((int)w->thing[i].type == nb[j].a || (int)w->thing[i].type == nb[j].b);
+						if (needed) continue;
+						lent[nLent] = i; lentType[nLent++] = (int)w->thing[i].type; w->thing[i].type = nb[k].a;
+						break;
+					}
+				}
+				r = simMayMake2(s, b, t);
+				if (r != mayWant(s, b, t)) SET_FAIL("unit %d with a building lent: may it make type %d: %d, not %d", b, t, r, mayWant(s, b, t));
+			}
+			if (r == SIM_NEED_BUILDING) { cnt[9]++; goto next; }
+			if (r == SIM_FORBIDDEN && simForbidden2(s, t)) { cnt[10]++; goto next; }
+			if (r == SIM_CANNOT && mayWant(s, b, t) == SIM_CANNOT) { cnt[13]++; goto next; }   /* a skill its type cannot have */
+			if (r) SET_FAIL("unit %d with all its training and research may not make type %d: %d", b, t, r);
+			if (kind == MAKE2_ONE && simOrderMake2(s, p, b, t, u->sx, u->sy) != SIM_CANNOT) SET_FAIL("unit %d was let make type %d on its own square", b, t);
+			if (kind == MAKE2_ONE) cnt[12]++;
+			for (d = 2; d <= 14 && !got && try_ < 5; d++)
+				for (y = u->sy - d; y <= u->sy + d && !got && try_ < 5; y++)
+					for (x = u->sx - d; x <= u->sx + d && !got && try_ < 5; x++) {
+						if ((abs(x - u->sx) != d && abs(y - u->sy) != d) || !simMakeRoom2(s, t, x, y)) continue;
+						try_++;
+						r0 = s->resources[p]; b0 = s->butanium[p];
+						if ((r = simOrderMake2(s, p, b, t, x, y))) {
+							if (u->state != UNIT_ALIVE || u->stunUntil > s->tick || u->owner != p || simMayMake2(s, b, t)) { hurt = 1; try_ = 5; continue; }   /* something befell the builder between two tries */
+							SET_FAIL("unit %d: the order to make type %d at %d,%d, where there is room: %d", b, t, x, y, r);
+						}
+						if (s->resources[p] != r0 || s->butanium[p] != b0) SET_FAIL("unit %d: the order to make type %d took something at once (%ld -> %ld)", b, t, r0, (long)s->resources[p]);
+						for (T = 0; T < 40 * SIM_HZ && u->state == UNIT_ALIVE && u->job == JOB_VEHICLE && !u->making; T++) {
+							r0 = s->resources[p]; b0 = s->butanium[p]; butTick = s->tick % (1200 * SIM_HZ / 16) == 0;   /* machines burn butanium every 1200 of the game's steps */
+							simStep(s);
+							if (!u->making && (s->resources[p] < r0 || (s->butanium[p] != b0 && !butTick))) SET_FAIL("unit %d: type %d was paid before it stood by the place (%ld -> %ld, butanium %ld -> %ld, after %d steps)", b, t, r0, (long)s->resources[p], b0, (long)s->butanium[p], T);
+						}
+						if (u->state != UNIT_ALIVE || !u->making) continue;   /* no way there, or the place was taken: the next */
+						got = 1; vi = u->making - 1;
+					}
+			if (!got) { cnt[hurt ? 11 : 5]++; goto next; }
+			v = &s->unit[vi];
+			if (r0 - s->resources[p] != simMakePrice2(s, t, &d) || (b0 - s->butanium[p] != d && !butTick)) SET_FAIL("unit %d: type %d took %ld and %ld butanium, not %d and %d", b, t, r0 - s->resources[p], b0 - s->butanium[p], simMakePrice2(s, t, NULL), d);
+			if (v->type != t || v->state != UNIT_ALIVE || v->hp != 1) SET_FAIL("the new machine: type %d, state %d, %d hit points (asked: type %d)", v->type, v->state, v->hp, t);
+			if (v->owner != (s->stats[t].cls == 1 ? p : 0) || w->thing[v->thing].owner != v->owner) SET_FAIL("the new type %d (class %d) is player %d's, its maker player %d's", t, s->stats[t].cls, v->owner, p);
+			if (abs(v->sx - u->sx) > 1 || abs(v->sy - u->sy) > 1) SET_FAIL("unit %d at %d,%d works on a machine at %d,%d", b, u->sx, u->sy, v->sx, v->sy);
+			if (kind == MAKE2_SKIFF || kind == MAKE2_BOAT ? !(w->ground[v->sy * w->gw + v->sx] & GROUND_WATER) : (w->ground[v->sy * w->gw + v->sx] & GROUND_WATER) != 0) SET_FAIL("type %d was put on %s at %d,%d", t, kind == MAKE2_SKIFF || kind == MAKE2_BOAT ? "land" : "water", v->sx, v->sy);
+			if (s->stats[t].move & WW2_MOVE_FLY ? v->amphib != 2 : (s->stats[t].move & WW2_MOVE_WATER) && !(s->stats[t].move & 7) && !(s->stats[t].move & WW2_MOVE_HOVER) ? !v->swims : v->swims) SET_FAIL("type %d (moves %d) was made with swims %d, amphib %d", t, s->stats[t].move, v->swims, v->amphib);
+			last = 1; uhp = u->hp;
+			for (T = 0; T < 60 * SIM_HZ && u->state == UNIT_ALIVE && u->job == JOB_VEHICLE && u->making == vi + 1; T++) {
+				int g, want;
+				if (!halfDone && kind == MAKE2_ONE && v->hp >= max / 2 && v->hp < max - 8) {   /* called away: the machine stays as it is */
+					int j, hp = v->hp;
+					for (j = 0; j < s->nUnit; j++) s->unit[j].selected = j == b;
+					simOrderMove(s, p, u->sx + (u->sx > v->sx ? 3 : -3), u->sy + (u->sy > v->sy ? 3 : -3));
+					for (j = 0; j < 3 * SIM_HZ; j++) { simStep(s); if (v->hp < hp || u->hp < uhp) hurt = 1; }
+					if (hurt || u->state != UNIT_ALIVE) break;
+					if (u->job == JOB_VEHICLE) SET_FAIL("unit %d was sent away and still makes type %d", b, t);
+					if (v->state != UNIT_ALIVE || v->hp != hp) SET_FAIL("the half-made type %d had %d hit points and has %d with its builder gone", t, hp, v->hp);
+					halfDone = 1; cnt[6]++; made[t]++;
+					break;
+				}
+				simStep(s);
+				if (v->hp < last || u->hp < uhp) { hurt = 1; break; }   /* a fight came by: nothing to measure */
+				last = v->hp;
+				if (u->job != JOB_VEHICLE) break;
+				g = u->jobt * 16 / SIM_HZ; want = g < 7 ? 1 : 1 + 2 * (g - 7); if (want > max) want = max;
+				if (v->hp != want) SET_FAIL("type %d after %d of the builder's steps (%d of the game's): %d hit points, not %d", t, u->jobt, g, v->hp, want);
+			}
+			if (hurt || u->state != UNIT_ALIVE || v->state != UNIT_ALIVE) { cnt[11]++; goto next; }
+			if (halfDone == 1) { halfDone = 2; goto next; }
+			if (u->job == JOB_VEHICLE) SET_FAIL("unit %d still makes type %d after a minute (%d of %d)", b, t, v->hp, max);
+			if (v->hp != max) SET_FAIL("the order is over and type %d has %d of %d hit points", t, v->hp, max);
+			cnt[4]++; made[t]++;
+			if (!s->stats[t].speed) {                         /* speed 0: told to go, it stays */
+				int j, x0 = v->sx, y0 = v->sy;
+				for (j = 0; j < 4; j++) simStep(s);              /* no longer held */
+				for (j = 0; j < s->nUnit; j++) s->unit[j].selected = j == vi;
+				simOrderMove(s, v->owner, x0 + 4, y0 + 1);
+				for (T = 0; T < 3 * SIM_HZ; T++) { simStep(s); if (v->state != UNIT_ALIVE) break; if (v->sx != x0 || v->sy != y0 || v->nx >= 0) SET_FAIL("type %d, which has speed 0, left its square %d,%d", t, x0, y0); }
+				v->selected = 0; cnt[14]++;
+			}
+			if (kind == MAKE2_BLOCK && s->stats[t].cls == 2 && !boarded && simOrderBoard(s, p, b, vi) == 0) {
+				for (T = 0; T < 20 * SIM_HZ && u->state == UNIT_ALIVE; T++) simStep(s);
+				if (u->state == UNIT_ABOARD) {
+					if (v->owner != p) SET_FAIL("unit %d got into the new type %d and it is player %d's", b, t, v->owner);
+					boarded = 1; cnt[7]++;
+					simOrderUnload(s, p, vi);
+					for (T = 0; T < 10 * SIM_HZ && u->state == UNIT_ABOARD; T++) simStep(s);
+					if (u->state != UNIT_ALIVE) cnt[11]++;
+				}
+			}
+		next:
+			while (nLent) { nLent--; w->thing[lent[nLent]].type = (uint16_t)lentType[nLent]; }
+		}
+		if (side == 3)                                     /* a Techie into a Bio-Droid */
+			for (i = 0; i < s->nUnit; i++) {
+				Unit *q = &s->unit[i]; long r0; int T, r;
+				if (q->state != UNIT_ALIVE || q->type != 62 || q->owner < 1 || q->owner > 8 || q->recruit || q->job != JOB_NONE) continue;
+				p = q->owner; s->discovered[p] = 0xffffffffu; s->resources[p] = 30000; s->butanium[p] = 99;
+				if (simForbidden2(s, 64)) { cnt[10]++; break; }
+				if ((r = simMayMake2(s, i, 64))) SET_FAIL("the Techie %d may not turn into a Bio-Droid: %d", i, r);
+				r0 = s->resources[p];
+				if ((r = simOrderMake2(s, p, i, 64, -1, -1))) SET_FAIL("the Techie %d's order to turn into a Bio-Droid: %d", i, r);
+				if (r0 - s->resources[p] != s->stats[64].price) SET_FAIL("the Bio-Droid took %ld, not %d", r0 - s->resources[p], s->stats[64].price);
+				{ int hp = q->hp, hit = 0;
+				  for (T = 0; T < 100 * SIM_HZ / 16 - 2 && q->state == UNIT_ALIVE && q->job == JOB_VEHICLE; T++) { simStep(s); hit |= q->hp < hp; }
+				  if (q->state == UNIT_ALIVE && q->type != 62) SET_FAIL("the Techie %d is a type %d after %d steps, before its time", i, q->type, T);
+				  if (q->state != UNIT_ALIVE || hit) { cnt[11]++; break; }
+				  if (q->job != JOB_VEHICLE) SET_FAIL("the Techie %d left off turning into a Bio-Droid after %d steps", i, T); }
+				for (T = 0; T < 6 && q->state == UNIT_ALIVE; T++) simStep(s);
+				if (q->state != UNIT_ALIVE) { cnt[11]++; break; }
+				if (q->type != 64 || q->job != JOB_NONE || q->amphib != 2) SET_FAIL("the Techie %d after its time: type %d, job %d, amphib %d", i, q->type, q->job, q->amphib);
+				cnt[8]++; made[64]++;
+				break;
+			}
+	}
+	return 0;
+}
+
 /* The game as it stands, saved and read back over the same map started afresh: every thing
  * where it was, of the same kind, type, owner, frame, drawing offsets and life, and the land
  * shut and marked the same. (Things made during play have offsets no fresh map gives them.) */
@@ -891,6 +1124,16 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (r < 0) return 1;
 		printf("%-34s on the map: %d trip mines, %d alarms; %s; laid by order: %d trip, %d remote, %d alarm, %d bomb\n", map, cnt[0], cnt[1], r == 2 ? "mines and an alarm tried, a Trip Mine walked onto" : r ? "mines and an alarm tried" : "no being of player 1's to try them", cnt[2], cnt[3], cnt[4], cnt[5]);
 		if (getenv("SWEEP_SETS_WHY") && r == 1) printf("%-34s   stopped early: no way to lay %d, never reached the mine %d\n", map, cnt[6], cnt[7]);
+		return 0;
+	}
+	if (getenv("SWEEP_MAKES")) {                            /* the machines a builder makes */
+		int cnt[16] = { 0 }, made[104] = { 0 }, k;
+		if (makesCheck(&s, map, cnt, made) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s answers %d yes, %d short, %d no; builders %d: made whole %d, half %d, no place %d, needs a building %d, forbidden %d, not its skill %d, disturbed %d; got into %d, Bio-Droids %d, refused %d, stayed put %d; types:",
+		       map, cnt[0], cnt[1], cnt[2] , cnt[3], cnt[4], cnt[6], cnt[5], cnt[9], cnt[10], cnt[13], cnt[11], cnt[7], cnt[8], cnt[12], cnt[14]);
+		for (k = 0; k < 104; k++) if (made[k]) printf(" %d", k);
+		printf("\n");
 		return 0;
 	}
 	if (getenv("SWEEP_WALLS")) {                            /* walls, roads and bridges */

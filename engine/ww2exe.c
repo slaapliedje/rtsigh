@@ -148,6 +148,22 @@ int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST])
 	return list[1] == 1 && list[12] == 11 ? 0 : -2;     /* the first two town centres */
 }
 
+int ww2ExeMakes(const char *exe, Ww2Make out[WW2_UNIT_TYPES])
+{
+	int list[WW2_BUILD_LIST], k, n = 0; uint8_t b[12];
+	if ((k = ww2ExeBuildList(exe, list))) return k;
+	memset(out, 0, sizeof *out * WW2_UNIT_TYPES);
+	for (k = 0; k < WW2_BUILD_LIST; k++) {
+		int t = list[k] - WW2_LIST_UNITS;
+		if (t < 12 || t >= WW2_UNIT_TYPES) continue;
+		if (readAt(exe, 0x4c3ce8u + 20u * (uint32_t)t, b, sizeof b)) return -1;
+		out[t].price = i32(b); out[t].supplies = i32(b + 4); out[t].butanium = i32(b + 8);
+		if (out[t].price < 100 || out[t].price > 20000 || out[t].supplies < 0 || out[t].supplies > 50 || out[t].butanium < 0 || out[t].butanium > 50) return -2;
+		n++;
+	}
+	return n == 19 ? 0 : -2;
+}
+
 int ww2ExeGround(const char *exe, unsigned char tile[3][WW2_TILE_FRAMES * 16], unsigned char feature[WW2_FEATURES])
 {
 	static const uint32_t at[3] = { 0x4c70b8u, 0x4c7328u, 0x4c7568u };   /* 39, 36 and 32 pictures of 16 bytes, then the features at 0x4c77a8 */

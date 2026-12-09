@@ -295,8 +295,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       pointer or key), the builder's list of its side's buildings in the panel, and a
       building's researches, trainings, extended training and greater building, crossed
       out when the player cannot pay. `make bot-ww2` plays them through the screen on
-      Anchor Lake (tools/bot/ww2orders.py). Not there: the stance buttons, the side's
-      machines and the things laid on the ground, the grants, spells.
+      Anchor Lake (tools/bot/ww2orders.py). Stances, the side's machines and the things laid
+      on the ground came later (below). Not there: the grants, spells.
       Computer players (engine/ai2.c; ours, the game's own is not read): the map's
       header says who is the computer's (where it says nothing, every other player
       with units). Each cuts trees, sends its Workbots to butanium, hires the
@@ -350,6 +350,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       them off it before). `SWEEP_WALLS=1 build/sweep2` and `make bot-ww2-walls`
       check it. Not there: attacking a bridge, the game's Friendly Fire option (its
       default, off, is what mines follow), the computer laying or working bridges.
+      The machines a builder makes (formats.md "The machines a builder makes"): a
+      side's vehicles, drones, cannons and towers are in its builders' lists; the
+      builder walks to the place, pays the order's own price and works the machine up
+      from 1 hit point; beings are its maker's, vehicles nobody's until boarded; a
+      Techie turns into a Bio-Droid; the two types with speed 0 stay put.
+      `SWEEP_MAKES=1 build/sweep2` and `make bot-ww2-makes` check it. Not there: the
+      computer making machines, repair, the Surv. Satellite (no plate in the game).
       The game's cases for single maps (formats.md "What the code does for single
       maps"; there are no mission scripts): the order of the maps with its seven
       questions, units that have to live, what units have to say (Talk to), map 23's

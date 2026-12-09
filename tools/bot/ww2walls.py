@@ -123,7 +123,7 @@ def main():
                 check(False, "the click on the map ended the waiting"); return None
             if not work(n * (steps + 300)):
                 check(False, "the %s: the unit never finished" % name); return None
-            offered(); g.send("key Escape"); g.send("report")      # the builder selected: what lies round it now
+            offered(); g.send("key esc"); g.send("report")      # the builder selected: what lies round it now
             got = [p for p in pieces() if there(p, at)]
             if res() == r0:                               # no room there or no way: nothing paid, try another place
                 continue
@@ -150,7 +150,7 @@ def main():
     if cb:
         at = cb[0]
         def frame():
-            me, lay = offered(); g.send("key Escape"); g.send("report")
+            me, lay = offered(); g.send("key esc"); g.send("report")
             f = first()
             return me, f, [p for p in pieces() if p[0] == cb[1][0][0]]
         me, f, p = frame()

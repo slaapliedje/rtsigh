@@ -152,6 +152,7 @@ typedef struct {
 	int16_t layX, layY, layPendX, layPendY;   /* the next square; a solid wall piece waiting for the worker to step off (-1 none) */
 	uint16_t item[SIM_SLOTS];          /* items carried: 1 + their World.thing, 0 none; they share the slots with a worker's loads (War Wind: the first two) */
 	uint16_t takeT;                    /* JOB_TAKE: 1 + the item it walks to */
+	uint16_t making;                   /* JOB_VEHICLE in War Wind II: 1 + the machine it is working on (vehType its unit type, vehX and vehY where) */
 	uint16_t cargo[SIM_CARGO];         /* a vehicle: 1 + the units aboard, 0 none */
 	uint16_t aboard;                   /* UNIT_ABOARD: 1 + the vehicle; JOB_BOARD: 1 + the vehicle it walks to */
 	uint8_t hall;                      /* brought from the Hall of Heroes: 1 + its slot there, 0 not */
@@ -289,6 +290,7 @@ typedef struct {
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint8_t *detect;                   /* 9 x gw x gh: per player, the highest stealth level found on each square (remade every step) */
+	struct { uint16_t price; uint8_t supplies, butanium; } make2[104];   /* War Wind II: what the order to make a machine pays, by unit type (ww2exe.h, Ww2Make); price 0: not a machine */
 	struct { uint16_t ask, price, steps; uint8_t butanium; } laid2[9];   /* War Wind II: what a builder lays, by LAY2_ (ww2exe.h, Ww2Laid; steps: the simulation's) */
 	int8_t wallFrame2[32]; int16_t roadFrame2[16];   /* War Wind II: a wall or road piece's frame by its neighbours (ww2exe.h, ww2ExePieces) */
 	uint8_t researchUnit2[16];         /* War Wind II: the unit type each of the first 16 researches is for (0x4c6570) */
@@ -433,6 +435,23 @@ int  simOrderLay2(Sim *s, int owner, int unit, int what, int tx, int ty);
  * the two ways, a piece at a time, each paid as it is begun; it ends where a piece has no room.
  * Anything else is laid once, at (tx, ty); a bridge covers the 2 x 2 squares from there. */
 int  simOrderLayLine2(Sim *s, int owner, int unit, int what, int tx, int ty, int ex, int ey);
+/* War Wind II: the machines a builder makes (vehicles, drones, cannons, towers: unit types; a
+ * side's are in its build list after the buildings). simMayMake2: 0; SIM_NEED_RESOURCES,
+ * SIM_NEED_BUTANIUM or SIM_NEED_SUPPLIES (the list shows it crossed); anything else: not offered
+ * (not its side's, the skill, a building or the research missing, forbidden on the map).
+ * simMakeKind2: how a type is put down, MAKE2_ONE a square of land, MAKE2_BLOCK 2 x 2 squares of
+ * land, MAKE2_SKIFF a square of water at the shore, MAKE2_BOAT 2 x 2 squares half of them water,
+ * MAKE2_SELF nowhere (the builder turns into it); -1 not a machine. simMakeRoom2: may it be put
+ * with its top left square there. simOrderMake2: the builder goes to stand by the place, pays
+ * there (simMakePrice2: the order's own table) and the machine is there with 1 hit point, a
+ * being its maker's, a vehicle nobody's; it gains 2 every step of the game's 16 a second while
+ * the builder stays at work: 0, a SIM_NEED_ code, SIM_CANNOT. */
+enum { MAKE2_ONE, MAKE2_BLOCK, MAKE2_SKIFF, MAKE2_BOAT, MAKE2_SELF };
+int  simMayMake2(const Sim *s, int unit, int type);
+int  simMakeKind2(const Sim *s, int type);
+int  simMakeRoom2(const Sim *s, int type, int x, int y);
+int  simMakePrice2(const Sim *s, int type, int *butanium);
+int  simOrderMake2(Sim *s, int owner, int unit, int type, int tx, int ty);
 int  simLayRoom2(const Sim *s, int unit, int what, int x, int y);   /* 1 if that thing may be laid there by that unit now */
 int  simPieceAt2(const Sim *s, int x, int y, int type);            /* the wall or road piece (WW2_BARRICADE ...) on a square, -1 none */
 int  simBridgeAt2(const Sim *s, int x, int y);                     /* the bridge covering a square, -1 none */

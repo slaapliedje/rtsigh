@@ -1484,6 +1484,80 @@ hurt one), the fence sending a creature on, the Friendly Fire option, thrown bom
 thrower's side, the builder being uncovered, computer players laying anything or working a
 control bridge.
 
+#### The machines a builder makes (WARWIND2.EXE 0x4896f0, 0x490fc0, 0x426d50, 0x426870, 0x46e0d5, 0x49bd80, 0x409410, 0x46dc20, 0x42fc60, 0x431340, 0x427630, 0x478ed0, 0x429780, 0x42d350, 0x49d990, 0x42c710, 0x407860, 0x43c030 order 0x60, 0x4319d0, 0x49ca40, 0x444cb0, read 2026-12-09)
+
+**The list.** A number of the build list (0x4c6920) from 45 up is 45 + a unit type: the 45
+building types come first. Each side's run ends with its machines:
+
+| Side | Places | Unit types |
+|---|---|---|
+| 1 | 7-10 | 26 Burrower, 27 Stealth Cannon, 28 Attack Drone, 29 Scout Drone |
+| 2 | 19-22 | 43 Hover Pod, 44 Hover Tank, 45 Chain Gun Mech, 46 Cannon |
+| 3 | 32-35 | 58 Incinerator, 59 Viper, 60 Stingray, 64 Bio-Droid |
+| 4 | 44-50 | 80 Ambulance, 79 Mortar Skiff, 78 Gun Car, 81 WASP, 82 Missile Tower, 83 Workbot, 85 Def. Satellite |
+
+Place 51 holds 0. The click routine has an order for it (0xec, type 84, the Surv. Satellite),
+but with 0 in the table the plate is asked as building type 0, which is not side 4's, so
+nothing is ever shown there.
+
+**Who may (0x490fc0 hands a unit type to 0x426d50).** The type has to be one of the builder's
+side (12-30, 31-48, 49-65, 66-85) and not forbidden on the map (0x419160). Then the unit
+table's word of buildings (field 26, as for a training) with more bits read here:
+
+| Bit | Asks for |
+|---|---|
+| 0x1000, 0x2000 | the builder's Building at least 2, 3 (0x426050) |
+| 0x4000, 0x8000, 0x10000 | its Construction at least 1, 2, 3 (0x425f40, Work Tools counted) |
+| 0x20000 | the builder is a Techie (type 62) |
+
+and the type's research bit (field 25, 0x426870). Short of the **unit table's** price
+(resources, butanium, supplies with Use Food) the plate is shown crossed.
+
+**The click (0x4896f0).** A plate sets a waiting order and a pointer; the Bio-Droid's order
+(0x60) is given at once with no place. The pointer says how the machine is put down (0x46e0d5
+draws the outline, red where the click is refused):
+
+| Pointer | Types | Place |
+|---|---|---|
+| 0x19 | 26-29, 43, 45, 83, 85 | one square: land, no building, nothing laid on it but a road, nobody there (0x409410 with -4) |
+| 0x15 | 44, 46, 58, 59, 78, 80, 81, 82 | 2 x 2 squares, all four land a unit can stand on (0x49bd80 with -6) |
+| 0x16 | 79 Mortar Skiff | one square of water without a bridge and nobody on it, with land to stand on on one of the eight squares round it (0x46dc20) |
+| 0x17 | 60 Stingray | 2 x 2 squares with no building, bridge or rock, exactly two of them water (0x49bd80 with -5) |
+
+**The order (0x42fc60 turns the order number into the type and calls 0x431340).** The
+builder has to be within one square of the place (two in one direction, by the way it faces)
+or the order ends. There it pays (0x478ed0) from a table of its own, 20 bytes a unit type at
+0x4c3ce8: resources, supplies, butanium. The table mostly repeats the unit table, but not
+always: the Viper costs 5000 here and 4000 there, the Workbot's butanium is 0 here. What
+cannot be paid ends the order. 0x427630 then makes the unit on the place with **1 hit point**,
+on four squares when the unit table's size is not 1; a being (class 1) is the builder's
+player's, a vehicle (class 2) nobody's until somebody gets in. With no free unit record the
+person is told (string 1073). The builder's work timer is set to 8 steps.
+
+**The work (0x429780's cases, 0x42d350).** Each time the timer runs out with the machine in
+the 3 x 3 squares round the builder (0x407860), 0x49d990 adds 2 hit points up to the type's;
+whole, the order is over, else the timer is set again to 8 / the type's hit points, at least 1
+(0x42c710): every step. So a machine takes 8 steps and then half its hit points in steps, at
+16 steps a second (a Hover Tank's 250: about 8 seconds). A machine out of reach ends the order
+and keeps what it has.
+
+**The Bio-Droid (0x43c030 order 0x60).** The Techie pays the unit table's price of type 64 at
+the order, works 100 steps and is then a Bio-Droid itself.
+
+**Speed 0.** The Stealth Cannon and the Missile Tower have speed 0 in the unit table. The
+game's two walking routines end at once for such a type (0x4319d0, 0x49ca40) and an order to
+go somewhere counts as done (0x444cb0): they stay where they are made.
+
+**In the engine** (engine/sim.c `simMayMake2`, `simMakeRoom2`, `simOrderMake2`, `make2`;
+engine/ww2exe.c `ww2ExeMakes`): as above, with the engine's one square a unit. A machine for
+2 x 2 squares needs all four and stands on the first, a Stingray on the first of its block
+that is water. The builder stands within one square of the machine's square, outside the
+block, and is not paid for before it stands there. Ours or assumed: a machine does nothing
+itself while its builder is at work on it (no rule for that was found in the code read); the
+builder may stand on the block when the order is given and steps off; the game's count of made
+units per player is not kept. Not done: the computer's players making machines, repair of
+machines (the pointer's case 9), fliers' taking off (order 0xab), the Surv. Satellite.
+
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 
 Every unit and vehicle has one of four stances, a 16-bit number at +496 of its map record
@@ -1651,7 +1725,8 @@ buildings, 2 the spells, each with its own routine for a click.
 **The build list.** Build puts a list in the panel's middle in place of the unit's plate: a
 plate (kit frame 61) every 30 pixels from 505, four to a row, rows 32 apart from 96, the picture
 2 pixels in. A side's list is a run of the table at 0x4c6920 (52 numbers: places 0-10 the first
-side, 11-22, 23-35, 36-51): building types, then from 71 up unit types, the side's machines.
+side, 11-22, 23-35, 36-51): building types, then from 45 up 45 + a unit type, the side's machines
+("The machines a builder makes").
 A place's picture is frame = place of RES.001 entry 690 and its hint RES.000 string 130 +
 place. After them come nine things laid on the ground, pictures entry 689 frames 0-8 and
 hints strings 2-11: road, barricade, fence, bridge, control bridge, the mines, alarm and bomb.

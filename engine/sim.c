@@ -55,6 +55,7 @@ static int starved2(const Sim *s, const Unit *u);
 static int held2(const Sim *s, const Unit *u, int kind);
 static void explode2(Sim *s, int k);
 static void lay2(Sim *s, Unit *u);
+static void make2(Sim *s, Unit *u);
 static void alarms2(Sim *s);
 #define ALARM2_HP 50
 #define BARRICADE2_HP 75                 /* 0x455a60; the help's number too */
@@ -87,6 +88,8 @@ static int loadStats2(Sim *s, const char *exe)
 	{ int wl[32], rd[16], k; if ((r = ww2ExePieces(exe, wl, rd))) return r; for (k = 0; k < 32; k++) s->wallFrame2[k] = (int8_t)wl[k]; for (k = 0; k < 16; k++) s->roadFrame2[k] = (int16_t)rd[k]; }
 	{ Ww2Laid ld[WW2_LAID]; int k; if ((r = ww2ExeLaid(exe, ld))) return r;
 	  for (k = 0; k < WW2_LAID; k++) { s->laid2[k].ask = (uint16_t)ld[k].ask; s->laid2[k].price = (uint16_t)ld[k].price; s->laid2[k].butanium = (uint8_t)ld[k].butanium; s->laid2[k].steps = (uint16_t)(ld[k].time * SIM_HZ / 16); } }
+	{ static Ww2Make mk[WW2_UNIT_TYPES]; int k; if ((r = ww2ExeMakes(exe, mk))) return r;
+	  for (k = 0; k < WW2_UNIT_TYPES; k++) { s->make2[k].price = (uint16_t)mk[k].price; s->make2[k].supplies = (uint8_t)mk[k].supplies; s->make2[k].butanium = (uint8_t)mk[k].butanium; } }
 	{ signed char mx[5][WW2_SKILLS]; int a, b2; if ((r = ww2ExeSkillMax(exe, mx))) return r; for (a = 0; a < 5; a++) for (b2 = 0; b2 < 10; b2++) s->skillMax[a][b2] = mx[a][b2]; }
 	for (t = 0; t < WW2_UNIT_TYPES; t++) {
 		const Ww2Unit *w = &un[t];
@@ -851,10 +854,17 @@ static int fieldJoin(const Sim *s, Field *f, Unit *u, int tx, int ty, int avoid)
 	return u->npath;
 }
 
+/* War Wind II: a type whose speed is 0 (the Stealth Cannon, the Missile Tower) never leaves its
+ * square: the game's two walking routines end at once for it (WARWIND2.EXE 0x4319d0, 0x49ca40)
+ * and an order to go somewhere is taken as done (0x444cb0). */
+static int fixed2(const Sim *s, const Unit *u) { return rules2 && !s->stats[u->type].speed; }
+
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
 {
-	Field *f = fieldFor(s, u, tx, ty, avoid);
+	Field *f;
 	int n;
+	if (fixed2(s, u)) { u->npath = 0; return 0; }
+	f = fieldFor(s, u, tx, ty, avoid);
 	joinMark = f ? f->mark : NULL;
 	n = findForward(s, u, sx, sy, tx, ty, avoid);
 	joinMark = NULL;
@@ -1086,7 +1096,7 @@ static void moveUnit(Sim *s, Unit *u)
 					s->swaps++;
 					continue;
 				}
-				if (!other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job &&
+				if (!other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job && !fixed2(s, other) &&
 				    !other->swing && !other->dormant && !other->aboard && !simIsVehicle(other->type) && u->npath > 1 && canStand(w, other, u->sx, u->sy) && !w->blocked[u->sy * w->gw + u->sx]) {
 					/* a unit of its own side standing idle in the way: they change places (ours; a crowd
 					 * would otherwise box a unit in for good) */
@@ -5417,7 +5427,7 @@ void simStep(Sim *s)
 		if (u->job == JOB_LEARN) learn(s, u);
 		else if (u->job == JOB_REPAIR) repair(s, u);
 		else if (u->job == JOB_LAY) { if (rules2) lay2(s, u); else lay(s, u); }
-		else if (u->job == JOB_VEHICLE) makeVehicle(s, u);
+		else if (u->job == JOB_VEHICLE) { if (rules2) make2(s, u); else makeVehicle(s, u); }
 		else if (u->job == JOB_UPGRADE || u->job == JOB_TREAT) bioWork(s, u);
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
@@ -5461,6 +5471,7 @@ int simProjects(const Sim *s, int owner, int *unit, int *done, int *of, int max)
 		if (u->job == JOB_TRAIN) { d = u->jobt; t = TRAIN_STEPS; }
 		else if (u->job == JOB_RESEARCH) { d = u->jobt; t = RESEARCH_STEPS; }
 		else if (u->job == JOB_UPGRADE) { d = u->jobt; t = s->upgradeSteps ? s->upgradeSteps : 1; }
+		else if (u->job == JOB_VEHICLE && rules2) { if (!u->making || simMakeKind2(s, u->vehType) < 0) continue; d = s->unit[u->making - 1].hp; t = s->stats[u->vehType].hp; }
 		else if (u->job == JOB_VEHICLE) { d = u->jobt; t = (s->stats[SIM_VEHICLE + u->vehType].hp / 2) * (WORK_SWING + 1); }
 		else if (u->site && s->site[u->site - 1].state == SITE_RISING) { d = (long)s->site[u->site - 1].work; t = (long)s->bstats[s->site[u->site - 1].type].need; }
 		if (d < 0) continue;
@@ -6512,6 +6523,203 @@ static void lay2(Sim *s, Unit *u)                        /* on its way to (layX,
 			u->job = JOB_LAY; u->layX = (int16_t)nx; u->layY = (int16_t)ny; u->tries = 0;
 		}
 	}
+}
+
+/* ---- War Wind II: the machines a builder makes (WARWIND2.EXE 0x4896f0 the list's click,
+ * 0x490fc0 and 0x426d50 who may, 0x46e0d5 where, 0x42fc60 and 0x431340 the order, 0x427630 the new
+ * unit, 0x42d350 and 0x49d990 the work; docs/formats.md "The machines a builder makes").
+ * A side's build list ends with unit types: its vehicles, drones, cannons and towers. Who may
+ * make one is asked like a training (the unit table's word of buildings and its research bit),
+ * with four more bits of that word for the builder's Building and Construction and one for its
+ * type. The list asks for the unit table's price; the order pays its own table's (make2), which
+ * is not always the same. At the place the game makes the unit at once with 1 hit point (a being
+ * the builder's, a vehicle nobody's until somebody gets in) and the builder adds 2 every step
+ * from the 8th on, until it has its type's; then the order is over. A builder called away
+ * leaves the machine as it is.
+ * Different here, the engine's units standing on one square each: a machine for 2 x 2 squares
+ * needs them all but stands on the first (a boat on the first of them that is water); the
+ * builder stands within 1 square of it (the game: 1 or 2 by the way it faces) and is not sent
+ * off a square of the block (the game wants the block empty). The game counts a made unit for
+ * its player; the engine has no such count. A machine does nothing itself while its builder is
+ * at work on it, which is assumed: no rule for it was found in the code read. ---- */
+int simMakeKind2(const Sim *s, int type)
+{
+	static const uint8_t block[] = { 44, 46, 58, 59, 78, 80, 81, 82 };   /* 0x4896f0: the pointer for 2 x 2 squares (0x15) */
+	unsigned i;
+	if (!rules2 || type < 12 || type >= 104 || !s->make2[type].price) return -1;
+	if (type == WW2_BIODROID) return MAKE2_SELF;
+	if (type == WW2_SKIFF) return MAKE2_SKIFF;             /* pointer 0x16 */
+	if (type == WW2_STINGRAY) return MAKE2_BOAT;           /* pointer 0x17 */
+	for (i = 0; i < sizeof block; i++) if (block[i] == type) return MAKE2_BLOCK;
+	return MAKE2_ONE;                                      /* pointer 0x19 */
+}
+
+int simMakePrice2(const Sim *s, int type, int *butanium)
+{
+	if (simMakeKind2(s, type) < 0) return 0;
+	if (type == WW2_BIODROID) { if (butanium) *butanium = s->stats[type].priceButanium; return s->stats[type].price; }   /* 0x43c030 order 0x60: the unit table's */
+	if (butanium) *butanium = s->make2[type].butanium;
+	return s->make2[type].price;
+}
+
+int simMayMake2(const Sim *s, int ui, int type)
+{
+	static const uint8_t lo[5] = { 0, 12, 31, 49, 66 }, hi[5] = { 0, 30, 48, 65, 85 };   /* 0x490fc0: a side's own types */
+	const Unit *u; const UnitStats *t; uint32_t need; unsigned i; int side, p;
+	if (!rules2 || ui < 0 || ui >= s->nUnit || simMakeKind2(s, type) < 0) return SIM_CANNOT;
+	u = &s->unit[ui]; p = u->owner; side = simSide2(u->type); t = &s->stats[type];
+	if (u->state != UNIT_ALIVE || p < 1 || p > 8 || side < 1 || type < lo[side] || type > hi[side]) return SIM_CANNOT;
+	if (simForbidden2(s, type)) return SIM_FORBIDDEN;      /* 0x426d50 */
+	need = t->trainer;
+	for (i = 0; i < sizeof need2 / sizeof *need2; i++)
+		if ((need & need2[i].bit) && !owns2(s, p, need2[i].a, need2[i].b)) return SIM_NEED_BUILDING;
+	if (((need & 0x1000) && simSkill2(s, u, 2) < 2) || ((need & 0x2000) && simSkill2(s, u, 2) < 3)) return SIM_CANNOT;   /* Building */
+	if (((need & 0x4000) && simSkill2(s, u, 3) < 1) || ((need & 0x8000) && simSkill2(s, u, 3) < 2) || ((need & 0x10000) && simSkill2(s, u, 3) < 3)) return SIM_CANNOT;   /* Construction */
+	if ((need & 0x20000) && u->type != WW2_TECHIE) return SIM_CANNOT;
+	if (t->special & ~s->discovered[p]) return SIM_FORBIDDEN;
+	if (s->resources[p] < t->price) return SIM_NEED_RESOURCES;
+	if (s->butanium[p] < t->priceButanium) return SIM_NEED_BUTANIUM;
+	if (s->food && s->supplies[p] < t->priceSupplies) return SIM_NEED_SUPPLIES;
+	return 0;
+}
+
+static int landFree2(const Sim *s, int x, int y, int bare)   /* 0x409410: land a unit may stand on with nobody there; bare: and nothing laid on it but a road */
+{
+	const World *w = s->world; int k;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	k = y * w->gw + x;
+	if (w->blocked[k] || (w->ground[k] & GROUND_WATER) || s->occ[k]) return 0;
+	return !bare || (!(w->ground[k] & GROUND_OFFWALL) && simSetAt2(s, x, y) < 0);
+}
+
+static int waterFree2(const Sim *s, int x, int y)
+{
+	const World *w = s->world;
+	return x >= 0 && y >= 0 && x < w->gw && y < w->gh && (w->ground[y * w->gw + x] & GROUND_WATER) && !s->occ[y * w->gw + x];
+}
+
+/* Where the machine itself will stand for a place (x, y): the place, or for a boat the first
+ * square of its block that is water. 0 with no room. */
+static int makeSpot2(const Sim *s, int type, int x, int y, int *mx, int *my)
+{
+	const World *w = s->world; int b, n = 0, dx, dy;
+	*mx = x; *my = y;
+	switch (simMakeKind2(s, type)) {
+	case MAKE2_ONE: return landFree2(s, x, y, 1);          /* 0x409410 with -4 */
+	case MAKE2_BLOCK:                                      /* 0x49bd80 with -6: all four */
+		for (b = 0; b < 4; b++) if (!landFree2(s, x + (b & 1), y + (b >> 1), 0)) return 0;
+		return 1;
+	case MAKE2_SKIFF:                                      /* 0x409410 with -8, and 0x46dc20: land to stand on beside it */
+		if (!waterFree2(s, x, y)) return 0;
+		for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) if ((dx || dy) && landFree2(s, x + dx, y + dy, 0)) return 1;
+		return 0;
+	case MAKE2_BOAT:                                       /* 0x49bd80 with -5: no building, bridge or rock on the four, and just two of them water with nobody on it */
+		for (b = 3; b >= 0; b--) {
+			int bx = x + (b & 1), by = y + (b >> 1);
+			if (bx < 0 || by < 0 || bx >= w->gw || by >= w->gh || w->blocked[by * w->gw + bx] || bridgeAt(w, bx, by) >= 0) return 0;
+			if (waterFree2(s, bx, by)) { n++; *mx = bx; *my = by; }
+		}
+		return n == 2;
+	}
+	return 0;
+}
+
+int simMakeRoom2(const Sim *s, int type, int x, int y) { int mx, my; return rules2 && makeSpot2(s, type, x, y, &mx, &my); }
+
+#define BIO2_STEPS   (100 * SIM_HZ / 16)                 /* 0x43c030 order 0x60: 100 of the game's steps */
+
+int simOrderMake2(Sim *s, int owner, int ui, int type, int tx, int ty)
+{
+	Unit *u; int r, kind, mx, my;
+	if (!rules2 || ui < 0 || ui >= s->nUnit) return SIM_CANNOT;
+	u = &s->unit[ui];
+	if (u->owner != owner || u->stunUntil > s->tick) return SIM_CANNOT;
+	if ((r = simMayMake2(s, ui, type))) return r;
+	kind = simMakeKind2(s, type);
+	if (kind == MAKE2_SELF) {                              /* paid at the order (0x478ed0 with the unit table's price) */
+		const UnitStats *t = &s->stats[type];
+		s->resources[owner] -= t->price; s->butanium[owner] -= t->priceButanium;
+		if (s->food) s->supplies[owner] -= t->priceSupplies;
+		tx = u->sx; ty = u->sy;
+	} else {
+		if (s->resources[owner] < s->make2[type].price) return SIM_NEED_RESOURCES;
+		if (s->butanium[owner] < s->make2[type].butanium) return SIM_NEED_BUTANIUM;
+		if (s->food && s->supplies[owner] < s->make2[type].supplies) return SIM_NEED_SUPPLIES;
+		if (!makeSpot2(s, type, tx, ty, &mx, &my)) return SIM_CANNOT;
+	}
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->takeT = 0; u->repairB = 0;
+	if (kind == MAKE2_SELF) { u->npath = 0; }
+	u->job = JOB_VEHICLE; u->vehType = (uint8_t)type; u->vehX = (int16_t)tx; u->vehY = (int16_t)ty; u->jobt = 0; u->tries = 0; u->making = 0;
+	return 0;
+}
+
+static void setMover2(const Sim *s, Unit *u)             /* by how the type moves, as the map's units at the start */
+{
+	int mv = s->stats[u->type].move;
+	u->amphib = (mv & WW2_MOVE_FLY) ? 2 : (mv & WW2_MOVE_HOVER) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
+	u->swims = !u->amphib && (mv & WW2_MOVE_WATER);
+}
+
+static void make2(Sim *s, Unit *u)                       /* on its way to the place, or at work on the machine */
+{
+	World *w = s->world;
+	int ui = (int)(u - s->unit), type = u->vehType, kind = simMakeKind2(s, type), p = u->owner, mx, my, vi, g0, g1;
+	Unit *v;
+	if (kind < 0) { u->job = JOB_NONE; return; }
+	if (kind == MAKE2_SELF) {                              /* 0x429780 case 0x60: after its time the Techie is a Bio-Droid */
+		if (u->nx >= 0) return;
+		if (++u->jobt < BIO2_STEPS) return;
+		u->job = JOB_NONE; u->jobt = 0;
+		becomes(s, u, type); setMover2(s, u);
+		return;
+	}
+	if (u->nx >= 0) return;
+	if (!u->making) {
+		int x, y, bx = -1, by = -1, best = 1 << 30, d;
+		if (!makeSpot2(s, type, u->vehX, u->vehY, &mx, &my)) {   /* the builder itself may be in the way: it steps off first */
+			int k = u->sy * w->gw + u->sx, was = s->occ[k], ok;
+			s->occ[k] = 0; ok = makeSpot2(s, type, u->vehX, u->vehY, &mx, &my); s->occ[k] = (uint16_t)was;
+			if (!ok) { u->job = JOB_NONE; return; }
+		}
+		d = abs(u->sx - mx) > abs(u->sy - my) ? abs(u->sx - mx) : abs(u->sy - my);
+		if (d != 1 || (kind == MAKE2_BLOCK && u->sx >= u->vehX && u->sy >= u->vehY && u->sx <= u->vehX + 1 && u->sy <= u->vehY + 1)) {
+			if (u->npath) return;
+			if (++u->tries > 8) { u->job = JOB_NONE; return; }   /* cannot get beside it */
+			for (y = my - 1; y <= my + 1; y++)
+				for (x = mx - 1; x <= mx + 1; x++) {
+					int o, dd;
+					if ((x == mx && y == my) || x < 0 || y < 0 || x >= w->gw || y >= w->gh || !canStand(w, u, x, y)) continue;
+					if (kind == MAKE2_BLOCK && x >= u->vehX && y >= u->vehY && x <= u->vehX + 1 && y <= u->vehY + 1) continue;
+					o = s->occ[y * w->gw + x];
+					if (o && o - 1 != ui) continue;
+					dd = (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy);
+					if (dd < best) { best = dd; bx = x; by = y; }
+				}
+			if (bx < 0) { u->job = JOB_NONE; return; }
+			moveOne(s, ui, bx, by);
+			return;
+		}
+		if (s->resources[p] < s->make2[type].price || s->butanium[p] < s->make2[type].butanium || (s->food && s->supplies[p] < s->make2[type].supplies) ||
+		    s->nUnit >= s->capUnit) { u->job = JOB_NONE; return; }   /* 0x431340: it cannot be paid (the game takes the price before it finds no unit free; here nothing is taken then) */
+		if ((vi = addUnit(s, type, s->stats[type].cls == 1 ? p : 0, mx, my)) < 0) { u->job = JOB_NONE; return; }
+		u = &s->unit[ui];
+		s->resources[p] -= s->make2[type].price; s->butanium[p] -= s->make2[type].butanium;
+		if (s->food) s->supplies[p] -= s->make2[type].supplies;
+		v = &s->unit[vi];
+		v->hp = 1; setMover2(s, v); setFrame(s, v);         /* 0x427630: 1 hit point; a vehicle nobody's (who gets in takes it) */
+		v->stunUntil = s->tick + 2;                         /* held while it is worked on (assumed) */
+		u->npath = 0; faceTo(u, mx - u->sx, my - u->sy);
+		u->making = (uint16_t)(vi + 1); u->jobt = 0;
+		return;
+	}
+	v = &s->unit[u->making - 1];
+	if (!simAlive(v) || v->type != type || abs(v->sx - u->sx) > 1 || abs(v->sy - u->sy) > 1) { u->job = JOB_NONE; u->making = 0; return; }   /* 0x42d350, 0x407860: gone, or no longer beside it */
+	if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, ui, u->x, u->y); }
+	if (v->stunUntil < s->tick + 2) v->stunUntil = s->tick + 2;
+	g0 = u->jobt * 16 / SIM_HZ; u->jobt++; g1 = u->jobt * 16 / SIM_HZ;   /* the game's steps: the first 2 after 8 of them, then 2 a step (0x42c710) */
+	for (; g0 < g1; g0++)
+		if (g0 + 1 >= 8 && v->hp < s->stats[type].hp) v->hp = (uint16_t)(v->hp + 2 > s->stats[type].hp ? s->stats[type].hp : v->hp + 2);
+	if (v->hp >= s->stats[type].hp) { u->job = JOB_NONE; u->making = 0; u->jobt = 0; }   /* 0x49d990: whole */
 }
 
 static void explode2(Sim *s, int k)                      /* 0x40a530, 0x44e890 */

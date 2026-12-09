@@ -131,7 +131,7 @@ def main():
         g.shot("remote")
         me, lay = offered()                               # the builder selected again: where it is on the screen and on the map
         f = first()
-        g.send("key Escape"); g.send("report")
+        g.send("key esc"); g.send("report")
         g.send("click %d %d L" % (me[2] + (m[3] - f[2]) * SQ, me[3] + (m[4] - f[3]) * SQ)); g.send("wait 2"); g.send("report")
         check(not [s for s in sets() if s[0] == m[0]], "a click on it sets it off")
         g.shot("gone")

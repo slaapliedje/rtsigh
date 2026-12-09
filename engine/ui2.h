@@ -19,7 +19,7 @@
  * RES.001 entry 696 frame n is its picture. The engine has these of the 28. */
 enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_STORE = 5, U2_DROP = 6, U2_PERSUADE = 15, U2_GROUP = 17, U2_TALK = 25, U2_COMMANDS = 28 };
 /* A button in the panel's middle: what a builder may put up, or what a building does. */
-enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER, U2B_STANCE, U2B_ITEM, U2B_LAY };   /* LAY: a thing the builder lays on the ground (value: LAY2_) */     /* STANCE: one of a unit's four (value: STANCE2_); ITEM: a thing the shown unit holds (value: its place) */
+enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER, U2B_STANCE, U2B_ITEM, U2B_LAY, U2B_MAKE };   /* MAKE: a machine the builder makes (value: its unit type); LAY: a thing the builder lays on the ground (value: LAY2_) */     /* STANCE: one of a unit's four (value: STANCE2_); ITEM: a thing the shown unit holds (value: its place) */
 typedef struct {
 	uint8_t kind;                      /* U2B_ */
 	int16_t value;                     /* a building type, a research's bit, the unit type trained into */
