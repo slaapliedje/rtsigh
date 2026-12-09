@@ -25,6 +25,7 @@ typedef struct {
 	int16_t aim;                       /* War Wind II: added to the chance to hit (200: never misses) */
 	uint32_t flags;                    /* War Wind II: the type's flags (ww2exe.h) */
 	uint8_t carry, from;               /* War Wind II: loads or items it carries; the type it is hired or trained from, 0 none */
+	int8_t build, construct;           /* War Wind II: the two skills buildings ask for, -1 none */
 	int8_t persuasion, gatherer;       /* War Wind II: the Persuasion skill, -1 none; 1 when it goes on cutting until it is full */
 	uint32_t special, trainer;         /* War Wind II: the research it needs (a bit), the buildings it needs (bits: sim.c) */
 } UnitStats;
@@ -55,6 +56,10 @@ typedef struct {
 	uint16_t price, hp, sprite;
 	uint32_t need;                     /* steps of one builder's work */
 	uint16_t step;                     /* steps per 2 hit points of building or repair */
+	uint8_t kind;                      /* War Wind II: 0 one units go into, 1 and 2 others; 2 needs no free row above and below */
+	uint32_t first;                    /* War Wind II: steps before the first hit points come */
+	uint16_t per;                      /* War Wind II: the game's own steps (16 a second) per 2 hit points after that */
+	uint8_t greater;                   /* War Wind II: the building type it can be made into, 0 none */
 	uint8_t store, trains[3];          /* War Wind II: loads are brought here; the unit types it trains, 0 none */
 } BuildingStats;
 
@@ -310,7 +315,11 @@ int  simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy);
 /* May unit `builder` build `type` at all (the tech tree: who may build it, which buildings,
  * units and research it needs, and its price)? 0, SIM_NEED_BUILDER - rank, SIM_NEED_BUILDING -
  * role, SIM_NEED_UNIT - rank, SIM_NEED_RESEARCH - role or SIM_NEED_RESOURCES. simOrderBuild
- * checks it too (and returns its code). */
+ * checks it too (and returns its code). In War Wind II: -1 (not its side's, or one of the greater
+ * buildings nobody builds), SIM_NEED_BUILDER - level of the building skill (1, 2), SIM_NEED_BUILDER
+ * - 4 - level of the construction skill, SIM_NEED_BUILDING - the building type missing, or
+ * SIM_NEED_RESOURCES; simCanPlace takes the footprint's top left square and the builder will
+ * stand one square in from it. */
 int  simMayBuild(const Sim *s, int builder, int type);
 /* Whether a campaign mission forbids a building role or a trained unit type for a race (the
  * game hides those; WW.EXE). */
@@ -392,6 +401,15 @@ uint32_t simResearchOpen(const Sim *s, int u);
 long simStoreLimit(const Sim *s, int owner);             /* the most resources the owner's stores hold; no limit in War Wind */
 int  simHirePrice2(const Sim *s, int hirer);             /* what this unit pays to hire a townsperson; -1: it cannot hire */
 int  simHiredType2(const Sim *s, int hirer, int type);   /* the type a hired unit of `type` becomes */
+int  simSide2(int unitType);                             /* War Wind II's side of a unit type, 1-4; 0 none */
+int  simBuildingSide2(int type);                         /* and of a building type */
+/* War Wind II: making a standing building into the greater one its table names (a House of Justice
+ * into a Sanctuary): at once, for 5000 resources whatever the greater one's price (as the game's
+ * code has it; the price is only what the player must have to be offered it). simMayGreater2: 0,
+ * -1 (nothing to become, not the player's, not standing), SIM_NEED_BUILDING - type, SIM_CANNOT (no
+ * room for the greater footprint) or SIM_NEED_RESOURCES. */
+int  simMayGreater2(const Sim *s, int owner, int thing);
+int  simOrderGreater2(Sim *s, int owner, int thing);
 int  simOrderHire2(Sim *s, int owner, int hirer, int target);   /* walks to a neutral unit and hires it: 0, -1, SIM_NEED_RESOURCES */
 int  simTrainsInto2(const Sim *s, int type, int to);     /* what a unit of `type` becomes by the training `to`: to, to + 1, or 0 it cannot */
 int  simMayTrain2(const Sim *s, int owner, int to);      /* 0, SIM_NEED_BUILDING, or SIM_FORBIDDEN (not researched yet) */

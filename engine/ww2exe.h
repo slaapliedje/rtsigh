@@ -42,7 +42,9 @@ typedef struct {
 	int hp;
 	int doorX, doorY;                      /* the door's square inside the footprint (kind 0) */
 	int w, h;                              /* footprint, squares */
-	int price, butanium;
+	int price, supplies, butanium;         /* resources; supplies (asked for when the game is played with them) and butanium */
+	int time;                              /* the game's steps its table of times gives it (720 to 1920; 0x4c609c) */
+	unsigned research;                     /* bits: research the player needs for it (0x4cb920; not used yet) */
 	int upgrade;                           /* the building type it is made into (House of Justice: Sanctuary), 0 none */
 	int trains[3];                         /* unit types it trains, 0 none */
 	int store;                             /* 1: loads are brought here (the town centres, the Silo and the Warehouse) */
@@ -61,4 +63,6 @@ int ww2ExeFind(const char *dir, char *path, size_t n);
 /* Both return 0, -1 if the file cannot be read, -2 if the records do not look right (another build). */
 int ww2ExeUnits(const char *exe, Ww2Unit out[WW2_UNIT_TYPES]);
 int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES]);
+/* The RES.001 entry of building type 0's picture for each terrain set (0x4c5f78); a type's is that + the type. */
+int ww2ExeBuildingArt(const char *exe, unsigned art[4]);
 #endif

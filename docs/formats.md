@@ -693,11 +693,11 @@ building or a machine, and raised by several side and status flags not identifie
 | +16, +18 | u16: the door's square inside the footprint (kind 0) |
 | +20 | u16 height in squares |
 | +24 | int32 width in squares |
-| +32, +36 | int32 price, butanium |
+| +32, +36, +40 | int32 price in resources, supplies and butanium. The game's own tests take +36 against the player's supplies, and only when the game is played with supplies (Corral, Kennels and Mash Facility 5, Laboratory 2); +40 is 0 on all. Starting a building takes the resources only (0x42ef70) |
 | +74, +76 | u16 bit masks: +74 one bit each for 16 of the buildings (towers, Dish, Antenna, Uplink, Barracks ...), +76 several bits on the schools and workshops; meaning not known |
 | +78 | int32: the building type it is made into (House of Justice: Sanctuary; Stronghold: Citadel; Headquarters: Base; College: Campus; Temple: Greater Temple; Academy: Arcanery; Garage: Bio-Wing; School of Growth: Corral), 0 none. +0 and +4 of the upgraded building are what it needs besides |
 | +82, +86, +90 | int32: up to three unit types it trains (School of Growth: Defender, Ranger; Barracks: Grunt, Frogman; Arcanery: Exterminator, Alchemist, Psionic ...), 0 none |
-| +48 | int32 5-10: how long it takes to build, as a place in the game's table of times at 0x4c609c (5: 45 s, 6: 60, 7: 75, 8: 90, 9: 105, 10: 120, if the game counts 16 steps a second; see the economy below). Not used by the engine yet |
+| +48 | int32 5-10: how long it takes to build, as a place in the game's table of times at 0x4c609c (5: 45 s, 6: 60, 7: 75, 8: 90, 9: 105, 10: 120, if the game counts 16 steps a second; see the economy below); the building rules below say how) |
 | +69 | byte: 1 on the buildings loads are brought to (the four town centres, the four they are made into, the Silo and the Warehouse) |
 | the rest | not understood (+70 flags: 2048 on the eight town centres, +104 a number on the workshops) |
 
@@ -734,8 +734,8 @@ steps for a second. Inferred, not measured in the running game.
 features with frames 0-8. Any being with a free place to carry (unit table 27) may cut. Cutting
 takes 160 steps (half with the bit 0x40000000 in the player's flags, probably the Work Song). It
 gives one load, an item of type 14 worth 100-200 for frames 0-2, 200-300 for 3-5 and 750-1250 for
-6-8, and the tree becomes a stump: frame 25 + (x + y) mod 3. A unit with neither of the skills 32
-and 33 goes home with each load; one with either goes on to the next tree until all its places are
+6-8, and the tree becomes a stump: frame 25 + (x + y) mod 3. A unit with neither the building nor the
+construction skill (33, 34) goes home with each load; one with either goes on to the next tree until all its places are
 full. The Workbot (type 83) works the same way on frames 252-254 (order 0xf1), and each of its
 loads adds 7 to the player's butanium.
 
@@ -771,6 +771,62 @@ buildings of the type's word 26 and the research of its word 25 and pays the typ
 supplies and butanium. The change itself comes 16 steps after it is started. Which building the
 unit goes to is not read yet: the engine sends it into the nearest of the player's that lists the
 training (building table +82, +86, +90).
+
+**Building** (0x42ef70 the order, 0x492fe0 where, 0x490fc0 who and what, 0x42be10 and 0x42c1c0 the
+work; orders 0xb0 + building type). The square ordered is where the builder will stand: the
+footprint starts one square up and left of it. Every square of the footprint, and of the row above
+and the row below it unless the building's kind (+8) is 2, has to be ground the builder walks on
+with no tree, no building and no unit but the builder; a Butanium Synth or Refinery (19, 30) needs
+butanium (a square feature 252-255) under its top left square. The price in resources is paid when
+the building is put down, with nothing of it standing yet.
+
+Who may build what: a building of the builder's own side (unit types 12-30 build 0-9, 31-48 build
+10-20, 49-65 build 21-30, 66-85 build 31-39), with the building skill (unit table 33) at 1 for
+most, 2 for those marked, and for four the construction skill (34) as well; and the player's
+standing buildings, some as one of two:
+
+| building | skill | needs |
+|---|---|---|
+| 0, 1, 4; 10, 11, 14; 21, 22, 25; 31, 32, 35 | 1 | |
+| 5, 7 | 1 | 4, 0, and 1 or 2 |
+| 15, 17 | 1 | 10, 14, and 11 or 12 |
+| 20 | 1 | 11 or 12 |
+| 27, 29 | 1 | 21, 25, and 22 or 23 |
+| 37, 38 | 1 | 31, 35, and 32 or 33 |
+| 9, 19, 30 | 2 | |
+| 26, 28 | 2 | 23 |
+| 36, 39 | 2 | 33 |
+| 3 | 2, construction 3 | 2 |
+| 13 | 2, construction 2 | 12 |
+| 24 | 2, construction 1 | 23 |
+| 34 | 2, construction 1 | 33 |
+
+A carried item of type 13 adds one to either skill (not in the engine). The table at 0x4cb920 has
+the same needs once more as a word of bits per building type; the engine does not read it.
+
+The work: the builder stands inside. For the first half of the building's time (+48: 720 to 1920
+steps) nothing is added; then it gains 2 hit points every (time / 2) / (its hit points) steps, at
+least 1, half as many with the player's flag 0x40000000, until it has them all. So a Supply synth
+(300 points, 720 steps) takes 360 + 150 steps, about 32 seconds, and a Stronghold (1000 points,
+1200 steps) 600 + 500, about 69. When it is finished the player's count of that type goes up, the
+builder is put below the door of a building of kind 0 or 1 (the engine walks it out of every
+kind), and a store adds to the player's limits.
+
+**The greater buildings** (order 0x78, 0x493dc0, 0x493f90). The eight buildings another is made
+into (+78: 2, 6, 8, 12, 16, 18, 23, 33) are not built. The player is offered the change on a
+standing building when the greater one's needs are met (2: 5 or 6, and 7 or 8; 6 and 8: 2; 12: 15
+or 16, and 17 or 18; 16 and 18: 12; 23: 29 and 27; 33: 37 and 38), the greater footprint is free
+(it starts two squares further left for the Greater Temple and the Arcanery) and the player has
+the greater one's price, supplies and butanium. The order itself takes 5000 resources whatever
+that price is, and the building is the greater one at once, as hurt in proportion as it was. A
+greater town centre adds 10 000 to the store's limit and 50 each to those of supplies and
+butanium.
+
+**Building pictures** (0x4c5f78, 0x4c5f88). A building's picture is RES.001 entry base + type: the
+base is 423 on terrain set 0 and 513 on set 1 (sets 2 and 3 have 7 and 215, not seen in a map),
+and 468 and 557 for a player of the same side as the one at the screen, in its second colours
+(the engine does not do that yet). Frames 0-2 are the ruin, the damaged and the whole building, 3
+and 4 the roof.
 
 **Leaders** (0x45afe0). Each side's leaders are its first unit types: 12-13 (the Shama'Li and
 Eaggra side), 31-32 (Tha'Roon and Obblinox), 49-51 (the Marines), 66-69 (the Descendants). The

@@ -249,11 +249,23 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       the limits. Assumed there: the hirer stands next to the townsperson, training happens
       in the nearest building that lists it. The engine has no orders for any of it on screen.
       Not done: supplies and butanium (stocks, limits, what makes them, what units use),
-      the Workbot, building and the times in the building table, research (so the types that
-      need it cannot be trained), stealing, items.
+      the Workbot, research (so the types that need it cannot be trained), stealing, items.
+      Building, second part (same notes, "Building" and "The greater buildings"): a unit
+      with the building skill puts up its side's buildings where the footprint and a row
+      above and below are free, the Butanium Synth and Refinery on butanium only; what each
+      needs (skill level, the player's other buildings) is the game's own list; it pays at
+      the start and the building rises as the code has it (half its time with nothing, then
+      2 points a step). A standing building is made into the greater one for 5000 at once.
+      The sweep builds one a side every ten seconds and makes greater what it may (89 maps
+      pass; it found a worker walled in by a building that rose as it stepped out of the one
+      next door, which War Wind's code had too). Not there: skills are still a type's, not a
+      unit's, so without extended training nobody but the Descendants has building 2 (Silo,
+      Butanium Synth, the dishes); the supplies some buildings ask for; repair; the builder
+      stays out of the finished building; the second colours of a same-side enemy.
       Leaders are the eleven types the game's code names (12-13, 31-32, 49-51, 66-69): a
       side that starts with one is out when it dies.
-      Next: building, supplies and butanium, research; then the interface, computer players,
+      Next: supplies and butanium, research, a unit's own skills (extended training); then
+      the interface, computer players,
       the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 

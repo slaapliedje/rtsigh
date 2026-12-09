@@ -221,6 +221,8 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	{
 		static unsigned char tile[3][WW2_TILE_FRAMES * 16], feat[WW2_FEATURES];
 		char exe[1024];
+		unsigned art[4];
+		if (!ww2ExeFind(dir, exe, sizeof exe) && !ww2ExeBuildingArt(exe, art) && m.climate < 4) w->buildingArt = (uint16_t)art[m.climate];
 		if (!ww2ExeFind(dir, exe, sizeof exe) && !ww2ExeGround(exe, tile, feat))
 			for (y = 0; y < w->gh; y++)
 				for (x = 0; x < w->gw; x++) {
@@ -234,6 +236,10 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	}
 	for (i = 0; i < w->gw * w->gh; i++)                   /* the trees: walked through, and cut for resources */
 		if (warmap2SquareFeature(&m, i % w->gw, i / w->gw) < WW2_TREES) w->ground[i] |= GROUND_FOREST;
+	for (i = 0; i < w->gw * w->gh; i++) {                 /* butanium in the ground: where a Butanium Synth or Refinery goes */
+		unsigned f = warmap2SquareFeature(&m, i % w->gw, i / w->gw);
+		if (f >= WW2_BUTANIUM0 && f <= WW2_BUTANIUM1) w->ground[i] |= GROUND_BUTANIUM;
+	}
 	for (i = 0; i < 8; i++) w->startResources[i + 1] = m.resources[i] <= 1000000 ? (long)m.resources[i] : 0;
 	/* a square under a building is the building's: the map names the object standing on each */
 	for (i = 0; i < w->gw * w->gh; i++) {

@@ -75,7 +75,8 @@ static int loadStats2(Sim *s, const char *exe)
 		vehicle2[t] = w->cls == 2;
 		u->carry = (uint8_t)(w->carry > 0 && w->carry < 8 ? w->carry : 0);
 		u->from = (uint8_t)(w->from > 0 && w->from < 255 ? w->from : 0);
-		u->persuasion = (int8_t)w->skill[8]; u->gatherer = w->skill[1] >= 0 || w->skill[2] >= 0;
+		u->persuasion = (int8_t)w->skill[8]; u->gatherer = w->skill[2] >= 0 || w->skill[3] >= 0;   /* building or construction (0x426050, 0x425f40) */
+		u->build = (int8_t)w->skill[2]; u->construct = (int8_t)w->skill[3];
 		u->special = w->special; u->trainer = w->trainer;
 		u->move = (uint8_t)w->move;
 		u->known = 1;
@@ -83,7 +84,13 @@ static int loadStats2(Sim *s, const char *exe)
 	for (t = 0; t < WW2_BUILDING_TYPES; t++) {
 		BuildingStats *b = &s->bstats[t];
 		b->w = (uint8_t)bd[t].w; b->h = (uint8_t)bd[t].h; b->hp = (uint16_t)bd[t].hp; b->price = (uint16_t)bd[t].price;
-		b->store = (uint8_t)bd[t].store;
+		b->store = (uint8_t)bd[t].store; b->kind = (uint8_t)bd[t].kind; b->greater = (uint8_t)bd[t].upgrade;
+		/* building (0x42ef70, 0x42be10, 0x42c1c0): half the table's time with nothing to show, then 2 hit
+		 * points every (time / 2) / hit points of the game's steps, at least 1 */
+		b->per = (uint16_t)(bd[t].time / 2 / bd[t].hp > 1 ? bd[t].time / 2 / bd[t].hp : 1);
+		b->first = (uint32_t)(bd[t].time / 2 * SIM_HZ / 16);
+		b->need = b->first + (uint32_t)((bd[t].hp + 1) / 2 * b->per * SIM_HZ / 16);
+		b->step = (uint16_t)(b->per * SIM_HZ / 16);
 		for (r = 0; r < 3; r++) b->trains[r] = (uint8_t)bd[t].trains[r];
 	}
 	return 0;
@@ -1577,10 +1584,44 @@ int simPathLength(const Sim *s, int unit, int tx, int ty)
 	return abs(tmp.path[0][0] - tx) <= 1 && abs(tmp.path[0][1] - ty) <= 1 ? n : -1;
 }
 
+/* Where the builder stands in the footprint: its middle in War Wind; in War Wind II one square in
+ * from the top left (0x42ef70 takes the footprint from the square before the one ordered). */
+static int spotX(const BuildingStats *b) { return rules2 ? b->w > 1 : b->w / 2; }
+static int spotY(const BuildingStats *b) { return rules2 ? b->h > 1 : b->h / 2; }
+
+int simSide2(int type) { return type < 12 ? 0 : type < 31 ? 1 : type < 49 ? 2 : type < 66 ? 3 : type < 86 ? 4 : 0; }   /* 0x465460 */
+int simBuildingSide2(int type) { return type < 0 ? 0 : type < 10 ? 1 : type < 21 ? 2 : type < 31 ? 3 : type < 40 ? 4 : 0; }
+
+/* War Wind II (0x492fe0): every square of the footprint, and of the row above and the row below
+ * it unless the building is of kind 2, is ground the builder walks on with no tree, building or
+ * other unit; a Butanium Synth or Refinery (19, 30) only with its top left square on butanium
+ * (the square features 252-255). Taken as: land, since every builder walks. */
+static int canPlace2(const Sim *s, int type, int sx, int sy, int builder)
+{
+	const World *w = s->world; const BuildingStats *b;
+	int x, y, m;
+	if (!simBuildingSide2(type)) return 0;
+	b = &s->bstats[type]; m = b->kind != 2;
+	if (sx < 0 || sy - m < 0 || sx + b->w > w->gw || sy + b->h + m > w->gh) return 0;
+	if ((type == 19 || type == 30) && !(w->ground[sy * w->gw + sx] & GROUND_BUTANIUM)) return 0;
+	for (y = sy - m; y < sy + b->h + m; y++)
+		for (x = sx; x < sx + b->w; x++) {
+			int k = y * w->gw + x, o = s->occ[k];
+			if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER))) return 0;
+			if (o && o - 1 != builder) return 0;
+		}
+	for (x = 0; x < SIM_MAXSITES; x++) {
+		const Site *t = &s->site[x]; const BuildingStats *tb = &s->bstats[t->type];
+		if (t->state == SITE_WAITING && sx < t->sx + tb->w && t->sx < sx + b->w && sy - m < t->sy + tb->h && t->sy < sy + b->h + m) return 0;
+	}
+	return 1;
+}
+
 int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 {
 	const World *w = s->world; const BuildingStats *b;
 	int x, y;
+	if (rules2) return canPlace2(s, type, sx, sy, builder);
 	if (type < 0 || type >= RACE_BUILDINGS) return 0;
 	b = &s->bstats[type];
 	if (sx < 0 || sy < 0 || sx + b->w > w->gw || sy + b->h > w->gh) return 0;
@@ -1645,6 +1686,7 @@ int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 	if (builder < 0 || builder >= s->nUnit || s->unit[builder].owner != owner || s->unit[builder].state != UNIT_ALIVE) return -1;
 	if ((i = simMayBuild(s, builder, type)) != 0) return i;
 	if (!simCanPlace(s, type, sx, sy, builder)) return -1;
+	if (rules2 && !worldSet(s->world, 0, (unsigned)(s->world->buildingArt + type))) return -1;   /* no picture for it */
 	b = &s->bstats[type];
 	for (i = 0; i < SIM_MAXSITES && s->site[i].state != SITE_FREE; i++) ;
 	if (i == SIM_MAXSITES) return -1;
@@ -1654,7 +1696,7 @@ int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 	s->site[i].builder = (uint16_t)(builder + 1); s->site[i].work = 0;
 	u = &s->unit[builder];
 	u->job = JOB_NONE; u->target = 0;                       /* building is its job now (its loads stay with it) */
-	moveOne(s, builder, sx + b->w / 2, sy + b->h / 2);       /* to the middle of the site (seen) */
+	moveOne(s, builder, sx + spotX(b), sy + spotY(b));       /* to the middle of the site (seen) */
 	u->site = (uint16_t)(i + 1);
 	return 0;
 }
@@ -1677,6 +1719,7 @@ int simOrderResume(Sim *s, int owner, int unit, int site)
 	if (unit < 0 || unit >= s->nUnit || site < 0 || site >= SIM_MAXSITES) return -1;
 	u = &s->unit[unit]; t = &s->site[site]; b = &s->bstats[t->type];
 	g = s->stats[u->type].group;
+	if (rules2) g = s->stats[u->type].build >= 1 ? 2 : 0;   /* whoever has the building skill */
 	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || t->owner != owner ||
 	    (t->state != SITE_WAITING && t->state != SITE_RISING)) return -1;
 	if (t->builder && t->builder - 1 != unit) {             /* one builder at a time */
@@ -1685,7 +1728,7 @@ int simOrderResume(Sim *s, int owner, int unit, int site)
 	}
 	u->job = JOB_NONE; u->target = 0;
 	if (t->state == SITE_RISING) setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);   /* it may walk into what stands */
-	moveOne(s, unit, t->sx + b->w / 2, t->sy + b->h / 2);
+	moveOne(s, unit, t->sx + spotX(b), t->sy + spotY(b));
 	u->site = (uint16_t)(site + 1);
 	t->builder = (uint16_t)(unit + 1);
 	return 0;
@@ -1705,14 +1748,14 @@ static void buildSites(Sim *s)
 		if (t->state == SITE_FREE) continue;
 		if (t->state == SITE_DONE) continue;
 		working = u && u->state == UNIT_ALIVE && u->site == i + 1 && !u->npath && u->nx < 0 &&
-		          u->sx == t->sx + b->w / 2 && u->sy == t->sy + b->h / 2;
+		          u->sx == t->sx + spotX(b) && u->sy == t->sy + spotY(b);
 		if (!working) {
 			if (u && (u->state != UNIT_ALIVE || u->site != i + 1)) t->builder = 0;   /* sent elsewhere: it waits */
 			else if (u && t->state == SITE_WAITING && !u->npath && u->nx < 0 && s->tick % 30 == (uint32_t)i % 30) {
 				/* Its builder stands still somewhere else (ours; the bots found plans left for ever with their
 				 * price paid): whoever stands on the middle steps off, the builder tries again, and a site it
 				 * cannot walk to is dropped and its price given back. */
-				int cx = t->sx + b->w / 2, cy = t->sy + b->h / 2, o = s->occ[cy * w->gw + cx];
+				int cx = t->sx + spotX(b), cy = t->sy + spotY(b), o = s->occ[cy * w->gw + cx];
 				if (o && o - 1 != t->builder - 1) {
 					Unit *v = &s->unit[o - 1];
 					if (!v->npath && v->nx < 0) walkOutOf(s, v, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
@@ -1731,14 +1774,16 @@ static void buildSites(Sim *s)
 			for (j = 0; j < s->nUnit; j++) {                    /* once nobody else stands on it (others step off: assumed) */
 				Unit *v = &s->unit[j];
 				int on = v->sx >= t->sx && v->sy >= t->sy && v->sx < t->sx + b->w && v->sy < t->sy + b->h;
-				if (v == u || v->state != UNIT_ALIVE || (v->in[2] && inFootprint(v, v->sx, v->sy))) continue;
+				if (v == u || v->state != UNIT_ALIVE) continue;
+				if (v->in[2] && inFootprint(v, v->sx, v->sy)) on = 0;   /* in a building of its own: only if it is stepping out onto the site (the War Wind II sweep found a worker walled in) */
 				if (!on && v->nx >= 0) on = v->nx >= t->sx && v->ny >= t->sy && v->nx < t->sx + b->w && v->ny < t->sy + b->h;
 				if (!on) continue;
 				clear = 0;
 				if (!v->npath && v->nx < 0) walkOutOf(s, v, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 			}
 			if (!clear) continue;
-			k = worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
+			k = rules2 ? worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, (unsigned)(w->buildingArt + t->type)), 1)   /* its damaged picture while it rises (ours) */
+			           : worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
 			if (k < 0) continue;
 			event(s, SIM_EV_FOUND, t->owner, ((t->sx * WORLD_SQ) << 8), ((t->sy * WORLD_SQ) << 8));
 			t->thing = k; t->state = SITE_RISING; s->bhp[k] = 2;       /* rises from nothing, 2 points a step (WW.EXE) */
@@ -1746,14 +1791,23 @@ static void buildSites(Sim *s)
 				for (x = t->sx; x < t->sx + b->w; x++) { w->blocked[y * w->gw + x] = 1; pathsStale(); }
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
-		if (++t->work % b->step == 0) s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
-		if (t->work >= b->need || s->quickWork) {              /* done: the builder walks out below it (assumed) */
+		if (rules2) {                                           /* nothing for the first half of its time, then 2 points a step of its own */
+			long past = (long)++t->work - (long)b->first, hp = past < 0 ? 2 : 2 + 2 * (past * 16 / ((long)SIM_HZ * b->per));
+			s->bhp[t->thing] = (uint16_t)(hp < b->hp ? hp : b->hp);   /* (the game shows 0 until then; 2 here, as 0 is a ruin) */
+		}
+		else if (++t->work % b->step == 0) s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
+		if (rules2 ? s->bhp[t->thing] >= b->hp || s->quickWork : t->work >= b->need || s->quickWork) {              /* done: the builder walks out below it (assumed) */
 			s->bhp[t->thing] = b->hp;
 			t->state = SITE_DONE; u->site = 0; s->built[t->owner]++;
 			event(s, SIM_EV_DONE, t->owner, u->x, u->y);
+			if (rules2) {                                       /* whole, and its roof on (as the map's buildings have it) */
+				const D3gr *set = w->thing[t->thing].set;
+				w->thing[t->thing].frame = 2;
+				if (set->count > 4 && set->frame[4].pixels) worldAddThing(w, t->sx, t->sy, THING_FEATURE, WORLD_WW2_ROOF, t->owner, set, 4);
+			}
 			walkOut(s, u);
 		}
-		else w->thing[t->thing].frame = t->work * 2 >= b->need ? 0 : 2;
+		else if (!rules2) w->thing[t->thing].frame = t->work * 2 >= b->need ? 0 : 2;
 	}
 }
 
@@ -3822,11 +3876,116 @@ int simForbiddenUnit(const Sim *s, int race, int type)
 	return s->mission >= 0 && ((race == 0 && type == 14 && s->mission == 1) || (race == 1 && type == 31 && s->mission == 2));
 }
 
+/* War Wind II (0x490fc0): a building of the builder's own side; its Build skill (and for three
+ * dishes and the antenna the Construct skill) at the level asked; the player's standing buildings
+ * it needs, some as one of two. The greater buildings (2, 6, 8, 12, 16, 18, 23, 33) are what
+ * another is made into and nobody builds them. Not kept: an item that adds to the skills, the
+ * supplies some ask for, research. */
+#define N -1
+static const struct { int8_t build, construct, need[3][2]; } rule2[40] = {
+	{ 1, 0, { { N, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 0, 0, { { 5, 6 }, { 7, 8 }, { N, N } } },
+	{ 2, 3, { { 2, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 1, 0, { { 4, N }, { 0, N }, { 1, 2 } } },
+	{ 0, 0, { { 2, N }, { N, N }, { N, N } } }, { 1, 0, { { 4, N }, { 0, N }, { 1, 2 } } }, { 0, 0, { { 2, N }, { N, N }, { N, N } } },
+	{ 2, 0, { { N, N }, { N, N }, { N, N } } },
+	{ 1, 0, { { N, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 0, 0, { { 15, 16 }, { 17, 18 }, { N, N } } },
+	{ 2, 2, { { 12, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 1, 0, { { 11, 12 }, { 10, N }, { 14, N } } },
+	{ 0, 0, { { 12, N }, { N, N }, { N, N } } }, { 1, 0, { { 11, 12 }, { 10, N }, { 14, N } } }, { 0, 0, { { 12, N }, { N, N }, { N, N } } },
+	{ 2, 0, { { N, N }, { N, N }, { N, N } } }, { 1, 0, { { 11, 12 }, { N, N }, { N, N } } },
+	{ 1, 0, { { N, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 0, 0, { { 29, N }, { 27, N }, { N, N } } },
+	{ 2, 1, { { 23, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 2, 0, { { 23, N }, { N, N }, { N, N } } },
+	{ 1, 0, { { 21, N }, { 22, 23 }, { 25, N } } }, { 2, 0, { { 23, N }, { N, N }, { N, N } } }, { 1, 0, { { 21, N }, { 22, 23 }, { 25, N } } },
+	{ 2, 0, { { N, N }, { N, N }, { N, N } } },
+	{ 1, 0, { { N, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 0, 0, { { 37, N }, { 38, N }, { N, N } } },
+	{ 2, 1, { { 33, N }, { N, N }, { N, N } } }, { 1, 0, { { N, N }, { N, N }, { N, N } } }, { 2, 0, { { 33, N }, { N, N }, { N, N } } },
+	{ 1, 0, { { 31, N }, { 32, 33 }, { 35, N } } }, { 1, 0, { { 31, N }, { 32, 33 }, { 35, N } } }, { 2, 0, { { 33, N }, { N, N }, { N, N } } },
+};
+#undef N
+
+static int mayBuild2(const Sim *s, const Unit *u, int type)
+{
+	const UnitStats *st = &s->stats[u->type];
+	int k, side = simBuildingSide2(type);
+	if (!side || side != simSide2(u->type) || !rule2[type].build) return -1;
+	if (st->build < rule2[type].build) return SIM_NEED_BUILDER - rule2[type].build;
+	if (st->construct < rule2[type].construct) return SIM_NEED_BUILDER - 4 - rule2[type].construct;
+	for (k = 0; k < 3; k++) {
+		int a = rule2[type].need[k][0], b = rule2[type].need[k][1];
+		if (a >= 0 && !owns2(s, u->owner, a, b >= 0 ? b : a)) return SIM_NEED_BUILDING - a;
+	}
+	if (s->resources[u->owner] < s->bstats[type].price) return SIM_NEED_RESOURCES;
+	return 0;
+}
+
+/* The greater building (order 0x78, 0x493dc0, 0x493f90): the footprint it will have, two squares
+ * further left for the Greater Temple and the Arcanery (8, 16), free but for the building itself. */
+static int greaterRoom2(const Sim *s, int thing, int to)
+{
+	const World *w = s->world; const Thing *t = &w->thing[thing];
+	const BuildingStats *o = &s->bstats[t->type], *b = &s->bstats[to];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, nx = x0 - (to == 8 || to == 16 ? 2 : 0), x, y;
+	if (nx < 0 || nx + b->w > w->gw || y0 + b->h > w->gh) return 0;
+	for (y = y0; y < y0 + b->h; y++)
+		for (x = nx; x < nx + b->w; x++) {
+			int k = y * w->gw + x;
+			if (x >= x0 && x < x0 + o->w && y < y0 + o->h) continue;
+			if (w->blocked[k] || s->occ[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER))) return 0;
+		}
+	for (x = 0; x < s->nUnit; x++) {                        /* nor anyone on its way onto one of them (ours: the sweep found a worker walled in) */
+		const Unit *v = &s->unit[x];
+		if (v->state != UNIT_ALIVE || v->nx < 0) continue;
+		if (v->nx >= nx && v->nx < nx + b->w && v->ny >= y0 && v->ny < y0 + b->h && !(v->nx >= x0 && v->nx < x0 + o->w && v->ny < y0 + o->h)) return 0;
+	}
+	return 1;
+}
+
+int simMayGreater2(const Sim *s, int owner, int thing)
+{
+	const Thing *t; int to, k;
+	if (!rules2 || thing < 0 || thing >= s->world->nThing) return -1;
+	t = &s->world->thing[thing];
+	if (t->owner != owner || !standing2(s, thing) || !(to = s->bstats[t->type].greater) || to >= 40) return -1;
+	for (k = 0; k < 3; k++) {
+		int a = rule2[to].need[k][0], b = rule2[to].need[k][1];
+		if (a >= 0 && !owns2(s, owner, a, b >= 0 ? b : a)) return SIM_NEED_BUILDING - a;
+	}
+	if (!greaterRoom2(s, thing, to)) return SIM_CANNOT;
+	if (s->resources[owner] < s->bstats[to].price || s->resources[owner] < 5000) return SIM_NEED_RESOURCES;
+	return 0;
+}
+
+int simOrderGreater2(Sim *s, int owner, int thing)
+{
+	World *w = s->world; Thing *t; const BuildingStats *b; const D3gr *set, *old;
+	int r, to, i, x, y, ox, oy;
+	if ((r = simMayGreater2(s, owner, thing)) != 0) return r;
+	t = &w->thing[thing]; to = s->bstats[t->type].greater; b = &s->bstats[to];
+	if (!(set = worldSet(w, 0, (unsigned)(w->buildingArt + to)))) return -1;
+	s->resources[owner] -= 5000;
+	s->bhp[thing] = (uint16_t)((long)b->hp * s->bhp[thing] / s->bstats[t->type].hp);   /* as hurt as it was */
+	if (!s->bhp[thing]) s->bhp[thing] = 1;
+	ox = t->x; oy = t->y; old = t->set;
+	if (to == 8 || to == 16) t->x -= 2 * WORLD_SQ;
+	t->type = (uint8_t)to; t->set = set;
+	for (i = 0; i < w->nThing; i++) {                       /* its roof goes with it */
+		Thing *f = &w->thing[i];
+		if (f->kind == THING_FEATURE && f->type == WORLD_WW2_ROOF && f->x == ox && f->y == oy && f->set == old) {
+			f->x = t->x; f->set = set;
+			if (set->count <= 4 || !set->frame[4].pixels) f->hidden = 1;
+		}
+	}
+	for (y = t->y / WORLD_SQ; y < t->y / WORLD_SQ + b->h; y++)
+		for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + b->w; x++) w->blocked[y * w->gw + x] = 1;
+	pathsStale();
+	event(s, SIM_EV_DONE, owner, (t->x + b->w * WORLD_SQ / 2) << 8, (t->y + b->h * WORLD_SQ / 2) << 8);
+	return 0;
+}
+
 int simMayBuild(const Sim *s, int bi, int type)
 {
 	const Unit *u = &s->unit[bi];
 	const BuildRule *r;
 	int race = raceOf(u), role;
+	if (rules2) return mayBuild2(s, u, type);
 	if (type < 0 || type >= RACE_BUILDINGS || race < 0) return -1;
 	role = type % 6;
 	if (simForbiddenRole(s, type / 6, role)) return SIM_FORBIDDEN;
