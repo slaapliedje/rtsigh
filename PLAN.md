@@ -306,7 +306,19 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       has no units left or no enemy has; the game's own conditions are not read).
       Not there: machines and vehicles, crossing water, spells, repair, teams (every
       player is everyone's enemy), the header's production, a unit's stance.
-      Next: the campaigns.
+      Campaigns (formats.md "What a mission asks for", rules-ww2.md "Campaign missions"):
+      a map named `SCENARIO/LEVELS/LEVELS.DAT:N` (N 0-47) is played as its mission.
+      The game's goal records, the lose rule (the leader), the rescue of player 10's,
+      the leader at the start marker and which players are whole computer players are
+      read from WARWIND2.EXE; the objective's first line shows at the start, and a
+      click after "Victory" brings the next map. 40 of the 48 can be won; the other
+      eight (things carried, a leader to pacify, a mission in two parts) only lost.
+      `SWEEP_GOALS=1 build/sweep2` loads every mission with its goals and checks none
+      is won or lost by itself in five minutes; `make bot-ww2-mission` plays mission 1
+      through the screen to "Victory" and on into mission 2.
+      Not there: the missions' own scripts (many special cases in the code), the
+      game's order where a campaign branches, what a map lets each side build, the
+      briefing screen, the films, the leader and resources carried from map to map.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

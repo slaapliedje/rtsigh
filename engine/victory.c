@@ -162,6 +162,136 @@ static int goalsLost(const Victory *v, const Sim *s, int human)
 	return 0;
 }
 
+/* ---- War Wind II's campaign ---- */
+
+/* The side of a unit type as the goals count it (0x465460): the townspeople have one too. */
+static int sideOf2(int t)
+{
+	static const uint8_t town[10] = { 3, 1, 1, 2, 2, 3, 1, 1, 2, 2 };   /* 86-95 */
+	if (t >= 86 && t < 96) return town[t - 86];
+	return simSide2(t);
+}
+
+/* The race of a unit type by the unit table's flags (0x427c10). */
+static int raceOf2(const Sim *s, int t)
+{
+	unsigned f = s->stats[t].flags >> 16;
+	return f & 0x80 ? 0 : f & 0x100 ? 2 : f & 0x200 ? 3 : f & 0x40 ? 1 : 4;
+}
+
+static int leaderUnit2(const Sim *s, int p) { return simLeader2(s, p); }   /* a unit of a leader's type (0x464c70), or the one the mission began with */
+
+void victoryCampaign2(Victory *v, const Sim *s, int level, int markX, int markY, const uint8_t *goal, const uint8_t *alt)
+{
+	int p, i;
+	memset(v, 0, sizeof *v);
+	v->rule = VICTORY_LEADERS; v->campaign = 2; v->level2 = level; v->markX = markX; v->markY = markY;
+	for (p = 1; p <= 8; p++) {
+		int l = leaderUnit2(s, p);
+		v->side[p] = (uint16_t)(1u << (p - 1));
+		v->leader[p] = l >= 0;
+		v->side2[p] = (uint8_t)(l >= 0 ? sideOf2(s->unit[l].type) : 0);
+		for (i = 0; i < s->nUnit && !v->present[p]; i++) v->present[p] = s->unit[i].owner == p && simAlive(&s->unit[i]);
+	}
+	if (!goal) return;
+	memcpy(v->goal2, goal, VICTORY_GOAL2); v->found2 = v->playable2 = 1;
+	if (alt) { memcpy(v->alt2, alt, VICTORY_GOAL2); v->hasAlt2 = 1; }
+	for (i = 0; i < 10; i++) if (goal[167 + 9 * i] == 6 || goal[167 + 9 * i] == 7) v->playable2 = 0;   /* things carried: not in the engine */
+	if (level == 9 || level == 23) v->playable2 = 0;    /* a leader to pacify; a mission in two parts */
+}
+
+/* The box the game looks through round cx, cy for a reach of r: cx - r + 1 .. cx + r (0x4012c0). */
+static int inBox2(int x, int y, int cx, int cy, int r) { return x > cx - r && x <= cx + r && y > cy - r && y <= cy + r; }
+
+static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
+{
+	const World *w = s->world;
+	int i, k, own[104] = { 0 }, built[45] = { 0 }, lead = leaderUnit2(s, human), level = v->level2;
+	if (s->resources[human] < (long)(r[0] | r[1] << 8 | r[2] << 16 | (uint32_t)r[3] << 24)) return 0;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->kind != THING_BUILDING || t->type >= 45 || s->bhp[i] <= 0) continue;
+		for (k = 0; k < 3; k++) if (r[160 + 2 * k] == 3 && r[161 + 2 * k] == t->type) return 0;
+		if (r[261] != 255 && t->owner == 10) return 0;
+		if (t->owner == human && simFinished(s, i)) built[t->type]++;
+		if (level == 15 && t->type == 0) return 0;      /* the Gardens of level 15, whoever's they are */
+	}
+	for (k = 0; k < 45; k++) if (built[k] < r[4 + k]) return 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (!simAlive(u) || u->type >= 104) continue;
+		if (u->owner == human) own[u->type]++;
+		for (k = 0; k < 3; k++) {
+			if ((r[160 + 2 * k] != 1 && r[160 + 2 * k] != 2) || r[161 + 2 * k] != u->type) continue;
+			if (level == 46 && u->owner == human) return 1;   /* the Elder Mates captured */
+			return 0;
+		}
+		if (r[260] && u->type < 12) return 0;
+		if (r[261] != 255 && u->owner == 10 && (level == 6 ? u->type == 98 : level == 39 ? u->type == 97 : 1)) return 0;
+		if (u->owner < 1 || u->owner > 8 || u->owner == human || s->stats[u->type].cls != 1) continue;
+		for (k = 0; k < 4; k++) if (r[49 + k] == raceOf2(s, u->type)) return 0;
+		for (k = 0; k < 3; k++) if (r[53 + k] == sideOf2(u->type)) return 0;
+	}
+	for (k = 0; k < 104; k++) if (own[k] < r[56 + k]) return 0;
+	if (r[166]) {                                       /* the leader at the end marker; four levels have their own place */
+		int x, y;
+		if (lead < 0 || s->unit[lead].state != UNIT_ALIVE) return 0;   /* on its own feet (assumed) */
+		x = s->unit[lead].sx; y = s->unit[lead].sy;
+		if (level == 5) { if (x < 1 || x > 4 || y < 49 || y > 53) return 0; }
+		else if (level == 42) { if (x < 120 || x > 123 || y < 20 || y > 23) return 0; }
+		else if (level == 44) { if (!(x >= 108 && x <= 111 && y >= 4 && y <= 7) && !(x >= 120 && x <= 123 && y >= 56 && y <= 58)) return 0; }
+		else if (level == 48) { if (x < 97 || x > 102 || y < 99 || y > 104) return 0; }
+		else if (v->markX < 0 || abs(x - v->markX) > 2 || abs(y - v->markY) > 2) return 0;
+	}
+	for (k = 0; k < 10; k++) {                          /* things to bring */
+		const uint8_t *e = r + 167 + 9 * k;
+		int kind = e[0], cx = v->markX, cy = v->markY, got = 0;
+		if (kind == 255) continue;
+		if (kind != 1 && kind != 2 && kind != 3) return 0;
+		if (!e[7]) {                                    /* to an object of a class and type: a building's middle */
+			int cls = e[2] | e[3] << 8, type = e[4] | e[5] << 8;
+			cx = cy = -50;
+			for (i = 0; i < w->nThing && cx < 0 && cls == 3; i++) {
+				const Thing *t = &w->thing[i];
+				if (t->kind == THING_BUILDING && t->type == type && s->bhp[i] > 0) { cx = t->x / WORLD_SQ + s->bstats[t->type].w / 2; cy = t->y / WORLD_SQ + s->bstats[t->type].h / 2; }
+			}
+			for (i = 0; i < s->nUnit && cx < 0 && (cls == 1 || cls == 2); i++)
+				if (simAlive(&s->unit[i]) && s->unit[i].type == type) { cx = s->unit[i].sx; cy = s->unit[i].sy; }
+		}
+		if (cx < 0 && e[7]) return 0;
+		for (i = 0; i < s->nUnit && kind != 3; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->state == UNIT_ALIVE && u->type == e[1] && inBox2(u->sx, u->sy, cx, cy, e[8])) got++;
+		}
+		for (i = 0; i < w->nThing && kind == 3; i++) {
+			const Thing *t = &w->thing[i];
+			int x, y, x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ;
+			if (t->kind != THING_BUILDING || t->type != e[1] || t->type >= 45 || !simFinished(s, i)) continue;   /* a finished one (assumed: the game counts whatever stands there) */
+			for (y = y0; y < y0 + s->bstats[t->type].h; y++)
+				for (x = x0; x < x0 + s->bstats[t->type].w; x++) got += inBox2(x, y, cx, cy, e[8]);
+		}
+		if (got < e[6]) return 0;
+	}
+	for (k = 0; k < 3; k++) {                           /* players 2-4 of these sides: no building left */
+		int p = k + 2, side = v->side2[p], j, n = 0;
+		if (r[257 + k] == 255 || !side) continue;
+		if (r[257] != side && r[258] != side && r[259] != side) continue;
+		for (j = 0; j < w->nThing; j++) n += w->thing[j].kind == THING_BUILDING && w->thing[j].owner == p && s->bhp[j] > 0;
+		if (n) return 0;
+	}
+	return 1;
+}
+
+static int step2(Victory *v, const Sim *s, int human)
+{
+	int i, units = 0;
+	for (i = 0; i < s->nUnit; i++) units += s->unit[i].owner == human && simAlive(&s->unit[i]);
+	if (!units || (v->leader[human] && leaderUnit2(s, human) < 0)) v->state = GAME_LOST;
+	else if (v->found2 && v->playable2 && (goal2Met(v, s, human, v->goal2) || (v->hasAlt2 && goal2Met(v, s, human, v->alt2)))) v->state = GAME_WON;
+	if (v->state != GAME_ON) v->endTick = s->tick;
+	return v->state;
+}
+
 void victoryWin(Victory *v, const Sim *s)
 {
 	if (v->state == GAME_ON) { v->state = GAME_WON; v->endTick = s->tick; }
@@ -171,6 +301,7 @@ int victoryStep(Victory *v, const Sim *s, int human)
 {
 	int p, left = 0;
 	if (v->state != GAME_ON) return v->state;
+	if (v->campaign == 2) return step2(v, s, human);
 	if (v->campaign) {
 		int leaders = 0, units = 0, i;
 		for (i = 0; i < s->nUnit; i++) {

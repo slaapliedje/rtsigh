@@ -104,6 +104,8 @@ bot-walk: $(B)/rtsigh-asan
 # War Wind II's orders given through the screen on Anchor Lake (tools/bot/ww2orders.py); WW2DIR= the game's folder
 bot-ww2: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2orders.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2
+bot-ww2-mission: $(B)/rtsigh-asan
+	python3 -I tools/bot/ww2mission.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-mission
 bot-monkey: $(B)/rtsigh-asan
 	python3 -I tools/bot/rtbot.py monkey --asan --ww "$(WW)" --out out/bot-monkey --steps $(or $(STEPS),5000) --seed $(or $(SEED),1)
 bot-scenarios: $(B)/rtsigh
@@ -132,7 +134,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: sweep2 sweep2-ai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: sweep2 sweep2-ai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

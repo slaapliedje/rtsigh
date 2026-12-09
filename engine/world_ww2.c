@@ -140,7 +140,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	}
 	if (warmap2Parse(&m, md, msize)) return fail(err, errlen, "%s is not a War Wind II map", map);
 	snprintf(w->title, sizeof w->title, "%.63s", m.title[0] ? m.title : map);
-	w->markX = w->markY = -1;
+	w->markX = w->markY = w->startX = w->startY = -1;
 
 	/* terrain: each 96 x 96 cell as four of the engine's cells */
 	for (i = 0; i < 3; i++) {
@@ -240,6 +240,8 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		unsigned f = warmap2SquareFeature(&m, i % w->gw, i / w->gw);
 		if (f >= WW2_BUTANIUM0 && f <= WW2_BUTANIUM1) w->ground[i] |= GROUND_BUTANIUM;
 	}
+	w->startX = m.startX; w->startY = m.startY;
+	w->markX = m.endX; w->markY = m.endY;                 /* the end marker: where a mission's leader, units or things are to be brought */
 	for (i = 0; i < 8; i++) {
 		w->slotStance[i + 1] = m.stance[i]; w->slotProduction[i + 1] = m.production[i]; w->slotType[i + 1] = m.type[i];
 		w->startResources[i + 1] = m.resources[i] <= 1000000 ? (long)m.resources[i] : 0;

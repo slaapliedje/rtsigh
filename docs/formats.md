@@ -944,6 +944,61 @@ The owner of each object is byte +78 of its record (found from the three player 
 After the object list comes a (1024, 276480) header and a block that looks like a dump of game
 state, with pointer-like values in it; not decoded.
 
+#### What a mission asks for (WARWIND2.EXE, read from its code)
+The order of the maps is a table of 32-bit numbers at 0x4c617c, read as [campaign x 13 + mission]
+with the campaign 1-4 (S.U.N., Overlord, Marines, Descendants) and the mission 0-11: the map's
+number, 1-48, which is its LEVELS.DAT slot + 1; each campaign's thirteenth entry is -1. The
+tutorials' ten are at 0x4c6280 (49-58). `ww2ExeCampaign` (engine/ww2exe.c) reads the table and
+the goals.
+
+Every 160 steps (10 s) the game tests the mission (0x46ccd0 -> 0x402260 -> 0x4012c0). The person
+has lost when their leader is gone. They have won when the map's goal record holds; maps 5, 10,
+42 and 44 have a second record and are won by either. The records are 263 bytes: 48 at 0x4b3eb0
+by map number - 1, the four second ones at 0x4b3a90, the tutorials' ten at 0x4b3048.
+
+| offset | size | meaning |
+|---|---|---|
+| 0 | u32 | resources to have (0 in every campaign record) |
+| 4 | 45 | finished buildings to own, a count for each building type |
+| 49 | 4 | races no enemy unit may be left of: 0 Eaggra, 1 Shama'Li, 2 Tha'Roon, 3 Obblinox, 4 the rest; 255 unused. The race is in the unit table's flags (0x427c10) |
+| 53 | 3 | sides no enemy unit may be left of, 1-4 (255 unused). The side is by type (0x465460): units 12-30, 31-48, 49-65, 66-85; the townspeople 86-95 have one each |
+| 56 | 104 | own units to have, a count for each unit type |
+| 160 | 3 x 2 | class and type of objects that must all be gone, whoever owns them (class 255 unused) |
+| 166 | 1 | not 0: the leader within 2 squares of the end marker (maps 5, 42, 44 and 48 have their own squares in the code instead) |
+| 167 | 10 x 9 | things to bring: kind (1 unit, 2 vehicle, 3 building, 6 and 7 a thing carried; 255 unused), type, class and type of an object to bring them to (two 16-bit numbers), how many, 1 = to the end marker instead, reach r. Counted in the box from x - r + 1 to x + r, the same in y |
+| 257 | 3 | sides whose players may have no building left: byte k is for player k + 2 (255: that player is not asked) |
+| 260 | 1 | not 0: no creature (unit type under 12) may be left |
+| 261 | 1 | not 255: nothing of player 10's may be left: all rescued or dead |
+| 262 | 1 | a number for the levels with two endings (not used here) |
+
+An enemy unit is a being of players 1-8 other than the person. Some maps have more in the code
+itself: on 9 a leader has to be made peaceful, 23 is in two parts, 28 and 46 end on one
+vehicle or unit changing hands, 15 also wants one building type gone from the map.
+
+Player 10's are the ones to rescue (0x40c9f0, every step): a unit or vehicle of player 10 with
+one of the person's units on a square next to it, or a building of player 10 with one in the box
+from one square before its corner to two past its far sides, becomes the person's.
+
+The map file ends with two markers, each a block of one 4-byte record (x and y as 16-bit
+numbers, 200 for none): the end marker 372 bytes before the end of the file, the start marker
+143 bytes before it. Between and after them are a 50-record block and four byte arrays (27, 27,
+24 and 25 bytes, one a side) that look like what the map lets each side make; not read.
+
+At a mission's start (0x475d50) the person's leader is their unit of a leader's type; where they
+have none, the unit standing on the start marker (also one riding in a vehicle there); where
+nobody stands there the game makes one on it: on a campaign's first map the side's first leader
+type (12, 31, 49, 66), later the type the leader had on the map before.
+
+The mission's set-up (0x422a80) also says which other players are whole computer players, who
+build and attack as in a scenario; the others' units only act by their stances. Whole ones, by
+map: 5: player 3; 8: 3 and 4; 9: 2 and 3; 10, 12, 23, 29, 33, 34, 41: 2; 30, 32, 47: 3; 40 and
+46: 2 and 3; none on the other maps. The other arguments of that call (a plan and a production
+number) are not read.
+
+After a won mission the game mostly goes to the next in the table; it skips one after some maps
+by how the mission ended (0x4601c0), and a campaign ends after its twelfth map or after maps 11,
+22, 23 and 35. Not followed in the engine yet: it plays the twelve in the file's order.
+
 `map2render MAP RES001 RES008 OUT.png [SHRINK]` draws any of the 89 maps: terrain, square
 features and objects (env WW2_CLASS=n draws one class, WW2_ANCHOR="x,y" moves the anchor, for
 fitting against screenshots).

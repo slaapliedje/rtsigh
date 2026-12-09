@@ -80,6 +80,7 @@ typedef struct { uint8_t seen, mirror; uint16_t frame; int32_t x, y; } Ghost;   
 typedef struct {
 	World world; View view; Sim sim; Fog fog; Minimap minimap; Ui ui; Ai ai; Victory victory; int quit;
 	Ui2 ui2; int two;                  /* War Wind II: its own play screen (ui2.h) */
+	int level2;                        /* War Wind II: a campaign mission, the map 1-48 (LEVELS.DAT slot + 1); 0 not */
 	int ended;                         /* the end screen is up: GAME_WON or GAME_LOST, 0 = playing */
 	int newPalette;                    /* the palette changed: the platform must be told */
 	uint8_t endPalette[768];
@@ -1127,6 +1128,17 @@ static void swapGhosts(Game *g, int in)
 #define CAMPAIGN_OBJECTIVES 1180     /* RES.000: + 20 x race + 2 x mission (docs/formats.md) */
 #define OBJECTIVE_TICKS (15 * SIM_HZ)   /* the objective stays up this long at the start (ours) */          /* the end screen comes this long after the game ends (assumed) */
 
+/* War Wind II: the campaign map a name such as SCENARIO/LEVELS/LEVELS.DAT:12 is, 1-48; 0 another map. */
+static int level2Of(const char *map)
+{
+	const char *c = strrchr(map, ':'), *f = c;
+	int n;
+	while (f && f > map && f[-1] != '/' && f[-1] != '\\') f--;
+	if (!c || c - f != 10 || (strncmp(f, "LEVELS.DAT", 10) && strncmp(f, "levels.dat", 10))) return 0;
+	n = atoi(c + 1);
+	return n >= 0 && n < WW2_LEVELS && c[1] >= '0' && c[1] <= '9' ? n + 1 : 0;
+}
+
 static void endScreen(Game *g, int state)
 {
 	int i; long left = 0;
@@ -1343,7 +1355,8 @@ static void step(Game *g, Input *in)
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
 		if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 		else if (pressed || in->ntyped) {               /* in a campaign: on to the next mission, or this one again */
-			g->next = g->slot < 0 || g->ck > 6 ? 3 : g->ended == GAME_LOST ? 2 : g->ck < 6 && !g->wonAll ? 1 : 3;   /* a built-in scenario: back to the race menu (seen after a win; assumed after a loss) */
+			if (g->two) g->next = !g->level2 ? 3 : g->ended == GAME_LOST ? 2 : g->level2 % 12 ? 1 : 3;   /* War Wind II: the next map of its campaign, in the file's order (the game's branches are not followed) */
+			else g->next = g->slot < 0 || g->ck > 6 ? 3 : g->ended == GAME_LOST ? 2 : g->ck < 6 && !g->wonAll ? 1 : 3;   /* a built-in scenario: back to the race menu (seen after a win; assumed after a loss) */
 			movieAfter(g);
 		}
 		in->ntyped = 0;
@@ -1772,6 +1785,17 @@ static void botReportGame(Game *g)
 		printf(" btn=");
 		for (i = 0; i < g->ui2.nButton; i++) printf("%s%d:%d:%d:%d:%d", i ? ";" : "", g->ui2.button[i].kind, g->ui2.button[i].value, g->ui2.button[i].no != 0, g->ui2.button[i].x + 14, g->ui2.button[i].y + 14);
 	}
+	if (g->mapOn && g->two && g->level2) {                    /* a War Wind II mission: the leader, and of those to rescue how many and the one nearest it */
+		int l = simLeader2(&g->sim, PLAYER), held = 0, best = -1, bd = 0;
+		for (i = 0; i < g->sim.nUnit; i++) {
+			const Unit *u = &g->sim.unit[i]; int d;
+			if (u->owner != 10 || u->state != UNIT_ALIVE) continue;
+			d = l < 0 ? 0 : abs(u->sx - g->sim.unit[l].sx) + abs(u->sy - g->sim.unit[l].sy);
+			held++; if (best < 0 || d < bd) { best = i; bd = d; }
+		}
+		printf(" level=%d winnable=%d lead=%d:%d:%d held=%d:%d:%d", g->level2, g->victory.playable2, l, l < 0 ? -1 : g->sim.unit[l].sx, l < 0 ? -1 : g->sim.unit[l].sy,
+		       held, best < 0 ? -1 : g->sim.unit[best].sx, best < 0 ? -1 : g->sim.unit[best].sy);
+	}
 	if (g->mapOn && !g->briefing && g->hallState < 0) {        /* what is on the map view, in screen pixels (the middle of each) */
 		int x0 = v->screen.x0 - v->x, y0 = v->screen.y0 - v->y;
 		printf(" own=");
@@ -1847,6 +1871,7 @@ static int startMap(Game *g, char *err, int errlen)
 	char exe[1024]; int i, found = 0, said = 0;
 	Scenario sc;
 	const char *dir = g->dir, *map = g->map;
+	g->level2 = 0;
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
@@ -1920,6 +1945,21 @@ static int startMap(Game *g, char *err, int errlen)
 			if (!simScriptStart(&g->sim, exe, g->slot + 1))           /* the computer sides as WW.EXE's mission script runs them */
 				for (i = 1; i <= 8; i++) if (g->sim.scripted[i] == 1) g->ai.on[i] = 0;
 			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->crace) + 2 * (g->ck));
+			g->ui.msgTicks = OBJECTIVE_TICKS;
+		} else if (g->two && (g->level2 = level2Of(map)) != 0) {   /* a War Wind II campaign mission */
+			/* the players the game's own set-up (0x422a80) makes whole computer players; the others' units only stand and fight */
+			static const uint8_t whole[WW2_LEVELS + 1] = { [5] = 8, [8] = 24, [9] = 12, [10] = 4, [12] = 4, [23] = 4, [29] = 4, [30] = 8, [32] = 8, [33] = 4, [34] = 4, [40] = 12, [41] = 4, [46] = 12, [47] = 8 };
+			static unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], alt[4][WW2_GOAL_SIZE];
+			int level[4][12], L = g->level2, a = L == 5 ? 0 : L == 10 ? 1 : L == 42 ? 2 : L == 44 ? 3 : -1;
+			char exe2[1024], *c;
+			int ok = !ww2ExeFind(dir, exe2, sizeof exe2) && !ww2ExeCampaign(exe2, level, goal, alt);
+			if (!g->loaded) simLeaderStart2(&g->sim, PLAYER, (L - 1) / 12 + 1);
+			victoryCampaign2(&g->victory, &g->sim, L, g->world.markX, g->world.markY, ok ? goal[L - 1] : NULL, ok && a >= 0 ? alt[a] : NULL);
+			if (!ok) printf("level %d: no goals in WARWIND2.EXE; it can only be lost\n", L);
+			else if (!g->victory.playable2) printf("level %d: its goal can't be checked yet; it can only be lost\n", L);
+			for (i = 1; i <= 8; i++) if (!(whole[L] >> i & 1)) g->ai.on[i] = 0;
+			ui2Text(&g->ui2, (unsigned)(1152 + L - 1), g->ui.msg, sizeof g->ui.msg);   /* the objective, its first line */
+			for (c = g->ui.msg; *c; c++) if ((unsigned char)*c < 32) { *c = 0; break; }
 			g->ui.msgTicks = OBJECTIVE_TICKS;
 		} else victoryInit(&g->victory, &g->sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);
 		for (i = 1; i <= 8; i++) if (g->ai.on[i]) printf("player %d: computer (race %d, stance %d, production %d)\n", i, g->ai.race[i], g->ai.stance[i], g->ai.production[i]);
@@ -2334,8 +2374,11 @@ int main(int argc, char **argv)
 			}
 			if (g.next == 3) g.quit = 1;
 			else if (g.next) {                              /* the next campaign mission, or this one again */
-				if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }
-				if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);   /* 4: restart this map */
+				if (g.two) { if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS/LEVELS.DAT:%d", g.level2 - 1 + (g.next == 1)); }
+				else {
+					if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }
+					if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);   /* 4: restart this map */
+				}
 				endMap(&g);
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
 				if (g.briefing && g.ck && g.ck < 7) g.hallState = 0;   /* the Hall comes before the briefing */

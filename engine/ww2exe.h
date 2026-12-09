@@ -74,4 +74,10 @@ int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS]);
  * also the picture's frame in RES.001 entry 690 and RES.000 string 130 + place. */
 #define WW2_BUILD_LIST 52
 int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST]);
+/* The campaigns (0x4c617c, 0x4b3eb0, 0x4b3a90): level[c][m] is the map of campaign c's mission m,
+ * 1-48 (LEVELS.DAT slot + 1); goal[level - 1] is that map's record of what wins it, and alt[0..3]
+ * a second record for levels 5, 10, 42 and 44, which are also won that way (victory.h reads them). */
+#define WW2_LEVELS    48
+#define WW2_GOAL_SIZE 263
+int ww2ExeCampaign(const char *exe, int level[4][12], unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], unsigned char alt[4][WW2_GOAL_SIZE]);
 #endif

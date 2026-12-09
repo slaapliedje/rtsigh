@@ -277,6 +277,27 @@ others. A computer player works by the same orders and rules as a person:
   at the nearest enemy unit or building they can walk to, on to whatever is near them after,
   and home when nothing is; not more than a wave a minute.
 
+## Campaign missions
+From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
+leader dies and won when its goal record holds, tested once a second here (the game: every
+10 s). In the engine (engine/victory.c, `victoryCampaign2`):
+- The goals that are checked: buildings to own, own units to have, no enemy unit left of a race
+  or side, objects of a type gone, the leader at the end marker, units, vehicles and buildings
+  brought to a place, players left without buildings, no creature left, everybody rescued.
+- Not checked yet, so these missions can only be lost: goals that ask for a thing carried (six
+  maps: 12, 17, 19, 36, 47, 48), map 9 (a leader made peaceful) and map 23 (two parts).
+- Not modelled: an enemy whose stance makes it harmless does not count as left in the game;
+  here every enemy unit of the race or side counts.
+- Rescue: player 10's units, vehicles and buildings go over to the person when one of their
+  units comes next to them, as the game has it. Only where somebody is at the machine.
+- The leader: the person's unit of a leader's type, else whoever of theirs stands on the map's
+  start marker, else a new leader of the side's first type put there (assumed for the later
+  maps, where the game brings the leader of the map before).
+- Only the players the game's set-up makes whole computer players build and attack; the
+  others' units stand and fight what comes near (assumed: their stances are not in yet).
+- After "Victory" a click brings the campaign's next map in the file's order, after "Defeat"
+  the same map again. The game's branches, briefing screen and films are not there.
+
 ## Open
 - Training and build times; resource harvest rates; how fast influence rises by itself.
 - Speed and rate-of-fire levels as numbers (squares per second, seconds per attack).

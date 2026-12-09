@@ -58,7 +58,8 @@ typedef struct {
 	uint16_t buildingArt;              /* War Wind II: the RES.001 entry of building type 0's picture on this terrain; + the type */
 	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
-	int markX, markY;                  /* the mission's designated location (block 8), squares; -1 none */
+	int markX, markY;                  /* the mission's designated location (block 8; War Wind II: the end marker), squares; -1 none */
+	int startX, startY;                /* War Wind II: the start marker, where a mission's leader stands; -1 none */
 } World;
 
 /* dir: the War Wind folder (with Data/ and Editor/Data/). map: a path under Data/ such as

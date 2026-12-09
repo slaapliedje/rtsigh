@@ -125,3 +125,18 @@ int ww2ExeGround(const char *exe, unsigned char tile[3][WW2_TILE_FRAMES * 16], u
 	for (i = 0; i < WW2_FEATURES; i++) if (feature[i] > 2) return -2;
 	return 0;
 }
+
+int ww2ExeCampaign(const char *exe, int level[4][12], unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], unsigned char alt[4][WW2_GOAL_SIZE])
+{
+	uint8_t b[4 * 13 * 4]; int c, m;
+	if (readAt(exe, 0x4c617cu + 13 * 4, b, sizeof b)) return -1;    /* 13 a campaign: twelve maps and -1 */
+	for (c = 0; c < 4; c++) {
+		for (m = 0; m < 12; m++) {
+			level[c][m] = i32(b + 4 * (13 * c + m));
+			if (level[c][m] < 1 || level[c][m] > WW2_LEVELS) return -2;
+		}
+		if (i32(b + 4 * (13 * c + 12)) != -1) return -2;
+	}
+	if (readAt(exe, 0x4b3eb0u, goal[0], (size_t)WW2_LEVELS * WW2_GOAL_SIZE) || readAt(exe, 0x4b3a90u, alt[0], 4 * WW2_GOAL_SIZE)) return -1;
+	return goal[1][4] == 3 && goal[1][4 + 1] == 1 && goal[1][4 + 4] == 2 ? 0 : -2;   /* the second map: three Gardens, a House of Justice, two towers */
+}

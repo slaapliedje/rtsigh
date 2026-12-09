@@ -248,6 +248,7 @@ typedef struct {
 	int8_t skillMax[5][10];            /* War Wind II: the highest extended training takes each skill, by side5 */
 	struct { int32_t thing; uint16_t left; uint8_t bit, owner; } lab[SIM_LABS];   /* War Wind II: research under way in a building; left 0 = free */
 	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
+	int32_t leaderUnit;                /* War Wind II's campaign: the person's leader, a unit + 1 (simLeaderStart2); 0: whoever is of a leader's type */
 	uint8_t ally[9];
 	uint8_t scripted[13];              /* a mission script runs the side: 1 with no plan of its own (modes 0-3), 2 with one */
 	int nTrig, nSquad;
@@ -414,6 +415,12 @@ uint32_t simResearchOpen(const Sim *s, int u);
 long simStoreLimit(const Sim *s, int owner);             /* the most resources the owner's stores hold; no limit in War Wind */
 int  simHirePrice2(const Sim *s, int hirer);             /* what this unit pays to hire a townsperson; -1: it cannot hire */
 int  simHiredType2(const Sim *s, int hirer, int type);   /* the type a hired unit of `type` becomes */
+/* War Wind II's campaign (0x475d50): the person's leader is the unit of theirs standing on the
+ * map's start marker, whatever its type; where nobody stands there the side's first leader (Prime
+ * Maker, Prime Minister, K. Richards, J. Bruener) is put there. Returns the unit, -1 none. */
+int  simLeaderStart2(Sim *s, int player, int side);
+/* A player's leader: the unit, -1 none (dead, or never had one). */
+int  simLeader2(const Sim *s, int player);
 int  simSide2(int unitType);                             /* War Wind II's side of a unit type, 1-4; 0 none */
 int  simBuildingSide2(int type);                         /* and of a building type */
 /* War Wind II: making a standing building into the greater one its table names (a House of Justice

@@ -27,6 +27,8 @@ typedef struct {
 	const uint8_t *squares;        /* 16384 x 6 bytes */
 	const uint8_t *objects;        /* object list: u32 1, then (u32 size 644, data, u32 number) for each, then u32 0 */
 	uint32_t objectsEnd;           /* bytes in the object list */
+	int endX, endY;                /* the end marker, squares: 380 bytes before the file's end a block (4, 1) of two i16 (WARWIND2.EXE 0x47f180; 200 = none); -1 none */
+	int startX, startY;            /* the start marker: the same 151 bytes before the end (0x47f470) */
 } Warmap2;
 
 /* One placed object: a 644-byte record. Offsets are u16 unless noted. */

@@ -14,6 +14,7 @@
 #include "../engine/sim.h"
 #include "../engine/ww2exe.h"
 #include "../engine/ai.h"
+#include "../engine/victory.h"
 #include "check.h"
 #include <dirent.h>
 #include <signal.h>
@@ -64,7 +65,7 @@ static int nearButanium(const Sim *s, const Unit *u, int *ox, int *oy)
 
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
-	static World w; static Sim s; static Ai ai; int useAi = getenv("SWEEP_AI") != NULL;
+	static World w; static Sim s; static Ai ai; static Victory v; int useAi = getenv("SWEEP_AI") != NULL, level = 0;
 	static uint8_t waiting[SIM_MAXSITES];
 	static int sx[4096], sy[4096]; static uint32_t moved[4096]; static uint8_t owner0[4096], type0[4096];
 	long most[9], cut = 0, wasB[9], wasS[9], wasR[9], wasLim[9] = { 0 }, limB[9] = { 0 }, limS[9] = { 0 }, gotB = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p, researched = 0, extended = 0, bots = 0, atWork = 0, dry = 0, hungry = 0;
@@ -79,6 +80,17 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (getenv("SWEEP_FOOD")) s.food = 1;                   /* the game's "Use Food": supplies as a stock */
 	if (useAi && aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-34s out of memory\n", map); return 1; }
 	if (s.capUnit > 4096) { printf("%-34s too many units for the sweep\n", map); return 1; }
+	if (getenv("SWEEP_GOALS") && strstr(map, "LEVELS.DAT:") && atoi(strrchr(map, ':') + 1) < WW2_LEVELS) {   /* a campaign map: its goals, with player 1 the person's */
+		static unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], alt[4][WW2_GOAL_SIZE]; int lv[4][12], a;
+		level = atoi(strrchr(map, ':') + 1) + 1; a = level == 5 ? 0 : level == 10 ? 1 : level == 42 ? 2 : level == 44 ? 3 : -1;
+		if (ww2ExeCampaign(exe, lv, goal, alt)) { printf("%-34s no campaign tables in WARWIND2.EXE\n", map); return 1; }
+		if (lv[(level - 1) / 12][(level - 1) % 12] != level) { printf("%-34s the campaigns are not in the file's order\n", map); return 1; }
+		s.human = 1;
+		simLeaderStart2(&s, 1, (level - 1) / 12 + 1);
+		victoryCampaign2(&v, &s, level, w.markX, w.markY, goal[level - 1], a >= 0 ? alt[a] : NULL);
+		if (!v.leader[1]) { printf("%-34s level %d: player 1 has no leader\n", map, level); return 1; }
+		if (victoryStep(&v, &s, 1) != GAME_ON) { printf("%-34s level %d is %s before anything moves\n", map, level, v.state == GAME_WON ? "won" : "lost"); return 1; }
+	}
 	for (i = 0; i < s.capUnit; i++) { sx[i] = sy[i] = -1; moved[i] = 0; }
 	for (i = 0; i < s.nUnit; i++) { start += simAlive(&s.unit[i]); owner0[i] = s.unit[i].owner; type0[i] = s.unit[i].type; }
 	for (p = 1; p <= 8; p++) most[p] = s.resources[p] > simStoreLimit(&s, p) ? s.resources[p] : simStoreLimit(&s, p);
@@ -97,6 +109,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	}
 	for (t = 0; t < steps; t++) {
 		if (useAi) aiStep(&ai, &s);
+		if (level && v.state == GAME_ON && t % SIM_HZ == 0) victoryStep(&v, &s, 1);
 		if (!useAi && t % SIM_HZ == 0)
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i]; int best = -1, bd = 0;
@@ -121,6 +134,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 					if (best >= 0 && !simOrderHire2(&s, u->owner, i, best)) continue;
 					best = -1;
 				}
+				if (level) continue;                               /* a mission with its goals: nobody is sent to fight, so that it shows what the map does by itself */
 				if (u->job || !(s.stats[u->type].melee || s.stats[u->type].ranged)) continue;
 				for (j = 0; j < s.nUnit; j++) {
 					int d;
@@ -234,6 +248,13 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	}
 	researched = 0;
 	for (p = 1; p <= 8; p++) { uint32_t d = s.discovered[p]; for (; d; d &= d - 1) researched++; }
+	if (level) {
+		int own = 0, held = 0;
+		for (i = 0; i < s.nUnit; i++) { own += s.unit[i].owner == 1 && simAlive(&s.unit[i]); held += s.unit[i].owner == 10 && simAlive(&s.unit[i]); }
+		printf("%-34s level %2d: %s", map, level, v.state == GAME_ON ? "open" : v.state == GAME_WON ? "WON" : "lost");
+		if (v.state != GAME_ON) printf(" after %u s", (unsigned)(v.endTick / SIM_HZ));
+		printf("%s; end marker %d,%d; player 1 has %d units, %d wait to be rescued\n", v.playable2 ? "" : " (cannot be won yet)", w.markX, w.markY, own, held);
+	}
 	for (i = 0; i < s.nUnit; i++) {
 		const Unit *u = &s.unit[i]; int k;
 		extended += u->trained;

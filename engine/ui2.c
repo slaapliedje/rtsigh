@@ -120,9 +120,7 @@ static int attack(const UnitStats *st)
 
 static int leaderOf(const Sim *s, int player)
 {
-	int i;
-	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == player && s->unit[i].state == UNIT_ALIVE && simRank(s->unit[i].type) == 1) return i;
-	return -1;
+	return simLeader2(s, player);
 }
 
 static void unitPanel(const Ui2 *u, World *w, const Sim *s, const Unit *v, Surface *out)

@@ -22,6 +22,15 @@ int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 	{ int k; for (k = 0; k < 8; k++) { m->resources[k] = le32(d + 0x1a2 + 4 * k); m->butanium[k] = le32(d + 0x182 + 4 * k); m->influence[k] = le32(d + 0x1c2 + 4 * k); m->supplies[k] = le32(d + 0x1e2 + 4 * k); } }
 	memcpy(m->stance, d + 0x15a, 8); memcpy(m->production, d + 0x16a, 8); memcpy(m->type, d + 0x17a, 8);
 	m->climate = d[WARMAP2_CLIMATE];
+	m->endX = m->endY = m->startX = m->startY = -1;
+	if (size > 0x10000 && le32(d + size - 380) == 4 && le32(d + size - 376) == 1) {
+		int x = d[size - 372] | d[size - 371] << 8, y = d[size - 370] | d[size - 369] << 8;
+		if (x < WARMAP2_GW && y < WARMAP2_GH) { m->endX = x; m->endY = y; }
+	}
+	if (size > 0x10000 && le32(d + size - 151) == 4 && le32(d + size - 147) == 1) {
+		int x = d[size - 143] | d[size - 142] << 8, y = d[size - 141] | d[size - 140] << 8;
+		if (x < WARMAP2_GW && y < WARMAP2_GH) { m->startX = x; m->startY = y; }
+	}
 	m->cells = d + WARMAP2_CELLS + 8;
 	m->squares = d + p + 8;
 	p += 8 + 6u * WARMAP2_GW * WARMAP2_GH;

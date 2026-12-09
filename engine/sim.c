@@ -1608,6 +1608,17 @@ int simPathLength(const Sim *s, int unit, int tx, int ty)
 static int spotX(const BuildingStats *b) { return rules2 ? b->w > 1 : b->w / 2; }
 static int spotY(const BuildingStats *b) { return rules2 ? b->h > 1 : b->h / 2; }
 
+int simLeader2(const Sim *s, int player)
+{
+	int i;
+	if (player == s->human && s->leaderUnit) {
+		const Unit *u = &s->unit[s->leaderUnit - 1];
+		return simAlive(u) && u->owner == player ? s->leaderUnit - 1 : -1;
+	}
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == player && simAlive(&s->unit[i]) && simRank(s->unit[i].type) == 1) return i;   /* also one riding in a vehicle */
+	return -1;
+}
+
 int simSide2(int type) { return type < 12 ? 0 : type < 31 ? 1 : type < 49 ? 2 : type < 66 ? 3 : type < 86 ? 4 : 0; }   /* 0x465460 */
 int simBuildingSide2(int type) { return type < 0 ? 0 : type < 10 ? 1 : type < 21 ? 2 : type < 31 ? 3 : type < 40 ? 4 : 0; }
 
@@ -2110,6 +2121,24 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	s->nUnit++;
 	setFrame(s, u);
 	return s->nUnit - 1;
+}
+
+static int freeNear(const Sim *s, int x, int y, int *ox, int *oy);
+
+int simLeaderStart2(Sim *s, int player, int side)
+{
+	static const uint8_t first[4] = { 12, 31, 49, 66 };
+	World *w = s->world;
+	int i, x = w->startX, y = w->startY, k;
+	s->leaderUnit = 0;
+	for (i = 0; i < s->nUnit; i++)
+		if (s->unit[i].owner == player && simAlive(&s->unit[i]) && simRank(s->unit[i].type) == 1) return i;
+	if (x < 0 || y < 0 || side < 1 || side > 4) return -1;
+	k = s->occ[y * w->gw + x];
+	if (k && s->unit[k - 1].state == UNIT_ALIVE && s->unit[k - 1].owner == player) { s->leaderUnit = k; return k - 1; }
+	/* nobody there: the game makes the leader the campaign has had so far; here always the side's first (assumed) */
+	if (!freeNear(s, x, y, &x, &y) || (i = addUnit(s, first[side - 1], player, x, y)) < 0) return -1;
+	return i;
 }
 
 /* Whether hero `type` (52-65) may come to player p's Inn now (WW.EXE 0x4563b8, 0x4562e8). */
@@ -4401,6 +4430,33 @@ static void winOver(Sim *s)
 	}
 }
 
+/* War Wind II, rescued (0x40c9f0, each step): a unit or vehicle of player 10 with one of the
+ * human's on a square next to it (one further right and down for a unit of 2 x 2), and a building
+ * of player 10 with one in the box from the square before its corner to two past its far edges,
+ * becomes the human's. */
+static void rescue2(Sim *s)
+{
+	World *w = s->world;
+	int i;
+	if (s->human < 1 || s->human > 8) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		int far = 1;                                      /* 2 for a unit of 2 x 2 squares, which the engine keeps on one */
+		if (u->owner != 10 || u->state != UNIT_ALIVE) continue;
+		if (!humanNear(s, u->sx - 1, u->sy - 1, u->sx + far, u->sy + far)) continue;
+		u->owner = (uint8_t)s->human; w->thing[u->thing].owner = (uint8_t)s->human;
+		u->target = 0; u->targetB = 0; u->npath = 0; u->job = JOB_NONE;
+		event(s, SIM_EV_JOIN, i, u->x, u->y);
+	}
+	EACH_BUILDING(w, i) {
+		Thing *t = &w->thing[i];
+		int x, y;
+		if (t->owner != 10 || t->type >= SIM_BUILDING_TYPES) continue;
+		x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
+		if (humanNear(s, x - 1, y - 1, x + s->bstats[t->type].w + 2, y + s->bstats[t->type].h + 2)) t->owner = (uint8_t)s->human;
+	}
+}
+
 /* ---- Mission scripts (WW.EXE's per-mission setup: docs/formats.md) ---- */
 
 static int sideOf(const Sim *s, ScriptVal v) { return v.t == SV_HUMAN ? s->human : v.t == SV_INT ? v.v : -1; }
@@ -4904,7 +4960,8 @@ void simStep(Sim *s)
 	fieldForget();                                      /* the kept search is for one step's orders */
 	stepPops = 0;
 	findStealth(s);
-	winOver(s);
+	if (!rules2) winOver(s);
+	else if (s->tick % 4 == 0) rescue2(s);
 	if (s->nTrig) runTriggers(s);
 	clouds(s);
 	wander(s);
