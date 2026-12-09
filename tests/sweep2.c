@@ -1320,6 +1320,487 @@ static int cmdsCheck(Sim *s, const char *map, int cnt[12])
 	}
 	return 0;
 }
+/* SWEEP_FLY: Fly, Land and Unload (sim.c, "Fly, Land and Unload"). As the map starts every unit
+ * is in the air exactly when it is a flier the map has there, and is offered Fly, Land and Unload
+ * by the rule. Through everything that follows each unit is watched every step: nothing that
+ * does not fly is in the air, what is in the air goes over anything, nothing moves while it
+ * takes off or lands, a flier that walks never strikes from the air and one that only flies
+ * never from the ground, nobody's vehicle is down, and every vehicle and flier shows the picture
+ * the game's two routines give its state. Then, with a player nobody plays, on open ground: a
+ * Viper asked to go takes off first (five frames of three steps, on its square), stays up where
+ * it gets to, is let go by every attacker whose kind of attack is above 7 and kept by the rest,
+ * lands by order and nowhere over water; two riders get in and are put out by Unload in front
+ * of it and on clockwise, which leaves it nobody's; one takes it again, nobody gets into it in
+ * the air, and Unload far off sends it there first and brings it down; over a lake nobody gets
+ * out. A Jump Troop walks until it is told to fly, stays up until it has something to attack
+ * and comes down before it strikes, a unit or a building, from over a lake too once it has
+ * gone closer, and is offered no resources over a store; a Bio-Droid stays up until its target
+ * is in reach, lands where it is though told to go while it comes down, and is on the ground
+ * once it is in a vehicle; a satellite never lands. The saved game is read back with a Viper
+ * half way up. */
+#define FL_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
+static int flFree(const Sim *s, int x, int y)
+{
+	const World *w = s->world; int q;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	q = y * w->gw + x;
+	return !w->blocked[q] && !s->occ[q] && !(w->ground[q] & (GROUND_WATER | GROUND_FOREST | GROUND_MINE | GROUND_CRYSTAL | GROUND_BUTANIUM | GROUND_OFFWALL));
+}
+static int flLook(const Sim *s, const char *map, int i)   /* the picture, said again here (0x49bad0, 0x428670) */
+{
+	const Unit *u = &s->unit[i]; const Thing *t = &s->world->thing[u->thing];
+	int n = t->set ? (int)t->set->count : 0, dir = u->facing > 4 ? 8 - u->facing : u->facing, f = t->frame, lo, hi;
+	int k = u->lift > 0 ? (u->lift - 1) / 3 : u->lift < 0 ? (-u->lift - 1) / 3 : 0;
+	if (!u->animates || !n || u->state != UNIT_ALIVE) return 0;
+	if (f >= n) FL_FAIL("unit %d (type %d): frame %d of %d", i, u->type, f, n);
+	if (simIsVehicle(u->type)) {
+		if (u->type == 26) dir = 0;
+		if (!u->owner && n > 21) lo = hi = 21;
+		else if (u->lift && n >= 37) lo = hi = 32 + k;
+		else if (u->swing) { lo = 10 + dir * 2; hi = lo + 1; }
+		else if (u->air && n >= 32) { lo = 22 + dir * 2; hi = lo + 1; }
+		else { if (simFlies2(s, u->type) && dir < 3) dir = 3; lo = dir * 2; hi = lo + (u->nx >= 0); }
+		if (f < lo || f > hi) FL_FAIL("vehicle %d (type %d, owner %d, facing %d, in the air %d, lift %d, swing %d, %d frames): frame %d, not %d-%d", i, u->type, u->owner, u->facing, u->air, u->lift, u->swing, n, f, lo, hi);
+		if (t->mirror != (u->facing > 4 && lo != 21 && !(u->lift && n >= 37))) FL_FAIL("vehicle %d (type %d) facing %d: mirrored %d", i, u->type, u->facing, t->mirror);
+		return 0;
+	}
+	if (!simFlies2(s, u->type)) return 0;
+	if (u->type == 84 || u->type == 85) {
+		if (n < 50) return 0;
+		if (u->lift) lo = hi = 45 + k; else if (!u->air) lo = hi = 44; else { lo = dir * 4; hi = lo + 1; }
+	} else if (n < 59 || u->swing) return 0;
+	else if (u->lift) lo = hi = 54 + k;
+	else if (u->air) { lo = 44 + dir * 2; hi = lo + 1; }
+	else { lo = 0; hi = 43; }
+	if (f < lo || f > hi) FL_FAIL("flier %d (type %d, facing %d, in the air %d, lift %d): frame %d, not %d-%d", i, u->type, u->facing, u->air, u->lift, f, lo, hi);
+	return 0;
+}
+static int flStep(Sim *s, const char *map, int n)         /* n steps, everybody watched */
+{
+	int T, i;
+	for (T = 0; T < n; T++) {
+		simStep(s);
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = SU(i); int fl = simFlies2(s, u->type), only = fl && s->stats[u->type].move == WW2_MOVE_FLY;
+			if (u->state == UNIT_ABOARD && (u->air || u->lift)) FL_FAIL("unit %d (type %d) is in a vehicle and in the air", i, u->type);
+			if (u->state != UNIT_ALIVE) continue;
+			if ((u->air || u->lift) && !fl) FL_FAIL("unit %d (type %d) does not fly and is in the air (%d, lift %d)", i, u->type, u->air, u->lift);
+			if (u->air && u->lift) FL_FAIL("unit %d (type %d) is up and still taking off or landing (%d)", i, u->type, u->lift);
+			if (u->air && u->amphib != 2) FL_FAIL("unit %d (type %d) in the air does not go over anything (%d)", i, u->type, u->amphib);
+			if (fl && !only && !u->air && (u->amphib == 2) != (u->lift > 0)) FL_FAIL("unit %d (type %d) walks, is down (taking off %d), and goes over anything %d (only while it takes off)", i, u->type, u->lift, u->amphib);
+			if (u->lift && u->nx >= 0) FL_FAIL("unit %d (type %d) moves while it takes off or lands", i, u->type);
+			if (u->lift > 15 || u->lift < -15) FL_FAIL("unit %d: lift %d", i, u->lift);
+			if (u->swing && fl && !only && u->air) FL_FAIL("unit %d (type %d) walks, and strikes from the air", i, u->type);
+			if (u->swing && only && !u->air && (u->owner || !simIsVehicle(u->type))) FL_FAIL("unit %d (type %d) only flies, and strikes from the ground", i, u->type);
+			if (simIsVehicle(u->type) && !u->owner && (u->air || u->lift)) FL_FAIL("vehicle %d (type %d) is nobody's and in the air", i, u->type);
+			if (u->target && SU(u->target - 1)->air && s->stats[u->type].kind > 7 && u->swing == 1) FL_FAIL("unit %d (type %d, attack of kind %d) starts a blow at what is in the air", i, u->type, s->stats[u->type].kind);
+			if (flLook(s, map, i)) return -1;
+		}
+	}
+	return 0;
+}
+static int flGo(Sim *s, const char *map, int u, int x, int y, int secs)   /* until u stands on x, y; 1 it got there, 0 not, -1 failed */
+{
+	int T;
+	for (T = 0; T < secs * SIM_HZ; T++) {
+		if (SU(u)->state != UNIT_ALIVE) return 0;
+		if (SU(u)->sx == x && SU(u)->sy == y && SU(u)->nx < 0 && !SU(u)->lift) return 1;
+		if (flStep(s, map, 1)) return -1;
+	}
+	return 0;
+}
+static int flyCheck(Sim *s, const char *map, int cnt[16])
+{
+	static const int8_t ddx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, ddy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	World *w = s->world; int i, k, x, y, q = 0, p, t, T, n0 = s->nUnit, gx = -1, gy = -1, wx = -1, wy = -1, r;
+	int V, R[2], J, E, F, B, W2, hand = -1, shooter = -1, up, down, hp;
+	for (i = 0; i < n0; i++) {
+		const Unit *u = SU(i); const UnitStats *st = &s->stats[u->type]; const Thing *th = &w->thing[u->thing];
+		int fl = (st->move & WW2_MOVE_FLY) && u->type != 28 && u->type != 29, only = fl && st->move == WW2_MOVE_FLY;
+		if (simFlies2(s, u->type) != fl) FL_FAIL("type %d (moves %d): flies %d", u->type, st->move, simFlies2(s, u->type));
+		if (u->air != (fl && th->air)) FL_FAIL("unit %d (type %d): in the air %d, the map says %d", i, u->type, u->air, th->air);
+		if (th->air && !(st->move & WW2_MOVE_FLY)) FL_FAIL("unit %d (type %d, moves %d): the map has it in the air", i, u->type, st->move);
+		if (th->face < 1 || th->face > 8 || (u->state == UNIT_ALIVE && u->facing != th->face - 1)) FL_FAIL("unit %d (type %d): facing %d, the map's %d", i, u->type, u->facing, th->face - 1);
+		if (th->face - 1 != (u->type == 59 ? 3 : 4)) FL_FAIL("unit %d (type %d): the map has it facing %d (every shipped map: 4, a Viper 3)", i, u->type, th->face - 1);
+		if (u->state != UNIT_ALIVE) continue;
+		if (simCanFly2(s, i) != (fl && !u->air)) FL_FAIL("unit %d (type %d, in the air %d): offered Fly %d", i, u->type, u->air, simCanFly2(s, i));
+		if (simCanLand2(s, i) && (!u->air || u->type == 84 || u->type == 85)) FL_FAIL("unit %d (type %d, in the air %d): offered Land", i, u->type, u->air);
+		if (simGrounded2(s, i) != (only && !u->air)) FL_FAIL("unit %d (type %d): grounded %d", i, u->type, simGrounded2(s, i));
+		if (simCanUnload2(s, i) != (simIsVehicle(u->type) && simPassengers(u) > 0)) FL_FAIL("unit %d (type %d, %d aboard): offered Unload %d", i, u->type, simPassengers(u), simCanUnload2(s, i));
+		if (simOrderFly2(s, u->owner == 1 ? 2 : 1, i) != -1 || simOrderLand2(s, u->owner == 1 ? 2 : 1, i) != -1 || simOrderUnload2(s, u->owner == 1 ? 2 : 1, i, u->sx, u->sy) != -1) FL_FAIL("unit %d takes another player's order", i);
+		cnt[0] += 4; cnt[1] += fl; cnt[2] += u->air;
+	}
+	for (t = 0; t < 104; t++) {
+		int mv = s->stats[t].move;
+		if (simFlies2(s, t) != ((mv & WW2_MOVE_FLY) && t != 28 && t != 29)) FL_FAIL("type %d (moves %d): flies %d", t, mv, simFlies2(s, t));
+	}
+	{                                                       /* what the shipped maps have in the air, counted in the files themselves */
+		static const uint8_t slot[10] = { 9, 16, 19, 20, 33, 35, 40, 44, 46, 47 }, n[10] = { 3, 1, 5, 3, 2, 3, 1, 1, 2, 2 };
+		int want = 0, lv = strstr(map, "LEVELS.DAT:") ? atoi(strrchr(map, ':') + 1) : -1;
+		for (k = 0; k < 10; k++) if (lv == slot[k]) want = n[k];
+		if (cnt[2] != want) FL_FAIL("%d units in the air as the map starts, the file has %d", cnt[2], want);
+	}
+	if (flStep(s, map, 2)) return -1;
+	for (p = 8; p >= 2 && !q; p--) {                        /* a player nobody plays */
+		int used = 0;
+		for (i = 0; i < s->nUnit && !used; i++) used = SU(i)->owner == p && SU(i)->state != UNIT_DEAD;
+		for (k = 0; k < w->nThing && !used; k++) used = w->thing[k].owner == p && (w->thing[k].kind == THING_BUILDING || w->thing[k].kind == THING_WALL);
+		if (!used) q = p;
+	}
+	if (!q) { cnt[3]++; return 0; }
+	s->human = 1;
+	for (y = 5; y < w->gh - 5 && gx < 0; y++) for (x = 6; x < w->gw - 6 && gx < 0; x++) {   /* open ground, eleven by nine, with nothing and nobody near */
+		int ok = 1, dx, dy;
+		for (dy = -4; dy <= 4 && ok; dy++) for (dx = -5; dx <= 5 && ok; dx++) ok = flFree(s, x + dx, y + dy) && simItemAt(s, x + dx, y + dy) < 0;
+		for (i = 0; i < s->nUnit && ok; i++) {              /* player 1's (the person's, who fight on their own) farther off than the others, who stand */
+			int m = SU(i)->owner == 1 ? 11 : 4;
+			if (SU(i)->state != UNIT_DEAD && abs(SU(i)->sx - x) <= 5 + m && abs(SU(i)->sy - y) <= 4 + m) ok = 0;
+		}
+		if (ok) { gx = x; gy = y; }
+	}
+	if (gx < 0) { cnt[4]++; return 0; }
+	for (r = 1; r <= 40 && wx < 0; r++)                     /* the nearest water with water all round it */
+		for (y = gy - r; y <= gy + r && wx < 0; y++) for (x = gx - r; x <= gx + r && wx < 0; x++) {
+			int ok = 1, dx, dy;
+			if (abs(x - gx) != r && abs(y - gy) != r) continue;
+			for (dy = -1; dy <= 1 && ok; dy++) for (dx = -1; dx <= 1 && ok; dx++)
+				ok = x + dx >= 0 && y + dy >= 0 && x + dx < w->gw && y + dy < w->gh && (w->ground[(y + dy) * w->gw + x + dx] & GROUND_WATER) && !w->blocked[(y + dy) * w->gw + x + dx] && !s->occ[(y + dy) * w->gw + x + dx];
+			for (k = 0; k < w->nThing && ok; k++) if (w->thing[k].kind != THING_GONE && abs(w->thing[k].x / WORLD_SQ - x) <= 1 && abs(w->thing[k].y / WORLD_SQ - y) <= 1) ok = 0;
+			if (ok) { wx = x; wy = y; }
+		}
+	for (t = 12; t <= 85; t++) {
+		const UnitStats *st = &s->stats[t];
+		if (st->cls != 1 || !st->speed || st->move != WW2_MOVE_NORMAL || (st->flags & 0x40000)) continue;
+		if (hand < 0 && st->kind == 9 && st->melee) hand = t;
+		if (shooter < 0 && st->kind <= 7 && st->ranged && st->range >= 4) shooter = t;
+	}
+	if (hand < 0 || shooter < 0) FL_FAIL("no type that fights by hand (%d) or shoots (%d)", hand, shooter);
+	s->human = 1;
+
+	/* ---- one that only flies: a Viper */
+	if ((V = simAddUnit(s, 59, q, gx, gy)) < 0) FL_FAIL("no Viper on %d,%d", gx, gy);
+	SU(V)->stance = STANCE2_EVASIVE;
+	if (!SU(V)->animates) FL_FAIL("a new Viper's picture stands still");
+	if (SU(V)->air || !simGrounded2(s, V) || !simCanFly2(s, V) || simCanLand2(s, V) || simCanUnload2(s, V) || SU(V)->amphib != 2)
+		FL_FAIL("a new Viper: in the air %d, grounded %d, Fly %d, Land %d, Unload %d", SU(V)->air, simGrounded2(s, V), simCanFly2(s, V), simCanLand2(s, V), simCanUnload2(s, V));
+	if (simOrderLand2(s, q, V) != -1 || simOrderUnload2(s, q, V, gx + 1, gy) != -1) FL_FAIL("a Viper on the ground with nobody in it takes Land or Unload");
+	simUnitMove(s, V, gx + 3, gy);
+	for (T = 0, up = 0; T < 3 * SIM_HZ && !SU(V)->air; T++) {
+		int was = SU(V)->lift;
+		if (flStep(s, map, 1)) return -1;
+		if (SU(V)->air) break;
+		if (SU(V)->sx != gx || SU(V)->sy != gy || SU(V)->nx >= 0) FL_FAIL("the Viper leaves %d,%d on the ground", gx, gy);
+		if (SU(V)->lift != was + 1) FL_FAIL("the Viper taking off: %d after %d", SU(V)->lift, was);
+		if (SU(V)->facing != 3) FL_FAIL("the Viper taking off faces %d, not 3", SU(V)->facing);
+		if (simCanFly2(s, V) || simCanLand2(s, V) || simOrderFly2(s, q, V) != -1 || simOrderLand2(s, q, V) != -1 || SU(V)->lift != was + 1) FL_FAIL("the Viper taking off is offered Fly or Land");
+		up++;
+	}
+	if (!SU(V)->air || up != 15) FL_FAIL("the Viper asked to go: in the air %d after %d steps of taking off (15: five frames of three)", SU(V)->air, up);
+	if ((r = flGo(s, map, V, gx + 3, gy, 10)) < 0) return -1;
+	if (!r) FL_FAIL("the Viper does not get to %d,%d (at %d,%d)", gx + 3, gy, SU(V)->sx, SU(V)->sy);
+	if (flStep(s, map, 2 * SIM_HZ)) return -1;
+	if (!SU(V)->air || SU(V)->sx != gx + 3 || SU(V)->sy != gy || !simCanLand2(s, V) || simCanFly2(s, V) || simGrounded2(s, V)) FL_FAIL("the Viper where it went: in the air %d, Land %d, Fly %d", SU(V)->air, simCanLand2(s, V), simCanFly2(s, V));
+	cnt[5]++;
+
+	/* ---- who reaches it up there: the attacks of kinds 0-7 */
+	(void)hand; (void)shooter; (void)F; hp = SU(V)->hp;
+	for (k = 0; k <= 12; k++) {
+		int ty = -1;
+		for (t = 12; t <= 85 && ty < 0; t++) {
+			const UnitStats *st = &s->stats[t];
+			if (st->cls == 1 && st->speed && st->kind == k && (st->melee || st->ranged) && !(st->move & (WW2_MOVE_FLY | WW2_MOVE_WATER | WW2_MOVE_BURROW))) ty = t;
+		}
+		if (ty < 0) continue;
+		if ((E = simAddUnit(s, ty, 0, gx + 3, gy + 3)) < 0) FL_FAIL("no room for an attacker");
+		SU(E)->stance = STANCE2_EVASIVE;
+		simUnitAttack(s, E, V);
+		if (SU(E)->target != V + 1) { orGone(s, E); continue; }
+		if (flStep(s, map, SIM_HZ / 2)) return -1;
+		if ((SU(E)->target == V + 1) != (k <= 7)) FL_FAIL("type %d (attack of kind %d) sent at the Viper in the air: target %d", ty, k, SU(E)->target);
+		if (k > 7 && (SU(V)->hp != hp || SU(E)->sx != gx + 3 || SU(E)->sy != gy + 3 || SU(E)->swing)) FL_FAIL("type %d (attack of kind %d) and the Viper in the air: it went for it", ty, k);
+		cnt[6] += k <= 7 ? 1 : 100;
+		orGone(s, E); SU(V)->hp = (uint16_t)hp; SU(V)->target = 0; SU(V)->swing = 0; SU(V)->npath = 0; SU(V)->cool = 0;
+	}
+	simUnitMove(s, V, gx + 3, gy);                          /* back, if a shot made it give way */
+	if ((r = flGo(s, map, V, gx + 3, gy, 10)) < 0) return -1;
+	if (!r || !SU(V)->air) FL_FAIL("the Viper after the attackers: at %d,%d, in the air %d", SU(V)->sx, SU(V)->sy, SU(V)->air);
+
+	/* ---- Land */
+	if (simOrderLand2(s, q, V)) FL_FAIL("the Viper over open ground may not land");
+	if (SU(V)->air || SU(V)->lift != -15 || SU(V)->facing != 3) FL_FAIL("the Viper told to land: in the air %d, lift %d, facing %d", SU(V)->air, SU(V)->lift, SU(V)->facing);
+	for (T = 0, down = 0; T < 3 * SIM_HZ && SU(V)->lift; T++) {
+		int was = SU(V)->lift;
+		if (flStep(s, map, 1)) return -1;
+		if (SU(V)->lift != was + 1 || SU(V)->air || SU(V)->sx != gx + 3 || SU(V)->sy != gy) FL_FAIL("the Viper landing: lift %d after %d, in the air %d", SU(V)->lift, was, SU(V)->air);
+		if (SU(V)->lift && (simCanFly2(s, V) || simCanLand2(s, V) || simOrderFly2(s, q, V) != -1 || simOrderLand2(s, q, V) != -1 || SU(V)->lift != was + 1)) FL_FAIL("the Viper landing is offered Fly or Land");
+		down++;
+	}
+	if (down != 15 || !simCanFly2(s, V) || !simGrounded2(s, V) || simCanLand2(s, V)) FL_FAIL("the Viper landed in %d steps: Fly %d, Land %d", down, simCanFly2(s, V), simCanLand2(s, V));
+	cnt[7]++;
+
+	/* ---- over water it stays up */
+	if (wx >= 0) {
+		simUnitMove(s, V, wx, wy);
+		for (T = 0, k = 0; T < 60 * SIM_HZ && !k; T++) {       /* told to land as it goes out over the water: it does not */
+			const Unit *v = SU(V);
+			if (v->air && v->nx >= 0 && (w->ground[v->ny * w->gw + v->nx] & GROUND_WATER) && simCanLand2(s, V)) k = 1;
+			else if (v->sx == wx && v->sy == wy && v->nx < 0 && !v->lift) break;
+			else if (flStep(s, map, 1)) return -1;
+		}
+		if (k) {
+			x = SU(V)->nx; y = SU(V)->ny;
+			if (simOrderLand2(s, q, V)) FL_FAIL("Land over the last square of land is refused");
+			if (flStep(s, map, SIM_HZ)) return -1;
+			if (!SU(V)->air || SU(V)->lift || SU(V)->sx != x || SU(V)->sy != y) FL_FAIL("the Viper told to land as it goes out over water at %d,%d: at %d,%d, in the air %d, lift %d", x, y, SU(V)->sx, SU(V)->sy, SU(V)->air, SU(V)->lift);
+			cnt[9] += 100;
+			simUnitMove(s, V, wx, wy);
+		}
+		if ((r = flGo(s, map, V, wx, wy, 60)) < 0) return -1;
+		if (!r) cnt[9]++;
+		else {
+			if (!SU(V)->air || simCanLand2(s, V) || simOrderLand2(s, q, V) != -1) FL_FAIL("the Viper over water at %d,%d: in the air %d, Land %d", wx, wy, SU(V)->air, simCanLand2(s, V));
+			if (flStep(s, map, SIM_HZ)) return -1;
+			if (!SU(V)->air || SU(V)->lift) FL_FAIL("the Viper over water comes down");
+			cnt[8]++;
+		}
+		simUnitMove(s, V, gx, gy);
+		if ((r = flGo(s, map, V, gx, gy, 60)) < 0) return -1;
+		if (!r) FL_FAIL("the Viper does not get back to %d,%d (at %d,%d)", gx, gy, SU(V)->sx, SU(V)->sy);
+	} else {
+		if (simOrderFly2(s, q, V)) FL_FAIL("the Viper on the ground may not fly");
+		if (flStep(s, map, 16)) return -1;
+		simUnitMove(s, V, gx, gy);
+		if ((r = flGo(s, map, V, gx, gy, 20)) < 0) return -1;
+		if (!r) FL_FAIL("the Viper does not get back to %d,%d", gx, gy);
+	}
+	if (simOrderLand2(s, q, V) || flStep(s, map, 16) || SU(V)->air || SU(V)->lift) FL_FAIL("the Viper back at %d,%d does not land", gx, gy);
+
+	/* ---- riders in, and out by Unload */
+	for (k = 0; k < 2; k++) {
+		if ((R[k] = simAddUnit(s, hand, q, gx - 1 + 2 * k, gy + 1)) < 0) FL_FAIL("no room for a rider");
+		SU(R[k])->stance = STANCE2_EVASIVE;
+		if (simOrderBoard(s, q, R[k], V)) FL_FAIL("a unit of type %d may not get into its player's Viper", hand);
+	}
+	if (flStep(s, map, SIM_HZ)) return -1;
+	if (SU(R[0])->state != UNIT_ABOARD || SU(R[1])->state != UNIT_ABOARD || simPassengers(SU(V)) != 2 || !simCanUnload2(s, V)) FL_FAIL("two riders next to the Viper: %d aboard, Unload %d", simPassengers(SU(V)), simCanUnload2(s, V));
+	if (simOrderUnload2(s, q, V, gx + 1, gy) || simOrderUnload2(s, q, V, -1, 0) != -1 || simOrderUnload2(s, q, V, 0, w->gh) != -1) FL_FAIL("Unload next to the Viper is refused, or one off the map taken");
+	if (flStep(s, map, 2)) return -1;
+	if (SU(V)->facing != 2) FL_FAIL("the Viper told to unload to the east faces %d", SU(V)->facing);
+	for (k = 0; k < 2; k++) {
+		const Unit *u = SU(R[k]); int ex = gx + 1, ey = gy + k;
+		if (u->state != UNIT_ALIVE || u->sx != ex || u->sy != ey || u->aboard || s->occ[ey * w->gw + ex] != R[k] + 1 || w->thing[u->thing].hidden || u->x != (ex * WORLD_SQ) << 8 || u->y != (ey * WORLD_SQ) << 8 || u->air || u->amphib)
+			FL_FAIL("rider %d out of the Viper: state %d at %d,%d, not %d,%d (in front, then on clockwise)", k, u->state, u->sx, u->sy, ex, ey);
+	}
+	if (SU(V)->owner || w->thing[SU(V)->thing].owner || SU(V)->air || simPassengers(SU(V)) || simCanUnload2(s, V) || SU(V)->job != JOB_NONE || SU(V)->selected) FL_FAIL("the Viper emptied: owner %d, in the air %d, %d aboard", SU(V)->owner, SU(V)->air, simPassengers(SU(V)));
+	if (simOrderFly2(s, q, V) != -1) FL_FAIL("nobody's Viper takes an order");
+	simUnitMove(s, V, gx + 2, gy - 2);
+	if (flStep(s, map, SIM_HZ)) return -1;
+	if (SU(V)->sx != gx || SU(V)->sy != gy || SU(V)->air || SU(V)->lift) FL_FAIL("nobody's Viper goes somewhere");
+	cnt[10]++;
+
+	/* ---- taken again; not in the air; Unload far off */
+	if (simOrderBoard(s, q, R[0], V) || flStep(s, map, 3 * SIM_HZ)) FL_FAIL("a unit may not get into nobody's Viper");
+	if (SU(R[0])->state != UNIT_ABOARD || SU(V)->owner != q || w->thing[SU(V)->thing].owner != q) FL_FAIL("a unit into nobody's Viper: state %d, the Viper's owner %d", SU(R[0])->state, SU(V)->owner);
+	if (simOrderBoard(s, q, R[1], V)) FL_FAIL("the second rider may not get into the Viper on the ground");
+	if (simOrderFly2(s, q, V) || SU(V)->lift != 1) FL_FAIL("the Viper with a rider does not take off");
+	if (simOrderBoard(s, q, R[1], V) != -1) FL_FAIL("a unit is let into the Viper as it takes off");
+	if (flStep(s, map, 16) || !SU(V)->air) FL_FAIL("the Viper with a rider is not up");
+	if (SU(R[1])->state != UNIT_ALIVE || SU(R[1])->job == JOB_BOARD || simPassengers(SU(V)) != 1) FL_FAIL("a unit told to get in as the Viper takes off: state %d, job %d", SU(R[1])->state, SU(R[1])->job);
+	if (simOrderBoard(s, q, R[1], V) != -1) FL_FAIL("a unit is let into the Viper in the air");
+	if (simOrderUnload2(s, q, V, gx - 3, gy - 2)) FL_FAIL("Unload far off is refused");
+	for (T = 0; T < 15 * SIM_HZ && simPassengers(SU(V)); T++) {
+		if (flStep(s, map, 1)) return -1;
+		if (simPassengers(SU(V)) && (SU(V)->owner != q || !SU(V)->air)) FL_FAIL("the Viper on its way to unload: owner %d, in the air %d", SU(V)->owner, SU(V)->air);
+		if (simPassengers(SU(V)) && (SU(R[0])->x != SU(V)->x || SU(R[0])->y != SU(V)->y)) FL_FAIL("the rider is not where the Viper is");
+	}
+	{
+		const Unit *v = SU(V), *u = SU(R[0]); int ex = v->sx + ddx[v->facing & 7], ey = v->sy + ddy[v->facing & 7];
+		if (simPassengers(v) || v->sx != gx - 3 || v->sy != gy - 2 || v->owner || v->air || v->lift) FL_FAIL("the Viper sent to unload at %d,%d: at %d,%d, %d aboard, owner %d, in the air %d", gx - 3, gy - 2, v->sx, v->sy, simPassengers(v), v->owner, v->air);
+		if (u->state != UNIT_ALIVE || u->sx != ex || u->sy != ey) FL_FAIL("the rider out of the Viper facing %d: at %d,%d, not %d,%d", v->facing, u->sx, u->sy, ex, ey);
+	}
+	cnt[11]++;
+
+	/* ---- over a lake nobody gets out */
+	if (wx >= 0) {
+		if (simOrderBoard(s, q, R[0], V) || flStep(s, map, 3 * SIM_HZ) || SU(R[0])->state != UNIT_ABOARD) FL_FAIL("the rider does not get in again");
+		simUnitMove(s, V, wx, wy);
+		if ((r = flGo(s, map, V, wx, wy, 60)) < 0) return -1;
+		if (r) {
+			if (simOrderUnload2(s, q, V, wx, wy)) FL_FAIL("Unload over water is refused");
+			if (flStep(s, map, SIM_HZ)) return -1;
+			if (simPassengers(SU(V)) != 1 || SU(V)->owner != q || !SU(V)->air || SU(R[0])->state != UNIT_ABOARD || SU(V)->job != JOB_NONE) FL_FAIL("Unload over a lake: %d aboard, owner %d, in the air %d", simPassengers(SU(V)), SU(V)->owner, SU(V)->air);
+			cnt[12]++;
+		}
+	}
+	orGone(s, R[0]); orGone(s, R[1]); orGone(s, V);
+
+	/* ---- one that flies and walks: a Jump Troop */
+	if ((J = simAddUnit(s, 47, q, gx - 4, gy + 3)) < 0) FL_FAIL("no Jump Troop");
+	SU(J)->stance = STANCE2_EVASIVE;
+	if (!SU(J)->animates) FL_FAIL("a new Jump Troop's picture stands still");
+	if (SU(J)->air || SU(J)->amphib || simGrounded2(s, J) || !simCanFly2(s, J) || simCanLand2(s, J)) FL_FAIL("a new Jump Troop: in the air %d, over anything %d, Fly %d", SU(J)->air, SU(J)->amphib, simCanFly2(s, J));
+	simUnitMove(s, J, gx - 2, gy + 3);
+	for (T = 0; T < 6 * SIM_HZ && !(SU(J)->sx == gx - 2 && SU(J)->nx < 0); T++) { if (flStep(s, map, 1)) return -1; if (SU(J)->air || SU(J)->lift) FL_FAIL("the Jump Troop asked to go flies by itself"); }
+	if (SU(J)->sx != gx - 2 || SU(J)->sy != gy + 3) FL_FAIL("the Jump Troop does not walk to %d,%d", gx - 2, gy + 3);
+	simUnitMove(s, J, gx - 4, gy + 3);                      /* told to fly between two squares: from the next one */
+	for (T = 0; T < SIM_HZ && SU(J)->nx < 0; T++) if (flStep(s, map, 1)) return -1;
+	if (SU(J)->nx < 0) FL_FAIL("the Jump Troop does not set off");
+	if (simOrderFly2(s, q, J) || SU(J)->lift || SU(J)->air) FL_FAIL("the Jump Troop told to fly between two squares: lift %d", SU(J)->lift);
+	for (T = 0; T < 2 * SIM_HZ && !SU(J)->lift; T++) if (flStep(s, map, 1)) return -1;
+	if (SU(J)->lift != 1 || SU(J)->nx >= 0 || SU(J)->facing != 1) FL_FAIL("the Jump Troop on its next square: lift %d, facing %d", SU(J)->lift, SU(J)->facing);
+	if (flStep(s, map, 15) || !SU(J)->air) FL_FAIL("the Jump Troop is not up 15 steps later");
+	simUnitMove(s, J, gx - 1, gy + 3);                      /* and to land between two squares: on the next one */
+	for (T = 0; T < SIM_HZ && SU(J)->nx < 0; T++) if (flStep(s, map, 1)) return -1;
+	x = SU(J)->nx; y = SU(J)->ny;
+	if (x < 0 || simOrderLand2(s, q, J) || !SU(J)->air || SU(J)->lift) FL_FAIL("the Jump Troop told to land between two squares: in the air %d, lift %d", SU(J)->air, SU(J)->lift);
+	for (T = 0; T < 2 * SIM_HZ && !SU(J)->lift; T++) if (flStep(s, map, 1)) return -1;
+	if (SU(J)->lift != -15 || SU(J)->air || SU(J)->sx != x || SU(J)->sy != y || SU(J)->nx >= 0 || SU(J)->facing != 1) FL_FAIL("the Jump Troop on its next square %d,%d: at %d,%d, lift %d, facing %d", x, y, SU(J)->sx, SU(J)->sy, SU(J)->lift, SU(J)->facing);
+	if (flStep(s, map, 15) || SU(J)->air || SU(J)->lift || SU(J)->amphib || SU(J)->npath) FL_FAIL("the Jump Troop is not down 15 steps after Land");
+	simUnitMove(s, J, gx - 2, gy + 3);
+	if ((r = flGo(s, map, J, gx - 2, gy + 3, 6)) < 0) return -1;
+	if (!r || SU(J)->air) FL_FAIL("the Jump Troop does not walk back to %d,%d", gx - 2, gy + 3);
+	if (simOrderFly2(s, q, J)) FL_FAIL("the Jump Troop may not fly");
+	for (T = 0, up = 0; T < 3 * SIM_HZ && !SU(J)->air; T++) { if (flStep(s, map, 1)) return -1; up += SU(J)->lift > 0; }
+	if (!SU(J)->air || up != 14 || SU(J)->amphib != 2 || !simCanLand2(s, J)) FL_FAIL("the Jump Troop told to fly: in the air %d after %d steps of taking off (14: the order starts it at once), Land %d", SU(J)->air, up, simCanLand2(s, J));
+	simUnitMove(s, J, gx + 2, gy + 3);
+	if ((r = flGo(s, map, J, gx + 2, gy + 3, 10)) < 0) return -1;
+	if (!r || flStep(s, map, 2 * SIM_HZ) || !SU(J)->air) FL_FAIL("the Jump Troop in the air sent to %d,%d: there %d, in the air %d (it stays up until it is told to land)", gx + 2, gy + 3, r, SU(J)->air);
+	if ((E = simAddUnit(s, hand, 0, gx + 5, gy - 4)) < 0) FL_FAIL("no room for the Jump Troop's target");
+	SU(E)->stance = STANCE2_EVASIVE;
+	simUnitAttack(s, J, E);
+	if (SU(J)->target == E + 1) {
+		if (s->stats[47].range < 6 && (flStep(s, map, 3) || !SU(J)->air)) FL_FAIL("the Jump Troop sent at a unit seven squares off comes down where it is");
+		for (T = 0, up = 0; T < 20 * SIM_HZ && !up && SU(E)->state == UNIT_ALIVE; T++) { if (flStep(s, map, 1)) return -1; up = SU(J)->swing > 0; }
+		if (!up || SU(J)->air) FL_FAIL("the Jump Troop sent at a unit: struck %d, in the air %d, target %d, at %d,%d", up, SU(J)->air, SU(J)->target, SU(J)->sx, SU(J)->sy);
+		cnt[13]++;
+	}
+	orGone(s, E); SU(J)->target = 0; SU(J)->swing = 0; SU(J)->npath = 0; hp = SU(J)->hp;
+	if (wx >= 0 && SU(J)->state == UNIT_ALIVE) {            /* over a lake with its target in reach on the shore: it goes closer, lands and strikes */
+		int lx = -1, ly = -1;
+		for (r = 2; r <= 6 && lx < 0; r++) for (y = wy - r; y <= wy + r && lx < 0; y++) for (x = wx - r; x <= wx + r && lx < 0; x++)
+			if ((abs(x - wx) == r || abs(y - wy) == r) && flFree(s, x, y)) { lx = x; ly = y; }
+		for (k = 0; k < 2 && lx >= 0 && SU(J)->state == UNIT_ALIVE && SU(J)->hp == hp; k++) {   /* k 1: told to fight hand to hand, so its reach is one square */
+			if (!SU(J)->air && simOrderFly2(s, q, J)) break;
+			simUnitMove(s, J, wx, wy);
+			if ((r = flGo(s, map, J, wx, wy, 60)) < 0) return -1;
+			if (r && SU(J)->air && SU(J)->hp == hp && (E = simAddUnit(s, hand, 0, lx, ly)) >= 0) {
+				int was = 1;
+				SU(E)->stance = STANCE2_EVASIVE;
+				if (simCanLand2(s, J)) FL_FAIL("the Jump Troop over the lake is offered Land");
+				simUnitAttack(s, J, E);
+				if (k) SU(J)->close = 1;
+				for (T = 0, up = 0; T < 30 * SIM_HZ && !up && SU(E)->state == UNIT_ALIVE && SU(J)->target == E + 1; T++) {
+					if (flStep(s, map, 1)) return -1;
+					up = SU(J)->swing > 0;
+					if (was && !SU(J)->air && SU(J)->hp == hp && SU(E)->sx == lx && SU(E)->sy == ly) {
+						int d = abs(SU(J)->sx - lx) > abs(SU(J)->sy - ly) ? abs(SU(J)->sx - lx) : abs(SU(J)->sy - ly);
+						if (d > (k ? 1 : s->stats[47].range)) FL_FAIL("the Jump Troop comes down at %d,%d, %d squares from its target at %d,%d, out of its reach", SU(J)->sx, SU(J)->sy, d, lx, ly);
+					}
+					was = SU(J)->air;
+				}
+				if (SU(J)->hp == hp) {
+					if (!up || SU(J)->air) FL_FAIL("the Jump Troop over a lake sent at a unit on the shore %d,%d (hand to hand %d): struck %d, in the air %d, at %d,%d", lx, ly, k, up, SU(J)->air, SU(J)->sx, SU(J)->sy);
+					cnt[13] += 100;
+				}
+				orGone(s, E); SU(J)->target = 0; SU(J)->swing = 0; SU(J)->npath = 0; SU(J)->close = 0;
+			}
+		}
+	}
+	if (SU(J)->state == UNIT_ALIVE && SU(J)->hp == hp && simFreeSlots(s, SU(J)) > 0) {   /* over a store: no Take resources from the air */
+		int best = -1, bd = 1 << 30;
+		for (k = 0; k < w->nThing; k++) {
+			const Thing *th = &w->thing[k]; int d;
+			if (!cmBuilding(s, k) || !s->bstats[th->type].store || !s->bhp[k] || cmRising(s, k) || th->owner < 2 || th->owner > 8 || s->resources[th->owner] <= 0) continue;
+			if (!cmOn(s, k, th->x / WORLD_SQ, th->y / WORLD_SQ) || s->occ[th->y / WORLD_SQ * w->gw + th->x / WORLD_SQ]) continue;
+			d = abs(th->x / WORLD_SQ - SU(J)->sx) + abs(th->y / WORLD_SQ - SU(J)->sy);
+			if (d < bd) { bd = d; best = k; }
+		}
+		if (best >= 0 && (SU(J)->air || (!simOrderFly2(s, q, J) && !flStep(s, map, 16) && SU(J)->air))) {
+			x = w->thing[best].x / WORLD_SQ; y = w->thing[best].y / WORLD_SQ;
+			simUnitMove(s, J, x, y);
+			if ((r = flGo(s, map, J, x, y, 90)) < 0) return -1;
+			if (r && SU(J)->hp == hp && SU(J)->air && s->bhp[best] && s->resources[w->thing[best].owner] > 0) {
+				if (simCanTake2(s, J) || simOrderTake2(s, q, J) == 0) FL_FAIL("the Jump Troop in the air over the store at %d,%d is offered Take resources", x, y);
+				cnt[13] += 10000;
+			}
+		}
+	}
+	if (SU(J)->state == UNIT_ALIVE && SU(J)->hp == hp) {    /* sent at a building: down before it strikes */
+		int best = -1, bd = 1 << 30;
+		for (k = 0; k < w->nThing; k++) {
+			const Thing *th = &w->thing[k]; int d;
+			if (!cmBuilding(s, k) || !s->bhp[k] || th->owner < 2 || th->owner > 8 || th->owner == q || !simHostileBuilding(s, SU(J), k)) continue;
+			d = abs(th->x / WORLD_SQ - SU(J)->sx) + abs(th->y / WORLD_SQ - SU(J)->sy);
+			if (d < bd) { bd = d; best = k; }
+		}
+		if (best >= 0 && (SU(J)->air || (!simOrderFly2(s, q, J) && !flStep(s, map, 16) && SU(J)->air))) {
+			simUnitAttackBuilding(s, J, best);
+			for (T = 0, up = 0; T < 90 * SIM_HZ && !up && SU(J)->state == UNIT_ALIVE && SU(J)->targetB == best + 1; T++) { if (flStep(s, map, 1)) return -1; up = SU(J)->swing > 0; }
+			if (up && SU(J)->hp == hp) {
+				if (SU(J)->air) FL_FAIL("the Jump Troop strikes a building from the air");
+				cnt[13] += 1000000;
+			}
+		}
+	}
+	orGone(s, J);
+
+	/* ---- a Bio-Droid flies and lands by order; a unit in the air is not offered Take resources */
+	if ((B = simAddUnit(s, 64, q, gx - 4, gy - 3)) >= 0 && (W2 = simAddUnit(s, 59, q, gx - 3, gy - 4)) >= 0) {
+		SU(B)->stance = SU(W2)->stance = STANCE2_EVASIVE;
+		if (SU(B)->air || SU(B)->amphib || simGrounded2(s, B)) FL_FAIL("a new Bio-Droid: in the air %d, over anything %d", SU(B)->air, SU(B)->amphib);
+		if (simOrderFly2(s, q, B) || flStep(s, map, 16) || !SU(B)->air) FL_FAIL("the Bio-Droid does not take off");
+		if (simOrderRepair2(s, q, B, gx - 3, gy - 4) != -1 || simCanTake2(s, B) || simOrderFly2(s, q, B) != -1) FL_FAIL("the Bio-Droid in the air takes Repair, Take resources or Fly");
+		if ((E = simAddUnit(s, hand, 0, gx + 3, gy + 3)) < 0) FL_FAIL("no room for the Bio-Droid's target");
+		SU(E)->stance = STANCE2_EVASIVE;
+		simUnitAttack(s, B, E);                             /* seven squares off, its reach four: it stays up until it is near */
+		if (SU(B)->target == E + 1 && s->stats[64].range <= 5) {
+			if (flStep(s, map, 3) || !SU(B)->air || SU(B)->lift) FL_FAIL("the Bio-Droid sent at a unit seven squares off comes down where it is");
+			for (T = 0, up = 0; T < 20 * SIM_HZ && !up && SU(E)->state == UNIT_ALIVE; T++) {
+				if (flStep(s, map, 1)) return -1;
+				up = SU(B)->swing > 0;
+				if (!SU(B)->air && !up && abs(SU(B)->sx - SU(E)->sx) > s->stats[64].range + 1 && abs(SU(B)->sy - SU(E)->sy) > s->stats[64].range + 1) FL_FAIL("the Bio-Droid lands out of reach of its target");
+			}
+			if (!up || SU(B)->air) FL_FAIL("the Bio-Droid sent at a unit: struck %d, in the air %d", up, SU(B)->air);
+			cnt[14] += 10000;
+		}
+		orGone(s, E); SU(B)->target = 0; SU(B)->swing = 0; SU(B)->npath = 0;
+		if (!SU(B)->air && (simOrderFly2(s, q, B) || flStep(s, map, 16) || !SU(B)->air)) FL_FAIL("the Bio-Droid does not take off again");
+		x = SU(B)->sx; y = SU(B)->sy;
+		if (simOrderLand2(s, q, B) || flStep(s, map, 5) || SU(B)->lift != -10) FL_FAIL("the Bio-Droid does not start to land (%d)", SU(B)->lift);
+		simUnitMove(s, B, gx - 4, gy - 1);                  /* told to go while it lands: once it is down, on foot */
+		if (flStep(s, map, 9) || SU(B)->sx != x || SU(B)->sy != y || SU(B)->lift != -1) FL_FAIL("the Bio-Droid told to go while it lands: at %d,%d, lift %d", SU(B)->sx, SU(B)->sy, SU(B)->lift);
+		if ((r = flGo(s, map, B, gx - 4, gy - 1, 8)) < 0) return -1;
+		if (!r || SU(B)->air || SU(B)->lift || SU(B)->amphib) FL_FAIL("the Bio-Droid does not walk on to %d,%d once it is down (at %d,%d, in the air %d)", gx - 4, gy - 1, SU(B)->sx, SU(B)->sy, SU(B)->air);
+		cnt[14]++;
+		if (simOrderFly2(s, q, B) || flStep(s, map, 16) || !SU(B)->air) FL_FAIL("the Bio-Droid does not take off a third time");
+		if (simOrderBoard(s, q, B, W2)) FL_FAIL("the Bio-Droid in the air may not get into the Viper on the ground");
+		for (T = 0; T < 8 * SIM_HZ && SU(B)->state != UNIT_ABOARD; T++) if (flStep(s, map, 1)) return -1;
+		if (SU(B)->state != UNIT_ABOARD || SU(B)->air || SU(B)->lift || SU(B)->amphib) FL_FAIL("the Bio-Droid into the Viper from the air: state %d, in the air %d", SU(B)->state, SU(B)->air);
+		if (flStep(s, map, 3)) return -1;
+		if ((E = simAddUnit(s, hand, 0, gx, gy - 4)) < 0) FL_FAIL("no room for the second Viper's target");
+		SU(E)->stance = STANCE2_EVASIVE;
+		simUnitAttack(s, W2, E);                            /* on the ground and sent at a unit: up first */
+		if (SU(W2)->target == E + 1) {
+			for (T = 0, up = 0; T < 12 * SIM_HZ && !up && SU(E)->state == UNIT_ALIVE; T++) { if (flStep(s, map, 1)) return -1; up = SU(W2)->swing > 0; }
+			if (!up || !SU(W2)->air) FL_FAIL("the Viper on the ground sent at a unit: struck %d, in the air %d", up, SU(W2)->air);
+			cnt[15]++;
+		}
+		orGone(s, E); SU(W2)->target = 0; SU(W2)->swing = 0; SU(W2)->npath = 0;
+		if (SU(W2)->air) { if (simOrderLand2(s, q, W2) || flStep(s, map, 16) || SU(W2)->air || SU(W2)->lift) FL_FAIL("the second Viper does not land"); }
+		{                                                   /* a satellite goes up and never comes down */
+			int Sa = simAddUnit(s, 84, q, gx + 4, gy + 3);
+			if (Sa >= 0) {
+				SU(Sa)->stance = STANCE2_EVASIVE;
+				if (!simCanFly2(s, Sa) || simOrderFly2(s, q, Sa) || flStep(s, map, 16) || !SU(Sa)->air) FL_FAIL("the satellite does not take off");
+				if (simCanLand2(s, Sa) || simOrderLand2(s, q, Sa) != -1) FL_FAIL("the satellite in the air is offered Land");
+				cnt[14] += 100;
+			}
+		}
+		if (simOrderFly2(s, q, W2) || flStep(s, map, 7)) FL_FAIL("the second Viper does not take off");   /* left half way up, for the saved game */
+		if (SU(W2)->lift != 8) FL_FAIL("the second Viper seven steps into taking off: %d", SU(W2)->lift);
+	}
+	return 0;
+}
 
 static int makeKindWant(int type)
 {
@@ -1499,7 +1980,7 @@ static int makesCheck(Sim *s, const char *map, int cnt[16], int made[104])
 				  if (q->job != JOB_VEHICLE) SET_FAIL("the Techie %d left off turning into a Bio-Droid after %d steps", i, T); }
 				for (T = 0; T < 6 && q->state == UNIT_ALIVE; T++) simStep(s);
 				if (q->state != UNIT_ALIVE) { cnt[11]++; break; }
-				if (q->type != 64 || q->job != JOB_NONE || q->amphib != 2) SET_FAIL("the Techie %d after its time: type %d, job %d, amphib %d", i, q->type, q->job, q->amphib);
+				if (q->type != 64 || q->job != JOB_NONE || q->amphib || q->air) SET_FAIL("the Techie %d after its time: type %d, job %d, amphib %d, in the air %d (a Bio-Droid walks until it is told to fly)", i, q->type, q->job, q->amphib, q->air);
 				cnt[8]++; made[64]++;
 				break;
 			}
@@ -2172,6 +2653,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (cnt[10]) printf("; %d wander, %d got somewhere", cnt[10], cnt[11]);
 		printf("\n");
 		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		return 0;
+	}
+	if (getenv("SWEEP_FLY")) {                              /* Fly, Land, Unload */
+		int cnt[16] = { 0 };
+		if (flyCheck(&s, map, cnt) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s answers %d, fliers %d, in the air %d;%s%s took off %d, attackers kept %d let go %d, landed %d, over water %d (not reached %d, Land at the shore %d), unloaded %d, far off %d, no room %d, Jump Troop %d (lake %d, store %d, building %d), Bio-Droid %d (from afar %d), satellite %d, up to attack %d\n",
+		       map, cnt[0], cnt[1], cnt[2], cnt[3] ? " no free player;" : "", cnt[4] ? " no open ground;" : "", cnt[5], cnt[6] % 100, cnt[6] / 100, cnt[7], cnt[8], cnt[9] % 100, cnt[9] / 100, cnt[10], cnt[11], cnt[12], cnt[13] % 100, cnt[13] / 100 % 100, cnt[13] / 10000 % 100, cnt[13] / 1000000, cnt[14] % 100, cnt[14] / 10000, cnt[14] / 100 % 100, cnt[15]);
 		return 0;
 	}
 	if (getenv("SWEEP_CMDS")) {                             /* Repair, Take resources, Buy influence, Hire */

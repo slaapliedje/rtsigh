@@ -72,6 +72,7 @@ static int thePlayer = 1;
 #define PEND2_PERSUADE 2000            /* War Wind II's waiting orders in g->pending: a click on who is to be hired, */
 #define PEND2_EXTEND   2001            /* on the unit that takes extended training, */
 #define PEND2_REPAIR   2003            /* on what the selected units are to repair, */
+#define PEND2_UNLOAD   2004            /* on where the selected vehicles' riders are to get out, */
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
 #define PEND2_CAST     2050            /* + the spell (SPELL2_): on the square it is cast at (caster), */
@@ -1027,6 +1028,12 @@ static void command2(Game *g, int cmd)
 	if (cmd == U2_PURCHASE) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; if (simShop2(&g->sim, unit, kd, pr)) g->shop2 = unit + 1; return; }   /* its list (message 0x7d, the game's state 10) */
 	if (cmd == U2_TALK) { if (g->sim.unit[unit].note) { g->note2 = unit + 1; simNoteRead2(&g->sim, unit); } return; }   /* what it has to say (message 0x7c) */
 	if (cmd == U2_INFLUENCE) { report2(g, simOrderInfluence2(&g->sim, PLAYER, unit)); return; }   /* the leader, at once (order 0x6e) */
+	if (cmd == U2_FLY || cmd == U2_LAND) {                   /* at once, for everybody selected (orders 0xab, 0xac) */
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++)
+			if (g->sim.unit[i].selected || i == unit) { if (cmd == U2_FLY) simOrderFly2(&g->sim, PLAYER, i); else simOrderLand2(&g->sim, PLAYER, i); }
+		return;
+	}
 	if (cmd == U2_HIRE || cmd == U2_TAKE) {                  /* at once, for everybody selected (orders 0x71, 0x6f) */
 		int i, r = 0, any = 0;
 		for (i = 0; i < g->sim.nUnit; i++)
@@ -1040,7 +1047,7 @@ static void command2(Game *g, int cmd)
 		return;
 	}
 	g->caster = unit;
-	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : -1;
+	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : -1;
 	if (g->pending >= 0) g->hint2 = 102 + cmd;
 }
 
@@ -1110,6 +1117,11 @@ static void pendingAt(Game *g, int x, int y)
 		}
 		if (g->pending == CMD_GROUP) { groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, g->caster); goto done; }
 		if (g->pending == CMD_WORKLAND && g->two && butaniumAt(g, mx, my)) goto done;
+		if (g->pending == PEND2_UNLOAD) {                   /* every selected vehicle with riders (order 0x10) */
+			int i;
+			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderUnload2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
+			goto done;
+		}
 		if (g->pending == PEND2_REPAIR) {                   /* everybody selected that may (0x40b420, order 0x22); nothing to repair there: nothing happens */
 			int i;
 			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderRepair2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
@@ -2147,14 +2159,14 @@ static void botReportGame(Game *g)
 		}
 	}
 	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
-	if (bot->census && g->mapOn) {                     /* everything of the player's: units i:type:sx:sy:job:hp:mana:flags (1 recruit, 2 inside, 4 aboard, 8 walking, 16 attacking, 32 flying, 64 casting or learning), buildings thing:type:sx:sy:hp */
+	if (bot->census && g->mapOn) {                     /* everything of the player's: units i:type:sx:sy:job:hp:mana:flags (1 recruit, 2 inside, 4 aboard, 8 walking, 16 attacking, 32 flying, 64 casting or learning, 128 War Wind II: in the air, 256 taking off or landing), buildings thing:type:sx:sy:hp */
 		int n, p;
 		printf(" all=");
 		for (i = 0, n = 0; i < g->sim.nUnit; i++) {
 			const Unit *u = &g->sim.unit[i];
 			if (u->owner != PLAYER || (u->state != UNIT_ALIVE && u->state != UNIT_ABOARD && u->state != UNIT_FLYING)) continue;
 			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->sx, u->sy, u->job, u->hp, u->mana,
-			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0));
+			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0) | (u->air ? 128 : 0) | (u->lift ? 256 : 0));
 		}
 		printf(" mine=");
 		for (i = 0, n = 0; i < g->world.nThing; i++) {

@@ -34,6 +34,8 @@ typedef struct {
 	uint8_t must;                      /* War Wind II: the mission is lost when this unit dies */
 	uint8_t sells;                     /* War Wind II: a trader (the 16-bit number at +486 of its record) */
 	uint8_t note;                      /* War Wind II: 1 + its place in World.note (what it has to say), 0 none */
+	uint8_t air;                       /* War Wind II: the map has it in the air (flag 0x200000 at +90); read once, at the start */
+	uint8_t face;                      /* War Wind II: 1 + the way it faces on the map (+238: 0 north, on clockwise to 7), 0 not given */
 	int16_t ox, oy;                    /* drawn this far right and down of where a sprite of its square is (War Wind II's ground pieces and plants) */
 } Thing;
 

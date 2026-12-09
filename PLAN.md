@@ -405,8 +405,17 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       resources in a store, the leader's Buy influence, and Hire for a selected
       unit that is nobody's; every hire adds 500 influence; units go into their
       own buildings. `SWEEP_CMDS=1 build/sweep2` and `make bot-ww2-cmds` check
-      it. Not there: Fly, Land, Burrow, Tame, Mount, Pacify, Unload for riders,
-      Explore, Waypoint, Unmorph, Berserk; the computer using these four.
+      it. Not there: the computer using these four.
+      Fly, Land and Unload (formats.md, "Fly, Land and Unload; the pictures of
+      vehicles and fliers"): the map's fliers start in the air where it says so;
+      one that only flies takes off before it goes or attacks, one that also
+      walks lands before it strikes; only shooting attacks reach a flier; Unload
+      puts the riders out in front and on clockwise and leaves the vehicle
+      nobody's. Vehicles show the game's own frames. `SWEEP_FLY=1 build/sweep2`
+      and `make bot-ww2-fly` check it. Not there: two levels of squares (a flier
+      holds its square), drawing fliers above everything, the computer using
+      the three; Burrow, Tame, Mount, Pacify, Explore, Waypoint, Unmorph,
+      Berserk.
       Not there: the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

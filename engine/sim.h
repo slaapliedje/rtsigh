@@ -37,7 +37,7 @@ typedef struct {
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND, JOB_USE };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND, JOB_USE, JOB_UNLOAD };   /* UNLOAD: a War Wind II vehicle on its way to where its riders get out */
 /* War Wind II's things to carry (map class 7): Sim.item holds 1 + the kind, their names are
  * RES.000 218 + kind and their pictures RES.001 entry 846, frame kind. 19-28 are the missions' own. */
 enum { ITEM2_CANISTER = 0, ITEM2_MEDKIT = 1, ITEM2_POISON = 2, ITEM2_RAGE = 3, ITEM2_CHEMICAL = 4, ITEM2_OIL = 5, ITEM2_CRYO = 6, ITEM2_DEFOLIATE = 7,
@@ -168,6 +168,9 @@ typedef struct {
 	uint8_t stance;                    /* War Wind II: STANCE2_ */
 	uint8_t autoT;                     /* War Wind II: its target is its own choice, not an order (a unit holding its ground lets such a one go) */
 	uint8_t must, note;                /* War Wind II: its death loses the mission; 1 + its place in World.note, 0 none */
+	uint8_t air;                       /* War Wind II: in the air (Fly and Land; the map's flag 0x200000) */
+	int8_t lift;                       /* War Wind II: taking off (1 and up) or landing (below 0), in steps; 0 neither */
+	uint8_t wish2;                     /* War Wind II: ordered between two squares: 1 take off, 2 land, once it is on its square */
 	uint8_t sells;                     /* War Wind II: it is a trader (simShop2) */
 	uint8_t route, routeAt, roam;      /* War Wind II, single maps: 1 + the route it is sent along (ROUTE2_LEFT: it has left the map at its end) and how many of its squares it has been given; 1 + the direction 0-7 it wanders in */
 	uint8_t squad;                     /* 1 + its squad (a mission script's), 0 none */
@@ -638,6 +641,25 @@ int  simCanTake2(const Sim *s, int unit);
 int  simOrderTake2(Sim *s, int owner, int unit);
 int  simCanBuyInfluence2(const Sim *s, int unit);
 int  simOrderInfluence2(Sim *s, int owner, int unit);
+/* War Wind II: Fly, Land and Unload (WARWIND2.EXE 0x487e60 bits 7, 8 and 19; orders 0xab, 0xac and
+ * 0x10). A type flies when its way of moving has the flying bit, the two drones aside. One that
+ * only flies goes nowhere on the ground: asked to go or to attack it takes off first (0x434da0,
+ * 0x42e0f0). One that also walks flies by order and stays up until it is told to land; with its
+ * target in reach it comes down to fight, if it may land there, and goes closer if not
+ * (0x42e0f0). What is in the air is hit only by the attacks of kinds 0-7: not by hand, flame,
+ * freeze, laser or the lob of kind 12 (0x42e0f0). Land: on a square the type could stand on,
+ * never the two satellites (0x409360).
+ * Unload: the riders get out onto the squares round the vehicle, the one it faces first and on
+ * clockwise, until one finds no square; a vehicle emptied is nobody's and on the ground
+ * (0x49c510). Clicked next to the vehicle it turns that way first; farther off it goes there. */
+int  simFlies2(const Sim *s, int type);
+int  simGrounded2(const Sim *s, int unit);              /* one that only flies, on the ground: Move is not offered */
+int  simCanFly2(const Sim *s, int unit);
+int  simOrderFly2(Sim *s, int owner, int unit);
+int  simCanLand2(const Sim *s, int unit);
+int  simOrderLand2(Sim *s, int owner, int unit);
+int  simCanUnload2(const Sim *s, int unit);
+int  simOrderUnload2(Sim *s, int owner, int vehicle, int sx, int sy);
 int  simTrainsInto2(const Sim *s, int type, int to);     /* what a unit of `type` becomes by the training `to`: to, to + 1, or 0 it cannot */
 /* War Wind II: what the map lets nobody make (World.forbid2; WARWIND2.EXE 0x419160, 0x4191c0).
  * A forbidden unit type is trained by nobody, the computer's players included (0x426bb0,

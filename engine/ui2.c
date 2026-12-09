@@ -340,7 +340,10 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (v->sells) m |= 1u << U2_PURCHASE;                   /* a trader, whoever's it is (bit 26) */
 	if (simCanHireDirect2(s, player, unit)) m |= 1u << U2_HIRE;   /* nobody's, and it may join (bit 12) */
 	if (v->owner != player) return m;
-	if (st->speed) m |= 1u << U2_MOVE | 1u << U2_GROUP;
+	if (st->speed && !simGrounded2(s, unit) && v->type != 28 && v->type != 29) m |= 1u << U2_MOVE | 1u << U2_GROUP;   /* not one that only flies while it is down, nor the two drones (0x487e60) */
+	if (simCanFly2(s, unit)) m |= 1u << U2_FLY;             /* bit 7: a flier on the ground */
+	else if (simCanLand2(s, unit)) m |= 1u << U2_LAND;      /* bit 8: in the air over a square it can stand on */
+	if (simCanUnload2(s, unit)) m |= 1u << U2_UNLOAD;       /* bit 19: a vehicle with somebody in it */
 	if (st->kind != 13) m |= 1u << U2_ATTACK;
 	if (v->job != JOB_NONE || v->npath || v->target) m |= 1u << U2_STOP;
 	if (simSkill2(s, v, 2) > 0 || simSkill2(s, v, 3) > 0) m |= 1u << U2_BUILD;

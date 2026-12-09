@@ -1883,8 +1883,111 @@ In the engine (engine/sim.c: `simRepairs2`, `simRepairAt2`, `simOrderRepair2`, `
   with both hands full.
 - Not there: the game's sounds for these, a flag (0x100000) the game sets on what is being
   repaired, repair of walls and bridges, computer players using any of the four, and the
-  commands Fly, Land, Burrow, Tame, Unload (for riders), Mount, Pacify, Explore, Waypoint,
-  Unmorph and Berserk.
+  commands Burrow, Tame, Mount, Pacify, Explore, Waypoint, Unmorph and Berserk (Fly, Land and
+  Unload: the next section).
+
+#### Fly, Land and Unload; the pictures of vehicles and fliers (WARWIND2.EXE 0x49bad0, 0x428670, 0x477620, 0x427f30, 0x409360, 0x409230, 0x40e730, 0x43c030, 0x42fc60, 0x42e0f0, 0x434da0, 0x4319d0, 0x49ca40, 0x44fb30, 0x49c510, 0x49c070, 0x4533f0, 0x487e60, 0x488de0, read 2026-12-09)
+
+**In the map file.** Bit 0x200000 of an object's first flag word (+90) says it is in the air.
+On the shipped maps only Vipers (type 59) and WASPs (81) have it: 23 of them on ten campaign
+maps, every one with an owner and riders; the fliers that are nobody's stand on the ground.
+The way an object faces is the 32 bits at +238, 0 north and on clockwise to 7: 4 (south) for
+everything on every shipped map, 3 for the Vipers.
+
+**A vehicle's picture** (0x49bad0, called for class 2 by the drawing routine 0x477620). The
+direction is the facing folded onto five (facing 5-7 are 3-1 mirrored); the Burrower (type
+26) always has direction 0. A vehicle's set has 22 frames (ground vehicles), 27 (the
+Burrower) or 37 (fliers and hovercraft):
+
+| frames | when |
+|---|---|
+| 0-9 | standing or moving: two a direction (moving: the two take turns) |
+| 10-19 | firing: two a direction |
+| 20 | no life left (the wreck) |
+| 21 | nobody's (nobody in it) |
+| 22-31 | in the air: two a direction |
+| 32-36 | taking off or landing (five, one direction) |
+| 22-26 | the Burrower going under and coming up |
+
+A flier's set has pictures on the ground only for the two directions it lands in (frames
+6-9; 0-5 are empty).
+
+**A flying being's picture** (0x428670). The Jump Troop's (47) and the Bio-Droid's (64) sets
+have 59 frames: 0-43 as every being's, 44-53 in the air (two a direction), 54-58 taking off
+or landing. The two satellites (84, 85; 50 frames) take off with 45-49.
+
+**Who is offered what** (0x487e60). A type flies when its way of moving has bit 0x80, the two
+drones (28, 29) aside. Fly (bit 7) when it is not in the air; Land (bit 8) when it is and may
+land. Move, Group move, Waypoint and Explore only when the type does not only fly or the unit
+is in the air (and it is no drone and has a speed). Unload (bit 19) for a vehicle with
+somebody in it and for the mounted Cavalier (type 24); Mount (bit 20) for the Cavalier (19);
+Burrow (bit 9) for the Burrower. Take resources is not offered in the air.
+
+**May it land** (0x409360): never the two satellites; otherwise, taken as not in the air, it
+must be able to stand on its square (0x40e730) and nothing else may be on the squares it
+covers (0x409230). So in the game what flies does not hold a square on the ground.
+
+**The orders** (0x43c030). Fly is 0xab: the unit stops, state 0xab, a counter from 0; the
+animation routine (0x427f30) runs the counter to 5, sets the flag and sends the unit on to
+where it was going. Land is 0xac, given only where it may land: it stops, faces 1 (a being)
+or 3 (a vehicle), the flag is cleared at once and the counter runs from 4 down to 0.
+
+**By itself.** One that only flies (way of moving exactly 0x80), on the ground, with an owner
+or not a vehicle, takes off whenever it is to go somewhere (0x434da0, 0x4319d0, 0x49ca40),
+when it is set upon (0x44fb30) and before it attacks (0x42e0f0). One that also walks stays up
+until it is told to land; in the air and with its target in reach it lands first, if it may,
+and where it may not it goes closer (0x42e0f0). A target in the air is given up by an
+attacker whose kind of attack is above 7 (flame, by hand, freeze, laser, the lob of kind 12)
+or that has flag 0x4000 (0x42e0f0). The Repair order (0x22) is not taken in the air. The
+line-of-sight routine (0x4533f0) says yes whenever the shooter or the target is in the air.
+
+**Unload** (the bar's 19: pointer mode 6, then order 0x10; 0xe1 for the mounted Cavalier). A
+click on a square next to the vehicle: it turns that way and unloads; farther off: it goes
+there first. Nothing happens while it moves. Each rider in turn is put down (0x49c510,
+0x49c070) on the square given if it can stand there, else on the first of the eight round
+the vehicle, from the one it faces on clockwise; if none will do the search goes on from the
+squares the owner's own things hold, up to 50 of them. It stops at the first rider that finds
+no place. With the last one out the vehicle is nobody's (owner 0), its supplies and butanium
+come off the player's counts, and the in-the-air flag is cleared.
+
+**Read and not in the engine.** Mount (order 0xe0): the Cavalier next to a Bonca (type 0) is
+taken off the map, the Bonca becomes type 24 and the rider's player's, and remembers its old
+owner and its rider; 0xe1 puts the rider down again and turns it back. Burrow (0xae, 0xad,
+0xaf): the Burrower goes under, travels, and comes up where there is room.
+
+In the engine (engine/sim.c: `setFrame`, `setMover2`, `fly2`, `airFight2`, `simCanFly2`,
+`simOrderFly2`, `simCanLand2`, `simOrderLand2`, `simCanUnload2`, `simOrderUnload2`,
+`ridersOut2`, `unload2`; engine/world_ww2.c for the two map fields; engine/ui2.c
+`ui2Commands`; engine/main.c `command2`): the pictures, the flag from the map, the three
+commands, taking off before going or attacking, landing before striking, and who lets go of a
+target in the air, as above. Ours or assumed:
+- One level of squares: what flies still holds its square and nothing stands under it. A unit
+  may land where its type could stand as a walker; one that only flies is taken to land where
+  a unit on foot could stand.
+- Taking off and landing take 15 steps of the engine's 30 a second (five frames of three
+  steps); in the air the two frames of a direction take turns every three steps. The game
+  goes by its own animation counter.
+- On the ground a flier facing a direction it has no picture for shows direction 3.
+- The satellites' pictures in the air (two a direction, four apart, frames 0-17) are read off
+  the set, not from the code; 44 is taken as the one on the ground.
+- Fly or Land ordered between two squares happens on the next square.
+- Nobody gets into a vehicle that is in the air or taking off.
+- A flier that walks, in the air with its target in reach over a place it may not land on,
+  goes on towards the target as in the game. At the end of that way and still not able to come
+  down (over water, over a building, over the building it was sent at), it makes for the
+  nearest free square, up to eight off, that it could stand on and that has the target in
+  reach, and lands there. The game's code has nothing for this that was read.
+- A unit told where to go while it takes off goes there by air; told while it lands, on foot
+  once it is down. A flier that gets into a vehicle is not in the air any more.
+- Unload puts riders only on the eight squares round the vehicle. The engine counts supplies
+  from what a player owns, so nothing is taken off for the emptied vehicle.
+- Units that come into play later (trained, hired, made, put down) now move by their type as
+  the map's own do, and a machine's picture animates; before this they were walkers with a
+  still picture.
+- Not there: two levels of squares and drawing fliers above everything; the line of sight that
+  an airborne unit always has; flag 0x4000; a flier set upon taking off unless its stance makes
+  it fight back; Mount, Burrow, Tame and Pacify; computer players giving any of the three
+  orders; the sounds.
 
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 

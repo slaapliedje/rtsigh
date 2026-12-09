@@ -205,6 +205,8 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 				t->stance = o.rec[496] & 3;                 /* its stance (16 bits at +496) */
 				t->sells = (o.rec[486] | o.rec[487]) != 0;  /* it offers Purchase (0x487e60, bit 26) */
 				t->must = o.rec[341] >> 6 & 1;              /* bit 30 of the second flag word (+338): it has to live (0x44f000) */
+				t->air = o.rec[92] >> 5 & 1;                /* bit 21 of the first (+90): in the air */
+				t->face = (uint8_t)(1 + (o.rec[238] & 7));   /* the way it faces (32 bits at +238): 4, south, for all but the Viper's 3 */
 				if (o.rec[406] && w->nNote < WORLD_NOTES) { /* what it has to say: up to 80 letters at +406 (0x46d8f0) */
 					int n = 0;
 					while (n < WORLD_NOTE_LEN && o.rec[406 + n]) { w->note[w->nNote][n] = (char)o.rec[406 + n]; n++; }

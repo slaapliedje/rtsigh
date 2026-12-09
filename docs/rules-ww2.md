@@ -496,6 +496,42 @@ bar"). In the engine (engine/sim.c, `simOrderRepair2`, `simOrderTake2`, `simOrde
   from; every leader buying; everybody who may be hired, hired); `make bot-ww2-cmds` through
   the screen.
 
+## Fly, Land, Unload
+From WARWIND2.EXE's code (formats.md, "Fly, Land and Unload; the pictures of vehicles and
+fliers"). In the engine (engine/sim.c, `simOrderFly2`, `simOrderLand2`, `simOrderUnload2`):
+- **Who flies:** the Viper, the WASP and the two satellites only fly; the Jump Troop and the
+  Bio-Droid fly and walk. A map can start a flier in the air (23 Vipers and WASPs on the
+  campaign maps do).
+- **One that only flies** goes nowhere on the ground: Move is not in its row there. Fly takes
+  it up on its square in half a second; told to go somewhere or to attack on the ground, it
+  takes off first. In the air it goes over water, forest and buildings.
+- **One that also walks** walks until it is told to fly and stays up until it is told to
+  land. In the air, with something to attack in reach, it comes down first and fights on the
+  ground, a unit or a building; where it cannot land (over water, over a building) it goes on
+  towards the target and then to the nearest square in reach where it can (the last part is
+  ours).
+- **Land** is in the row of a unit in the air over a square it could stand on, so not over
+  water or a building. The satellites never land.
+- **What reaches a flier:** only attacks of the shooting kinds (ballistic, shotgun, the lob of
+  kind 3, missile). A unit that fights by hand, with flame, freeze or laser lets go of a
+  target in the air.
+- **Unload** is in the row of a vehicle with riders. It waits for a click: on a square next
+  to the vehicle it turns that way and the riders get out, the first in front of it and the
+  others on clockwise; farther off it goes there first. A rider that finds no square stays in
+  with those after it. Emptied, the vehicle is nobody's, shows its empty picture and, if it
+  was in the air, is on the ground; whoever gets in next takes it.
+- Nobody gets into a vehicle in the air. A unit in the air repairs nothing and takes no
+  resources.
+- **Pictures:** vehicles now show the game's own frames (two a direction, firing, wreck,
+  empty, in the air, taking off). Before this step the engine used War Wind 1's layout for
+  them, which showed wrong pictures.
+- Our own or assumed, and what is not there: formats.md lists them (above all: a flier still
+  holds its square on the ground, and nothing is drawn above everything else yet).
+- Checks: `SWEEP_FLY=1 build/sweep2` (every map: what is in the air as it starts, who is
+  offered what, every unit's picture at every step; on open ground a Viper, riders, a Jump
+  Troop, a Bio-Droid and a satellite through every rule above); `make bot-ww2-fly` through
+  the screen.
+
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
 leader dies and won when its goal record holds, tested once a second here (the game: every

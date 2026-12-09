@@ -267,11 +267,50 @@ static uint16_t shotSprite(int type)       /* unit types 12-51: ten per race, in
 	return !rules2 && type >= 12 && type < 52 ? (uint16_t)(SHOT_SPRITE + (type - 12) / 10) : SHOT_OTHER;
 }
 
+/* War Wind II: taking off and landing show five frames (0x427f30: a counter to 5 and back); how
+ * long each stays is ours. In the air a unit's two frames of its direction take turns. */
+#define LIFT2_FRAMES 5
+#define LIFT2_STEP   3
+#define LIFT2_STEPS  (LIFT2_FRAMES * LIFT2_STEP)
+#define AIR2_STEP    3
+static int liftFrame2(const Unit *u)
+{
+	int k = u->lift > 0 ? (u->lift - 1) / LIFT2_STEP : (-u->lift - 1) / LIFT2_STEP;
+	return k < 0 ? 0 : k >= LIFT2_FRAMES ? LIFT2_FRAMES - 1 : k;
+}
+
 static void setFrame(Sim *s, Unit *u)
 {
 	static const uint8_t base[8] = { 0, 4, 8, 12, 16, 12, 8, 4 }, cycle[6] = { 2, 3, 2, 1, 0, 1 };
 	Thing *t = &s->world->thing[u->thing];
 	if (!u->animates) return;
+	if (rules2 && simIsVehicle(u->type)) {                /* War Wind II (0x49bad0): 5 directions of 2 frames (0-9), the same firing (10-19), 20 the wreck, 21 with nobody in it, 22-31 in the air, 32-36 taking off */
+		int n = t->set ? (int)t->set->count : 0, dir = u->facing > 4 ? 8 - u->facing : u->facing;
+		if (u->type == 26) dir = 0;                         /* the Burrower: one direction */
+		if (simFlies2(s, u->type) && !u->air && !u->lift && dir < 3) dir = 3;   /* a flier's pictures on the ground are of the two directions it lands in (the rest of 0-9 are empty) */
+		t->mirror = u->facing > 4;
+		if (u->state != UNIT_ALIVE) { t->frame = 20; t->mirror = 0; }
+		else if (!u->owner && n > 21) { t->frame = 21; t->mirror = 0; }
+		else if (u->lift && n >= 37) { t->frame = (uint16_t)(32 + liftFrame2(u)); t->mirror = 0; }
+		else if (u->swing) t->frame = (uint16_t)(10 + dir * 2 + ((u->swing - 1) / SWING_STEP & 1));
+		else if (u->air && n >= 32) t->frame = (uint16_t)(22 + dir * 2 + (s->tick / AIR2_STEP & 1));
+		else t->frame = (uint16_t)(dir * 2 + (u->nx >= 0 ? (u->walked / WALK_STEP) & 1 : 0));
+		return;
+	}
+	if (rules2 && (u->type == 84 || u->type == 85) && u->state == UNIT_ALIVE && t->set && t->set->count >= 50) {   /* the two satellites (0x428670): 44 on the ground, 45-49 going up, then two frames a direction, four apart */
+		int dir = u->facing > 4 ? 8 - u->facing : u->facing;
+		t->mirror = 0;
+		if (u->lift) t->frame = (uint16_t)(45 + liftFrame2(u));
+		else if (!u->air) t->frame = 44;
+		else { t->frame = (uint16_t)(dir * 4 + (s->tick / AIR2_STEP & 1)); t->mirror = u->facing > 4; }
+		return;
+	}
+	if (rules2 && (u->air || u->lift) && u->state == UNIT_ALIVE && !u->swing && t->set && t->set->count >= 59) {   /* a being in the air (0x428670): 44-53 by direction, 54-58 taking off */
+		int dir = u->facing > 4 ? 8 - u->facing : u->facing;
+		if (u->lift) { t->frame = (uint16_t)(54 + liftFrame2(u)); t->mirror = 0; }
+		else { t->frame = (uint16_t)(44 + dir * 2 + (s->tick / AIR2_STEP & 1)); t->mirror = u->facing > 4; }
+		return;
+	}
 	if (simIsVehicle(u->type)) {                          /* 5 directions of 4 frames, the west mirrored; 20 the wreck */
 		if (u->state != UNIT_ALIVE) { t->frame = 20; t->mirror = 0; return; }
 		t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP) % 4);
@@ -353,6 +392,9 @@ static int armed(const Sim *s, const Unit *u);
 static int busy(const Unit *u);
 static int cheb(int ax, int ay, int bx, int by);
 static int canStand(const World *w, const Unit *u, int x, int y);
+static void setMover2(const Sim *s, Unit *u);
+static int fly2(Sim *s, Unit *u);
+static void unload2(Sim *s, Unit *v);
 static int riderOut2(Sim *s, const Unit *v, Unit *p)       /* War Wind II: off a lost vehicle; 0 when there is no square for it */
 {
 	World *w = s->world; int r, cx, cy, x = -1, y = -1, best = 1 << 30;
@@ -482,9 +524,8 @@ int simInit(Sim *s, World *w, const char *exe)
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
 		u->swims = (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) != 0;
 		if (w->game == 2) {                               /* War Wind II: by how the type moves; hovercraft cross land and water alike, flyers anything (they still hold a square: no two levels yet) */
-			int mv = s->stats[u->type].move;
-			u->amphib = (mv & WW2_MOVE_FLY) ? 2 : (mv & WW2_MOVE_HOVER) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
-			u->swims = !u->amphib && (mv & WW2_MOVE_WATER);
+			u->air = th->air && simFlies2(s, u->type);
+			setMover2(s, u);
 		} else
 		if (u->type == SIM_VEHICLE + 2) u->amphib = 1, u->swims = 0;   /* the Cruiser goes over land and water (help) */
 		/* Sprite sets of 44 frames or more, units' and most creatures': walk, attack and fall
@@ -494,6 +535,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->dormant = u->animates && th->set->count >= 48 && s->stats[u->type].group == 11;
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		if (simIsVehicle(u->type)) u->facing = 0;           /* vehicles: the map's frame, 0 or 1 on every campaign map: facing north */
+		if (rules2 && th->face) u->facing = (uint8_t)(th->face - 1);   /* War Wind II's maps say which way (the game's frame routines go by it) */
 		setFrame(s, u);
 		if (u->owner >= 1 && u->owner <= 8 && s->stats[u->type].group != 11) s->clan[u->owner]++;   /* creatures aside */
 		if (w->blocked[u->sy * w->gw + u->sx]) {          /* starts in a building: inside it, free to walk out */
@@ -1624,6 +1666,7 @@ void simOrderAttackBuilding(Sim *s, int owner, int k)
 }
 
 static void fight(Sim *s, Unit *u);
+static int airFight2(Sim *s, Unit *u, int inReach, const Unit *v, int k, int range);
 static void wayStep(Sim *s, Unit *u);
 static int reach(const Unit *u, const UnitStats *a)   /* attack range; Vision Quest +4 for a shooter (WW.EXE) */
 {
@@ -1638,6 +1681,7 @@ static void fightBuilding(Sim *s, Unit *u)
 	if (!simHostileBuilding(s, u, k)) { u->targetB = 0; return; }
 	if (u->nx >= 0) return;
 	d = buildingDist(s, u, k, &cx, &cy);
+	if (rules2 && airFight2(s, u, d <= range, NULL, k, range)) return;
 	if (d <= range) {
 		u->npath = 0;
 		faceTo(u, cx - u->sx, cy - u->sy);
@@ -1659,6 +1703,7 @@ static void fightBuilding(Sim *s, Unit *u)
 static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 {
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
+	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
 	return !s->human || u->owner == s->human || v->owner == s->human || u->owner == 9 || u->owner == 11;
 }
 
@@ -1716,7 +1761,9 @@ static void fight(Sim *s, Unit *u)
 	v = &s->unit[u->target - 1];
 	if (v->state != UNIT_ALIVE) { u->target = 0; return; }
 	if (u->nx >= 0) return;                             /* finish the step first */
+	if (rules2 && v->air && a->kind > 7) { u->target = 0; u->autoT = 0; return; }   /* War Wind II: out of its attack's reach in the air (0x42e0f0) */
 	range = reach(u, a);
+	if (rules2 && airFight2(s, u, squaresApart(u, v) <= range, v, -1, range)) return;
 	if (squaresApart(u, v) <= range) {
 		u->npath = 0;
 		faceTo(u, v->sx - u->sx, v->sy - u->sy);
@@ -2305,8 +2352,9 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	u->x = (sx * WORLD_SQ) << 8; u->y = (sy * WORLD_SQ) << 8;
 	u->sx = (int16_t)sx; u->sy = (int16_t)sy; u->nx = u->ny = -1;
 	s->occ[sy * w->gw + sx] = (uint16_t)(s->nUnit + 1);
-	u->animates = w->thing[k].set && w->thing[k].set->count >= 44;
+	u->animates = w->thing[k].set && (w->thing[k].set->count >= 44 || (rules2 && simIsVehicle(type) && w->thing[k].set->count >= 21));   /* War Wind II's machines: 22 frames and more */
 	u->facing = 2;
+	if (rules2) setMover2(s, u);                        /* by how its type moves, as the map's own units */
 	s->nUnit++;
 	setFrame(s, u);
 	return s->nUnit - 1;
@@ -3187,7 +3235,7 @@ int simRepairAt2(const Sim *s, int unit, int sx, int sy, int *isUnit)
 int simOrderRepair2(Sim *s, int owner, int unit, int sx, int sy)
 {
 	Unit *u; int isUnit = 0, k = simRepairAt2(s, unit, sx, sy, &isUnit);
-	if (k < 0 || s->unit[unit].owner != owner) return -1;
+	if (k < 0 || s->unit[unit].owner != owner || s->unit[unit].air || s->unit[unit].lift) return -1;   /* not from the air (0x43c030, order 0x22) */
 	u = &s->unit[unit];
 	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->making = 0;
 	u->job = JOB_REPAIR; u->repairB = (uint16_t)(isUnit ? 0 : k + 1); u->takeT = (uint16_t)(isUnit ? k + 1 : 0);
@@ -3260,7 +3308,7 @@ int simCanTake2(const Sim *s, int unit)
 	const Unit *u; int k, o;
 	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
 	u = &s->unit[unit];
-	if (u->state != UNIT_ALIVE || u->recruit || simFreeSlots(s, u) <= 0 || (k = storeUnder2(s, u)) < 0) return 0;
+	if (u->state != UNIT_ALIVE || u->recruit || u->air || u->lift || simFreeSlots(s, u) <= 0 || (k = storeUnder2(s, u)) < 0) return 0;
 	o = s->world->thing[k].owner;
 	return o >= 1 && o <= 8 && s->resources[o] > 0;
 }
@@ -3697,7 +3745,7 @@ static void becomes(Sim *s, Unit *u, int type)            /* trained: the same u
 	u->trained = 0; u->magic = 0;                         /* War Wind II: the new type's skills (assumed) */
 	if (s->stats[type].mana && !u->mana && !u->spells) newMage(s, u);   /* a new mage (assumed: as if made) */
 	t->set = worldUnitSet(s->world, (unsigned)type);
-	u->animates = t->set && t->set->count >= 44;
+	u->animates = t->set && (t->set->count >= 44 || (rules2 && simIsVehicle(u->type) && t->set->count >= 21));
 	u->loads = 0; u->carried = 0;
 	setFrame(s, u);
 }
@@ -5875,6 +5923,7 @@ void simStep(Sim *s)
 			setFrame(s, u);
 			continue;
 		}
+		if (rules2 && fly2(s, u)) { setFrame(s, u); continue; }   /* taking off or landing: nothing else meanwhile */
 		if (spellEffects(s, u)) { if (u->state != UNIT_ALIVE) continue; }
 		else {
 			if (u->cast) { if (rules2) cast2(s, u); else castStep(s, u); }
@@ -5943,6 +5992,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_UPGRADE || u->job == JOB_TREAT) bioWork(s, u);
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
+		else if (u->job == JOB_UNLOAD) unload2(s, u);
 		else if (u->job == JOB_HIRE) hire2(s, u);
 		else if (u->job == JOB_USE) use2(s, u);
 		else if (u->job == JOB_BUTANIUM) workbot2(s, u);
@@ -7440,11 +7490,195 @@ int simOrderMake2(Sim *s, int owner, int ui, int type, int tx, int ty)
 	return 0;
 }
 
-static void setMover2(const Sim *s, Unit *u)             /* by how the type moves, as the map's units at the start */
+/* By how the type moves. In the air a unit goes over anything; so does one that only flies even
+ * while it stands, as far as finding its way goes: it takes off before it moves (fly2). The two
+ * drones are not ordered to fly or land and stay as they were: over anything. One that flies and
+ * walks is a walker while it is down. */
+static void setMover2(const Sim *s, Unit *u)
 {
 	int mv = s->stats[u->type].move;
-	u->amphib = (mv & WW2_MOVE_FLY) ? 2 : (mv & WW2_MOVE_HOVER) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
+	if ((mv & WW2_MOVE_FLY) && (u->air || u->lift > 0 || mv == WW2_MOVE_FLY || !simFlies2(s, u->type))) { u->amphib = 2; u->swims = 0; return; }   /* taking off: where it is sent now, it goes by air */
+	mv &= ~WW2_MOVE_FLY;
+	u->amphib = (mv & WW2_MOVE_HOVER) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
 	u->swims = !u->amphib && (mv & WW2_MOVE_WATER);
+}
+
+/* ---- War Wind II: Fly, Land and Unload (sim.h) ---- */
+int simFlies2(const Sim *s, int type) { return rules2 && (unsigned)type < 256 && (s->stats[type].move & WW2_MOVE_FLY) && type != 28 && type != 29; }
+static int onlyFlies2(const Sim *s, const Unit *u) { return simFlies2(s, u->type) && s->stats[u->type].move == WW2_MOVE_FLY; }
+int simGrounded2(const Sim *s, int unit) { return rules2 && unit >= 0 && unit < s->nUnit && onlyFlies2(s, &s->unit[unit]) && !s->unit[unit].air; }
+
+static int downAt2(const Sim *s, const Unit *u, int x, int y)   /* could it stand on this square once it is down? */
+{
+	Unit g = *u; int mv = s->stats[u->type].move & ~WW2_MOVE_FLY;
+	g.air = 0; g.lift = 0; g.in[2] = g.out[2] = 0;
+	if (!mv) mv = WW2_MOVE_NORMAL;                            /* one that only flies: where a walker could stand (assumed) */
+	g.amphib = (mv & WW2_MOVE_HOVER) || ((mv & WW2_MOVE_WATER) && (mv & (WW2_MOVE_NORMAL | WW2_MOVE_ROADSTER | WW2_MOVE_OFFROAD)));
+	g.swims = !g.amphib && (mv & WW2_MOVE_WATER);
+	return canStand(s->world, &g, x, y);
+}
+
+static int mayLand2(const Sim *s, const Unit *u)         /* 0x409360: as if it were down, may it stand here? Ours: the square is its own already (no two levels) */
+{
+	if (!u->air || u->lift || u->type == 84 || u->type == 85) return 0;   /* the two satellites stay up */
+	return downAt2(s, u, u->sx, u->sy);
+}
+
+static void rise2(const Sim *s, Unit *u) { u->lift = 1; u->wish2 = 0; u->facing = simIsVehicle(u->type) ? 3 : 1; setMover2(s, u); }   /* the frames of taking off are of one direction (0x49bad0, 0x428670) */
+static void land2(Sim *s, Unit *u)
+{
+	u->air = 0; u->lift = -LIFT2_STEPS; u->wish2 = 0; u->npath = 0;
+	u->facing = simIsVehicle(u->type) ? 3 : 1;              /* order 0xac: 1 for a being, 3 for a vehicle */
+	setMover2(s, u);
+}
+
+/* A flier's step; 1 while it is taking off or landing, when it does nothing else. */
+static int fly2(Sim *s, Unit *u)
+{
+	if (!simFlies2(s, u->type)) return 0;
+	if (u->lift > 0) {
+		if (++u->lift > LIFT2_STEPS) { u->lift = 0; u->air = 1; setMover2(s, u); }
+		return 1;
+	}
+	if (u->lift < 0) { u->lift++; return 1; }
+	if (u->nx >= 0) return 0;                                 /* between two squares */
+	if (!u->air) {
+		if (u->wish2 == 1 || (onlyFlies2(s, u) && (u->owner || !simIsVehicle(u->type)) && u->npath)) { rise2(s, u); return 1; }   /* ordered up, or one that only flies asked to go (0x434da0; not a vehicle with nobody in it) */
+		u->wish2 = 0;
+		if (onlyFlies2(s, u)) u->npath = 0;                   /* down it goes nowhere (a vehicle with nobody in it) */
+		return 0;
+	}
+	if (u->wish2 == 2) { u->wish2 = 0; if (mayLand2(s, u)) { land2(s, u); return 1; } }
+	return 0;
+}
+
+/* A flier with something to attack (0x42e0f0), on its square: a unit (v) or a building (k). One
+ * that only flies and is down takes off first. One that also walks and is up, with the target
+ * in reach, comes down to fight if it may land; if not it goes on towards the target. Ours: at
+ * the end of that way and still over a place it cannot come down on (water, a building, the
+ * target itself), it makes for the nearest square within reach of the target where it can.
+ * 1: it does not attack this step. */
+static int airFight2(Sim *s, Unit *u, int inReach, const Unit *v, int k, int range)
+{
+	const World *w = s->world; int r, x, y;
+	if (!simFlies2(s, u->type) || u->lift) return 0;
+	if (onlyFlies2(s, u)) {
+		if (!u->air && (u->owner || !simIsVehicle(u->type))) { rise2(s, u); return 1; }
+		return 0;
+	}
+	if (!u->air || !inReach) return 0;
+	if (mayLand2(s, u)) { land2(s, u); return 1; }
+	if (u->npath) return 1;                                 /* on its way */
+	if (u->repath) { u->repath--; return 1; }
+	u->repath = SIM_HZ / 2;
+	for (r = 1; r <= 8; r++)
+		for (y = u->sy - r; y <= u->sy + r; y++)
+			for (x = u->sx - r; x <= u->sx + r; x++) {
+				Unit g;
+				if ((abs(x - u->sx) != r && abs(y - u->sy) != r) || x < 0 || y < 0 || x >= w->gw || y >= w->gh || s->occ[y * w->gw + x] || !downAt2(s, u, x, y)) continue;
+				g = *u; g.sx = (int16_t)x; g.sy = (int16_t)y;
+				if ((v ? squaresApart(&g, v) : buildingDist(s, &g, k, NULL, NULL)) > range) continue;
+				findPath(s, u, u->sx, u->sy, x, y, 0);
+				if (u->npath) return 1;
+			}
+	return 1;
+}
+
+int simCanFly2(const Sim *s, int unit)
+{
+	const Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit];
+	return u->state == UNIT_ALIVE && simFlies2(s, u->type) && !u->air && !u->lift;
+}
+
+int simOrderFly2(Sim *s, int owner, int unit)
+{
+	Unit *u;
+	if (!simCanFly2(s, unit) || s->unit[unit].owner != owner) return -1;
+	u = &s->unit[unit];
+	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; u->swing = 0;
+	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; u->wish2 = 1; }   /* between two squares: from the next one */
+	else rise2(s, u);
+	return 0;
+}
+
+int simCanLand2(const Sim *s, int unit) { return rules2 && unit >= 0 && unit < s->nUnit && s->unit[unit].state == UNIT_ALIVE && mayLand2(s, &s->unit[unit]); }
+
+int simOrderLand2(Sim *s, int owner, int unit)
+{
+	Unit *u;
+	if (!simCanLand2(s, unit) || s->unit[unit].owner != owner) return -1;
+	u = &s->unit[unit];
+	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; u->swing = 0;
+	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; u->wish2 = 2; }   /* on the next square, if it may land there */
+	else land2(s, u);
+	return 0;
+}
+
+int simCanUnload2(const Sim *s, int unit)
+{
+	const Unit *v;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	v = &s->unit[unit];
+	return v->state == UNIT_ALIVE && simIsVehicle(v->type) && simPassengers(v) > 0;
+}
+
+/* The riders out (0x49c510, 0x49c070): each onto the first of the eight squares round the vehicle
+ * it can stand on with nobody there, from the one the vehicle faces on clockwise; the first that
+ * finds none stays in with those after it. With the last one out the vehicle is nobody's and, if
+ * it was in the air, down. Not there: the game's search farther out past its own units, and its
+ * counts of supplies. The number that got out. */
+static int ridersOut2(Sim *s, Unit *v)
+{
+	static const int8_t dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	World *w = s->world; int j, d, out = 0;
+	if (v->nx >= 0 || v->lift) return 0;                     /* on the move: nobody gets out */
+	for (j = 0; j < SIM_CARGO; j++) {
+		Unit *p; int x = -1, y = -1;
+		if (!v->cargo[j]) continue;
+		p = &s->unit[v->cargo[j] - 1];
+		p->in[2] = p->out[2] = 0;
+		for (d = 0; d < 8 && x < 0; d++) {
+			int cx = v->sx + dx[(v->facing + d) & 7], cy = v->sy + dy[(v->facing + d) & 7];
+			if (cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || !canStand(w, p, cx, cy) || s->occ[cy * w->gw + cx]) continue;
+			x = cx; y = cy;
+		}
+		if (x < 0) break;
+		v->cargo[j] = 0; p->aboard = 0; p->state = UNIT_ALIVE; p->job = JOB_NONE; p->target = 0; p->npath = 0;
+		p->sx = (int16_t)x; p->sy = (int16_t)y; p->nx = p->ny = -1; p->facing = v->facing;
+		p->x = (x * WORLD_SQ) << 8; p->y = (y * WORLD_SQ) << 8;
+		s->occ[y * w->gw + x] = (uint16_t)((p - s->unit) + 1);
+		w->thing[p->thing].x = x * WORLD_SQ; w->thing[p->thing].y = y * WORLD_SQ; w->thing[p->thing].hidden = 0;
+		out++;
+	}
+	if (out && !simPassengers(v)) {
+		v->owner = 0; w->thing[v->thing].owner = 0; v->selected = 0;
+		v->target = 0; v->targetB = 0; v->npath = 0; v->job = JOB_NONE; v->wayN = 0; v->route = 0;
+		v->air = 0; v->lift = 0; v->wish2 = 0; setMover2(s, v); setFrame(s, v);
+	}
+	return out;
+}
+
+int simOrderUnload2(Sim *s, int owner, int vi, int sx, int sy)
+{
+	Unit *v; const World *w = s->world;
+	if (!simCanUnload2(s, vi) || s->unit[vi].owner != owner || sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh) return -1;
+	v = &s->unit[vi];
+	v->target = 0; v->targetB = 0; v->wayN = 0; v->job = JOB_UNLOAD; v->tries = 0;
+	if (cheb(v->sx, v->sy, sx, sy) <= 1) {                   /* next to it: it turns that way and they get out (order 0x10) */
+		v->npath = 0;
+		if (sx != v->sx || sy != v->sy) faceTo(v, sx - v->sx, sy - v->sy);
+	} else moveOne(s, vi, sx, sy);
+	return 0;
+}
+
+static void unload2(Sim *s, Unit *v)                     /* JOB_UNLOAD: there, or as near as it gets */
+{
+	if (v->nx >= 0 || v->npath || v->lift) return;
+	if (!simPassengers(v)) { v->job = JOB_NONE; return; }
+	ridersOut2(s, v);
+	if (v->job == JOB_UNLOAD) v->job = JOB_NONE;
 }
 
 static void make2(Sim *s, Unit *u)                       /* on its way to the place, or at work on the machine */
@@ -7606,12 +7840,13 @@ static void getIn(Sim *s, Unit *p, int vi)
 	int j, pi = (int)(p - s->unit);
 	for (j = 0; j < SIM_CARGO && v->cargo[j]; j++) ;
 	if (j == SIM_CARGO) return;
-	if (!v->owner) { v->owner = p->owner; s->world->thing[v->thing].owner = p->owner; }   /* nobody's vehicle: whoever gets in takes it (assumed) */
+	if (!v->owner) { v->owner = p->owner; s->world->thing[v->thing].owner = p->owner; if (rules2) setFrame(s, v); }   /* nobody's vehicle: whoever gets in takes it (assumed) */
 	v->cargo[j] = (uint16_t)(pi + 1);
 	release(s, p);
 	p->state = UNIT_ABOARD; p->aboard = (uint16_t)(vi + 1); p->selected = 0;
 	p->job = JOB_NONE; p->npath = 0; p->nx = -1; p->target = 0; p->targetB = 0; p->site = 0; p->cast = 0;
 	p->sx = v->sx; p->sy = v->sy; p->x = v->x; p->y = v->y;
+	if (rules2) { p->air = 0; p->lift = 0; p->wish2 = 0; setMover2(s, p); }   /* a flier that gets in is not in the air any more */
 	s->world->thing[p->thing].hidden = 1;
 }
 
@@ -7623,6 +7858,7 @@ int simOrderBoard(Sim *s, int owner, int ui, int vi)
 	if (u->owner != owner || (v->owner != owner && v->owner != 0) || u->state != UNIT_ALIVE || v->state != UNIT_ALIVE || u->recruit
 	    || simIsVehicle(u->type) || !simIsVehicle(v->type) || s->stats[u->type].group == 11 || simPassengers(v) >= SIM_CARGO) return -1;
 	if (needsKeys26(s, u, v)) return -1;
+	if (rules2 && (v->air || v->lift)) return -1;            /* War Wind II: nobody gets into what is in the air (assumed) */
 	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0;
 	u->job = JOB_BOARD; u->aboard = (uint16_t)(vi + 1); u->tries = 0;
 	walkToVehicle(s, u, v);
@@ -7653,7 +7889,7 @@ static int needsKeys26(const Sim *s, const Unit *u, const Unit *v) { return rule
 static void board(Sim *s, Unit *u)
 {
 	Unit *v = u->aboard ? &s->unit[u->aboard - 1] : NULL;
-	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner) || needsKeys26(s, u, v)) { u->job = JOB_NONE; u->aboard = 0; return; }
+	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner) || needsKeys26(s, u, v) || (rules2 && (v->air || v->lift))) { u->job = JOB_NONE; u->aboard = 0; return; }
 	{
 		int reach = v->swims && !u->swims ? 2 : 1;              /* a boat off the shore: from two squares (assumed) */
 		if (abs(u->sx - v->sx) <= reach && abs(u->sy - v->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }
