@@ -218,6 +218,10 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 			if (o.frame == 2 && set->count > 4 && set->frame[4].pixels) addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_ROOF, o.owner, set, 4);
 			break;
 		case 6:                                             /* walls, pipes, dirt: 24-pixel pieces drawn where they are */
+			if (o.type >= WW2_TRIP && o.type <= WW2_ALARM) {   /* a mine or an alarm set on the map: live (sim.c, "mines and alarms") */
+				if ((t = addThing(w, (int)o.x, (int)o.y, THING_WALL, o.type, o.owner, set, o.type))) { t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y; }
+				break;
+			}
 			if ((t = addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_GROUND, o.owner, set, o.frame))) { t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y; }
 			break;
 		case 7: {                                           /* things to carry (RES.001 entry 846, a frame a kind) */

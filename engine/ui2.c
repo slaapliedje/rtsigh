@@ -17,6 +17,8 @@
 #define STR_BUILDING 613               /* + building type */
 #define ITEMS      846u                /* the things to carry: frame = kind */
 #define COMMANDS   696u                /* a unit's commands: frame n, n + 28 the one pointed at */
+#define TO_LAY     689u                /* what a builder lays on the ground: frame = LAY2_ */
+#define STR_TO_LAY   3                 /* + LAY2_ (the road has two strings, 2 and 3, by side) */
 #define TO_BUILD   690u                /* a builder's list: frame = the place in the list */
 #define TO_DO      693u                /* a building's list; frame 112 the cross over what cannot be had now */
 #define CROSS      112
@@ -231,9 +233,9 @@ static int button(Ui2 *u, World *w, Surface *out, int kind, int value, int no, u
 
 /* A builder's list (0x469d90 and the three after it): four to a row from 505,96, 30 across and
  * 32 down, the buildings of its side in the list's order. What it has not the skill or the
- * buildings for is left out; what the player cannot pay for is crossed. The game's lists go on
- * with the side's machines and with roads, walls, bridges and mines, which the engine cannot
- * make yet. */
+ * buildings for is left out; what the player cannot pay for is crossed. After them come what it
+ * lays on the ground: of the game's nine the two mines, the alarm and the Chemical Bomb. The
+ * side's machines, the roads, walls and bridges the engine cannot make yet. */
 static void buildList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
 {
 	static const uint8_t from[6] = { 0, 0, 11, 23, 36, 52 };
@@ -245,6 +247,11 @@ static void buildList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
 		if (type >= 71 || type >= SIM_BUILDING_TYPES) continue;
 		if ((no = why(simMayBuild(s, unit, type))) < 0) continue;
 		n += button(u, w, out, U2B_BUILD, type, no, TO_BUILD, k, STR_TO_BUILD + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));
+	}
+	for (k = LAY2_TRIP; k <= LAY2_BOMB; k++) {              /* 0x466d60 list 2, 0x454260 */
+		int no = why(simMayLay2(s, unit, k));
+		if (no < 0 || no == STR_BUSY) continue;
+		n += button(u, w, out, U2B_LAY, k, no, TO_LAY, k, STR_TO_LAY + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));
 	}
 }
 

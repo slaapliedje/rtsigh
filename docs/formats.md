@@ -1246,8 +1246,8 @@ A class 7 object is a thing a being can carry. There are 29 kinds, named by RES.
 - A building put down removes the things under it (0x4926e0).
 - Class 6 types 16-28 use the same pictures: mines and alarms as set objects.
 
-What the things do when used is in the next section. Not read: the fog device, the mines and
-alarms (kinds 16-18) as set objects, the quest objects beyond what the goals ask.
+What the things do when used is in the next section, the mines and alarms as set objects in the
+one after it. Not read: the fog device, the quest objects beyond what the goals ask.
 
 #### Using what is carried (WARWIND2.EXE 0x4712f0, 0x43c030 orders 3, 4, 0x45-0x4a, 0xde; 0x458800, 0x4586c0, 0x458940, 0x458c80, 0x458ad0; 0x457890, 0x458350, 0x457fe0, 0x457c30, 0x457430; 0x425e30, 0x425d20, 0x425f40, 0x425fb0, 0x426050, 0x4260d0, 0x425be0, 0x432a70, read 2026-12-09)
 
@@ -1319,6 +1319,85 @@ that carry are of size 1), the two unit flags and the research in the combat tim
 vehicles' and buildings' armour. The rage potion's faster walk (the help has it) was not found
 in the code read and is not done. The teleport's distance is taken as the straight line, and
 its landing test as open land.
+
+#### Mines and alarms (WARWIND2.EXE 0x454260, 0x466d60, 0x4895e0, 0x42fc60, 0x42f300, 0x42c740, 0x40a0d0, 0x432a70, 0x40a530, 0x44e890, 0x450e40, 0x472e60, 0x43c030 order 0xdc, 0x40cca0, 0x4076a0, 0x44fb30, read 2026-12-09)
+
+**The list.** After the buildings and machines a builder's list has nine things laid on the
+ground (list kind 2; 0x466d60 asks 0x454260 with the number from the table at 0x4c69f0, which
+is 0-8 in order). A click arms the pointer with an order number (0x4895e0):
+
+| Place | Thing | Order | Skill wanted (0x454260) | Record the order pays from | Time |
+|---|---|---|---|---|---|
+| 0 | road (by side: strings 2, 3) | 0x58 | Building 1 | 0x4c4490 | 5 s |
+| 1 | barricade | 0x56 | Building 2 | 0x4c4460 | 5 s |
+| 2 | electric fence | 0x57 | Building 3 | 0x4c4478 | 15 s |
+| 3 | bridge | 0x50 | Building 1 | 0x4c43d0 | 45 s |
+| 4 | control bridge | 0x51 | Building 2 | 0x4c43e8 | 75 s |
+| 5 | trip mine | 0x53 | Construction 3 | 0x4c4400 (the bomb's; 0x4c4418 is not used) | 30 s |
+| 6 | remote mine | 0x54 | Construction 2 | 0x4c4430 | 5 s |
+| 7 | security alarm | 0x55 | Construction 1 | 0x4c4448 | 15 s |
+| 8 | chemical bomb | 0x52 | Construction 3 for a player of side 1, else 2 | 0x4c4400 | 30 s |
+
+0x454260 also sets the "resources short" bit when the player has less than the first number of
+the thing's 16-byte record at 0x4c3d08 (25, 50, 50, 200, 1000, 500, 250, 200, 500). The skills
+are read with Work Tools counted (0x426050, 0x425f40). The map's forbidden lists are not asked.
+The order's records are six int32: resources, 0, butanium, 0, a place in the table of times
+(0x4c609c), 0. The times above are the table's at 16 steps a second.
+
+**The order** (0x42fc60 by order number, all through 0x42f300). The square named is in the
+unit's record (+0x62, x + 128 y). For a mine, an alarm or the bomb the unit has to be within
+two squares of it both ways; when it is in neither the square's row nor its column the square
+also has to be one a unit could stand on (0x409410). Then the price is taken (0x478ed0); if
+that fails the order fails (0x453f40). The unit's timer (slot 0xc, mark 0x1000) is set to the
+thing's time, halved when the player has flag 0x40000000.
+
+When the timer is out (0x42c740) the thing is made on the square the unit faces (its own
+square plus the direction table at 0x4b7d70), by 0x40a0d0(type, class, the unit):
+- trip mine: class 6 type 0x10, picture RES.001 0x34e (846), +8 = 0x10, the unit's owner;
+- remote mine: the same with 0x11; security alarm: the same with 0x12;
+- chemical bomb: class 7 type 4, lying there (its "held" flag cleared).
+0x40a0d0 writes its third argument, here the unit's number, into both the amount (+0x62) and
+the life (+0xca) of the new object. The unit is uncovered (0x4076a0) by laying anything but a
+trip mine. The record's +8 is what the map files have as the frame: the maps' own mines have 16
+there and their alarms 18. (The test after it, for a type 0x10 object with +8 = 0 under the
+new thing, cannot be true of these.)
+
+**A trip mine** goes off (0x40a530) when a being has stepped onto its square, in the being's
+own step (0x432a70): the class 6 object there is of type 0x10, its owner is not the being's,
+and its +8 is 0x10. No alliance is asked.
+
+**A remote mine** goes off when its owner clicks it (0x472e60: the object under the pointer is
+class 6 type 0x11 and the player's, and the game's "first selected" number, 0x4c6178, is 0;
+the pointer changes over it by the same test, 0x46e8e0): order 0xdc to the mine, which calls
+0x40a530. The game's help has one of the player's units selected for it.
+
+**Going off** (0x40a530: once, the amount set to -1; then 0x44e890 and the object removed). On
+the mine's square an effect object (class 8 type 0x1b, picture 0x353) and, on plain ground, a
+scorched tile. Then for every object on the nine squares, a building ending a square's list:
+- another mine there (type 0x10 or 0x11, not gone off) goes off;
+- one dying or with flag 0x20 is passed over; the others are uncovered and take
+  0x450e40's number: for a trip mine 60 on its own square and 30 on the others; for anything
+  else a roll between the first two attack numbers (+0x10, +0x14) of the unit table's row of
+  the mine's type, so for a remote mine row 17's 3 and 13: 4-13. Less the target's armour
+  (+0xf2), and 3 more off a target whose attack kind (+0x78) is 3; a mine with status bit 8
+  adds 3 instead.
+- one of type 1 that lives is held for 80 steps; other units are told who attacked.
+
+**A security alarm** (0x40cca0, each step): the 17 x 17 squares round it are looked through
+for a vehicle that has an owner other than the alarm's and life, or a being of owner 0-4 other
+than the alarm's that is not dying. At the first found the search stops: what stands on that
+square is uncovered (0x4076a0: flag 0x800 for 160 steps, timer slot 0x10), the alarm's +8 goes
+to 0x1d and sound 0x800200db starts unless it is playing. With none found +8 goes back to 0x12
+and the sound stops. In the damage routine (0x44fb30) class 6 objects of types 0x1d, 0x1e and
+0x12 lose life and are removed at 0; the other class 6 types take nothing.
+
+In the engine (engine/sim.c, "mines and alarms"; ww2exe.c `ww2ExeLaid` reads the two tables):
+the maps' mines and alarms are live; the list offers the two mines, the alarm and the bomb.
+Different from the above: the unit stands beside the square named and the thing is laid on
+that square; every unit an alarm finds is uncovered, not the first; an alarm has 50 life (the
+help's number; see 0x40a0d0 above) and 1 armour; another owner's mines are never drawn (the
+Detection skill is not in the engine); a click sets a Remote Mine off whatever is selected.
+Not done: status bit 8, the scorched tile, an attack on an alarm, the sound, the halved time.
 
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 
@@ -1517,9 +1596,10 @@ In the engine (engine/ui2.c, main.c): the bar with Move, Attack, Stop, Build, Ha
 and Group move, by the pointer or the key; the build list with the side's buildings; a
 building's researches, trainings, extended training and greater building. A right click on a
 unit that belongs to nobody hires it where a selected unit can (ours), and one on butanium
-sends the selected Workbots there. Not there: the other commands, the side's machines and the
-things laid on the ground, the grants, the spell levels, the changed pointer (the bottom line
-names the order that waits instead).
+sends the selected Workbots there. Of the things laid on the ground the list has the two mines,
+the alarm and the bomb. Not there: the other commands, the side's machines, roads, walls and
+bridges, the grants, the spell levels, the changed pointer (the bottom line names the order
+that waits instead).
 
 
 ## WW.EXE data tables (War Wind 1)

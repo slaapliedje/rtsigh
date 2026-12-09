@@ -333,8 +333,15 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Poison Potion (thrown by a unit with the bomb skill, going off in the hands of
       one without). `SWEEP_USE=1 build/sweep2` uses every kind on every map that has
       a being of player 1's; `make bot-ww2-use` does it through the screen.
-      Not there: enchanted things, the fog device, mines and alarms, teleporting into
-      a vehicle, the computer using things.
+      Not there: enchanted things, the fog device, teleporting into a vehicle, the
+      computer using things.
+      Mines and alarms (formats.md "Mines and alarms"): the maps' own Trip Mines and
+      Security Alarms are live; a builder lays Trip Mines, Remote Mines, alarms and
+      Chemical Bombs from its list; a Trip Mine goes off under another owner's unit,
+      a Remote Mine at its owner's click, an alarm rings at units within 8 squares.
+      `SWEEP_SETS=1 build/sweep2` and `make bot-ww2-sets` check it.
+      Not there: the Detection skill (other owners' mines are never shown), attacking
+      an alarm, the computer laying things, roads, barricades, fences and bridges.
       The game's cases for single maps (formats.md "What the code does for single
       maps"; there are no mission scripts): the order of the maps with its seven
       questions, units that have to live, what units have to say (Talk to), map 23's

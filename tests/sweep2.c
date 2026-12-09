@@ -129,6 +129,169 @@ static int useSubject(const Sim *s, int skilled)
 	return -1;
 }
 
+/* SWEEP_SETS: the mines and alarms a map brings are live (a Trip Mine's square is marked, an
+ * alarm has its life), and every alarm rings exactly when a unit the rule names is within 8.
+ * Then, with a being of player 1's: its own Trip Mine does nothing under it; a Remote Mine goes
+ * off for its owner alone, takes the mine next to it with it and hurts an alarm beside it by the
+ * roll less 1; another owner's alarm near the being rings; another owner's Trip Mine goes off
+ * under it for 60 less its armour (and 30 more from the being's own mine beside it, set off by
+ * the first). Last, the units of player 1's with the Construction for it lay one of each thing
+ * by order: paid at the square, there after its time, and nobody without the skill may. */
+#define SET_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
+static int alarmWants(const Sim *s, const Thing *t)       /* the rule, said again here: is there a unit that makes this alarm ring */
+{
+	int j, x = t->x / WORLD_SQ, y = t->y / WORLD_SQ;
+	for (j = 0; j < s->nUnit; j++) {
+		const Unit *v = &s->unit[j];
+		if (v->state != UNIT_ALIVE || v->owner == t->owner || abs(v->sx - x) > 8 || abs(v->sy - y) > 8) continue;
+		if (s->stats[v->type].cls == 2 ? v->owner != 0 : v->owner < 5) return 1;
+	}
+	return 0;
+}
+
+static int openNear(Sim *s, int who, int dist, int far, int *ox, int *oy)   /* a square `dist` squares off the unit, a short walk away, where a mine may lie and nothing stands; far: at least that far from (ox, oy) as given */
+{
+	const World *w = s->world; const Unit *u = &s->unit[who];
+	int x, y, ax = *ox, ay = *oy;
+	for (y = u->sy - dist; y <= u->sy + dist; y++)
+		for (x = u->sx - dist; x <= u->sx + dist; x++) {
+			int d = abs(x - u->sx) > abs(y - u->sy) ? abs(x - u->sx) : abs(y - u->sy), k, len;
+			if (d != dist || x < 1 || y < 1 || x >= w->gw - 1 || y >= w->gh - 1) continue;
+			if (far && abs(x - ax) < far && abs(y - ay) < far) continue;
+			k = y * w->gw + x;
+			if (w->blocked[k] || s->occ[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL)) || simSetAt2(s, x, y) >= 0) continue;
+			len = simPathLength(s, who, x, y);
+			if (len < 1 || len > dist + 2) continue;
+			*ox = x; *oy = y;
+			return 1;
+		}
+	return 0;
+}
+
+static int setsCheck(Sim *s, const char *map, int cnt[8])
+{
+	World *w = s->world; Unit *u; int i, who, t, x, y, k, m, a2;
+	s->human = 1;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *th = &w->thing[i];
+		if (th->kind != THING_WALL) continue;
+		if (th->type < WW2_TRIP || th->type > WW2_ALARM) SET_FAIL("thing %d: a set object of type %d", i, th->type);
+		if (th->type == WW2_TRIP) { cnt[0]++; if (!(w->ground[(th->y / WORLD_SQ) * w->gw + th->x / WORLD_SQ] & GROUND_MINE)) SET_FAIL("thing %d: a Trip Mine whose square is not marked", i); }
+		if (th->type == WW2_ALARM) { cnt[1]++; if (s->bhp[i] != 50) SET_FAIL("thing %d: an alarm with %d life", i, s->bhp[i]); }
+	}
+	for (t = 0; t < 33; t++) simStep(s);
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *th = &w->thing[i];
+		if (th->kind == THING_WALL && th->type == WW2_ALARM && (th->frame == WW2_ALARM_RINGS) != alarmWants(s, th) && (s->tick & 15) == 0)
+			SET_FAIL("thing %d: the alarm at %d,%d %s", i, th->x / WORLD_SQ, th->y / WORLD_SQ, th->frame == WW2_ALARM_RINGS ? "rings at nobody" : "is silent with a unit in reach");
+	}
+	if ((who = useSubject(s, -1)) < 0) return 0;
+	u = &s->unit[who];
+	/* laying by order comes first, while everybody is whole */
+	{
+		static const int need[4] = { 3, 2, 1, 2 };
+		int what;
+		for (what = LAY2_TRIP; what <= LAY2_BOMB; what++) {
+			int b = -1, j, price, but = 0, r, tx = -1, ty = -1, began;
+			long res0, but0;
+			for (j = 0; j < s->nUnit && b < 0; j++) {
+				const Unit *v = &s->unit[j];
+				int c, nd = what == LAY2_BOMB ? (simSide2(v->type) == 1 ? 3 : 2) : need[what - LAY2_TRIP];
+				if (v->owner != 1 || v->state != UNIT_ALIVE || s->stats[v->type].cls != 1 || !s->stats[v->type].speed || v->in[2]) continue;
+				c = simSkill2(s, v, 3);
+				if (c < nd) { if (simMayLay2(s, j, what) != SIM_CANNOT) SET_FAIL("unit %d (Construction %d) may lay thing %d", j, c, what); continue; }
+				b = j;
+			}
+			if (b < 0) continue;
+			price = simLayPrice2(s, what, &but);
+			if (price < 1) SET_FAIL("thing %d has no price", what);
+			s->resources[1] = 0;
+			if (simMayLay2(s, b, what) != SIM_NEED_RESOURCES) SET_FAIL("unit %d may lay thing %d with nothing to pay", b, what);
+			s->resources[1] = 5000; s->butanium[1] = but;
+			if (simMayLay2(s, b, what)) SET_FAIL("unit %d may not lay thing %d (%d)", b, what, simMayLay2(s, b, what));
+			if (!openNear(s, b, 2, 0, &tx, &ty)) continue;        /* nowhere near to put it */
+			if (but) { s->butanium[1] = 0; if (simOrderLay2(s, 1, b, what, tx, ty) != SIM_NEED_BUTANIUM) SET_FAIL("unit %d: thing %d ordered without its butanium", b, what); s->butanium[1] = but; }
+			if (simOrderLay2(s, 2, b, what, tx, ty) != SIM_CANNOT) SET_FAIL("unit %d took a laying order from another player", b);
+			res0 = s->resources[1]; but0 = s->butanium[1];
+			if ((r = simOrderLay2(s, 1, b, what, tx, ty))) SET_FAIL("unit %d: laying thing %d at %d,%d refused (%d)", b, what, tx, ty, r);
+			began = -1;
+			for (t = 0; t < 90 * SIM_HZ && s->unit[b].state == UNIT_ALIVE && s->unit[b].job == JOB_LAY; t++) {
+				s->unit[b].hp = s->stats[s->unit[b].type].hp;       /* it is not to die at work in this test */
+				simStep(s);
+				if (began < 0 && s->resources[1] != res0) began = t;
+			}
+			if (s->unit[b].state != UNIT_ALIVE) continue;
+			if (began < 0) { cnt[6]++; continue; }                  /* it could not get beside the square: nothing paid, nothing laid */
+			if (res0 - s->resources[1] != price || but0 - s->butanium[1] != but) SET_FAIL("unit %d: thing %d cost %ld resources and %ld butanium, not %d and %d", b, what, res0 - s->resources[1], but0 - s->butanium[1], price, but);
+			if (what == LAY2_BOMB) {
+				int found = 0;
+				for (i = 0; i < w->nThing; i++) found |= w->thing[i].kind == THING_FEATURE && w->thing[i].type == WORLD_WW2_ITEM && w->thing[i].x / WORLD_SQ == tx && w->thing[i].y / WORLD_SQ == ty && simItemKind2(s, i) == ITEM2_CHEMICAL;
+				if (!found) SET_FAIL("unit %d: no Chemical Bomb lies at %d,%d after the order", b, tx, ty);
+			} else {
+				k = simSetAt2(s, tx, ty);
+				if (k < 0 || w->thing[k].type != WW2_TRIP + (what - LAY2_TRIP) || w->thing[k].owner != 1) SET_FAIL("unit %d: thing %d is not at %d,%d after the order", b, what, tx, ty);
+				if (what == LAY2_REMOTE && simDetonate2(s, 1, k)) SET_FAIL("the Remote Mine just laid did not go off");
+			}
+			if (t - began < 20) SET_FAIL("unit %d: thing %d took %d steps", b, what, t - began);
+			cnt[2 + what - LAY2_TRIP]++;
+			if (!itemsWhole(s, map)) return -1;
+		}
+	}
+	if (u->state != UNIT_ALIVE) return 1;
+	u->hp = s->stats[u->type].hp; u->stunUntil = 0;
+	/* a Remote Mine: its owner's alone; it takes the mine beside it along, and hurts the alarm */
+	x = y = -1;
+	if (openNear(s, who, 4, 0, &x, &y)) {
+		int r1 = simPlaceSet2(s, 1, WW2_REMOTE, x, y), r2 = simPlaceSet2(s, 1, WW2_REMOTE, x + 1, y), al = simPlaceSet2(s, 1, WW2_ALARM, x - 1, y);
+		if (r1 < 0) SET_FAIL("no Remote Mine could be put at %d,%d", x, y);
+		if (simPlaceSet2(s, 1, WW2_TRIP, x, y) >= 0) SET_FAIL("two mines on %d,%d", x, y);
+		if (simDetonate2(s, 2, r1) != -1 || w->thing[r1].kind != THING_WALL) SET_FAIL("a Remote Mine went off for another player");
+		if (simDetonate2(s, 1, r1) || w->thing[r1].kind != THING_GONE) SET_FAIL("a Remote Mine did not go off for its owner");
+		if (r2 >= 0 && w->thing[r2].kind != THING_GONE) SET_FAIL("the mine beside it did not go off with it");
+		if (al >= 0 && w->thing[al].kind == THING_WALL && (s->bhp[al] > 47 || s->bhp[al] < 50 - 2 * 12)) SET_FAIL("the alarm beside it has %d life left", s->bhp[al]);
+		if (simDetonate2(s, 1, r1) != -1) SET_FAIL("a mine went off twice");
+	}
+	if (u->state != UNIT_ALIVE) return 1;
+	/* another owner's alarm near the being rings */
+	x = y = -1;
+	if (openNear(s, who, 3, 0, &x, &y) && (a2 = simPlaceSet2(s, 2, WW2_ALARM, x, y)) >= 0) {
+		for (t = 0; t < 17; t++) simStep(s);
+		if (u->state == UNIT_ALIVE && abs(u->sx - x) <= 8 && abs(u->sy - y) <= 8 && w->thing[a2].kind == THING_WALL && w->thing[a2].frame != WW2_ALARM_RINGS) SET_FAIL("player 2's alarm at %d,%d does not ring at unit %d", x, y, who);
+	}
+	if (u->state != UNIT_ALIVE) return 1;
+	/* its own Trip Mine, walked onto; then another owner's beside that one */
+	x = y = -1;
+	if (!openNear(s, who, 1, 0, &x, &y)) return 1;
+	if ((m = simPlaceSet2(s, 1, WW2_TRIP, x, y)) < 0) SET_FAIL("no Trip Mine could be put at %d,%d", x, y);
+	{ int j; for (j = 0; j < s->nUnit; j++) s->unit[j].selected = j == who; }
+	simOrderMove(s, 1, x, y);
+	for (t = 0; t < 10 * SIM_HZ && u->state == UNIT_ALIVE && !(u->sx == x && u->sy == y && u->nx < 0); t++) simStep(s);
+	if (u->state != UNIT_ALIVE || u->sx != x || u->sy != y) return 1;
+	if (w->thing[m].kind != THING_WALL) SET_FAIL("unit %d's own Trip Mine went off under it", who);
+	{
+		int ex = x, ey = y, e, arm, want, hp0 = 0, mines0 = 0, mines1 = 0;
+		if (!openNear(s, who, 1, 0, &ex, &ey)) return 1;
+		if ((e = simPlaceSet2(s, 2, WW2_TRIP, ex, ey)) < 0) SET_FAIL("no Trip Mine could be put at %d,%d", ex, ey);
+		u->hp = 400; u->stunUntil = 0;                      /* life enough to count what both mines take */
+		arm = simArmour2(s, u) + (s->stats[u->type].kind == 3 ? 3 : 0);
+		want = (60 - arm > 0 ? 60 - arm : 0) + (30 - arm > 0 ? 30 - arm : 0);
+		simOrderMove(s, 1, ex, ey);
+		for (t = 0; t < 10 * SIM_HZ && u->state == UNIT_ALIVE && w->thing[e].kind == THING_WALL; t++) {
+			hp0 = u->hp; mines0 = 0;
+			for (i = 0; i < w->nThing; i++) mines0 += w->thing[i].kind == THING_WALL && w->thing[i].type != WW2_ALARM;
+			simStep(s);
+		}
+		for (i = 0; i < w->nThing; i++) mines1 += w->thing[i].kind == THING_WALL && w->thing[i].type != WW2_ALARM;
+		if (w->thing[e].kind == THING_WALL) { cnt[7]++; return 1; }   /* it never got there */
+		if (!(u->sx == ex && u->sy == ey) && u->state == UNIT_ALIVE) SET_FAIL("player 2's Trip Mine at %d,%d went off with unit %d at %d,%d", ex, ey, who, u->sx, u->sy);
+		if (w->thing[m].kind == THING_WALL) SET_FAIL("the Trip Mine beside it did not go off with it");
+		/* exactly the two mines' worth, but for a blow that lands in the same step (up to 25); a mine of the map's caught in the blast adds its own */
+		if (u->state != UNIT_ALIVE || hp0 - u->hp < want || (mines0 - mines1 == 2 && hp0 - u->hp > want + 25)) SET_FAIL("unit %d (armour %d) lost %d on a Trip Mine and the one beside it, %d wanted", who, arm, hp0 - u->hp, want);
+		if (w->ground[ey * w->gw + ex] & GROUND_MINE) SET_FAIL("the square is still marked after the mine went off");
+	}
+	return itemsWhole(s, map) ? 2 : -1;
+}
+
 #define USE_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
 static int useCheck(Sim *s, const char *map, int tried[ITEM2_KINDS], int *thrown, int *nearNo)
 {
@@ -400,6 +563,13 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (!itemsWhole(&s, map)) return 1;
 		if ((r = itemWalk(&s, map)) < 0) return 1;
 		printf("%-34s %3d things lie on the map, %d are carried, %d are a mission's own; %s\n", map, lying, held, quest, r ? "one was picked up and put down" : "none in reach of player 1");
+		return 0;
+	}
+	if (getenv("SWEEP_SETS")) {                             /* mines and alarms */
+		int cnt[8] = { 0 }, r = setsCheck(&s, map, cnt);
+		if (r < 0) return 1;
+		printf("%-34s on the map: %d trip mines, %d alarms; %s; laid by order: %d trip, %d remote, %d alarm, %d bomb\n", map, cnt[0], cnt[1], r == 2 ? "mines and an alarm tried, a Trip Mine walked onto" : r ? "mines and an alarm tried" : "no being of player 1's to try them", cnt[2], cnt[3], cnt[4], cnt[5]);
+		if (getenv("SWEEP_SETS_WHY") && r == 1) printf("%-34s   stopped early: no way to lay %d, never reached the mine %d\n", map, cnt[6], cnt[7]);
 		return 0;
 	}
 	if (getenv("SWEEP_USE")) {                              /* using what is carried */

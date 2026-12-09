@@ -112,6 +112,21 @@ int ww2ExeResearchUnit(const char *exe, unsigned char type[16])
 	return 0;
 }
 
+int ww2ExeLaid(const char *exe, Ww2Laid out[WW2_LAID])
+{
+	static const uint32_t rec[WW2_LAID] = { 0x4c4490u, 0x4c4460u, 0x4c4478u, 0x4c43d0u, 0x4c43e8u, 0x4c4400u, 0x4c4430u, 0x4c4448u, 0x4c4400u };
+	uint8_t ask[WW2_LAID * 16], times[11 * 4], r[24]; int k;
+	if (readAt(exe, 0x4c3d08u, ask, sizeof ask) || readAt(exe, 0x4c609cu, times, sizeof times)) return -1;
+	for (k = 0; k < WW2_LAID; k++) {
+		int t;
+		if (readAt(exe, rec[k], r, sizeof r)) return -1;
+		out[k].ask = i32(ask + 16 * k); out[k].price = i32(r); out[k].butanium = i32(r + 8); t = i32(r + 16);
+		if (out[k].ask < 1 || out[k].ask > 5000 || out[k].price < 1 || out[k].price > 5000 || out[k].butanium < 0 || out[k].butanium > 9 || t < 0 || t > 10) return -2;
+		out[k].time = i32(times + 4 * t);
+	}
+	return 0;
+}
+
 int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST])
 {
 	uint8_t b[WW2_BUILD_LIST * 4]; int k;

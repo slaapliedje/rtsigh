@@ -339,6 +339,36 @@ From WARWIND2.EXE's code (formats.md, "Using what is carried"). In the engine (e
 - Checks: `SWEEP_USE=1 build/sweep2` (every map with a being of player 1's: each kind used, 177
   bombs thrown); `make bot-ww2-use` through the screen.
 
+## Mines and alarms
+From WARWIND2.EXE's code (formats.md, "Mines and alarms"). In the engine (engine/sim.c,
+`simOrderLay2`, `explode2`, `alarms2`; the build list's last entries, engine/ui2.c):
+- The maps bring Trip Mines (229 on 89 maps) and Security Alarms (160), of the players' and of
+  nobody's. They are live.
+- A builder's list has, after the buildings: Trip Mine (Construction 3; 500 and 1 butanium;
+  30 s), Remote Mine (Construction 2; 250; 5 s), Security Alarm (Construction 1; 200; 15 s),
+  Chemical Bomb (Construction 3 on the first side, 2 on the others; 500 and 1 butanium; 30 s).
+  Prices and times are read from the game's tables. One the player cannot pay is crossed.
+- Click the thing, then a square of open land: the unit goes to stand beside it, pays there,
+  works the time, and the thing is on the square. The bomb lies there to be picked up.
+- A Trip Mine goes off under a unit of another owner that steps onto it (allies too; nobody's
+  mine under anyone): 60 on its square, 30 on the eight round it, less armour.
+- A Remote Mine goes off when its owner clicks it: a roll of 4-13 less armour on the nine
+  squares (the game reads this from the unit table's row 17, as its code has it).
+- Either sets off the mines in its blast, takes 1 less from an alarm there, and hits a building
+  once for each of its squares in the blast.
+- An alarm rings (its other picture; its name on the message line when it is the player's)
+  while a unit of another owner is within 8 squares either way, and uncovers those units.
+- Our own or assumed: the unit stands beside the square named (the game: the square it faces,
+  from up to two off); every unit found is uncovered (the game: the first); an alarm's 50 life
+  is the help's number; other owners' mines are never drawn; vehicles trip mines too (the code
+  read is the beings' step); a click sets a Remote Mine off whatever is selected.
+- Not there: the Detection skill finding mines, an attack on an alarm (only blasts hurt it),
+  the alarm's sound, computer players laying things, the roads, barricades, fences and bridges
+  of the same list.
+- Checks: `SWEEP_SETS=1 build/sweep2` (every map: the map's own are live and every alarm rings
+  when it should; on 80 maps a unit walks onto its own and another owner's Trip Mine; units
+  with the skill lay each thing by order); `make bot-ww2-sets` through the screen.
+
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
 leader dies and won when its goal record holds, tested once a second here (the game: every

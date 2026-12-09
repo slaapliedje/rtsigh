@@ -86,6 +86,7 @@ int  worldLoad(World *w, const char *dir, const char *map, char *err, int errlen
 /* War Wind II things of kind THING_FEATURE, by type: a building's roof, a ground piece (wall,
  * pipe, dirt), and what is not understood yet (map classes 4 and 5). */
 enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203, WORLD_WW2_ITEM = 204 };   /* ITEM: a thing to carry, its frame the kind (sim.h, ITEM2_); THING_GONE while carried */
+enum { WW2_TRIP = 16, WW2_REMOTE = 17, WW2_ALARM = 18, WW2_ALARM_RINGS = 29 };   /* War Wind II's set objects (map class 6): THING_WALL of these types, drawn from RES.001 entry 846 with the type as the frame; a ringing alarm shows frame 29 */
 #define WW2_WALL 29                    /* War Wind II's ground piece (map class 6) that nothing walks through: the defensive wall; 30 is the offensive wall, 31 and 32 the two roads */
 #define WW2_TREES 9                    /* feature frames 0-8 are the trees a load is cut from (WARWIND2.EXE 0x408c90) */
 #define WW2_STUMP 25                   /* and 25-27 the stumps they leave */

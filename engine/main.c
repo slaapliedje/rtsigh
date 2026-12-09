@@ -72,6 +72,7 @@ static int thePlayer = 1;
 #define PEND2_PERSUADE 2000            /* War Wind II's waiting orders in g->pending: a click on who is to be hired, */
 #define PEND2_EXTEND   2001            /* on the unit that takes extended training, */
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
+#define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
 #define PEND2_TRAIN    2100            /* + the type: on the unit to train into it */
 #define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
 #define PLACE_VEHICLE 200              /* at or above: a vehicle, PLACE_VEHICLE + 0 Truck, 1 Barge, 2 Cruiser */
@@ -288,6 +289,11 @@ static void eventSounds(Game *g)
 	for (i = 0; i < g->sim.nev; i++) {                  /* the last fight by the player's units, for the leader's portrait */
 		int k = g->sim.ev[i].kind, j;
 		if (k == SIM_EV_SAY) { uiMessageString(&g->ui, g->sim.ev[i].a); continue; }
+		if (k == SIM_EV_ALARM && g->two) {                  /* one of the player's alarms has begun to ring: its name on the message line (ours, until the game's sound for it, 0x800200db, is played) */
+			int a = g->sim.ev[i].a; char buf[96];
+			if (a >= 0 && a < g->world.nThing && g->world.thing[a].owner == PLAYER) uiMessageText(&g->ui, ui2Text(&g->ui2, 236, buf, sizeof buf));
+			continue;
+		}
 		if (k == SIM_EV_NOWAY) { uiMessageText(&g->ui, "No way to the building site: the plan is dropped."); continue; }   /* our own words */
 		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT && k != SIM_EV_MINE) continue;
 		for (j = 0; j < g->sim.nUnit; j++) {
@@ -433,6 +439,10 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 			u->selected = 1; clickSound(g, (int)(u - g->sim.unit), -1); return;
 		}
 		if (add) return;
+		if (g->two) {                                       /* War Wind II (0x472e60): a click on one's own Remote Mine sets it off (the game wants nothing selected for it, its help a unit: here either) */
+			int cx = (g->view.x + x1 - g->view.screen.x0) / WORLD_SQ, cy = (g->view.y + y1 - g->view.screen.y0) / WORLD_SQ, m = simSetAt2(&g->sim, cx, cy);
+			if (m >= 0 && !simDetonate2(&g->sim, PLAYER, m)) return;
+		}
 		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < (g->two ? 40 : 24)) {
 			const Thing *b = &g->world.thing[t];
 			int ex = g->fog.explored[(b->y / WORLD_SQ) * g->fog.gw + b->x / WORLD_SQ];
@@ -1020,7 +1030,8 @@ static void button2(Game *g, const Ui2Button *b)
 		else if (how) { g->caster = g->ui2.shown; g->useSlot = b->value; g->pending = PEND2_USE; g->hint2 = b->hint; }
 		return;
 	}
-	if (b->kind == U2B_BUILD && g->ui2.build >= 0) { g->placing = b->value; g->builder = g->ui2.build; g->hint2 = b->hint; }
+	if (b->kind == U2B_LAY && g->ui2.build >= 0) { g->builder = g->ui2.build; g->pending = PEND2_LAY + b->value; g->hint2 = b->hint; }
+	else if (b->kind == U2B_BUILD && g->ui2.build >= 0) { g->placing = b->value; g->builder = g->ui2.build; g->hint2 = b->hint; }
 	else if (b->kind == U2B_RESEARCH && g->selB >= 0) report2(g, simOrderResearch2(&g->sim, PLAYER, g->selB, b->value));
 	else if (b->kind == U2B_GREATER && g->selB >= 0) report2(g, simOrderGreater2(&g->sim, PLAYER, g->selB));
 	else if (b->kind == U2B_TRAIN) { g->pending = PEND2_TRAIN + b->value; g->hint2 = b->hint; }
@@ -1050,6 +1061,7 @@ static void pendingAt(Game *g, int x, int y)
 			if (simOrderUse2(&g->sim, PLAYER, g->caster, g->useSlot, mx / WORLD_SQ, my / WORLD_SQ) == SIM_USE_HERE) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, 1727, buf, sizeof buf)); }   /* no bomb skill: the game's words for it */
 			goto done;
 		}
+		if (g->pending >= PEND2_LAY && g->pending < PEND2_LAY + LAY2_KINDS) { report2(g, simOrderLay2(&g->sim, PLAYER, g->builder, g->pending - PEND2_LAY, mx / WORLD_SQ, my / WORLD_SQ)); goto done; }
 		if (g->pending == PEND2_EXTEND) { if (v && v->owner == PLAYER) report2(g, simOrderExtend2(&g->sim, PLAYER, (int)(v - g->sim.unit))); goto done; }
 		if (g->pending >= PEND2_TRAIN) { if (v && v->owner == PLAYER) report2(g, simOrderTrain(&g->sim, PLAYER, (int)(v - g->sim.unit), g->pending - PEND2_TRAIN)); goto done; }
 		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
@@ -1098,7 +1110,9 @@ static void applySight(Game *g)
 {
 	int i;
 	for (i = 0; i < g->world.nThing; i++)               /* others' land mines: only where a spell finds them (WW.EXE) */
-		if (g->world.thing[i].kind == THING_WALL && g->world.thing[i].type == PIECE_MINE) g->world.thing[i].unseen = !simSeesMine(&g->sim, PLAYER, i);
+		if (g->world.thing[i].kind == THING_WALL && !g->two && g->world.thing[i].type == PIECE_MINE) g->world.thing[i].unseen = !simSeesMine(&g->sim, PLAYER, i);
+		else if (g->world.thing[i].kind == THING_WALL && g->two && (g->world.thing[i].type == WW2_TRIP || g->world.thing[i].type == WW2_REMOTE))
+			g->world.thing[i].unseen = g->world.thing[i].owner != PLAYER;   /* War Wind II: another owner's mine is never shown (its Detection skill is not in the engine) */
 	for (i = 0; i < g->sim.nUnit; i++) {
 		Unit *u = &g->sim.unit[i];
 		Thing *t = &g->world.thing[u->thing];
@@ -1922,8 +1936,11 @@ static void botReportGame(Game *g)
 			}
 		}
 		{ int f = firstSelected(g); printf(" stance=%d", f >= 0 ? g->sim.unit[f].stance : -1); }
-		{ int f = firstSelected(g); const Unit *u = f >= 0 ? &g->sim.unit[f] : NULL;   /* the first selected unit: unit:life:sx:sy:armour:rage:frozen:free hands:bomb skill */
-		  if (u) printf(" first=%d:%d:%d:%d:%d:%d:%d:%d:%d", f, u->hp, u->sx, u->sy, simArmour2(&g->sim, u), u->rage, u->stunUntil > g->sim.tick, simFreeSlots(&g->sim, u), simSkill2(&g->sim, u, 1)); else printf(" first=-1"); }
+		{ int f = firstSelected(g); const Unit *u = f >= 0 ? &g->sim.unit[f] : NULL;   /* the first selected unit: unit:life:sx:sy:armour:rage:frozen:free hands:bomb skill:construction */
+		  if (u) printf(" first=%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", f, u->hp, u->sx, u->sy, simArmour2(&g->sim, u), u->rage, u->stunUntil > g->sim.tick, simFreeSlots(&g->sim, u), simSkill2(&g->sim, u, 1), simSkill2(&g->sim, u, 3)); else printf(" first=-1"); }
+		{ int q = 0;                                        /* mines and alarms: thing:type:owner:sx:sy:frame:life */
+		  printf(" sets=");
+		  for (i = 0; i < w->nThing && q < 24; i++) if (w->thing[i].kind == THING_WALL) printf("%s%d:%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, w->thing[i].type, w->thing[i].owner, w->thing[i].x / WORLD_SQ, w->thing[i].y / WORLD_SQ, w->thing[i].frame, g->sim.bhp[i]); }
 		printf(" things=%d take=%d:%d:%d:%d:%d:%d carry=", lying, bu, bu < 0 ? -1 : g->sim.unit[bu].sx, bu < 0 ? -1 : g->sim.unit[bu].sy, bt < 0 ? -1 : simItemKind2(&g->sim, bt),
 		       bt < 0 ? -1 : w->thing[bt].x / WORLD_SQ, bt < 0 ? -1 : w->thing[bt].y / WORLD_SQ);
 		for (i = 0; i < g->sim.nUnit && n < 16; i++) {
@@ -2513,6 +2530,7 @@ int main(int argc, char **argv)
 					else if (!strcmp(bot->set, "time")) { botPlayFrames = 0; memset(lapMs, 0, sizeof lapMs); }   /* RTSIGH_TIME counts from the next frame */
 					else if (!strcmp(bot->set, "seen")) { memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh); g.fog.seen++; }   /* the whole map explored: buildings may be placed anywhere open */
 					else if (!strcmp(bot->set, "give")) { int f = firstSelected(&g); if (f < 0 || simGiveItem2(&g.sim, f, (int)bot->setTo, 3) < 0) snprintf(bot->error, sizeof bot->error, "give %ld", bot->setTo); }   /* War Wind II: a thing of that kind into the first selected unit's hands */
+					else if (!strcmp(bot->set, "but")) g.sim.butanium[PLAYER] = bot->setTo;
 					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
 					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);

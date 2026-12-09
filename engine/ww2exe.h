@@ -77,6 +77,14 @@ int ww2ExeResearchUnit(const char *exe, unsigned char type[16]);
  * and 16; a building type, or from 71 up a unit type (a vehicle or machine). The list's place is
  * also the picture's frame in RES.001 entry 690 and RES.000 string 130 + place. */
 #define WW2_BUILD_LIST 52
+/* What a builder lays on the ground, by its place in the list (0x4c69f0): 0 road, 1 barricade,
+ * 2 electric fence, 3 bridge, 4 control bridge, 5 trip mine, 6 remote mine, 7 security alarm,
+ * 8 chemical bomb. ask: the resources the list wants the player to have (0x4c3d08); price,
+ * butanium and time (the game's steps, from its table of times): what the order takes, from the
+ * record the order's code names (0x42fc60: the trip mine's is the bomb's, 0x4c4400). */
+#define WW2_LAID 9
+typedef struct { int ask, price, butanium, time; } Ww2Laid;
+int ww2ExeLaid(const char *exe, Ww2Laid out[WW2_LAID]);
 int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST]);
 /* The campaigns (0x4c617c, 0x4b3eb0, 0x4b3a90): level[c][m] is the map of campaign c's mission m,
  * 1-48 (LEVELS.DAT slot + 1); goal[level - 1] is that map's record of what wins it, and alt[0..3]

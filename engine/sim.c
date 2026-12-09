@@ -52,6 +52,11 @@ static void newMage(Sim *s, Unit *u);
 static int rules2;
 static int starved2(const Sim *s, const Unit *u);
 static int held2(const Sim *s, const Unit *u, int kind);
+static void explode2(Sim *s, int k);
+static void lay2(Sim *s, Unit *u);
+static void alarms2(Sim *s);
+static void hurtSet2(Sim *s, int k, int dmg);
+#define ALARM2_HP 50                   /* the help's number for a Security Alarm (the code read sets a new one's life to its maker's number: taken as a slip) */
 static int fused2(const Sim *s, int thing);
 static void use2(Sim *s, Unit *u);
 static void fuses2(Sim *s);
@@ -69,6 +74,8 @@ static int loadStats2(Sim *s, const char *exe)
 	int t, r;
 	if ((r = ww2ExeUnits(exe, un)) || (r = ww2ExeBuildings(exe, bd))) return r;
 	if ((r = ww2ExeResearchUnit(exe, s->researchUnit2))) return r;
+	{ Ww2Laid ld[WW2_LAID]; int k; if ((r = ww2ExeLaid(exe, ld))) return r;
+	  for (k = 0; k < WW2_LAID; k++) { s->laid2[k].ask = (uint16_t)ld[k].ask; s->laid2[k].price = (uint16_t)ld[k].price; s->laid2[k].butanium = (uint8_t)ld[k].butanium; s->laid2[k].steps = (uint16_t)(ld[k].time * SIM_HZ / 16); } }
 	{ signed char mx[5][WW2_SKILLS]; int a, b2; if ((r = ww2ExeSkillMax(exe, mx))) return r; for (a = 0; a < 5; a++) for (b2 = 0; b2 < 10; b2++) s->skillMax[a][b2] = mx[a][b2]; }
 	for (t = 0; t < WW2_UNIT_TYPES; t++) {
 		const Ww2Unit *w = &un[t];
@@ -353,6 +360,12 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (i = 0; i < w->nThing; i++)                       /* the maps' own mines, armed (frame 0) */
 		if (w->thing[i].kind == THING_WALL && w->thing[i].type == PIECE_MINE && !w->thing[i].frame) w->ground[(w->thing[i].y / WORLD_SQ) * w->gw + w->thing[i].x / WORLD_SQ] |= GROUND_MINE;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BRIDGE) s->bhp[i] = BRIDGE_HP;
+	if (rules2) for (i = 0; i < w->nThing; i++) {         /* War Wind II's mines and alarms set on the map */
+		const Thing *t = &w->thing[i];
+		if (t->kind != THING_WALL) continue;
+		if (t->type == WW2_TRIP) w->ground[(t->y / WORLD_SQ) * w->gw + t->x / WORLD_SQ] |= GROUND_MINE;
+		if (t->type == WW2_ALARM) s->bhp[i] = ALARM2_HP;
+	}
 	for (i = 0; i < w->nThing; i++) {                     /* a building blocks its whole footprint: the map names one object a square, */
 		const Thing *t = &w->thing[i];                    /* and under the Eaggra 2 depot that is the weapons stored there, not the depot */
 		int x, y;
@@ -4326,6 +4339,15 @@ static void mineCheck(Sim *s, Unit *u)
 	World *w = s->world;
 	int i;
 	if (!(w->ground[u->sy * w->gw + u->sx] & GROUND_MINE)) return;
+	if (rules2) {                                          /* War Wind II (0x432a70): a Trip Mine of another owner */
+		for (i = 0; i < w->nThing; i++) {
+			const Thing *t = &w->thing[i];
+			if (t->kind != THING_WALL || t->type != WW2_TRIP || t->x / WORLD_SQ != u->sx || t->y / WORLD_SQ != u->sy) continue;
+			if (t->owner != u->owner) explode2(s, i);
+			return;
+		}
+		return;
+	}
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		if (t->kind == THING_WALL && t->type == PIECE_MINE && !t->frame && t->x / WORLD_SQ == u->sx && t->y / WORLD_SQ == u->sy) {
@@ -5348,13 +5370,13 @@ void simStep(Sim *s)
 			if ((k = pieceAt(s->world, u->sx, u->sy)) < 0 || simAllied(s, s->world->thing[k].owner, u->owner)) continue;   /* an ally's offensive wall spares it (assumed) */
 			hurt(s, NULL, u, 2 + (int)rnd(s, 6));
 		}
-	if (rules2) fuses2(s);
+	if (rules2) { fuses2(s); if ((s->tick & 15) == 0) alarms2(s); }
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (u->state != UNIT_ALIVE || !u->job) continue;
 		if (u->job == JOB_LEARN) learn(s, u);
 		else if (u->job == JOB_REPAIR) repair(s, u);
-		else if (u->job == JOB_LAY) lay(s, u);
+		else if (u->job == JOB_LAY) { if (rules2) lay2(s, u); else lay(s, u); }
 		else if (u->job == JOB_VEHICLE) makeVehicle(s, u);
 		else if (u->job == JOB_UPGRADE || u->job == JOB_TREAT) bioWork(s, u);
 		else if (u->job == JOB_TAKE) take(s, u);
@@ -5891,6 +5913,11 @@ static void blast2(Sim *s, int by, int byType, int kind, int cx, int cy)
 	for (i = 0; i < w->nThing; i++) {                      /* a building: a roll for each of its squares in the blast */
 		const Thing *t = &w->thing[i];
 		int x0, y0, bx, by2;
+		if (t->kind == THING_WALL && t->type == WW2_ALARM && kind != ITEM2_POISON && abs(t->x / WORLD_SQ - cx) <= 1 && abs(t->y / WORLD_SQ - cy) <= 1) {   /* an alarm takes it too (0x44fb30) */
+			int mid = t->x / WORLD_SQ == cx && t->y / WORLD_SQ == cy;
+			hurtSet2(s, i, (kind == ITEM2_CHEMICAL ? 11 + (int)rnd(s, 90) : kind == ITEM2_OIL ? (26 + (int)rnd(s, 25)) / (mid ? 1 : 2) : 6 + (int)rnd(s, 5)) - 1);
+			continue;
+		}
 		if (t->kind != THING_BUILDING || !s->bhp[i] || (kind == ITEM2_POISON && !organic)) continue;
 		x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
 		for (by2 = y0; by2 < y0 + s->bstats[t->type].h && s->bhp[i]; by2++)
@@ -6012,6 +6039,218 @@ int simGiveItem2(Sim *s, int ui, int kind, int amt)
 	s->item[t] = (uint8_t)(kind + 1); s->itemAmt[t] = (uint16_t)amt;
 	u->item[j] = (uint16_t)(t + 1);
 	return j;
+}
+
+/* ---- War Wind II: mines and alarms (WARWIND2.EXE 0x454260, 0x42fc60, 0x42f300, 0x42c740,
+ * 0x432a70, 0x44e890, 0x450e40, 0x40cca0, 0x472e60; docs/formats.md, "Mines and alarms") ----
+ * A mine or an alarm is a World.thing of kind THING_WALL and type WW2_TRIP, WW2_REMOTE or
+ * WW2_ALARM, its owner the thing's; who laid it is in itemAmt, an alarm's life in bhp. The maps
+ * bring their own.
+ * Laying: the list wants Construction 3 for a Trip Mine, 2 for a Remote Mine, 1 for an alarm,
+ * and for a Chemical Bomb 3 on the first side and 2 on the others, and the player to have the
+ * listed resources. The unit goes to the square, pays resources and butanium there, works the
+ * thing's time and the thing is on the square. (The game has it lay on the square it faces from
+ * up to two squares off; here it stands beside the square named.)
+ * A Trip Mine goes off under a unit of another owner that steps onto it (nobody's under anyone).
+ * A Remote Mine goes off when its owner says so. Either takes the square and the eight round it:
+ * a Trip Mine 60 on its square and 30 round it; a Remote Mine a roll of unit type 17's close
+ * attack (the game looks the mine's type, 17, up in the unit table), each less the armour and 3
+ * more off a unit whose attack is of kind 3. A Bonca Fledgling (type 1) that lives is held 80
+ * steps. Mines in the blast go off too; an alarm takes the same less 1; a building takes it for
+ * each of its squares in the blast, as with the bombs.
+ * An alarm rings while a unit of another owner is within 8 squares of it either way (beings of
+ * owners 0-4, vehicles of any owner but nobody's), and those units are uncovered as by a blow.
+ * Not done: seeing other owners' mines with the Detection skill (they are never shown), an
+ * attack on an alarm (only blasts hurt it), the alarm's sound, half the time with the game's
+ * player flag 0x40000000, the builder being uncovered by laying, computer players laying. ---- */
+
+static int setAdd2(Sim *s, int owner, int kind, int x, int y, int by)
+{
+	World *w = s->world;
+	int k = worldAddThing(w, x, y, THING_WALL, kind, owner, worldSet(w, 0, 846), (unsigned)kind);
+	if (k < 0) return -1;
+	w->thing[k].ox = WORLD_ANCHOR_X; w->thing[k].oy = WORLD_ANCHOR_Y;
+	s->item[k] = 0; s->itemAmt[k] = (uint16_t)by; s->bhp[k] = kind == WW2_ALARM ? ALARM2_HP : 0;
+	if (kind == WW2_TRIP) w->ground[y * w->gw + x] |= GROUND_MINE;
+	return k;
+}
+
+int simSetAt2(const Sim *s, int x, int y)
+{
+	const World *w = s->world; int i;
+	if (!rules2) return -1;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->kind == THING_WALL && t->type >= WW2_TRIP && t->type <= WW2_ALARM && t->x / WORLD_SQ == x && t->y / WORLD_SQ == y) return i;
+	}
+	return -1;
+}
+
+static int setRoom2(const Sim *s, int what, int x, int y)   /* may it be laid there: open land, and no mine or alarm there already (taken from 0x409410: where a unit could stand) */
+{
+	const World *w = s->world; int k;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	k = y * w->gw + x;
+	if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;
+	return what == LAY2_BOMB || simSetAt2(s, x, y) < 0;
+}
+
+int simPlaceSet2(Sim *s, int owner, int kind, int x, int y)
+{
+	if (!rules2 || kind < WW2_TRIP || kind > WW2_ALARM || !setRoom2(s, LAY2_TRIP, x, y)) return -1;
+	return setAdd2(s, owner, kind, x, y, 0);
+}
+
+int simLayPrice2(const Sim *s, int what, int *butanium)
+{
+	if (what < 0 || what >= LAY2_KINDS) return 0;
+	if (butanium) *butanium = s->laid2[what].butanium;
+	return s->laid2[what].price;
+}
+
+int simMayLay2(const Sim *s, int ui, int what)
+{
+	const Unit *u; int c, need;
+	if (!rules2 || ui < 0 || ui >= s->nUnit || what < LAY2_TRIP || what > LAY2_BOMB) return SIM_CANNOT;
+	u = &s->unit[ui];
+	if (u->state != UNIT_ALIVE || u->owner < 1 || u->owner > 8) return SIM_CANNOT;
+	c = simSkill2(s, u, 3);                                /* Construction, Work Tools counted (0x425f40) */
+	need = what == LAY2_TRIP ? 3 : what == LAY2_REMOTE ? 2 : what == LAY2_ALARM ? 1 : simSide2(u->type) == 1 ? 3 : 2;   /* the bomb: by the player's side in the game, here the unit's */
+	if (c < need) return SIM_CANNOT;
+	return s->resources[u->owner] < s->laid2[what].ask ? SIM_NEED_RESOURCES : 0;
+}
+
+int simOrderLay2(Sim *s, int owner, int ui, int what, int tx, int ty)
+{
+	Unit *u; int r;
+	if (!rules2 || ui < 0 || ui >= s->nUnit) return SIM_CANNOT;
+	u = &s->unit[ui];
+	if (u->owner != owner || u->stunUntil > s->tick) return SIM_CANNOT;
+	if ((r = simMayLay2(s, ui, what))) return r;
+	if (s->resources[owner] < s->laid2[what].price) return SIM_NEED_RESOURCES;
+	if (s->butanium[owner] < s->laid2[what].butanium) return SIM_NEED_BUTANIUM;
+	if (!setRoom2(s, what, tx, ty)) return SIM_CANNOT;
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->takeT = 0;
+	u->job = JOB_LAY; u->layKind = (uint8_t)what; u->layX = (int16_t)tx; u->layY = (int16_t)ty; u->jobt = 0; u->tries = 0;
+	return 0;
+}
+
+static void lay2(Sim *s, Unit *u)                        /* on its way to (layX, layY), or at work beside it */
+{
+	World *w = s->world;
+	int ui = (int)(u - s->unit), what = u->layKind, tx = u->layX, ty = u->layY, d, p = u->owner;
+	if (what < LAY2_TRIP || what > LAY2_BOMB) { u->job = JOB_NONE; return; }
+	if (u->nx >= 0) return;
+	if (!u->jobt) {
+		int x, y, bx = -1, by = -1, best = 1 << 30;
+		d = abs(u->sx - tx) > abs(u->sy - ty) ? abs(u->sx - tx) : abs(u->sy - ty);
+		if (d != 1) {
+			if (u->npath) return;
+			if (++u->tries > 8) { u->job = JOB_NONE; return; }   /* cannot get beside it */
+			for (y = ty - 1; y <= ty + 1; y++)                  /* the free square beside it that is nearest */
+				for (x = tx - 1; x <= tx + 1; x++) {
+					int o, dd;
+					if ((x == tx && y == ty) || x < 0 || y < 0 || x >= w->gw || y >= w->gh || !canStand(w, u, x, y)) continue;
+					o = s->occ[y * w->gw + x];
+					if (o && o - 1 != ui) continue;
+					dd = (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy);
+					if (dd < best) { best = dd; bx = x; by = y; }
+				}
+			if (bx < 0) { u->job = JOB_NONE; return; }
+			moveOne(s, ui, bx, by);
+			return;
+		}
+		if (!setRoom2(s, what, tx, ty) || s->resources[p] < s->laid2[what].price || s->butanium[p] < s->laid2[what].butanium) { u->job = JOB_NONE; return; }   /* 0x42f300: no room now, or it cannot be paid */
+		s->resources[p] -= s->laid2[what].price; s->butanium[p] -= s->laid2[what].butanium;
+		u->npath = 0; faceTo(u, tx - u->sx, ty - u->sy);
+		u->jobt = 1;
+		return;
+	}
+	if (u->jobt++ <= s->laid2[what].steps) return;
+	u->job = JOB_NONE; u->jobt = 0;
+	if (what == LAY2_BOMB) {                               /* a Chemical Bomb lying on the square (0x42c740: class 7, type 4) */
+		int t = worldAddThing(w, tx, ty, THING_FEATURE, WORLD_WW2_ITEM, 0, worldSet(w, 0, 846), ITEM2_CHEMICAL);
+		if (t >= 0) { w->thing[t].ox = WORLD_ANCHOR_X; w->thing[t].oy = WORLD_ANCHOR_Y; s->item[t] = ITEM2_CHEMICAL + 1; s->itemAmt[t] = 0; }
+		return;
+	}
+	if (simSetAt2(s, tx, ty) < 0) setAdd2(s, p, what == LAY2_TRIP ? WW2_TRIP : what == LAY2_REMOTE ? WW2_REMOTE : WW2_ALARM, tx, ty, ui + 1);
+}
+
+static void hurtSet2(Sim *s, int k, int dmg)             /* an alarm in a blast (0x44fb30, class 6) */
+{
+	Thing *t = &s->world->thing[k];
+	if (t->kind != THING_WALL || t->type != WW2_ALARM || dmg <= 0) return;
+	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
+	s->bhp[k] = 0; t->kind = THING_GONE;
+}
+
+static void explode2(Sim *s, int k)                      /* 0x40a530, 0x44e890 */
+{
+	World *w = s->world;
+	Thing *t = &w->thing[k];
+	const UnitStats *row = &s->stats[WW2_REMOTE];          /* the game's look-up for anything but a Trip Mine: the unit table's row of the mine's type */
+	int cx = t->x / WORLD_SQ, cy = t->y / WORLD_SQ, kind = t->type, i, by = s->itemAmt[k];
+	Unit *att = by && by <= s->nUnit && s->unit[by - 1].state == UNIT_ALIVE ? &s->unit[by - 1] : NULL;
+	if (t->kind != THING_WALL || (kind != WW2_TRIP && kind != WW2_REMOTE)) return;
+	t->kind = THING_GONE;
+	if (kind == WW2_TRIP) w->ground[cy * w->gw + cx] &= (uint8_t)~GROUND_MINE;
+	event(s, SIM_EV_BLAST, kind, (int32_t)cx * WORLD_SQ << 8, (int32_t)cy * WORLD_SQ << 8);
+	puff(s, ((int32_t)cx * WORLD_SQ << 8) + CENTRE, ((int32_t)cy * WORLD_SQ << 8) + CENTRE, 851);
+#define MINE2_ROLL(mid) (kind == WW2_TRIP ? ((mid) ? 60 : 30) : row->meleeMin + 1 + (int)rnd(s, row->melee > row->meleeMin ? (uint32_t)(row->melee - row->meleeMin) : 1))
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *v = &s->unit[i];
+		int dmg;
+		if (v->state != UNIT_ALIVE || abs(v->sx - cx) > 1 || abs(v->sy - cy) > 1) continue;
+		dmg = MINE2_ROLL(v->sx == cx && v->sy == cy) - simArmour2(s, v) - (s->stats[v->type].kind == 3 ? 3 : 0);
+		hurt(s, att, v, dmg > 0 ? dmg : 0);
+		if (v->state == UNIT_ALIVE && v->type == 1) v->stunUntil = s->tick + 80;
+	}
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *o = &w->thing[i];
+		int x0 = o->x / WORLD_SQ, y0 = o->y / WORLD_SQ, bx, by2;
+		if (o->kind == THING_WALL && abs(x0 - cx) <= 1 && abs(y0 - cy) <= 1) {
+			if (o->type == WW2_TRIP || o->type == WW2_REMOTE) explode2(s, i);   /* this one is gone already, so the chain ends */
+			else if (o->type == WW2_ALARM) hurtSet2(s, i, MINE2_ROLL(x0 == cx && y0 == cy) - 1);
+			continue;
+		}
+		if (o->kind != THING_BUILDING || !s->bhp[i]) continue;
+		for (by2 = y0; by2 < y0 + s->bstats[o->type].h && s->bhp[i]; by2++)
+			for (bx = x0; bx < x0 + s->bstats[o->type].w && s->bhp[i]; bx++) {
+				if (abs(bx - cx) > 1 || abs(by2 - cy) > 1 || w->thing[i].kind != THING_BUILDING) continue;
+				hurtBuilding(s, att, i, MINE2_ROLL(bx == cx && by2 == cy));
+			}
+	}
+#undef MINE2_ROLL
+}
+
+int simDetonate2(Sim *s, int owner, int k)
+{
+	const Thing *t;
+	if (!rules2 || k < 0 || k >= s->world->nThing) return -1;
+	t = &s->world->thing[k];
+	if (t->kind != THING_WALL || t->type != WW2_REMOTE || t->owner != owner) return -1;
+	explode2(s, k);
+	return 0;
+}
+
+static void alarms2(Sim *s)                              /* 0x40cca0, class 6 type 18: every alarm looks round it */
+{
+	World *w = s->world; int i, j;
+	for (i = 0; i < w->nThing; i++) {
+		Thing *t = &w->thing[i];
+		int x, y, found = 0;
+		if (t->kind != THING_WALL || t->type != WW2_ALARM) continue;
+		x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
+		for (j = 0; j < s->nUnit; j++) {
+			Unit *v = &s->unit[j];
+			if (v->state != UNIT_ALIVE || v->owner == t->owner || abs(v->sx - x) > 8 || abs(v->sy - y) > 8) continue;
+			if (simIsVehicle(v->type) ? v->owner == 0 : v->owner >= 5) continue;
+			found = 1;
+			v->struck = s->tick ? s->tick : 1;              /* uncovered (0x4076a0) */
+		}
+		if (found && t->frame != WW2_ALARM_RINGS) event(s, SIM_EV_ALARM, i, (int32_t)t->x << 8, (int32_t)t->y << 8);
+		t->frame = (uint16_t)(found ? WW2_ALARM_RINGS : WW2_ALARM);
+	}
 }
 
 /* ---- Vehicles (WW.EXE: four passenger slots each, units inside count as the side's; the way

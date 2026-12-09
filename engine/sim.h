@@ -201,7 +201,7 @@ enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_H
         * building is done (a = the owner), an item picked up (a = the unit) or put down, a unit joins the player (a = the unit) */
        SIM_EV_ATTACK, SIM_EV_HURT, SIM_EV_DONE, SIM_EV_PICKUP, SIM_EV_DROP, SIM_EV_JOIN,
        SIM_EV_WORK, SIM_EV_FOUND, SIM_EV_NOWAY,
-       SIM_EV_USE, SIM_EV_BLAST };       /* War Wind II: a unit (a) has used a thing it held; a bomb of kind a (ITEM2_) has gone off */   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
+       SIM_EV_USE, SIM_EV_BLAST, SIM_EV_ALARM };       /* War Wind II: a unit (a) has used a thing it held; a bomb of kind a (ITEM2_) has gone off */   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
              /* a worker's stroke at a resource (a = the unit); a building begins to rise (a = the owner) */   /* DRONE: a = the drone's sound (RES.003) */          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING };   /* ABOARD: a passenger in a vehicle, off the map; FLYING: a drone in the air, over everything and not to be hurt (WW.EXE) */
@@ -289,6 +289,7 @@ typedef struct {
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint8_t *detect;                   /* 9 x gw x gh: per player, the highest stealth level found on each square (remade every step) */
+	struct { uint16_t ask, price, steps; uint8_t butanium; } laid2[9];   /* War Wind II: what a builder lays, by LAY2_ (ww2exe.h, Ww2Laid; steps: the simulation's) */
 	uint8_t researchUnit2[16];         /* War Wind II: the unit type each of the first 16 researches is for (0x4c6570) */
 	uint8_t mission2, phase2; uint16_t ev2;   /* War Wind II: the campaign map 1-48 (0 none), map 23's part, EV2_ bits */
 	uint32_t tick;
@@ -411,6 +412,25 @@ int  simOrderUse2(Sim *s, int owner, int unit, int slot, int tx, int ty);
 int  simArmour2(const Sim *s, const Unit *u);
 int  simEats2(const Sim *s, const Unit *u);
 int  simGiveItem2(Sim *s, int unit, int kind, int amt);
+
+/* War Wind II: what a builder lays on the ground (WARWIND2.EXE 0x454260 who may, 0x42fc60 and
+ * 0x42f300 the order, 0x42c740 the thing appearing; docs/formats.md "Mines and alarms"). LAY2_ is
+ * the place in the game's list. Made so far: the two mines, the alarm and the Chemical Bomb.
+ * simMayLay2: 0, SIM_NEED_RESOURCES (the list shows it crossed), or SIM_CANNOT (not offered: the
+ * skill is short, or the engine cannot make it yet). simOrderLay2 sends the unit to stand beside
+ * the square; there it pays, works the thing's time and the thing is on the square: 0, or
+ * SIM_NEED_RESOURCES, SIM_NEED_BUTANIUM, SIM_CANNOT (not there). simLayPrice2: its resources,
+ * and through *butanium its butanium. simSetAt2: the mine or alarm (a World.thing) on a square,
+ * -1 none. simDetonate2: the owner's Remote Mine goes off (0x43c030 order 0xdc); 0 if it did.
+ * simPlaceSet2 puts a mine or an alarm (WW2_TRIP, WW2_REMOTE, WW2_ALARM) down at once, for tests:
+ * the thing, or -1. An alarm that has begun to ring raises SIM_EV_ALARM (a: the thing). */
+enum { LAY2_ROAD, LAY2_BARRICADE, LAY2_FENCE, LAY2_BRIDGE, LAY2_CONTROL, LAY2_TRIP, LAY2_REMOTE, LAY2_ALARM, LAY2_BOMB, LAY2_KINDS };
+int  simMayLay2(const Sim *s, int unit, int what);
+int  simOrderLay2(Sim *s, int owner, int unit, int what, int tx, int ty);
+int  simLayPrice2(const Sim *s, int what, int *butanium);
+int  simSetAt2(const Sim *s, int x, int y);
+int  simDetonate2(Sim *s, int owner, int thing);
+int  simPlaceSet2(Sim *s, int owner, int kind, int x, int y);
 /* Vehicles: a unit walks up to an own vehicle with room and gets in; a vehicle lets everyone out
  * on the free squares round it (land for land units). A passenger counts as alive. */
 /* The Hall of Heroes: may unit u go into it (the owner's living units but the leader, its
