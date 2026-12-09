@@ -250,17 +250,41 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       (squares joined side to side, made again when the blocked squares are not what they
       were) and leaves out squares on a piece the unit is not on. Every game unchanged; that
       step 2.1 ms on the PC. Not timed on the V4 yet.
-- [ ] Left, and each changes play, so they wait for a decision:
-      - The search's heap changes keys in place, so a search that goes on can find a shorter
-        way to a square it has finished with. For that reason no search may stop earlier
-        than it does without some path changing: taking the second look at once for a goal
-        on another piece of land halves the far-shore step again (1.1 ms) and changed one
-        game of six (a path one step longer). A heap that keeps each entry's own key would
-        make the paths the shortest ones and every early stop exact, and change every
-        game's sums once.
-      - A step with six searches of some 8000 squares across the map (a group sent far) is
-        still about half a second on the V4. Spreading a group's searches over several
-        steps (units think before a long walk) removes the hitch.
+- [x] The search's heap keeps each entry's own key (2026-12-08; changes play, every game's
+      sums changed once). Keys used to change in place under entries already waiting, so
+      squares came out of order and one the search had finished with could be reached
+      shorter later. The paths are now the shortest ones, and stopping early is exact:
+      eight games came out the same with no early stop at all, with the second look after
+      1, 200 or 1500 squares, and with that look taken at once for a goal on another piece
+      of land (which is in again). The second look comes after 200 squares.
+- [x] A group shares one search (2026-12-08; changes play). The first unit searches as
+      before; the way of a long search (300 squares or more) is kept for the game step, and
+      the search of the next unit of that side with a goal within 6 squares ends at the
+      first kept square it comes to and goes on by the kept way, with a short search of its
+      own near its own goal. Its own squares are kept too. For move orders, chases and
+      detours of units that walk on plain land. A detour waits a step more once the step
+      has searched 3000 squares, unless there is a kept way for it. Worst steps on the PC,
+      before and now: the ten-minute game 2.3 ms and 0.6; LEVEL60 (400 s) 5.1 and 1.3;
+      LEVEL82 (300 s) 3.0 and 0.5; Shama'Li 2 with made-up orders 2.2 and 0.7; Obblinox 7
+      (300 s) 3.1 and 0.8. Six units sent after one enemy searched 66000 squares in a step
+      and now 12000, 11300 of them the first unit's. On the V4SA (same sums as the PC): the
+      ten-minute game 24.5 s (25), its worst ten game seconds 0.9 s (1.1); Shama'Li 2's six
+      ten-second spans 499 570 447 369 350 368 ms (1306 1097 1261 499 401 418).
+      Tried first and taken out: one search from the goal outwards that every unit reads its
+      way off. Every way was the shortest, but into a walled base it looked over more than
+      twice the squares, before the first unit had a way at all.
+      Tests, sweep, bot walk and four long games under the memory checker clean; the 68k
+      build plays the same games as the PC's. The campaign check is 6 won, 4 lost, 18 open
+      as before, with five missions changing sides; over 32 seeds Tha'Roon 1, Eaggra 1 and
+      Shama'Li 2 are won as often as before (25, 23 and 20 of 32; 24, 23 and 14). Tha'Roon
+      2's plan only worked when our computer player happened to put the Courthouse in the
+      valley (21 of 32 before, 7 with the shortest paths): the plan now places it by hand
+      and wins 31 of 32.
+- [ ] Left: one long search is still one step. A group setting out across the map costs
+      one search of 7000 to 11000 squares, 70 to 110 ms on the V4, once. Splitting a single
+      search over several steps needs the search's state saved with the game (a game
+      loaded in the middle would otherwise play differently from one played through), or a
+      cheaper search for long ways (a coarse map first).
 - [x] The whole engine as a 68k program (`make build/v4/rtsigh`, platform/amiga.c): in its bot
       mode it shows the same as the PC build. `make v4-tour` plays a recorded tour (menus, a
       scenario, the game menu, help, a command bar, scrolling, quick save and load) on both,

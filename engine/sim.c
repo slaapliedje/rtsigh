@@ -225,6 +225,7 @@ static void walkToVehicle(Sim *s, Unit *u, const Unit *v);
 int simInit(Sim *s, World *w, const char *exe)
 {
 	int i, n = 0, t;
+	simPathsForget();                                   /* another game: nothing kept about the last one's land */
 	memset(s, 0, sizeof *s);
 	memset(s->hitChance, 70, sizeof s->hitChance);
 	s->mission = -1;
@@ -264,7 +265,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		int x, y;
 		if (t->kind != THING_BUILDING || t->type >= 32) continue;
 		for (y = t->y / WORLD_SQ; y < t->y / WORLD_SQ + s->bstats[t->type].h && y < w->gh; y++)
-			for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + s->bstats[t->type].w && x < w->gw; x++) w->blocked[y * w->gw + x] = 1;
+			for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + s->bstats[t->type].w && x < w->gw; x++) { w->blocked[y * w->gw + x] = 1; simPathsForget(); }
 	}
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
 		if (w->ground[i] & GROUND_CRYSTAL) s->left[i] = CRYSTAL_LOADS;   /* the pods do not block: the maps start units on them */
@@ -329,7 +330,7 @@ int simInit(Sim *s, World *w, const char *exe)
 }
 
 static void stealthForget(const uint8_t *buf);
-void simFree(Sim *s) { stealthForget(s->detect); free(s->unit); free(s->occ); free(s->detect); free(s->left); free(s->btimer); free(s->bhp); free(s->item); free(s->itemAmt); memset(s, 0, sizeof *s); }
+void simFree(Sim *s) { simPathsForget(); stealthForget(s->detect); free(s->unit); free(s->occ); free(s->detect); free(s->left); free(s->btimer); free(s->bhp); free(s->item); free(s->itemAmt); memset(s, 0, sizeof *s); }
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
@@ -353,7 +354,7 @@ static void setIn(Unit *u, int x0, int y0, int x1, int y1)
 }
 
 typedef struct {
-	int32_t *g, *from, *heap, *f; int nheap;
+	int32_t *g, *from, *heap, *hk, *f; int nheap, cap;  /* heap: squares waiting, hk: the key each went in with; f: a square's distance to the goal */
 	uint8_t *state;
 	uint8_t *stand;                    /* this search's answers of canStand: 0 not asked, 1 yes, 2 no */
 	uint8_t *bite;                     /* how many biting plants stand on or beside each square (zero between searches) */
@@ -364,30 +365,46 @@ typedef struct {
 } Search;
 static Search S;                                        /* reused between searches */
 
-static void heapPush(int node)
+/* The squares waiting, least first, by the key an entry went in with (cost so far + distance
+ * still to go). A square reached more cheaply later goes in again with its new key and the old
+ * entry is passed over when it comes up. (The keys were once read from the square, where they
+ * changed under entries already in the heap: squares then came out of order, some paths were a
+ * step longer than they had to be, and a search that stopped early could end with another path
+ * than one that went on.) */
+static void hpPush(int32_t *heap, int32_t *hk, int *nheap, int cap, int node, int key)
 {
-	int i = S.nheap++;
+	int i;
+	if (*nheap >= cap) return;                            /* full (4 entries a square: not seen): the square keeps the entry it has */
+	i = (*nheap)++;
 	while (i > 0) {
 		int p = (i - 1) / 2;
-		if (S.f[S.heap[p]] <= S.f[node]) break;
-		S.heap[i] = S.heap[p]; i = p;
+		if (hk[p] <= key) break;
+		heap[i] = heap[p]; hk[i] = hk[p]; i = p;
 	}
-	S.heap[i] = node;
+	heap[i] = node; hk[i] = key;
 }
 
-static int heapPop(void)
+static void hpDown(int32_t *heap, int32_t *hk, int nheap, int i, int node, int key)   /* (node, key) sinks from place i */
 {
-	int top = S.heap[0], last = S.heap[--S.nheap], i = 0;
 	for (;;) {
 		int c = 2 * i + 1;
-		if (c >= S.nheap) break;
-		if (c + 1 < S.nheap && S.f[S.heap[c + 1]] < S.f[S.heap[c]]) c++;
-		if (S.f[last] <= S.f[S.heap[c]]) break;
-		S.heap[i] = S.heap[c]; i = c;
+		if (c >= nheap) break;
+		if (c + 1 < nheap && hk[c + 1] < hk[c]) c++;
+		if (key <= hk[c]) break;
+		heap[i] = heap[c]; hk[i] = hk[c]; i = c;
 	}
-	if (S.nheap) S.heap[i] = last;
+	heap[i] = node; hk[i] = key;
+}
+
+static int hpPop(int32_t *heap, int32_t *hk, int *nheap)
+{
+	int top = heap[0];
+	if (--*nheap) hpDown(heap, hk, *nheap, 0, heap[*nheap], hk[*nheap]);
 	return top;
 }
+
+static void heapPush(int node, int key) { hpPush(S.heap, S.hk, &S.nheap, S.cap, node, key); }
+static int heapPop(void) { return hpPop(S.heap, S.hk, &S.nheap); }
 
 static int dist(int ax, int ay, int bx, int by)          /* octile: straight 10, diagonal 14 */
 {
@@ -409,7 +426,7 @@ static int pieceAt(const World *w, int x, int y);
 static int rooted(const Sim *s, const Unit *u);
 /* Adds d to S.bite on and round every square a biting plant other than u holds: where it stands
  * and, if it is ever stepping, where it steps to (the squares the occupancy grid can name it on). */
-static void biteMark(const Sim *s, const Unit *u, int d)
+static void biteMark(const Sim *s, const Unit *u, int d, uint8_t *bite)
 {
 	const World *w = s->world;
 	int i, q, ax, ay;
@@ -423,7 +440,7 @@ static void biteMark(const Sim *s, const Unit *u, int d)
 			if (at[q] < 0 || s->occ[at[q]] != (uint16_t)(i + 1)) continue;
 			for (ay = S.y[at[q]] - 1; ay <= S.y[at[q]] + 1; ay++)
 				for (ax = S.x[at[q]] - 1; ax <= S.x[at[q]] + 1; ax++)
-					if (ax >= 0 && ay >= 0 && ax < w->gw && ay < w->gh) S.bite[ay * w->gw + ax] = (uint8_t)(S.bite[ay * w->gw + ax] + d);
+					if (ax >= 0 && ay >= 0 && ax < w->gw && ay < w->gh) bite[ay * w->gw + ax] = (uint8_t)(bite[ay * w->gw + ax] + d);
 		}
 	}
 }
@@ -436,6 +453,24 @@ static uint8_t lookAt(const Sim *s, const Unit *u, int x, int y, int avoid, int 
 	if (avoid && standing(s, u, x, y)) return 3;
 	o = s->occ[y * w->gw + x];
 	return avoid == 2 && abs(x - sx) <= 2 && abs(y - sy) <= 2 && o && &s->unit[o - 1] != u ? 3 : 1;
+}
+
+/* The search's buffers, made for this map's size at the first search. 0 without memory. */
+static int searchRoom(const World *w)
+{
+	int n = w->gw * w->gh, i;
+	if (S.n != n || S.gw != w->gw) {                    /* the first search, or a map of another size */
+		free(S.g); free(S.from); free(S.f); free(S.heap); free(S.hk); free(S.state); free(S.stand); free(S.bite); free(S.x); free(S.y); free(S.pk); free(S.q);
+		S.g = malloc(sizeof *S.g * (size_t)n); S.from = malloc(sizeof *S.from * (size_t)n);
+		S.f = malloc(sizeof *S.f * (size_t)n); S.heap = malloc(sizeof *S.heap * 4 * (size_t)n); S.hk = malloc(sizeof *S.hk * 4 * (size_t)n); S.cap = 4 * n;
+		S.state = malloc((size_t)n); S.stand = malloc((size_t)n); S.bite = calloc(1, (size_t)n);
+		S.x = malloc(sizeof *S.x * (size_t)n); S.y = malloc(sizeof *S.y * (size_t)n);
+		S.pk = calloc((size_t)n, sizeof *S.pk); S.q = malloc(sizeof *S.q * (size_t)n); S.gen = 0;
+		if (!S.g || !S.from || !S.f || !S.heap || !S.hk || !S.state || !S.stand || !S.bite || !S.x || !S.y || !S.pk || !S.q) { S.n = 0; return 0; }
+		for (i = 0; i < n; i++) { S.x[i] = (int16_t)(i % w->gw); S.y[i] = (int16_t)(i / w->gw); }
+		S.n = n; S.gw = w->gw;
+	}
+	return 1;
 }
 
 /* The pieces of land: every square that is not blocked gets the number of the piece it lies in
@@ -509,30 +544,165 @@ static int landOf(const World *w, const Unit *u, const uint16_t *part, int sx, i
 	return n;
 }
 
-#define LOOK_AGAIN 1500                 /* squares a search may take before it asks whether its goal is sealed off */
+/* When a search stops at its floor it ends on the square, and by the way, the whole search would
+ * have ended with (checked: eight games are the same with no early stop at all), so LOOK_AGAIN is
+ * only a matter of cost: the second look costs more than the first, and most searches end soon. */
+#define LOOK_AGAIN 200                  /* squares a search may take before it asks whether its goal is sealed off */
 #define SEAL_MAX 512                    /* a place of more squares than this is not looked through to its end */
+/* ---- what is kept between searches, and when it is stale ---- */
+
+static long stepPops;                  /* squares the searches of this game step have taken so far (the detours' limit, moveUnit) */
+static void fieldForget(void);
+static void pathsStale(void) { fieldForget(); }        /* the blocked squares changed: every place that changes one says so */
+void simPathsForget(void) { pathsStale(); }
+
+/* ---- one search for many ----
+ * A group sent somewhere made a search a unit, each across the same land to nearly the same
+ * place (six units sent after one enemy across the map were half a second on the V4). Now the
+ * first of them searches as before, and if that was a long search its way is kept: every square
+ * of it, and the square that follows it. The search of the next unit of the same side with a goal
+ * close by is the same search as ever, but it ends at the first square of a kept way it comes to
+ * (it heads for its goal, and so did the unit whose way that is), and the unit goes on by the
+ * kept way, with a short search of its own from where that comes near to its own goal. Its own
+ * squares up to there are kept as well, for the ones after it. A search that meets no kept way
+ * is the unit's own, whole, as before: nothing is searched twice.
+ * For units that walk on plain land. A way found going round units (a chase, a detour) is not
+ * for a search that goes round none, nor the other way about; a detour, which also goes round
+ * every unit by its start, joins no nearer than that.
+ * Kept for the game step they were found in, and not past a change of the land.
+ * (Tried first: one search from the goal outwards for all of them, each unit reading its way off
+ * it. Every way was then the shortest, but into a walled base it looked over more than twice
+ * the squares, and it had to be looked over before the first unit had a way at all.) */
+#define DETOUR_POPS 3000                /* about 30 ms of searching on the V4 */
+#define FIELD_N 2                       /* kept ways: two groups ordered in one step */
+#define FIELD_WORTH 300                 /* a search that took this many squares is worth keeping */
+#define FIELD_NEAR 6                    /* a goal this near a kept way's (in squares) uses it */
+#define FIELD_LEG 8                     /* the unit leaves the kept way this near its own goal */
+typedef struct {
+	int32_t *next;                                      /* for a square on a kept way: the square after it, -1 at the end */
+	uint8_t *mark;                                      /* on a kept way */
+	int n, ok, round, goal, owner;                      /* round: found going round units; goal: where its first unit was sent */
+	const Sim *sim;
+} Field;
+static Field fields[FIELD_N];
+static int fieldNext;
+static const uint8_t *joinMark;                        /* for the search under way: it ends on a square marked here */
+static int lastPops, lastOut, lastJoin;                /* the last search: the squares it took, whether it ran out, the kept square it ended on (-1: none) */
+
+static void fieldForget(void) { int i; for (i = 0; i < FIELD_N; i++) fields[i].ok = 0; }
+
+static int fieldPlain(const Unit *u) { return u->owner && !u->swims && !u->amphib; }
+
+/* The kept way a search for u to (tx, ty) may end on, or NULL. */
+static Field *fieldFor(const Sim *s, const Unit *u, int tx, int ty, int avoid)
+{
+	const World *w = s->world;
+	int i;
+	if (!fieldPlain(u) || tx < 0 || ty < 0 || tx >= w->gw || ty >= w->gh) return NULL;
+	for (i = 0; i < FIELD_N; i++)
+		if (fields[i].ok && fields[i].n == w->gw * w->gh && fields[i].sim == s && fields[i].owner == u->owner && fields[i].round == (avoid != 0) &&
+		    abs(fields[i].goal % w->gw - tx) <= FIELD_NEAR && abs(fields[i].goal / w->gw - ty) <= FIELD_NEAR) return &fields[i];
+	return NULL;
+}
+
+/* The squares of u->path from its k-th on (towards the unit) onto kept way f; `after` is the
+ * square that follows the k-th (-1: the way ends there). Squares of the unit's own building are
+ * left out: the others do not go through it. */
+static void fieldMark(const World *w, Field *f, const Unit *u, int k, int after)
+{
+	for (; k < u->npath; k++) {
+		int c = u->path[k][1] * w->gw + u->path[k][0];
+		if (w->blocked[c] || f->mark[c]) break;
+		f->mark[c] = 1; f->next[c] = after;
+		after = c;
+	}
+}
+
+/* The way u's own search has just found (in u->path, to where it was sent: tx, ty) is kept for the
+ * others, if it was a long search that came to an end and all of the way is there. */
+static void fieldKeep(const Sim *s, const Unit *u, int tx, int ty, int avoid)
+{
+	const World *w = s->world;
+	Field *f = NULL;
+	int n = w->gw * w->gh, i, goal;
+	if (lastOut || lastJoin >= 0 || lastPops < FIELD_WORTH || !fieldPlain(u) || u->npath < 2 || u->npath >= SIM_MAXPATH) return;
+	if (tx < 0 || ty < 0 || tx >= w->gw || ty >= w->gh) return;
+	goal = ty * w->gw + tx;
+	for (i = 0; i < FIELD_N && !f; i++)                   /* in place of one for the same goal, else of one not in use, else of the older */
+		if (fields[i].ok && fields[i].sim == s && fields[i].owner == u->owner && fields[i].round == (avoid != 0) && fields[i].goal == goal) f = &fields[i];
+	for (i = 0; i < FIELD_N && !f; i++) if (!fields[i].ok) f = &fields[i];
+	if (!f) { f = &fields[fieldNext]; fieldNext = (fieldNext + 1) % FIELD_N; }
+	f->ok = 0;
+	if (f->n != n) {
+		free(f->next); free(f->mark);
+		f->next = malloc(sizeof *f->next * (size_t)n); f->mark = malloc((size_t)n);
+		f->n = n;
+		if (!f->next || !f->mark) { f->n = 0; return; }
+	}
+	memset(f->mark, 0, (size_t)n);
+	f->sim = s; f->owner = u->owner; f->round = avoid != 0; f->goal = goal;
+	fieldMark(w, f, u, 0, -1);
+	f->ok = 1;
+}
+
+static int findForward(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid);
+
+/* u's search to (tx, ty) ended on kept way f at lastJoin, its squares up to there in u->path: the
+ * rest of its way from f, and from where that comes near (tx, ty) by a search of its own. */
+static int fieldJoin(const Sim *s, Field *f, Unit *u, int tx, int ty, int avoid)
+{
+	static int16_t head[SIM_MAXPATH][2];
+	static int32_t way[SIM_MAXPATH];
+	const World *w = s->world;
+	int nh = u->npath, goal = ty * w->gw + tx, c, len = 0, cut, nl, total, drop, i;
+	memcpy(head, u->path, sizeof head[0] * (size_t)nh);
+	for (c = f->next[lastJoin]; c >= 0 && len < SIM_MAXPATH; c = f->next[c]) way[len++] = c;   /* the squares after the one it ended on */
+	if (goal == f->goal || !len) { cut = len; nl = 0; }   /* sent where the kept way's unit was: to where that one ends */
+	else {
+		int from = lastJoin;
+		for (cut = 0; cut < len && from != goal && (abs(S.x[from] - tx) > FIELD_LEG || abs(S.y[from] - ty) > FIELD_LEG || w->blocked[from]); cut++) from = way[cut];
+		nl = from == goal ? 0 : findForward(s, u, S.x[from], S.y[from], tx, ty, avoid);   /* last square first in u->path */
+	}
+	total = nl + cut + nh;                                /* the leg, way[0 .. cut-1], the head */
+	drop = total > SIM_MAXPATH ? total - SIM_MAXPATH : 0; /* too long: the squares nearest the unit are kept, as its own search does */
+	if (drop >= nl) { drop -= nl; nl = 0; }
+	else { if (drop) memmove(u->path, u->path + drop, sizeof u->path[0] * (size_t)(nl - drop)); nl -= drop; drop = 0; }
+	u->npath = nl;
+	for (i = cut - 1 - drop; i >= 0; i--) {
+		u->path[u->npath][0] = S.x[way[i]]; u->path[u->npath][1] = S.y[way[i]];
+		u->npath++;
+	}
+	memcpy(u->path + u->npath, head, sizeof head[0] * (size_t)nh);
+	u->npath += nh;
+	if (nh) fieldMark(w, f, u, u->npath - nh + 1, u->path[u->npath - nh][1] * w->gw + u->path[u->npath - nh][0]);   /* its own squares onto the kept way, for the next */
+	return u->npath;
+}
+
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
+{
+	Field *f = fieldFor(s, u, tx, ty, avoid);
+	int n;
+	joinMark = f ? f->mark : NULL;
+	n = findForward(s, u, sx, sy, tx, ty, avoid);
+	joinMark = NULL;
+	if (f && lastJoin >= 0) return fieldJoin(s, f, u, tx, ty, avoid);
+	fieldKeep(s, u, tx, ty, avoid);
+	return n;
+}
+
+static int findForward(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
 {
 	const World *w = s->world;
 	static const int dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 }, dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
 	int n = w->gw * w->gh, best, bestH, k, budget = 20000, i, floorH, exact, cur = 0, cx = 0, cy = 0, h = 0;
 	const uint16_t *part = NULL;                        /* the pieces of land, for the second look at the floor */
 	uint16_t parts[PARTS_MAX];
-	int nparts = 0;
-	if (S.n != n || S.gw != w->gw) {                    /* the first search, or a map of another size */
-		free(S.g); free(S.from); free(S.f); free(S.heap); free(S.state); free(S.stand); free(S.bite); free(S.x); free(S.y); free(S.pk); free(S.q);
-		S.g = malloc(sizeof *S.g * (size_t)n); S.from = malloc(sizeof *S.from * (size_t)n);
-		S.f = malloc(sizeof *S.f * (size_t)n); S.heap = malloc(sizeof *S.heap * (size_t)n);
-		S.state = malloc((size_t)n); S.stand = malloc((size_t)n); S.bite = calloc(1, (size_t)n);
-		S.x = malloc(sizeof *S.x * (size_t)n); S.y = malloc(sizeof *S.y * (size_t)n);
-		S.pk = calloc((size_t)n, sizeof *S.pk); S.q = malloc(sizeof *S.q * (size_t)n); S.gen = 0;
-		if (!S.g || !S.from || !S.f || !S.heap || !S.state || !S.stand || !S.bite || !S.x || !S.y || !S.pk || !S.q) { S.n = 0; return 0; }
-		for (i = 0; i < n; i++) { S.x[i] = (int16_t)(i % w->gw); S.y[i] = (int16_t)(i / w->gw); }
-		S.n = n; S.gw = w->gw;
-	}
+	int nparts = 0, back = 0, fc = -1;                  /* back: the second look was asked for by the search under way; fc: the square the floor came from */
+	lastJoin = -1; lastPops = 0; lastOut = 0;
+	if (!searchRoom(w)) return 0;
 	memset(S.state, 0, (size_t)n);
 	memset(S.stand, 0, (size_t)n);
-	if (u->owner) biteMark(s, u, 1);                    /* the plants that bite, once for the search */
+	if (u->owner) biteMark(s, u, 1, S.bite);                    /* the plants that bite, once for the search */
 	/* a square for this search, asked once: 1 open, 2 cannot be stood on, 3 can be but is shut to the
 	 * search (a unit standing still there when it goes round them, any unit by the start for avoid 2) */
 #define LOOK(X, Y) ((X) < 0 || (Y) < 0 || (X) >= w->gw || (Y) >= w->gh ? 2 : S.stand[(Y) * w->gw + (X)] ? S.stand[(Y) * w->gw + (X)] : (S.stand[(Y) * w->gw + (X)] = lookAt(s, u, (X), (Y), avoid, sx, sy)))
@@ -588,24 +758,32 @@ floor:
 					for (j = 0; j < tail; j++) pk[S.q[j]] = mine + (open ? 3 : 2);
 					if (!open) continue;
 				}
-				floorH = h;
+				floorH = h; fc = y * w->gw + x;
 			}
 	}
-	if (exact) goto floored;
-	/* (Taking the second look at once when the floor's square lies on another piece of land would
-	 * save the LOOK_AGAIN squares too, but it changed a game: the heap's keys change in place, so
-	 * a search that goes on can still find a shorter way to the square it ends on.) */
+	if (back) goto floored;
+	/* The square the floor came from lies on another piece of land than the unit, going by the
+	 * pieces as they were last made (they may be out of date: this only says when to look
+	 * properly, and that look makes them again): the second look now, not after LOOK_AGAIN
+	 * squares. */
+	if (!exact && fc >= 0 && land.ok && land.n == n && land.gw == w->gw && !u->swims && !u->amphib &&
+	    land.part[fc] && land.part[sy * w->gw + sx] && land.part[fc] != land.part[sy * w->gw + sx]) {
+		exact = 1;
+		if (!++S.gen || S.gen >= 0x3fffffff) { memset(S.pk, 0, sizeof *S.pk * (size_t)n); S.gen = 1; }
+		goto floor;
+	}
 	S.g[best] = 0; S.f[best] = bestH; S.from[best] = -1; S.state[best] = 1;
-	heapPush(best);
+	heapPush(best, bestH);
 	while (S.nheap && budget--) {
 		cur = heapPop(); cx = S.x[cur]; cy = S.y[cur];   /* (declared above: the look at the floor leaves this block and comes back) */
 		if (S.state[cur] == 2) continue;
 		S.state[cur] = 2;
+		if (joinMark && joinMark[cur] && (avoid < 2 || abs(cx - sx) > 2 || abs(cy - sy) > 2)) { best = cur; lastJoin = cur; break; }   /* a kept way: by that from here (fieldJoin) */
 		h = dist(cx, cy, tx, ty);
 		if (h < bestH) { bestH = h; best = cur; }
 		if (h <= floorH) break;
 		if (!exact && budget < 20000 - LOOK_AGAIN) {       /* a long search: is the square it is after sealed off? (floor, above) */
-			exact = 1;
+			exact = 1; back = 1;
 			if (!++S.gen || S.gen >= 0x3fffffff) { memset(S.pk, 0, sizeof *S.pk * (size_t)n); S.gen = 1; }
 			goto floor;
 floored:
@@ -615,6 +793,7 @@ floored:
 			int nx = cx + dx[k], ny = cy + dy[k], nb, g;
 			if (nx < 0 || ny < 0 || nx >= w->gw || ny >= w->gh) continue;
 			nb = ny * w->gw + nx;
+			if (S.state[nb] == 2) continue;                   /* done with: no way there is cheaper than the one it was reached by */
 			if (!OPEN(nx, ny)) continue;
 			if (k >= 4 && (!STAND(nx, cy) || !STAND(cx, ny))) continue;
 			g = S.g[cur] + (k < 4 ? 10 : 14);
@@ -624,14 +803,16 @@ floored:
 			}
 			g += 100 * S.bite[nb];                            /* on or beside a plant that bites: worth a long way round too (ours) */
 			if (S.state[nb] && g >= S.g[nb]) continue;
-			S.g[nb] = g; S.f[nb] = g + dist(nx, ny, tx, ty); S.from[nb] = cur; S.state[nb] = 1;
-			heapPush(nb);
+			if (!S.state[nb]) S.f[nb] = dist(nx, ny, tx, ty);
+			S.g[nb] = g; S.from[nb] = cur; S.state[nb] = 1;
+			heapPush(nb, g + S.f[nb]);
 		}
 	}
 #undef OPEN
 #undef STAND
 #undef LOOK
-	if (u->owner) biteMark(s, u, -1);                   /* the marks off again */
+	if (u->owner) biteMark(s, u, -1, S.bite);                   /* the marks off again */
+	stepPops += 20000 - budget; lastPops = 20000 - budget; lastOut = budget < 0;
 	u->npath = 0;
 	for (k = best; k >= 0 && S.from[k] >= 0; k = S.from[k]) {        /* walks back: last step first */
 		if (u->npath == SIM_MAXPATH) { memmove(u->path, u->path + 1, sizeof u->path[0] * (SIM_MAXPATH - 1)); u->npath--; }
@@ -745,6 +926,11 @@ static void moveUnit(Sim *s, Unit *u)
 					continue;
 				}
 				if (other->npath && ++u->wait < WAIT_STEPS) { s->waits++; break; }   /* it is walking: wait */
+				/* Going round is a search of its own that nothing shares (it starts from where this unit
+				 * is held up), and a held-up group asked for several long ones in one step: once this
+				 * step's searches have taken DETOUR_POPS squares, the unit waits a step more, unless
+				 * there is a kept way to its goal for its search to end on. */
+				if (stepPops >= DETOUR_POPS && !fieldFor(s, u, u->path[0][0], u->path[0][1], 2)) { if (u->wait > WAIT_STEPS) u->wait = WAIT_STEPS; s->waits++; break; }
 				u->wait = 0; s->detours++;                                     /* go round */
 				findPath(s, u, u->sx, u->sy, u->path[0][0], u->path[0][1], other->npath ? 2 : 1);
 				break;
@@ -1033,7 +1219,7 @@ static void breakWall(Sim *s, int k)
 	Thing *t = &w->thing[k];
 	int x = t->x / WORLD_SQ, y = t->y / WORLD_SQ, i;
 	s->bhp[k] = 0; t->hidden = 1; t->kind = THING_GONE;
-	w->blocked[y * w->gw + x] = 0; w->ground[y * w->gw + x] &= (uint8_t)~GROUND_OFFWALL;
+	w->blocked[y * w->gw + x] = 0; w->ground[y * w->gw + x] &= (uint8_t)~GROUND_OFFWALL; pathsStale();
 	for (i = 0; i < s->nUnit; i++) if (s->unit[i].targetB == k + 1) s->unit[i].targetB = 0;
 	reshape(w, x, y);
 }
@@ -1431,7 +1617,7 @@ static void buildSites(Sim *s)
 			event(s, SIM_EV_FOUND, t->owner, ((t->sx * WORLD_SQ) << 8), ((t->sy * WORLD_SQ) << 8));
 			t->thing = k; t->state = SITE_RISING; s->bhp[k] = 2;       /* rises from nothing, 2 points a step (WW.EXE) */
 			for (y = t->sy; y < t->sy + b->h; y++)
-				for (x = t->sx; x < t->sx + b->w; x++) w->blocked[y * w->gw + x] = 1;
+				for (x = t->sx; x < t->sx + b->w; x++) { w->blocked[y * w->gw + x] = 1; pathsStale(); }
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
 		if (++t->work % b->step == 0) s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
@@ -1548,7 +1734,7 @@ static void takeLoad(Sim *s, Unit *u)
 	u->loads++;
 	if (!--s->left[k]) {                                  /* used up: bare ground (assumed) */
 		w->ground[k] &= (uint8_t)~(GROUND_CRYSTAL | GROUND_FOREST);
-		w->blocked[k] = 0;
+		w->blocked[k] = 0; pathsStale();
 		if (w->plant[k] >= 0) w->thing[w->plant[k]].hidden = 1;
 	}
 }
@@ -2962,6 +3148,7 @@ static void placeBridge(Sim *s, Unit *u, int x, int y, int first, int last)
 	if (k < 0) return;
 	s->bhp[k] = BRIDGE_HP;
 	for (b = 0; b < 4; b++) w->blocked[(y + (b >> 1)) * w->gw + x + (b & 1)] = 0;
+	pathsStale();
 }
 
 static void place(Sim *s, Unit *u, int x, int y)
@@ -2977,7 +3164,7 @@ static void place(Sim *s, Unit *u, int x, int y)
 	int k = worldAddThing(w, x, y, THING_WALL, u->layKind, u->owner, worldSet(w, 0, pieceSet[u->layKind]), 0);
 	if (k < 0) return;
 	if (u->layKind == PIECE_SOLIDWALL || u->layKind == PIECE_OFFWALL) s->bhp[k] = WALL_HP;
-	if (u->layKind == PIECE_SOLIDWALL) w->blocked[y * w->gw + x] = 1;
+	if (u->layKind == PIECE_SOLIDWALL) { w->blocked[y * w->gw + x] = 1; pathsStale(); }
 	if (u->layKind == PIECE_OFFWALL) w->ground[y * w->gw + x] |= GROUND_OFFWALL;
 	if (u->layKind == PIECE_ROCKROAD) w->ground[y * w->gw + x] |= GROUND_ROCKROAD;
 	if (u->layKind == PIECE_PAVEDROAD) w->ground[y * w->gw + x] |= GROUND_PAVED;
@@ -3871,6 +4058,8 @@ static void droneStep(Sim *s, Unit *u)
 void simStep(Sim *s)
 {
 	int i;
+	fieldForget();                                      /* the kept search is for one step's orders */
+	stepPops = 0;
 	findStealth(s);
 	winOver(s);
 	if (s->nTrig) runTriggers(s);

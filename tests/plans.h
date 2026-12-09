@@ -217,8 +217,16 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 	case 1: {                                           /* the Courthouse (deliveries need it), then mine for the Inn, two
 	                                                       homes and two Rovers: the second building sends a Scout and an
 	                                                       invisible Ranger from 173,8 */
-		int i, done = 0;
-		m->order[0] = 0; m->nOrder = 1; m->noEconomy = 0; m->allIn = 0;
+		int i, done = 0, have = 0, w = -1;
+		/* the Courthouse by hand, where the Inn's place stays free beside it: left to our computer
+		 * player it went up outside the valley (34,53) in one game of three, and more often once the
+		 * path finder's ways were the shortest; the plan then never got its Inn */
+		for (i = 0; i < SIM_MAXSITES; i++) have |= s->site[i].owner == p && s->site[i].type == 0;
+		for (i = 0; i < s->world->nThing; i++) have |= s->world->thing[i].owner == p && s->world->thing[i].type == 0;
+		for (i = 0; i < s->nUnit; i++)
+			if (s->unit[i].owner == p && simAlive(&s->unit[i]) && s->stats[s->unit[i].type].group == 2 && (w < 0 || !s->unit[i].job)) w = i;
+		if (!have && w >= 0) simOrderBuild(s, p, w, 0, 51, 25);
+		m->order[0] = 0; m->nOrder = 1; m->noEconomy = !have; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);
 		for (i = 0; i < s->world->nThing; i++) done |= s->world->thing[i].owner == p && s->world->thing[i].type == 0 && simFinished(s, i);
 		return done && s->resources[p] >= 1750 + 2 * 650 + 2 * 850;

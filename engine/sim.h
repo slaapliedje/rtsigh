@@ -258,6 +258,10 @@ typedef struct {
  * for the unit tables (may be NULL: then every unit gets placeholder stats). */
 int  simInit(Sim *s, World *w, const char *exe);
 void simFree(Sim *s);
+/* What the path finder keeps between searches (the ways a group shares, findPath) is
+ * stale: for whoever changes the map's blocked squares or the units behind the simulation's back
+ * (loading a saved game). */
+void simPathsForget(void);
 void simStep(Sim *s);
 /* Orders: move the selected units of player `owner` to square (sx, sy). */
 void simOrderMove(Sim *s, int owner, int sx, int sy);

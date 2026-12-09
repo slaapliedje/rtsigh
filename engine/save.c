@@ -119,6 +119,7 @@ int saveReadState(const char *path, World *w, Sim *s, Fog *fg, Ai *ai, Victory *
 	if (get(f, TAG('I','N','F','O'), &info, sizeof info) || get(f, TAG('H','A','L','L'), &hall, sizeof hall) || info.stage != SAVE_PLAYING) goto out;
 	if (get(f, TAG('W','R','L','D'), dims, sizeof dims) || dims[0] != w->gw || dims[1] != w->gh || dims[2] < 0 || dims[2] > w->capThing || dims[3] < 0 || dims[3] > s->capUnit) goto out;
 	sq = (size_t)w->gw * (size_t)w->gh;
+	simPathsForget();                                   /* the land and the units are about to be other ones */
 	if (get(f, TAG('B','L','K','D'), w->blocked, sq) || get(f, TAG('G','R','N','D'), w->ground, sq) ||
 	    get(f, TAG('P','L','N','T'), w->plant, sq * sizeof *w->plant)) goto out;
 	if (!(t = calloc((size_t)dims[2] + 1, sizeof *t)) || get(f, TAG('T','H','N','G'), t, (size_t)dims[2] * sizeof *t)) goto out;
