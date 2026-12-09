@@ -24,6 +24,7 @@ typedef struct {
 	char clan[64];
 	int viewX, viewY;
 	int heroesIn;                      /* the Hall's chosen heroes are on the map */
+	int carry2;                        /* War Wind II: the map was reached by a win (the choosing screen comes again if it is played again) */
 	/* a scenario's setup: its file, the player's slot, and with setup set who plays each slot and its race */
 	char tag[16];
 	int player, setup;

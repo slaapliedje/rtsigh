@@ -11,6 +11,7 @@
  * hold. Each map runs in a process of its own, several at once; a crash or a hang (no
  * end after five real minutes) is reported and the sweep goes on. Prints one line a map and exits
  * 1 if any map failed. Uses your own War Wind II data. */
+#include "../engine/hall.h"
 #include "../engine/sim.h"
 #include "../engine/ww2exe.h"
 #include "../engine/ai.h"
@@ -194,7 +195,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (ww2ExeCampaign(exe, lv, goal, alt)) { printf("%-34s no campaign tables in WARWIND2.EXE\n", map); return 1; }
 		if (lv[(level - 1) / 12][(level - 1) % 12] != level) { printf("%-34s the campaigns are not in the file's order\n", map); return 1; }
 		s.human = 1;
-		simLeaderStart2(&s, 1, (level - 1) / 12 + 1);
+		simLeaderStart2(&s, 1, (level - 1) / 12 + 1, 0);
 		victoryCampaign2(&v, &s, level, w.markX, w.markY, goal[level - 1], a >= 0 ? alt[a] : NULL);
 		simMission2(&s, level);
 		{                                                   /* what units have to say: words there, and only map 40's type 102 counts as talked to */
@@ -494,12 +495,94 @@ static int orderCheck(void)
 	return bad;
 }
 
+/* SWEEP_CARRY: each campaign's twelve maps one after the other, as if each were won at once: the
+ * leader (another of the side's wherever the map lets one be picked) trains and takes a thing,
+ * as many units as there is room for are kept and all of them chosen. On the next map the leader
+ * must have what its type had, the chosen units must stand on the map's hero places with their
+ * trainings, as many as the map takes and no more, and every thing must be in one place. */
+static int carryCheck(const char *dir)
+{
+	static World w; static Sim s; static Hall h;
+	char exe[1024], err[256], map[64]; int c, k, bad = 0;
+	if (ww2ExeFind(dir, exe, sizeof exe)) { printf("carry: no WARWIND2.EXE\n"); return 1; }
+	for (c = 0; c < 4 && !bad; c++) {
+		int nl, first = simLeaderFirst2(c + 1, &nl), picked = 0, kept = 0, brought = 0, given = 0, asked = 0;
+		hallInit2(&h);
+		for (k = 0; k < 12 && !bad; k++) {
+			SimHero in[HALL_SLOTS]; uint8_t slot[HALL_SLOTS];
+			int L = c * 12 + k + 1, i, j, l, places = 0, limit, base = 0, now = 0, n, came, may = 0, used;
+			Unit *u;
+			snprintf(map, sizeof map, "SCENARIO/LEVELS/LEVELS.DAT:%d", L - 1);
+			if (worldLoad(&w, dir, map, err, sizeof err) || simInit(&s, &w, exe)) { printf("carry: level %d does not load\n", L); return 1; }
+			s.human = 1;
+			for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner >= 90) { printf("carry: level %d: unit %d is still a hero place\n", L, i); bad = 1; }
+			while (places < SIM_HERO_PLACES && s.heroX[places] >= 0) places++;
+			if (w.bring2 > places && L != 42) { printf("carry: level %d takes %d units and has %d places\n", L, w.bring2, places); bad = 1; }   /* map 42 says seven and has five */
+			limit = w.bring2 < places ? w.bring2 : places;
+			hallLeaders2(&h, &s, 1, c + 1);
+			if (h.nLead > 1) { h.leadType = h.leadChoice[(k + c) % h.nLead]; asked++; }   /* another one now and then */
+			if ((l = simLeaderStart2(&s, 1, c + 1, h.leadType)) < 0) { printf("carry: level %d has no leader\n", L); return 1; }
+			simLeadersBack2(&s, 1, c + 1, h.lead, h.leadHas);
+			u = &s.unit[l];
+			if (h.nLead > 1 && u->type != h.leadType) { printf("carry: level %d: leader of type %d, picked %d\n", L, u->type, h.leadType); bad = 1; }
+			if (h.nLead > 1 && (simLeaderPick2(&s, 1, c + 1, h.leadChoice[0], h.lead, h.leadHas) || u->type != h.leadChoice[0]
+			                    || simLeaderPick2(&s, 1, c + 1, h.leadType, h.lead, h.leadHas) || u->type != h.leadType)) { printf("carry: level %d: the leader cannot be changed\n", L); bad = 1; }
+			if (u->type < first || u->type >= first + nl) { printf("carry: level %d: its leader is of type %d\n", L, u->type); bad = 1; }
+			else if (h.leadHas[u->type - first]) {            /* what this one had when it last saw a map won */
+				const SimHero *was = &h.lead[u->type - first]; int room = s.stats[u->type].carry > SIM_SLOTS ? SIM_SLOTS : s.stats[u->type].carry;
+				if (u->trained != was->trained) { printf("carry: level %d: leader type %d has %d trainings, had %d\n", L, u->type, u->trained, was->trained); bad = 1; }
+				for (j = 0; j < room; j++)
+					if ((u->item[j] ? s.item[u->item[j] - 1] : 0) != was->item[j]) { printf("carry: level %d: leader type %d carries %d in place %d, had %d\n", L, u->type, u->item[j] ? s.item[u->item[j] - 1] : 0, j, was->item[j]); bad = 1; }
+				given++;
+			}
+			for (i = 0; i < s.nUnit; i++) base += s.unit[i].owner == 1 && simAlive(&s.unit[i]);
+			for (i = 0, n = 0; i < HALL_SLOTS; i++) if (h.used[i] && h.chosen[i] && ++n > limit) h.chosen[i] = 0;   /* as the screen does: no more than the map takes */
+			n = hallChosen(&h, in, slot);
+			came = simPlaceHeroes(&s, 1, in, slot, n);
+			for (i = 0; i < s.nUnit; i++) now += s.unit[i].owner == 1 && simAlive(&s.unit[i]);
+			if (came != n || now != base + n) { printf("carry: level %d: %d chosen, %d came, units %d to %d\n", L, n, came, base, now); bad = 1; }
+			for (i = 0; i < came; i++) {                    /* the i-th of them is the i-th new unit, at its place or within three squares of it */
+				const Unit *v = &s.unit[s.nUnit - came + i];
+				if (v->type != in[i].type || v->trained != in[i].trained || v->owner != 1 || abs(v->sx - s.heroX[i]) > 3 || abs(v->sy - s.heroY[i]) > 3)
+					{ printf("carry: level %d: kept unit %d (type %d) came as type %d at %d,%d, place %d,%d\n", L, i, in[i].type, v->type, v->sx, v->sy, s.heroX[i], s.heroY[i]); bad = 1; }
+			}
+			if (!itemsWhole(&s, map)) bad = 1;
+			brought += came;
+			/* the map is "played": the leader trains once more and takes a thing that lies about; one unit that may be kept trains */
+			u = &s.unit[l];
+			u->trained = (uint8_t)(u->trained < 3 ? u->trained + 1 : 3);
+			for (i = 0; i < w.nThing && simFreeSlots(&s, u) > 0; i++)
+				if (w.thing[i].type == WORLD_WW2_ITEM && w.thing[i].kind == THING_FEATURE && s.item[i]) {
+					for (j = 0; j < SIM_SLOTS && u->item[j]; j++) ;
+					if (j < SIM_SLOTS) { u->item[j] = (uint16_t)(i + 1); w.thing[i].kind = THING_GONE; }
+					break;
+				}
+			for (i = 0; i < s.nUnit; i++) if (simHallMay(&s, 1, i)) { if (!may) s.unit[i].trained = 1; may++; }
+			used = hallCount(&h);
+			hallAfterWin2(&h, &s, 1, c + 1);
+			if (h.ncand != (may < HALL_CANDIDATES ? may : HALL_CANDIDATES) || hallCount(&h) != used - n) { printf("carry: level %d: %d units may be kept, %d listed; %d places used, were %d with %d chosen\n", L, may, h.ncand, hallCount(&h), used, n); bad = 1; }
+			if (!h.leadHas[u->type - first] || h.lead[u->type - first].trained != u->trained || h.leadType != u->type) { printf("carry: level %d: the leader (type %d) is not stored as it is\n", L, u->type); bad = 1; }
+			for (i = 0; i < h.ncand; i++) for (j = 0; j < SIM_SLOTS; j++)
+				if (h.cand[i].item[j] && h.cand[i].item[j] - 1 >= ITEM2_QUEST && h.cand[i].item[j] - 1 <= 28) { printf("carry: level %d: a unit keeps a mission's own thing (kind %d)\n", L, h.cand[i].item[j] - 1); bad = 1; }
+			if (may && h.cand[0].trained != 1) { printf("carry: level %d: the first unit's training is not listed\n", L); bad = 1; }
+			while (hallCount(&h) < HALL_SLOTS && h.ncand > 0) { h.sel = -1; if (hallAdd(&h)) break; kept++; }
+			for (i = 0; i < HALL_SLOTS; i++) if (h.used[i] && !h.chosen[i]) hallChoose(&h, i, HALL_SLOTS);
+			picked += h.nLead > 1;
+			simFree(&s); worldFree(&w);
+		}
+		printf("carry: campaign %d: the leader was picked on %d maps and got its things back on %d; %d units kept, %d brought along\n", c + 1, asked, given, kept, brought);
+		(void)picked;
+	}
+	return bad;
+}
+
 int main(int argc, char **argv)
 {
 	static char names[MAXMAPS][64];
 	int n = 0, i, minutes = 3, running = 0, next = 0, failed = 0, jobs = (int)sysconf(_SC_NPROCESSORS_ONLN);
 	pid_t pid[MAXMAPS]; time_t started[MAXMAPS];
 	if (argc < 2) { fprintf(stderr, "usage: sweep2 WARWIND2_DIR [MINUTES] [MAP...]\n"); return 2; }
+	if (getenv("SWEEP_CARRY")) { int bad = carryCheck(argv[1]); printf("sweep2 carry: %s\n", bad ? "FAILED" : "48 maps, 0 failed"); return bad; }
 	if (argc > 2) minutes = atoi(argv[2]) > 0 ? atoi(argv[2]) : 3;
 	if (argc > 3) for (i = 3; i < argc && n < MAXMAPS; i++) snprintf(names[n++], sizeof names[0], "%s", argv[i]);
 	else {

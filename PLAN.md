@@ -342,9 +342,17 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       not offered to the person. Every sweep2 run checks the arrays' places against
       the types and every answer against the same map with nothing forbidden;
       `make bot-ww2-allow` opens a Farmer's build list on maps 1 and 4.
+      From map to map (formats.md "From map to map: leaders and kept units",
+      rules-ww2.md "From map to map"): each of the side's leaders keeps its trainings
+      and things, where a map names no leader one of the side's is picked, up to eight
+      units are kept and as many as the next map takes (a byte of the map) come in on
+      its hero places. The choosing screen is a plain one of ours.
+      `SWEEP_CARRY=1 build/sweep2` walks all four campaigns map to map and checks the
+      leaders' and units' trainings, things and places; `make bot-ww2-carry` keeps,
+      chooses and picks a leader through the screen over maps 1 to 4.
       Not there: map 9's goal, the cases of maps 18, 24, 26, 28 and 33, the flag that
       leads from map 10 to 12, the briefing screen,
-      the films, the leader and resources carried from map to map, the game's box
+      the films, the game's own screen between maps, the game's box
       pieces and spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 

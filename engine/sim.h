@@ -57,7 +57,9 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
 /* A unit kept in the Hall of Heroes between campaign missions (WW.EXE): what it brings to the next
  * mission. It comes back at full hit points and mana; of its items only the kinds the game keeps. */
 #define SIM_NAME 40                    /* a unit's name with its end: 39 characters (WW.EXE) */
-typedef struct { uint8_t type, spells, bio, item[2]; uint16_t amt[2]; char name[SIM_NAME]; } SimHero;
+/* A unit kept from mission to mission. War Wind: item[] are the kinds in its two places. War Wind
+ * II: trained and stance as the unit's, item[] 1 + the kind (ITEM2_) of what it carries, 0 nothing. */
+typedef struct { uint8_t type, spells, bio, trained, stance, item[SIM_SLOTS]; uint16_t amt[SIM_SLOTS]; char name[SIM_NAME]; } SimHero;
 #define SIM_HERO_PLACES 11             /* map units of owner 90-100 mark where heroes come in */
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
@@ -445,7 +447,13 @@ int  simHiredType2(const Sim *s, int hirer, int type);   /* the type a hired uni
 /* War Wind II's campaign (0x475d50): the person's leader is the unit of theirs standing on the
  * map's start marker, whatever its type; where nobody stands there the side's first leader (Prime
  * Maker, Prime Minister, K. Richards, J. Bruener) is put there. Returns the unit, -1 none. */
-int  simLeaderStart2(Sim *s, int player, int side);
+int  simLeaderStart2(Sim *s, int player, int side, int type);
+/* War Wind II (0x45abe0): every being of `owner` that is of a leader's type of `side` gets back
+ * what that leader had when the last map was won: store[type - the side's first], where has[] is set. */
+void simLeadersBack2(Sim *s, int owner, int side, const SimHero *store, const uint8_t *has);
+int  simOnStart2(const Sim *s, int unit);             /* it stands on the map's start marker, or rides in a vehicle that does */
+int  simLeaderFirst2(int side, int *count);          /* the side's first leader type and how many it has (0x45a600); 0 no such side */
+int  simLeaderPick2(Sim *s, int player, int side, int type, const SimHero *store, const uint8_t *has);   /* the leader made at the start becomes another of the side's; 0 done */
 /* A player's leader: the unit, -1 none (dead, or never had one). */
 int  simLeader2(const Sim *s, int player);
 int  simSide2(int unitType);                             /* War Wind II's side of a unit type, 1-4; 0 none */

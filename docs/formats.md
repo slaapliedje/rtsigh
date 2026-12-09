@@ -1088,6 +1088,71 @@ On the maps: the campaigns open their sides up map by map (map 1 forbids everyth
 of side 1's ten buildings and seven of its units, map 12 nothing), and the other sides are
 often forbidden whole. 41 of the 89 maps forbid nothing; four of the multiplayer maps do.
 
+#### From map to map: leaders and kept units (WARWIND2.EXE 0x475d50, 0x45afe0, 0x45abe0, 0x45fec0, 0x459170, 0x4595c0, 0x45a600, 0x45b470, 0x459900, 0x480240, read 2026-12-09)
+
+Between two campaign maps the game keeps two things: what each of the side's leaders is, and
+up to eight other units. Nothing was found that carries resources; they come from each map's
+header.
+
+**In the map file.** One byte 368 before the end (just after the end marker's record) is 90
+plus the number of kept units the map takes, 0-8:
+
+| maps | takes |
+|---|---|
+| 1, 13, 19, 25, 37 and 49-58 | 0 |
+| 2, 3, 7, 18, 21, 26, 27, 32, 40 | 4 |
+| 17 | 5 |
+| 4, 28, 30, 39, 41, 43 | 6 |
+| 42, 47 | 7 |
+| the other 25 | 8 |
+
+Where they come in is marked by objects of class 1, type 104, with owners 90-99, one a unit.
+There are as many as the byte says, except on map 42 (seven by the byte, five places, with
+owners 92-96). Maps 17, 29, 38 and 42 also have a vehicle with a place's owner number on the
+square beside that place.
+
+**The leader at a map's start (0x475d50).** The leader is the being of the person's that stands
+on the start marker, or rides in a vehicle there (map 25). With nobody there one is made on
+the marker: on a campaign's first map of the side's first leader type (12, 31, 49, 66), later of
+the type chosen before the map (one variable, 0x4c5588). Its hit points are set to its type's.
+The sides have 2, 2, 3 and 4 leader types (12-13, 31-32, 49-51, 66-69).
+
+**The leaders' store (0x45afe0, 0x45abe0).** One 0x280-byte record a leader type (0x8b0a30) and
+three more for what it carries (0x74d3e0). Every living being of the person's that is of a
+leader type is copied there whole: at the start of a campaign's first map (where a fresh one of
+each other type is stored too) and after every win. On every later map each such being gets
+back from its type's record: the three things it carried (made anew), its twelve skill values
+(+0x102), about a dozen other fields, and whole hit points. A leader keeps every kind of thing.
+
+**After a win (0x45fec0, then 0x4595c0, 0x45a600, 0x45afe0, 0x459170).** The next map's objects
+and start marker are read into scratch memory with its number of units. Then:
+- Who may lead it (0x45a600): if a leader type of the person's stands on its start marker, that
+  one and nobody is asked; else every leader type of the side that the map does not already
+  hold for the person (the code stops taking types off the list at four, so side 4 keeps all).
+  Two bytes that both have to be 42 pin the choice to the last leader; what sets them was not
+  read.
+- Who may be kept (0x459170): every living being of the person's, of types 12-85, that is not
+  the leader, not of a leader type, and whose type lacks bit 20 of the unit table's flags (set
+  for 27, 46 and 82). Type 24 is not listed and hands what it carries to the unit it belongs
+  to. Things of kinds 19-28 (the missions' own) are taken out of their hands.
+
+**The eight slots (0x76e210, 0x284 bytes each, things at 0x768600) and the clicks (0x45b470).**
+A unit that may be kept is copied whole into a free slot with its three things. A slot is moved
+into one of the mission's places (0x8af630, things at 0x743940) while there are fewer than the
+map takes, and back again; a unit that goes on a mission has left its slot, and if it lives
+it is one of the next win's units like any other. Slots keep their units from map to map; all
+are emptied on a campaign's first map.
+
+**On the next map (0x480420 calls 0x459900, then 0x480240).** The objects are walked in order;
+each class-1 object with an owner of 90-99 takes the next of the mission's places, keeping its
+own position: the stored record is copied over it, its things are made anew, its hit points
+are whole. Then every vehicle with such an owner gets the owner of a being riding in it, or
+nobody, and every object still owned by 90 and up is deleted.
+
+Not read: the screen's own drawing (0x45c460) and the rest of its clicks (0x45ee10), the copies
+kept for playing a map again (0x7671e0 and after), and what the unit states 6 and 7 (+0x13a),
+which wipe a record, stand for.
+
 #### Things to carry (map class 7; WARWIND2.EXE 0x4326c0, 0x432a70, 0x425940, 0x40c9f0, read 2026-12-09)
 
 A class 7 object is a thing a being can carry. There are 29 kinds, named by RES.000 string

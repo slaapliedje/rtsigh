@@ -102,7 +102,9 @@ def main():
         g.send("click 300 200 L"); g.send("wait 20"); g.send("report")
         if g.s.get("level") == "2":
             break
-    check(g.s.get("level") == "2" and g.s.get("scr") == "play", "a click brings mission 2 (%s, level %s)" % (g.s.get("scr"), g.s.get("level")))
+    if check(g.s.get("level") == "2" and g.s.get("scr") == "carry", "a click brings mission 2, which first asks who comes along (%s, level %s)" % (g.s.get("scr"), g.s.get("level"))):
+        g.send("key return"); g.send("wait 5"); g.send("report")   # nobody: ww2carry.py is the test of that screen
+    check(g.s.get("level") == "2" and g.s.get("scr") == "play", "Enter there starts it (%s, level %s)" % (g.s.get("scr"), g.s.get("level")))
     g.send("wait 200"); g.send("report")
     check(g.s.get("scr") == "play" and g.three("lead")[0] >= 0, "which goes on with its leader")
     g.shot("next")

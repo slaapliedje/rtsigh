@@ -306,6 +306,7 @@ static void walkToVehicle(Sim *s, Unit *u, const Unit *v);
 
 int simInit(Sim *s, World *w, const char *exe)
 {
+	int nPlace = 0;                                     /* War Wind II's hero places so far */
 	int i, n = 0, t;
 	simPathsForget();                                   /* another game: nothing kept about the last one's land */
 	memset(s, 0, sizeof *s);
@@ -370,8 +371,13 @@ int simInit(Sim *s, World *w, const char *exe)
 			if (set) { th->set = set; th->frame = 0; }
 			th->kind = THING_UNIT; th->type = (uint8_t)(SIM_VEHICLE + th->type);
 		}
-		if (th->kind == THING_UNIT && th->owner >= 90) {    /* owner 90+k: place k for a hero from the Hall (WW.EXE fills them in order and deletes the rest) */
-			if (th->owner - 90 < SIM_HERO_PLACES) { s->heroX[th->owner - 90] = (int16_t)(th->x / WORLD_SQ); s->heroY[th->owner - 90] = (int16_t)(th->y / WORLD_SQ); }
+		/* War Wind II, maps 17, 29, 38 and 42: a vehicle with a hero place's number beside that place. The game
+		 * (0x480240) gives it to the kept unit that comes in there and leaves it nobody's otherwise; here it is
+		 * the person's, player 1 in every mission, and the units come on foot (ours) */
+		if (rules2 && th->kind == THING_UNIT && th->owner >= 90 && s->stats[th->type].cls == 2) th->owner = 1;
+		if (th->kind == THING_UNIT && th->owner >= 90) {    /* owner 90+k: place k for a hero from the Hall (WW.EXE fills them in order and deletes the rest). War Wind II: the places in the map's own order, whatever their numbers (0x459900 walks the objects; map 42's are 92-96) */
+			int k = rules2 ? nPlace++ : th->owner - 90;
+			if (k < SIM_HERO_PLACES) { s->heroX[k] = (int16_t)(th->x / WORLD_SQ); s->heroY[k] = (int16_t)(th->y / WORLD_SQ); }
 			th->kind = THING_GONE; continue;
 		}
 		if (th->kind != THING_UNIT) continue;
@@ -2195,20 +2201,91 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 
 static int freeNear(const Sim *s, int x, int y, int *ox, int *oy);
 
-int simLeaderStart2(Sim *s, int player, int side)
+static void becomes(Sim *s, Unit *u, int type);
+
+int simLeaderFirst2(int side, int *count)
 {
-	static const uint8_t first[4] = { 12, 31, 49, 66 };
+	static const uint8_t first[4] = { 12, 31, 49, 66 }, n[4] = { 2, 2, 3, 4 };
+	if (side < 1 || side > 4) { if (count) *count = 0; return 0; }
+	if (count) *count = n[side - 1];
+	return first[side - 1];
+}
+
+int simOnStart2(const Sim *s, int ui)
+{
+	const World *w = s->world; const Unit *u = &s->unit[ui];
+	if (w->startX < 0 || !simAlive(u)) return 0;
+	if (u->state == UNIT_ABOARD && u->aboard) u = &s->unit[u->aboard - 1];   /* a vehicle stands on up to two squares each way */
+	else return u->sx == w->startX && u->sy == w->startY;
+	return abs(u->sx - w->startX) <= 1 && abs(u->sy - w->startY) <= 1;
+}
+
+int simLeaderStart2(Sim *s, int player, int side, int type)
+{
 	World *w = s->world;
-	int i, x = w->startX, y = w->startY, k;
+	int i, x = w->startX, y = w->startY, k, n, first = simLeaderFirst2(side, &n);
 	s->leaderUnit = 0;
-	for (i = 0; i < s->nUnit; i++)
-		if (s->unit[i].owner == player && simAlive(&s->unit[i]) && simRank(s->unit[i].type) == 1) return i;
-	if (x < 0 || y < 0 || side < 1 || side > 4) return -1;
+	if (x < 0 || y < 0) {                               /* no marker: whoever is of a leader's type */
+		for (i = 0; i < s->nUnit; i++)
+			if (s->unit[i].owner == player && simAlive(&s->unit[i]) && simRank(s->unit[i].type) == 1) return i;
+		return -1;
+	}
 	k = s->occ[y * w->gw + x];
-	if (k && s->unit[k - 1].state == UNIT_ALIVE && s->unit[k - 1].owner == player) { s->leaderUnit = k; return k - 1; }
-	/* nobody there: the game makes the leader the campaign has had so far; here always the side's first (assumed) */
-	if (!freeNear(s, x, y, &x, &y) || (i = addUnit(s, first[side - 1], player, x, y)) < 0) return -1;
+	if (k && s->unit[k - 1].state == UNIT_ALIVE && s->unit[k - 1].owner == player && s->stats[s->unit[k - 1].type].cls == 1) { s->leaderUnit = k; return k - 1; }
+	for (i = 0; i < s->nUnit; i++)                      /* one riding in a vehicle there (0x4751a0; map 25) */
+		if (s->unit[i].owner == player && simRank(s->unit[i].type) == 1 && simOnStart2(s, i)) { s->leaderUnit = i + 1; return i; }
+	/* nobody there: the game makes the leader chosen for the map (DAT_004c5588), on the first map the side's first */
+	if (!first) return -1;
+	if (type < first || type >= first + n) type = first;
+	if (!freeNear(s, x, y, &x, &y) || (i = addUnit(s, type, player, x, y)) < 0) return -1;
+	s->leaderUnit = i + 1;
 	return i;
+}
+
+/* What a kept unit carried, into the unit's places as new things (0x45abe0, 0x459900). */
+static void heroItems2(Sim *s, Unit *u, const SimHero *h)
+{
+	World *w = s->world; int j, n = 0, room = s->stats[u->type].cls == 1 ? s->stats[u->type].carry : 0;
+	for (j = 0; j < SIM_SLOTS; j++) if (u->item[j]) { s->item[u->item[j] - 1] = 0; u->item[j] = 0; }   /* what the map gave it is replaced */
+	if (room > SIM_SLOTS) room = SIM_SLOTS;
+	for (j = 0; j < SIM_SLOTS && n < room; j++) {
+		int t;
+		if (!h->item[j] || h->item[j] > ITEM2_KINDS) continue;
+		if ((t = worldAddThing(w, u->sx, u->sy, THING_GONE, WORLD_WW2_ITEM, 0, worldSet(w, 0, 846), (unsigned)(h->item[j] - 1))) < 0) break;
+		w->thing[t].ox = WORLD_ANCHOR_X; w->thing[t].oy = WORLD_ANCHOR_Y;
+		s->item[t] = h->item[j]; s->itemAmt[t] = h->amt[j];
+		u->item[n++] = (uint16_t)(t + 1);
+	}
+}
+
+void simLeadersBack2(Sim *s, int owner, int side, const SimHero *store, const uint8_t *has)
+{
+	int i, n, first = simLeaderFirst2(side, &n);
+	if (!rules2 || !first) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != owner || !simAlive(u) || u->type < first || u->type >= first + n || !has[u->type - first]) continue;
+		u->trained = store[u->type - first].trained;     /* its skills (the game: the twelve values at +0x102) */
+		heroItems2(s, u, &store[u->type - first]);
+		u->hp = s->stats[u->type].hp;                    /* 0x425cb0: whole again */
+	}
+}
+
+int simLeaderPick2(Sim *s, int player, int side, int type, const SimHero *store, const uint8_t *has)
+{
+	int n, first = simLeaderFirst2(side, &n);
+	Unit *u;
+	if (!rules2 || !first || type < first || type >= first + n || !s->leaderUnit) return -1;
+	u = &s->unit[s->leaderUnit - 1];
+	if (!simAlive(u) || u->owner != player || !simRank(u->type)) return -1;
+	if (u->type != type) {
+		int j;
+		for (j = 0; j < SIM_SLOTS; j++) if (u->item[j]) { s->item[u->item[j] - 1] = 0; u->item[j] = 0; }
+		becomes(s, u, type);
+		u->hp = s->stats[type].hp; u->stance = s->stats[type].stance;
+	}
+	if (has[type - first]) { u->trained = store[type - first].trained; heroItems2(s, u, &store[type - first]); }
+	return 0;
 }
 
 /* Whether hero `type` (52-65) may come to player p's Inn now (WW.EXE 0x4563b8, 0x4562e8). */
@@ -5794,6 +5871,9 @@ int simHallMay(const Sim *s, int owner, int ui)
 	const Unit *u; int g;
 	if (ui < 0 || ui >= s->nUnit) return 0;
 	u = &s->unit[ui]; g = s->stats[u->type].group;
+	if (rules2)                                         /* 0x459170: a living being of types 12-85 that is no leader, not the mounted Cavalier (24, whose things go to the unit it belongs to) and whose type lacks flag bit 20 (set for 27, 46 and 82: the two cannons and the Missile Tower) */
+		return u->owner == owner && simAlive(u) && s->stats[u->type].cls == 1 && u->type >= 12 && u->type < 86 && u->type != 24 && !simRank(u->type)
+		       && !(s->stats[u->type].flags & 0x100000) && s->leaderUnit != ui + 1;
 	return u->owner == owner && simAlive(u) && !u->recruit && !simIsVehicle(u->type) && g != 1 && g != 4 && g != 11 && g != 12 && g != 13 && g != 0;
 }
 
@@ -5802,6 +5882,16 @@ void simHeroOf(const Sim *s, int ui, SimHero *h)
 	const Unit *u = &s->unit[ui]; int j;
 	memset(h, 0, sizeof *h);
 	h->type = u->type; h->spells = u->spells; h->bio = u->bio;
+	if (rules2) {                                       /* the whole record goes along (0x45b470, 0x45afe0): here its trainings, stance and things */
+		int n = 0, lead = simRank(u->type);
+		h->trained = u->trained; h->stance = u->stance;
+		for (j = 0; j < SIM_SLOTS; j++) {
+			int k = u->item[j] ? s->item[u->item[j] - 1] : 0;
+			if (!k || (!lead && k - 1 >= ITEM2_QUEST && k - 1 <= 28)) continue;   /* kinds 19-28, the missions' own things, stay behind (0x459170); a leader keeps them */
+			h->item[n] = (uint8_t)k; h->amt[n] = s->itemAmt[u->item[j] - 1]; n++;
+		}
+		return;
+	}
 	if (u->hall && u->hall <= 8) memcpy(h->name, s->heroName[u->hall - 1], SIM_NAME);
 	for (j = 0; j < 2; j++)
 		if (u->item[j]) { int k = s->item[u->item[j] - 1]; if (k < 16 && keptItem[k]) { h->item[j] = (uint8_t)k; h->amt[j] = s->itemAmt[u->item[j] - 1]; } }
@@ -5826,6 +5916,7 @@ int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int
 		if (!found || (ui = addUnit(s, h[k].type, owner, x, y)) < 0) continue;
 		u = &s->unit[ui];
 		u->mana = s->stats[u->type].mana;                    /* full hit points (addUnit) and mana */
+		if (rules2) { u->trained = h[k].trained; u->stance = h[k].stance; heroItems2(s, u, &h[k]); came++; continue; }   /* 0x459900 */
 		u->spells = h[k].spells; u->bio = h[k].bio;
 		u->hall = (uint8_t)(slot ? slot[k] + 1 : k + 1);
 		if (u->hall <= 8) { memcpy(s->heroName[u->hall - 1], h[k].name, SIM_NAME); s->heroName[u->hall - 1][SIM_NAME - 1] = 0; }

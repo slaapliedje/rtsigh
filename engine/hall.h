@@ -21,6 +21,10 @@ typedef struct Hall {
 	uint8_t candHp[HALL_CANDIDATES];   /* health in 0-104, the panel's bar */
 	int ncand, cur;
 	int limit[4][8];                   /* heroes allowed into each mission, by race (WW.EXE 0x4b74d0) */
+	/* War Wind II (WARWIND2.EXE 0x45afe0, 0x45a600): what each of the side's leaders had when the
+	 * last map was won, who may lead the map now loaded, and the one who does */
+	SimHero lead[4]; uint8_t leadHas[4];
+	uint8_t leadChoice[4], nLead, leadType;   /* leadType 0: the side's first */
 } Hall;
 
 void hallInit(Hall *h, const char *exe);            /* empty; reads the limits (0 if the table is missing) */
@@ -30,4 +34,12 @@ void hallNext(Hall *h, int step);                   /* show the next (+1) or pre
 int  hallChoose(Hall *h, int slot, int limit);      /* toggles a slot for the next mission; 0 done, -1 at the limit or empty */
 int  hallChosen(const Hall *h, SimHero *out, uint8_t *slot);   /* the chosen heroes in slot order */
 int  hallCount(const Hall *h);                      /* slots in use */
+
+/* War Wind II keeps units the same way (WARWIND2.EXE 0x459170, 0x45b470, 0x459900), with these
+ * differences: a unit taken along leaves its slot for good, and if it lives is one of the next
+ * win's units like any other; the number a map takes is a byte of the map (World.bring2); and the
+ * side's leaders are kept apart, each with its trainings and things, one of them leading a map. */
+void hallInit2(Hall *h);                            /* empty: a campaign's first map */
+void hallAfterWin2(Hall *h, const Sim *s, int owner, int side);
+void hallLeaders2(Hall *h, const Sim *s, int owner, int side);   /* who may lead the map just loaded (before its leader is made) */
 #endif

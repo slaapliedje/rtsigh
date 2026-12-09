@@ -1,6 +1,7 @@
 #include "ui2.h"
 #include "ui.h"
 #include "ww2exe.h"
+#include "hall.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -443,6 +444,51 @@ void ui2Ask(Ui2 *u, World *w, Surface *out, int q, Rect at[2])
 		uiGlyphs(g, out, 170, y, ui2Text(u, 1729u + (unsigned)q + (unsigned)k, words, sizeof words));
 		at[k] = (Rect){ 155, y - 4, 481, y + 12 };
 	}
+}
+
+void ui2Carry(Ui2 *u, World *w, Surface *out, const struct Hall *h, int limit, Ui2CarryAt *at)
+{
+	const D3gr *g = worldSet(w, 0, FONT);
+	Rect all = { 0, 0, out->w, out->h };
+	char buf[96], nm[64]; int k, chosen = 0, used = 0;
+	memset(at, 0, sizeof *at);
+	if (!g) return;
+	for (k = 0; k < HALL_SLOTS; k++) { used += h->used[k]; chosen += h->used[k] && h->chosen[k]; }
+	box(out, 40, 30, 600, 450);
+	uiGlyphs(g, out, 60, 44, "Before the next mission");
+	uiGlyphs(g, out, 60, 70, h->nLead > 1 ? "Who leads (click one):" : "Who leads:");
+	for (k = 0; k < h->nLead && k < 4; k++) {
+		int y = 90 + 18 * k, on = h->leadChoice[k] == h->leadType;
+		snprintf(buf, sizeof buf, "%s %s", on ? ">" : " ", name(u, STR_UNIT + h->leadChoice[k], nm, sizeof nm));
+		uiGlyphs(g, out, 64, y, buf);
+		if (h->nLead > 1) at->lead[k] = (Rect){ 58, y - 4, 240, y + 13 };
+		if (on) { gfxRect(out, all, 58, y - 4, 239, y + 12, 15); picture(w, out, PORTRAIT + h->leadChoice[k], 250, 86); }
+	}
+	snprintf(buf, sizeof buf, "From the last mission: %d", h->ncand);
+	uiGlyphs(g, out, 330, 70, buf);
+	if (h->ncand > 0 && h->cur >= 0 && h->cur < h->ncand) {
+		const SimHero *c = &h->cand[h->cur];
+		uiGlyphs(g, out, 334, 90, "<"); at->prev = (Rect){ 326, 84, 348, 104 };
+		uiGlyphs(g, out, 510, 90, ">"); at->next = (Rect){ 502, 84, 524, 104 };
+		snprintf(buf, sizeof buf, "%s%s", name(u, STR_UNIT + c->type, nm, sizeof nm), c->trained ? " +" : "");
+		uiGlyphs(g, out, 354, 90, buf);
+		picture(w, out, PORTRAIT + c->type, 532, 86);
+		uiGlyphs(g, out, 354, 114, used < HALL_SLOTS ? "[ Keep ]" : "(no free place)");
+		if (used < HALL_SLOTS) at->keep = (Rect){ 346, 108, 440, 128 };
+	}
+	snprintf(buf, sizeof buf, "Kept units: %d of %d places. This map takes %d; %d chosen (click to choose).", used, HALL_SLOTS, limit, chosen);
+	uiGlyphs(g, out, 60, 176, buf);
+	for (k = 0; k < HALL_SLOTS; k++) {
+		int y = 198 + 20 * k;
+		if (h->used[k]) snprintf(buf, sizeof buf, "%d. %s%s%s", k + 1, name(u, STR_UNIT + h->hero[k].type, nm, sizeof nm), h->hero[k].trained ? " +" : "", h->chosen[k] ? "   - comes along" : "");
+		else snprintf(buf, sizeof buf, "%d. -", k + 1);
+		uiGlyphs(g, out, 64, y, buf);
+		if (h->used[k]) at->slot[k] = (Rect){ 58, y - 4, 420, y + 14 };
+		if (h->used[k] && h->chosen[k]) gfxRect(out, all, 58, y - 4, 419, y + 13, 15);
+	}
+	uiGlyphs(g, out, 60, 372, "Keep puts the unit shown into a free place. A kept unit that comes");
+	uiGlyphs(g, out, 60, 386, "along leaves its place. Right-click a place to swap it with the unit shown.");
+	uiGlyphs(g, out, 290, 420, "[ Go ]"); at->go = (Rect){ 270, 412, 370, 436 };
 }
 
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text)

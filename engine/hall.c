@@ -86,3 +86,55 @@ int hallChosen(const Hall *h, SimHero *out, uint8_t *slot)
 		if (h->used[k] && h->chosen[k]) { out[n] = h->hero[k]; if (slot) slot[n] = (uint8_t)k; n++; }
 	return n;
 }
+
+/* ---- War Wind II ---- */
+
+void hallInit2(Hall *h)
+{
+	memset(h, 0, sizeof *h);
+	h->sel = -1;
+}
+
+void hallAfterWin2(Hall *h, const Sim *s, int owner, int side)
+{
+	int i, k, n, first = simLeaderFirst2(side, &n), l = simLeader2(s, owner);
+	for (i = 0; first && i < s->nUnit; i++) {            /* 0x45afe0: every living leader of the side's, whole */
+		const Unit *u = &s->unit[i];
+		if (u->owner != owner || !simAlive(u) || u->type < first || u->type >= first + n) continue;
+		simHeroOf(s, i, &h->lead[u->type - first]); h->leadHas[u->type - first] = 1;
+	}
+	if (l >= 0 && first && s->unit[l].type >= first && s->unit[l].type < first + n) h->leadType = s->unit[l].type;
+	for (k = 0; k < HALL_SLOTS; k++)                    /* those taken along left their slots (0x45b470); the living are among the units below */
+		if (h->chosen[k]) { h->used[k] = 0; h->chosen[k] = 0; }
+	h->sel = -1; h->ncand = 0; h->cur = 0;
+	for (i = 0; i < s->nUnit && h->ncand < HALL_CANDIDATES; i++) {
+		const Unit *u = &s->unit[i];
+		int full;
+		if (!simHallMay(s, owner, i)) continue;
+		simHeroOf(s, i, &h->cand[h->ncand]);
+		full = s->stats[u->type].hp ? s->stats[u->type].hp : 1;
+		h->candHp[h->ncand] = (uint8_t)(u->hp * 104 / full);
+		h->ncand++;
+	}
+}
+
+void hallLeaders2(Hall *h, const Sim *s, int owner, int side)
+{
+	const World *w = s->world;
+	int i, k, n, first = simLeaderFirst2(side, &n), keep[4] = { 1, 1, 1, 1 }, count = n;
+	h->nLead = 0;
+	if (!first) return;
+	for (i = 0; w->startX >= 0 && i < s->nUnit; i++) {   /* one of them stands on the start marker: it leads, and nobody is asked */
+		const Unit *u = &s->unit[i];
+		if (u->owner != owner || u->type < first || u->type >= first + n || !simOnStart2(s, i)) continue;
+		h->leadChoice[0] = u->type; h->nLead = 1; h->leadType = u->type;
+		return;
+	}
+	for (i = 0; i < s->nUnit; i++) {                    /* else any the map does not already hold for the player; the game stops taking them off the list at four, so the side with four leaders keeps all */
+		const Unit *u = &s->unit[i];
+		if (u->owner == owner && simAlive(u) && u->type >= first && u->type < first + n && count < 4) { count--; keep[u->type - first] = 0; }
+	}
+	for (k = 0; k < n; k++) if (keep[k]) h->leadChoice[h->nLead++] = (uint8_t)(first + k);
+	for (k = 0; k < h->nLead && h->leadChoice[k] != h->leadType; k++) ;
+	if (k == h->nLead) h->leadType = h->nLead ? h->leadChoice[0] : (uint8_t)first;   /* the one who led last, where the map lets it (ours: the game has the player pick each time) */
+}

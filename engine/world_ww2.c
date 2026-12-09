@@ -258,7 +258,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		unsigned f = warmap2SquareFeature(&m, i % w->gw, i / w->gw);
 		if (f >= WW2_BUTANIUM0 && f <= WW2_BUTANIUM1) w->ground[i] |= GROUND_BUTANIUM;
 	}
-	w->startX = m.startX; w->startY = m.startY;
+	w->startX = m.startX; w->startY = m.startY; w->bring2 = m.bring;
 	memcpy(w->forbid2, m.forbid, sizeof w->forbid2);
 	w->markX = m.endX; w->markY = m.endY;                 /* the end marker: where a mission's leader, units or things are to be brought */
 	for (i = 0; i < 8; i++) {

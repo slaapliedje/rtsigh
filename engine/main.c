@@ -84,6 +84,8 @@ typedef struct {
 	int nextLevel2;                    /* the map that follows it once won (victoryNext2) */
 	int note2;                         /* 1 + the unit whose words are on the screen (the game stands still), 0 none */
 	int ask2; Rect askAt[2];           /* 1 + the question the won map ends in, and where its answers are clicked */
+	int carry2;                        /* this map was reached by winning the one before: who leads and who comes along is asked (again when it is played again) */
+	int carryUp; Ui2CarryAt carryAt;   /* that screen is up (the game stands still), and where its parts are clicked */
 	int ended;                         /* the end screen is up: GAME_WON or GAME_LOST, 0 = playing */
 	int newPalette;                    /* the palette changed: the platform must be told */
 	uint8_t endPalette[768];
@@ -1179,7 +1181,7 @@ static void saveNow(Game *g, int stage)
 {
 	SaveInfo info; char path[512];
 	memset(&info, 0, sizeof info);
-	info.stage = stage; info.slot = g->slot; info.carried = g->carried; info.heroesIn = g->heroesIn;
+	info.stage = stage; info.slot = g->slot; info.carried = g->carried; info.heroesIn = g->heroesIn; info.carry2 = g->carry2;
 	info.viewX = g->view.x; info.viewY = g->view.y;
 	snprintf(info.map, sizeof info.map, "%s", g->map);
 	snprintf(info.clan, sizeof info.clan, "%s", g->clan);
@@ -1211,7 +1213,7 @@ static int loadGame(Game *g, const char *path, char *err, int errlen)
 	if (saveReadState(path, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
 		snprintf(err, (size_t)errlen, "%s does not fit this map", path); return -1;
 	}
-	g->briefing = 0; g->askUnits = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->newPalette = 1;
+	g->briefing = 0; g->askUnits = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->carry2 = info.carry2; g->carryUp = 0; g->newPalette = 1;
 	g->view.x = info.viewX; g->view.y = info.viewY; viewScroll(&g->view, &g->world, 0, 0);
 	fogUpdate(&g->fog, &g->sim); applySight(g);
 	snprintf(g->ui.msg, sizeof g->ui.msg, "Game loaded."); g->ui.msgTicks = UI_MSG_TICKS;
@@ -1222,12 +1224,34 @@ static int loadGame(Game *g, const char *path, char *err, int errlen)
 static void heroesIn(Game *g)
 {
 	SimHero h[HALL_SLOTS]; uint8_t slot[HALL_SLOTS]; int n;
-	if (g->heroesIn || g->slot < 0) return;
+	if (g->heroesIn || (g->slot < 0 && !g->two)) return;
 	g->heroesIn = 1;
 	if ((n = hallChosen(&g->hall, h, slot)) > 0) {
 		printf("%d heroes from the Hall came in\n", simPlaceHeroes(&g->sim, PLAYER, h, slot, n));
 		fogUpdate(&g->fog, &g->sim); applySight(g);
 	}
+}
+
+/* War Wind II: how many kept units the map takes: its own number, and no more than it has places for. */
+static int carryLimit(const Game *g)
+{
+	int k, places = 0;
+	for (k = 0; k < SIM_HERO_PLACES && g->sim.heroX[k] >= 0; k++) places++;
+	return g->world.bring2 < places ? g->world.bring2 : places;
+}
+
+static void centreOnPlayer(Game *g);
+
+/* War Wind II: the choices are made: the leader becomes the one picked and the chosen units come in. */
+static void carryDone(Game *g)
+{
+	Hall *h = &g->hall; int side = (g->level2 - 1) / 12 + 1, k, n = 0, limit = carryLimit(g);
+	g->carryUp = 0;
+	for (k = 0; k < HALL_SLOTS; k++) if (h->used[k] && h->chosen[k] && ++n > limit) h->chosen[k] = 0;   /* never more than the map takes */
+	if (h->nLead > 1) simLeaderPick2(&g->sim, PLAYER, side, h->leadType, h->lead, h->leadHas);
+	heroesIn(g);
+	fogUpdate(&g->fog, &g->sim); applySight(g);
+	centreOnPlayer(g);
 }
 
 /* The Hall of Heroes: adding (0) then choosing (1); Accept while choosing opens the briefing. */
@@ -1364,6 +1388,27 @@ static void step(Game *g, Input *in)
 		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
 		if (at == BRIEF_DOWN || in->key[KEY_DOWN]) uiBriefingScroll(&g->ui, 1);
 		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; heroesIn(g); if (g->slot >= 0 && g->ck < 7) movieQueue(g, "%s/%s%dMS", g->crace, g->ck + 1); }
+		return;
+	}
+	if (g->carryUp) {                                   /* War Wind II, between two maps: who leads and who comes along (the screen is ours) */
+		const Ui2CarryAt *a = &g->carryAt; Hall *h = &g->hall;
+		int k, go = 0, limit = carryLimit(g);
+#define IN(r) (in->pmx >= (r).x0 && in->pmx < (r).x1 && in->pmy >= (r).y0 && in->pmy < (r).y1)
+		if (in->key[KEY_ESCAPE] || in->quit) { g->quit = 1; return; }
+		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r') go = 1;
+		if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; go = 1; }
+		in->ntyped = 0;
+		if (pressed & 1) {
+			for (k = 0; k < h->nLead && k < 4; k++) if (IN(a->lead[k])) h->leadType = h->leadChoice[k];
+			if (IN(a->prev)) hallNext(h, -1);
+			else if (IN(a->next)) hallNext(h, 1);
+			else if (IN(a->keep)) { h->sel = -1; hallAdd(h); }
+			else if (IN(a->go)) go = 1;
+			for (k = 0; k < HALL_SLOTS; k++) if (IN(a->slot[k])) hallChoose(h, k, limit);
+		}
+		if (pressed & 2) for (k = 0; k < HALL_SLOTS; k++) if (IN(a->slot[k]) && h->ncand > 0) { h->sel = k; hallAdd(h); }
+#undef IN
+		if (go) carryDone(g);
 		return;
 	}
 	if (g->note2) {                                     /* a unit's words: a click or a key takes them away (0x471f00) */
@@ -1514,7 +1559,7 @@ static void step(Game *g, Input *in)
 		for (p = 0; p < 9; p++) g->sim.hitChance[p] = (uint8_t)optionsHitChance(&g->opt, p == PLAYER);
 		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
 		if (g->paused) g->speedAcc = 0;
-		while (g->speedAcc >= 4 && !g->ended && !g->note2) {
+		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->carryUp) {
 			g->speedAcc -= 4;
 			aiStep(&g->ai, &g->sim);
 			simStep(&g->sim);
@@ -1664,6 +1709,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		char line[64];
 		if (g->note2 && g->note2 <= g->sim.nUnit && g->sim.unit[g->note2 - 1].note) ui2Note(&g->ui2, &g->world, s, g->world.note[g->sim.unit[g->note2 - 1].note - 1]);
 		if (g->ask2) ui2Ask(&g->ui2, &g->world, s, g->ask2 - 1, g->askAt);
+		if (g->carryUp) ui2Carry(&g->ui2, &g->world, s, &g->hall, carryLimit(g), &g->carryAt);
 		if (g->ended) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, g->ended == GAME_WON ? 1017u : 1018u, words, sizeof words)); }   /* the game's "Victory" and "Defeat" */
 		else if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
 		else if (g->paused) ui2Line(&g->ui2, &g->world, s, "Paused");
@@ -1776,7 +1822,7 @@ static void botReportGame(Game *g)
 {
 	const View *v = &g->view;
 	int i, n, sel = 0, first = -1;
-	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? (g->askUnits ? "briefing:ask" : "briefing") : g->note2 ? "note" : g->ask2 ? "ask" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
+	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? (g->askUnits ? "briefing:ask" : "briefing") : g->carryUp ? "carry" : g->note2 ? "note" : g->ask2 ? "ask" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
 	                  g->ui.helpOn ? "help" : g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
 	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { sel++; if (first < 0) first = i; }
 	printf("@S f=%lu scr=%s map=%s slot=%d me=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, PLAYER, g->sim.tick,
@@ -1785,6 +1831,17 @@ static void botReportGame(Game *g)
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
 	if (g->gmenu) printf(" ask=%d", g->gask);
 	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style);
+	if (g->carryUp) {                                       /* War Wind II's choosing screen: the leader and how many may lead; units to keep and the one shown; places used, chosen, the map's number; then where to click */
+		const Ui2CarryAt *a = &g->carryAt; const Hall *h = &g->hall; int k, used = 0, chosen = 0;
+#define MID(r) ((r).x0 + (r).x1) / 2, ((r).y0 + (r).y1) / 2
+		for (k = 0; k < HALL_SLOTS; k++) { used += h->used[k]; chosen += h->used[k] && h->chosen[k]; }
+		printf(" choose=%d:%d:%d:%d:%d:%d:%d go=%d:%d keep=%d:%d next=%d:%d leads=", h->leadType, h->nLead, h->ncand, h->ncand > 0 ? h->cand[h->cur].type : -1, used, chosen, carryLimit(g),
+		       MID(a->go), MID(a->keep), MID(a->next));
+		for (k = 0; k < h->nLead && k < 4; k++) printf("%s%d:%d:%d", k ? ";" : "", h->leadChoice[k], MID(a->lead[k]));
+		printf(" slots=");
+		for (k = 0; k < HALL_SLOTS; k++) printf("%s%d:%d:%d:%d", k ? ";" : "", h->used[k] ? h->hero[k].type : -1, h->used[k] && h->chosen[k], MID(a->slot[k]));
+#undef MID
+	}
 	if (g->hallState >= 0) {                                /* the Hall: slots in use and chosen, the unit shown and its name (spaces as _) */
 		int k, used = 0, chosen = 0;
 		for (k = 0; k < HALL_SLOTS; k++) { used += g->hall.used[k]; chosen += g->hall.used[k] && g->hall.chosen[k]; }
@@ -1854,6 +1911,12 @@ static void botReportGame(Game *g)
 		}
 		printf(" level=%d winnable=%d lead=%d:%d:%d held=%d:%d:%d", g->level2, g->victory.playable2, l, l < 0 ? -1 : g->sim.unit[l].sx, l < 0 ? -1 : g->sim.unit[l].sy,
 		       held, best < 0 ? -1 : g->sim.unit[best].sx, best < 0 ? -1 : g->sim.unit[best].sy);
+		{                                                   /* the leader's type, trainings and what it carries (kinds); how many units the person has */
+			int mine = 0, j;
+			for (i = 0; i < g->sim.nUnit; i++) mine += g->sim.unit[i].owner == PLAYER && simAlive(&g->sim.unit[i]);
+			printf(" mine=%d leadis=%d:%d:", mine, l < 0 ? -1 : g->sim.unit[l].type, l < 0 ? -1 : g->sim.unit[l].trained);
+			for (j = 0; l >= 0 && j < SIM_SLOTS; j++) printf("%s%d", j ? "," : "", g->sim.unit[l].item[j] ? simItemKind2(&g->sim, g->sim.unit[l].item[j] - 1) : -1);
+		}
 		printf(" part=%d ev=%d ask=%d opt=%d:%d;%d:%d notes=", g->sim.phase2, g->sim.ev2, g->ask2 - 1, (g->askAt[0].x0 + g->askAt[0].x1) / 2, (g->askAt[0].y0 + g->askAt[0].y1) / 2,
 		       (g->askAt[1].x0 + g->askAt[1].x1) / 2, (g->askAt[1].y0 + g->askAt[1].y1) / 2);   /* who has something to say: unit, square, owner, type */
 		for (i = 0, n = 0; i < g->sim.nUnit; i++) {
@@ -1937,7 +2000,7 @@ static int startMap(Game *g, char *err, int errlen)
 	Scenario sc;
 	const char *dir = g->dir, *map = g->map;
 	g->level2 = 0;
-	g->note2 = 0; g->ask2 = 0; g->nextLevel2 = 0;
+	g->note2 = 0; g->ask2 = 0; g->nextLevel2 = 0; g->carryUp = 0;
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
@@ -2019,7 +2082,13 @@ static int startMap(Game *g, char *err, int errlen)
 			int level[4][12], L = g->level2, a = L == 5 ? 0 : L == 10 ? 1 : L == 42 ? 2 : L == 44 ? 3 : -1;
 			char exe2[1024], *c;
 			int ok = !ww2ExeFind(dir, exe2, sizeof exe2) && !ww2ExeCampaign(exe2, level, goal, alt);
-			if (!g->loaded) simLeaderStart2(&g->sim, PLAYER, (L - 1) / 12 + 1);
+			if (!g->loaded) {                               /* the leader: the one on the start marker, else the one who led last or was picked (0x475d50), with what it had (0x45abe0) */
+				int side = (L - 1) / 12 + 1;
+				if (!g->carry2) hallInit2(&g->hall);        /* a mission begun by itself: nothing is kept (the game empties its stores on a campaign's first map) */
+				hallLeaders2(&g->hall, &g->sim, PLAYER, side);
+				simLeaderStart2(&g->sim, PLAYER, side, g->hall.leadType);
+				simLeadersBack2(&g->sim, PLAYER, side, g->hall.lead, g->hall.leadHas);
+			}
 			victoryCampaign2(&g->victory, &g->sim, L, g->world.markX, g->world.markY, ok ? goal[L - 1] : NULL, ok && a >= 0 ? alt[a] : NULL);
 			simMission2(&g->sim, L);
 			if (!ok) printf("level %d: no goals in WARWIND2.EXE; it can only be lost\n", L);
@@ -2364,7 +2433,7 @@ int main(int argc, char **argv)
 			endMap(&g);
 			memset(in.hit, 0, sizeof in.hit); in.ntyped = in.ntext = 0;
 			snprintf(g.clanBuf, sizeof g.clanBuf, "%s", menu.clan); g.clan = g.clanBuf;
-			g.slot = -1; g.carried = -1; g.quit = 0; g.hallState = -1; g.heroesIn = 0; g.tag[0] = 0; g.setup = 0; thePlayer = 1;
+			g.slot = -1; g.carried = -1; g.quit = 0; g.hallState = -1; g.heroesIn = 0; g.carry2 = 0; g.tag[0] = 0; g.setup = 0; thePlayer = 1;
 			memset(&g.hall, 0, sizeof g.hall);
 			if (r == MENU_LOAD) {
 				quickPath(g.loadPath, sizeof g.loadPath);
@@ -2441,7 +2510,11 @@ int main(int argc, char **argv)
 			}
 			if (g.next == 3) g.quit = 1;
 			else if (g.next) {                              /* the next campaign mission, or this one again */
-				if (g.two) { if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS/LEVELS.DAT:%d", (g.next == 1 ? g.nextLevel2 : g.level2) - 1); }
+				if (g.two) {
+					if (g.next == 1) { hallAfterWin2(&g.hall, &g.sim, PLAYER, (g.level2 - 1) / 12 + 1); g.carry2 = 1; }   /* the leaders as they are, and who may be kept (0x45afe0, 0x459170) */
+					if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS/LEVELS.DAT:%d", (g.next == 1 ? g.nextLevel2 : g.level2) - 1);
+					g.heroesIn = 0;
+				}
 				else {
 					if (g.next == 1) { g.slot++; g.carried = g.sim.influence[PLAYER]; hallAfterWin(&g.hall, &g.sim, PLAYER); }
 					if (g.next != 4) snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);   /* 4: restart this map */
@@ -2449,6 +2522,10 @@ int main(int argc, char **argv)
 				endMap(&g);
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
 				if (g.briefing && g.ck && g.ck < 7) g.hallState = 0;   /* the Hall comes before the briefing */
+				if (g.two && g.level2 && g.carry2) {            /* War Wind II: asked only where there is something to choose */
+					if (g.hall.nLead > 1 || (carryLimit(&g) > 0 && (hallCount(&g.hall) || g.hall.ncand))) g.carryUp = 1;
+					else carryDone(&g);
+				}
 			}
 			if (bot && g.quit && fromMenu && !g.exitAll && !in.quit) continue;   /* the bot's answer comes from the menu it leads to, not from the game just left */
 			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }

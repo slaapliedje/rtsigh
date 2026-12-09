@@ -364,6 +364,34 @@ building types nobody may make on it. In the engine (engine/sim.c, `simForbidden
 - Not there: what a builder makes besides buildings (vehicles and machines), so that part of
   the rule has nothing to act on yet.
 
+## From map to map
+From WARWIND2.EXE's code (formats.md, "From map to map: leaders and kept units"). In the engine
+(engine/hall.c, engine/sim.c `simLeaderStart2`, `simLeadersBack2`, `simPlaceHeroes`):
+- **Leaders.** After a win every living leader of the side's is stored: its type, its extended
+  trainings and what it carries. On the next map every unit of the person's of a leader type
+  gets its trainings and things back and is whole. The leader is the one on the start marker;
+  where there is none, one of the types the map lets lead is made there.
+- **Kept units.** After a win every living being the game would list may be put into one of
+  eight places, with its trainings, stance and things (not the missions' own kinds 19-28).
+  Before the next map up to that map's number of them are chosen; they come in on the map's
+  hero places, in the places' order, whole, and have then left their places for good.
+- **When it is asked.** Only on a map reached by a win, and only where there is something to
+  choose: two or more possible leaders, or a map that takes units while some are kept or may
+  be. A map started by itself begins with nothing kept. Played again after a defeat, the map
+  asks again with the same units.
+- **Ours:** the screen (a plain box; the game's own is not read). The game has the player pick
+  the leader before each such map; here the one who led last is marked and may be changed. A
+  right click on a place swaps it with the unit shown. Units are put on the places in the
+  order of the eight places, not into numbered mission places.
+- **Assumed:** a leader's skills are its extended trainings, which is all the engine keeps of
+  them. The vehicles beside hero places (maps 17, 29, 38, 42) are the person's from the
+  start, and kept units come on foot; in the game they belong to whoever comes in beside them.
+- **Not there:** the fresh second leader of a side has nothing stored until it has lived
+  through a win (the game stores a new one of each type on the first map: the same thing, as a
+  new one has nothing); the leader going aboard a vehicle on its square; the mounted
+  Cavalier's things going to its other unit; the two bytes that pin the leader; resources,
+  which the game does not carry either.
+
 ## Open
 - Training and build times; resource harvest rates; how fast influence rises by itself.
 - Speed and rate-of-fire levels as numbers (squares per second, seconds per attack).

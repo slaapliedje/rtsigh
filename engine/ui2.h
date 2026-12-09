@@ -50,6 +50,12 @@ void ui2Note(Ui2 *u, World *w, Surface *out, const char *text);
 void ui2Ask(Ui2 *u, World *w, Surface *out, int q, Rect at[2]);
 /* A line of words in the bottom bar. */
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text);
+/* Between two campaign maps: who leads and which kept units come along. The screen is ours (the
+ * game's own, 0x45c460, is not read yet); the rules are the game's (hall.h). `limit`: how many
+ * the map takes. Fills in where each thing is clicked; a Rect of nothing where it is not there. */
+struct Hall;
+typedef struct { Rect lead[4], prev, next, keep, slot[8], go; } Ui2CarryAt;
+void ui2Carry(Ui2 *u, World *w, Surface *out, const struct Hall *h, int limit, Ui2CarryAt *at);
 /* RES.000's string `index` without the brackets round a command's key letter. */
 const char *ui2Text(const Ui2 *u, unsigned index, char *buf, size_t len);
 /* The command bar (0x487d00, 0x4878e0): opened on a selected unit of the player's (viewX, viewY:

@@ -70,6 +70,7 @@ typedef struct {
 	uint8_t forbid2[4][27];
 	int markX, markY;                  /* the mission's designated location (block 8; War Wind II: the end marker), squares; -1 none */
 	int startX, startY;                /* War Wind II: the start marker, where a mission's leader stands; -1 none */
+	int bring2;                        /* War Wind II: how many kept units the map takes on its hero places, 0-8 */
 } World;
 
 /* dir: the War Wind folder (with Data/ and Editor/Data/). map: a path under Data/ such as

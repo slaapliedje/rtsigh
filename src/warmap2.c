@@ -26,6 +26,7 @@ int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 	if (size > 0x10000 && le32(d + size - 380) == 4 && le32(d + size - 376) == 1) {
 		int x = d[size - 372] | d[size - 371] << 8, y = d[size - 370] | d[size - 369] << 8;
 		if (x < WARMAP2_GW && y < WARMAP2_GH) { m->endX = x; m->endY = y; }
+		if (d[size - 368] >= 90 && d[size - 368] <= 98) m->bring = d[size - 368] - 90;   /* the byte after the end marker */
 	}
 	if (size > 0x10000 && le32(d + size - 151) == 4 && le32(d + size - 147) == 1) {
 		int x = d[size - 143] | d[size - 142] << 8, y = d[size - 141] | d[size - 140] << 8;
