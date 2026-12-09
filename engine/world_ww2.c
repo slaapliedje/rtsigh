@@ -232,6 +232,9 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 				}
 		else fprintf(stderr, "rtsigh: no ground tables in WARWIND2.EXE, every square is open land\n");
 	}
+	for (i = 0; i < w->gw * w->gh; i++)                   /* the trees: walked through, and cut for resources */
+		if (warmap2SquareFeature(&m, i % w->gw, i / w->gw) < WW2_TREES) w->ground[i] |= GROUND_FOREST;
+	for (i = 0; i < 8; i++) w->startResources[i + 1] = m.resources[i] <= 1000000 ? (long)m.resources[i] : 0;
 	/* a square under a building is the building's: the map names the object standing on each */
 	for (i = 0; i < w->gw * w->gh; i++) {
 		unsigned slot = (unsigned)(m.squares[6 * i] | m.squares[6 * i + 1] << 8);
@@ -241,6 +244,8 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	}
 	free(slotClass); free(slotType);
 	if (sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");
+	for (i = 0; i < w->nThing; i++)
+		if (w->thing[i].kind == THING_PLANT) w->plant[(w->thing[i].y / WORLD_SQ) * w->gw + w->thing[i].x / WORLD_SQ] = (int32_t)i;
 	/* Who starts aboard what: a vehicle's record names up to four units inside it (u32 at +190,
 	 * +194, +198, +202) and a mount's its rider (+492, type 24 only). Such a unit has bit 0x20 of
 	 * its flags (+90) set and stands in the map on a square the carrier covers (a big vehicle

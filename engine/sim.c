@@ -18,6 +18,9 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == 
 /* Harvesting (see the harvesting section below for what is seen and what assumed). */
 #define MINE_STEPS    (7 * SIM_HZ)     /* per load: a trip minus the walk, halved */
 #define FOREST_WORTH  100
+#define TICKS2(n) ((n) * SIM_HZ / 16)  /* War Wind II's own steps, 16 a second (see "War Wind II: stores" below) */
+#define HARVEST2_STEPS TICKS2(160)
+#define TRAIN2_STEPS   TICKS2(16)
 #define CRYSTAL_LOADS 4
 #define FOREST_LOADS  8
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
@@ -70,12 +73,18 @@ static int loadStats2(Sim *s, const char *exe)
 		u->price = (uint16_t)w->price;
 		u->group = (uint8_t)(t < 12 ? 11 : 5);              /* the creatures come first, as in War Wind; the rest a plain rank until its leaders and workers are known */
 		vehicle2[t] = w->cls == 2;
+		u->carry = (uint8_t)(w->carry > 0 && w->carry < 8 ? w->carry : 0);
+		u->from = (uint8_t)(w->from > 0 && w->from < 255 ? w->from : 0);
+		u->persuasion = (int8_t)w->skill[8]; u->gatherer = w->skill[1] >= 0 || w->skill[2] >= 0;
+		u->special = w->special; u->trainer = w->trainer;
 		u->move = (uint8_t)w->move;
 		u->known = 1;
 	}
 	for (t = 0; t < WW2_BUILDING_TYPES; t++) {
 		BuildingStats *b = &s->bstats[t];
 		b->w = (uint8_t)bd[t].w; b->h = (uint8_t)bd[t].h; b->hp = (uint16_t)bd[t].hp; b->price = (uint16_t)bd[t].price;
+		b->store = (uint8_t)bd[t].store;
+		for (r = 0; r < 3; r++) b->trains[r] = (uint8_t)bd[t].trains[r];
 	}
 	return 0;
 }
@@ -251,7 +260,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (g & GROUND_PAVED) { level += 2; cap = 10; }
 	else if (g & GROUND_ROCKROAD) level += 1;
-	else if ((g & GROUND_FOREST) && !(!rules2 && u->type >= 32 && u->type <= 41)) level -= 1;   /* 32-41: Eaggra */
+	else if ((g & GROUND_FOREST) && !rules2 && !(u->type >= 32 && u->type <= 41)) level -= 1;   /* 32-41: Eaggra. War Wind II's trees: not known to slow anything */
 	if (level > cap) level = cap;
 	if (level < 4) level = 4;
 	return (level - 3) * 105;                           /* 12.3 px/s * 256 / 30 steps */
@@ -318,8 +327,9 @@ int simInit(Sim *s, World *w, const char *exe)
 	}
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
 		if (w->ground[i] & GROUND_CRYSTAL) s->left[i] = CRYSTAL_LOADS;   /* the pods do not block: the maps start units on them */
-		else if (w->ground[i] & GROUND_FOREST) s->left[i] = FOREST_LOADS;
+		else if (w->ground[i] & GROUND_FOREST) s->left[i] = rules2 ? 1 : FOREST_LOADS;   /* War Wind II: a tree is one load (WARWIND2.EXE 0x429780) */
 	}
+	if (rules2) for (i = 1; i <= 8; i++) s->resources[i] = w->startResources[i];
 	for (i = 0; i < w->nThing; i++) {
 		Thing *th = &w->thing[i];
 		Unit *u;
@@ -1776,9 +1786,11 @@ static int nearestSource(const Sim *s, unsigned kind, int cx, int cy, int *ox, i
 }
 
 /* The owner's nearest finished Courthouse (building role 0) to the unit: its World.thing, -1 none. */
+static int store2(const Sim *s, const Unit *u);
 static int courthouse(const Sim *s, const Unit *u)
 {
 	const World *w = s->world; int i, j, best = -1; long bd = 0;
+	if (rules2) return store2(s, u);
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		long dx, dy, d;
@@ -1843,6 +1855,14 @@ static void takeLoad(Sim *s, Unit *u)
 {
 	World *w = s->world;
 	int k = u->srcy * w->gw + u->srcx;
+	if (rules2) {                                         /* WARWIND2.EXE 0x429780: worth by the kind of tree, and the tree is a stump */
+		int f = w->plant[k] >= 0 ? w->thing[w->plant[k]].frame : 0;
+		u->carried = (uint16_t)(u->carried + (f < 3 ? 100 + rnd(s, 101) : f < 6 ? 200 + rnd(s, 101) : 750 + rnd(s, 501)));
+		u->loads++; s->left[k] = 0;
+		w->ground[k] &= (uint8_t)~GROUND_FOREST;
+		if (w->plant[k] >= 0 && w->thing[w->plant[k]].set && w->thing[w->plant[k]].set->count > WW2_STUMP + 2) w->thing[w->plant[k]].frame = (uint16_t)(WW2_STUMP + (u->srcx + u->srcy) % 3);
+		return;
+	}
 	if (w->ground[k] & GROUND_CRYSTAL) {                  /* 100-200, now and then 250 (assumed) */
 		static const uint16_t worth[8] = { 100, 100, 150, 150, 150, 200, 200, 250 };
 		u->carried = (uint16_t)(u->carried + worth[rnd(s, 8)]);
@@ -1867,6 +1887,7 @@ static void work(Sim *s, Unit *u)
 			return;
 		}
 		if (!idle) return;
+		if (rules2 && s->resources[u->owner] + u->carried > simStoreLimit(s, u->owner)) { u->job = JOB_NONE; u->entering = 0; return; }   /* no room: it keeps its loads (the game drops them at the door) */
 		s->resources[u->owner] += u->carried; s->gathered[u->owner] += u->carried;
 		u->carried = 0; u->loads = 0;
 		cashItems(s, u);
@@ -1897,10 +1918,10 @@ static void work(Sim *s, Unit *u)
 	u->tries = 0;
 	if (u->srcx != u->sx || u->srcy != u->sy) u->facing = (uint8_t)facingOf(u->srcx - u->sx, u->srcy - u->sy);
 	if (u->jobt % WORK_STROKE == WORK_STROKE / 2) event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y);
-	if (++u->jobt < MINE_STEPS) return;
+	if (++u->jobt < (rules2 ? HARVEST2_STEPS : MINE_STEPS)) return;
 	u->jobt = 0;
 	takeLoad(s, u);
-	if (simFreeSlots(s, u) <= 0) goHome(s, u);
+	if (simFreeSlots(s, u) <= 0 || (rules2 && !s->stats[u->type].gatherer)) goHome(s, u);   /* War Wind II: without the skill, home with each load */
 	(void)w;
 }
 
@@ -1909,7 +1930,8 @@ int simOrderMine(Sim *s, int owner, int worker, int sx, int sy)
 	Unit *u;
 	if (worker < 0 || worker >= s->nUnit) return -1;
 	u = &s->unit[worker];
-	if (u->owner != owner || u->state != UNIT_ALIVE || (s->stats[u->type].group != 2 && s->stats[u->type].group != 3) || !simIsSource(s, sx, sy)) return -1;
+	if (u->owner != owner || u->state != UNIT_ALIVE || !simIsSource(s, sx, sy)) return -1;
+	if (rules2 ? s->stats[u->type].cls != 1 || !s->stats[u->type].carry : s->stats[u->type].group != 2 && s->stats[u->type].group != 3) return -1;   /* War Wind II: any being that carries */
 	u->target = 0; u->site = 0;
 	u->srcx = (int16_t)sx; u->srcy = (int16_t)sy; u->srckind = (uint8_t)kindAt(s->world, sx, sy); u->tries = 0;
 	if (simFreeSlots(s, u) <= 0) { if (u->loads) goHome(s, u); else return -1; } else goMine(s, u);
@@ -2137,6 +2159,180 @@ int simSendAway(Sim *s, int owner, int r)
 	return 0;
 }
 
+/* ---- War Wind II: stores, hiring and training (WARWIND2.EXE; docs/formats.md, "War Wind II's economy") ----
+ * The game counts 16 steps a second (its table of times at 0x4c60a0 is 1, 5, 15, 30 ... 120 s in
+ * those steps; the help's "roughly 75 seconds" for butanium is the table's 1200: inferred, not
+ * measured). A tree takes 160 of them to cut, a training 16. */
+
+static void becomes(Sim *s, Unit *u, int type);
+static void enter(Sim *s, Unit *u, int k);
+static int standing2(const Sim *s, int i)                 /* a building that is up, not one still rising */
+{
+	const Thing *t = &s->world->thing[i];
+	int j;
+	if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES || t->hidden || !s->bhp[i]) return 0;
+	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) return 0;
+	return 1;
+}
+
+static int owns2(const Sim *s, int owner, int a, int b)   /* a standing building of type a or b */
+{
+	const World *w = s->world; int i;
+	for (i = 0; i < w->nThing; i++)
+		if (w->thing[i].owner == owner && (w->thing[i].type == a || w->thing[i].type == b) && standing2(s, i)) return 1;
+	return 0;
+}
+
+/* What a player's stores hold (0x42b9c0 when one is finished, 0x451d10 when one falls, 0x493dc0
+ * when one is made greater): a town centre 20 000, the greater one it becomes 30 000, a Silo or
+ * Warehouse 10 000. A load that would pass the limit is not taken in. */
+long simStoreLimit(const Sim *s, int owner)
+{
+	const World *w = s->world; long cap = 0; int i;
+	if (!rules2) return 0x7fffffffL;
+	for (i = 0; i < w->nThing; i++) {
+		int t = w->thing[i].type;
+		if (w->thing[i].owner != owner || !standing2(s, i)) continue;
+		if (t == 1 || t == 11 || t == 22 || t == 32) cap += 20000;
+		else if (t == 2 || t == 12 || t == 23 || t == 33) cap += 30000;
+		else if (t == 9 || t == 20) cap += 10000;
+	}
+	return cap;
+}
+
+static int store2(const Sim *s, const Unit *u)            /* 0x492200: the owner's nearest building that takes loads */
+{
+	const World *w = s->world; int i, best = -1; long bd = 0;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		long dx, dy, d;
+		if (t->owner != u->owner || !standing2(s, i) || !s->bstats[t->type].store) continue;
+		dx = t->x / WORLD_SQ + s->bstats[t->type].w / 2 - u->sx; dy = t->y / WORLD_SQ + s->bstats[t->type].h / 2 - u->sy;
+		d = labs(dx) > labs(dy) ? labs(dx) : labs(dy);
+		if (best < 0 || d < bd) { best = i; bd = d; }
+	}
+	return best;
+}
+
+/* Hiring (0x42f830, order 0x72): a unit with the Persuasion skill hires a unit that is nobody's
+ * (owner 9 or 11) for (85 - 10 x skill) x 15 resources (x 10 with influence at its limit of 5000:
+ * not kept here). A townsperson becomes the worker of its race, a Human an Enlistee or, for the
+ * Descendants, an Intern; anyone else stays what it is. Assumed: the hirer has to stand next to
+ * it, and whose side the hirer's type belongs to stands for the player's (the game keeps that in
+ * the player's record). Not kept: the supplies a player needs to spare. */
+int simHirePrice2(const Sim *s, int hirer)
+{
+	int p;
+	if (!rules2 || hirer < 0 || hirer >= s->nUnit || (p = s->stats[s->unit[hirer].type].persuasion) < 1) return -1;
+	return (85 - 10 * p) * 15;
+}
+
+int simHiredType2(const Sim *s, int hirer, int type)
+{
+	static const uint8_t worker[10] = { 52, 16, 14, 33, 35, 53, 17, 15, 34, 36 };
+	int ht = hirer >= 0 && hirer < s->nUnit ? s->unit[hirer].type : 0;
+	if (type < 86 || type > 95) return type;
+	if (type == 86 || type == 91) return ht >= 66 && ht <= 85 ? (type == 86 ? 70 : 71) : worker[type - 86];
+	return worker[type - 86];
+}
+
+static int hireable2(const Unit *v) { return v->state == UNIT_ALIVE && (v->owner == 9 || v->owner == 11); }
+
+int simOrderHire2(Sim *s, int owner, int hirer, int target)
+{
+	Unit *u; int price = simHirePrice2(s, hirer);
+	if (price < 0 || target < 0 || target >= s->nUnit || target == hirer) return -1;
+	u = &s->unit[hirer];
+	if (u->owner != owner || u->state != UNIT_ALIVE || !hireable2(&s->unit[target])) return -1;
+	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
+	u->target = 0; u->site = 0; u->job = JOB_HIRE; u->takeT = (uint16_t)(target + 1); u->tries = 0;
+	return 0;
+}
+
+static void hire2(Sim *s, Unit *u)
+{
+	Unit *v = u->takeT ? &s->unit[u->takeT - 1] : NULL;
+	int idle = !u->npath && u->nx < 0, price = simHirePrice2(s, (int)(u - s->unit)), type;
+	if (!v || !hireable2(v) || price < 0) { u->job = JOB_NONE; u->takeT = 0; return; }
+	if (abs(u->sx - v->sx) > 1 || abs(u->sy - v->sy) > 1) {
+		if (!idle) return;
+		if (++u->tries > 8) { u->job = JOB_NONE; u->takeT = 0; return; }   /* cannot get to it */
+		moveOne(s, (int)(u - s->unit), v->sx, v->sy);
+		return;
+	}
+	u->job = JOB_NONE; u->takeT = 0;
+	if (s->resources[u->owner] < price) return;
+	s->resources[u->owner] -= price;
+	type = simHiredType2(s, (int)(u - s->unit), v->type);
+	v->owner = u->owner; s->world->thing[v->thing].owner = u->owner;
+	if (type != v->type) becomes(s, v, type);
+	if (u->owner <= 8) s->clan[u->owner]++;
+	event(s, SIM_EV_DONE, u->owner, v->x, v->y);
+}
+
+/* Training (0x493c80 who may become what, 0x426870 what the player needs, orders 0x73 and 0x74):
+ * the command names a type; a unit of the type that one is made from becomes it, and for the
+ * commands with two outcomes a unit "with potential" (the type the next one is made from) becomes
+ * the next. Each bit of the type's building word asks for a standing building of the player's,
+ * and its research bit has to be among the player's discoveries. It costs the new type's price.
+ * Assumed: it is done inside the nearest of the player's buildings that lists the command's type
+ * (the building table's three), paid at the order. Not kept: supplies and butanium. */
+static const struct { uint32_t bit; uint8_t a, b; } need2[] = {
+	{ 0x1, 5, 6 }, { 0x2, 7, 8 }, { 0x4, 15, 16 }, { 0x8, 16, 16 }, { 0x10, 22, 23 }, { 0x20, 27, 27 }, { 0x40, 23, 23 },
+	{ 0x80, 37, 37 }, { 0x100, 32, 33 }, { 0x200, 36, 36 }, { 0x400, 39, 39 }, { 0x800, 38, 38 },
+	{ 0x40000, 26, 26 }, { 0x80000, 28, 28 }, { 0x100000, 18, 18 } };
+
+int simTrainsInto2(const Sim *s, int type, int to)
+{
+	static const uint8_t two[] = { 14, 16, 18, 20, 22, 33, 35, 37, 39, 41, 52, 54, 56, 70, 72, 74, 76 };
+	static const uint8_t one[] = { 30, 47, 61, 62, 63, 64, 65 };
+	unsigned i;
+	if (!rules2 || type < 12) return 0;
+	for (i = 0; i < sizeof two; i++)
+		if (to == two[i]) return s->stats[to].from == type ? to : s->stats[to + 1].from == type ? to + 1 : 0;
+	for (i = 0; i < sizeof one; i++) if (to == one[i]) return s->stats[to].from == type ? to : 0;
+	return to == 48 && (type == 42 || type == 40) ? 48 : 0;   /* the Colossus: of a Minister or a War Alchemist */
+}
+
+int simMayTrain2(const Sim *s, int owner, int to)
+{
+	unsigned i;
+	if (!rules2 || to < 12 || to >= 104 || owner < 1 || owner > 8) return -1;
+	for (i = 0; i < sizeof need2 / sizeof *need2; i++)
+		if ((s->stats[to].trainer & need2[i].bit) && !owns2(s, owner, need2[i].a, need2[i].b)) return SIM_NEED_BUILDING;
+	if (s->stats[to].special & ~s->discovered[owner]) return SIM_FORBIDDEN;
+	return 0;
+}
+
+static int trainer2(const Sim *s, const Unit *u, int to)  /* the owner's nearest building that lists the training */
+{
+	const World *w = s->world; int i, j, best = -1; long bd = 0;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		long dx, dy, d;
+		if (t->owner != u->owner || !standing2(s, i)) continue;
+		for (j = 0; j < 3 && s->bstats[t->type].trains[j] != to; j++) ;
+		if (j == 3) continue;
+		dx = t->x / WORLD_SQ - u->sx; dy = t->y / WORLD_SQ - u->sy; d = dx * dx + dy * dy;
+		if (best < 0 || d < bd) { best = i; bd = d; }
+	}
+	return best;
+}
+
+static int orderTrain2(Sim *s, Unit *u, int to)
+{
+	int into = simTrainsInto2(s, u->type, to), r, k;
+	if (!into) return -1;
+	if ((r = simMayTrain2(s, u->owner, into))) return r;
+	if ((k = trainer2(s, u, to)) < 0) return SIM_NEED_BUILDING;
+	if (s->resources[u->owner] < s->stats[into].price) return SIM_NEED_RESOURCES;
+	s->resources[u->owner] -= s->stats[into].price;
+	u->target = 0; u->site = 0;
+	u->job = JOB_TRAIN; u->trainTo = (uint8_t)into; u->jobt = 0; u->tries = 0;
+	enter(s, u, k);
+	return 0;
+}
+
 /* ---- training and research ----
  * The tech tree from the dependency chart and the help (docs/rules.md): who can be trained into
  * what, where, and what it needs. "need" counts units of the starting rank in play. Seen in the
@@ -2279,6 +2475,7 @@ int simOrderTrain(Sim *s, int owner, int ui, int kind)
 	Unit *u; const Training *t; int race, price, k;
 	if (ui < 0 || ui >= s->nUnit) return -1;
 	u = &s->unit[ui];
+	if (rules2) return u->owner == owner && u->state == UNIT_ALIVE ? orderTrain2(s, u, kind) : -1;
 	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || !(t = training(u, kind))) return -1;
 	race = raceOf(u);
 	if (!hasRole(s, owner, t->role)) return SIM_NEED_BUILDING - t->role;
@@ -2708,8 +2905,8 @@ static void study(Sim *s, Unit *u)
 	}
 	if (!idle) return;
 	u->entering = 0;
-	if (++u->jobt < TRAIN_STEPS && !s->quickWork) return;
-	becomes(s, u, 12 + raceOf(u) * 10 + u->trainTo - 1);
+	if (++u->jobt < (rules2 ? TRAIN2_STEPS : TRAIN_STEPS) && !s->quickWork) return;
+	becomes(s, u, rules2 ? u->trainTo : 12 + raceOf(u) * 10 + u->trainTo - 1);
 	u->job = JOB_NONE;
 	event(s, SIM_EV_DONE, u->owner, u->x, u->y);
 	walkOut(s, u);                                          /* walks out by itself (seen) */
@@ -4252,6 +4449,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_UPGRADE || u->job == JOB_TREAT) bioWork(s, u);
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
+		else if (u->job == JOB_HIRE) hire2(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */
@@ -4448,6 +4646,7 @@ int simItemAt(const Sim *s, int sx, int sy)
 
 int simFreeSlots(const Sim *s, const Unit *u)
 {
+	if (rules2) { int f = (s->stats[u->type].cls == 1 ? s->stats[u->type].carry : 0) - u->loads - (u->item[0] != 0) - (u->item[1] != 0); return f < 0 ? 0 : f; }
 	int g = s->stats[u->type].group, slots = (g == 2 || g == 3 || (!rules2 && (u->type == 32 || u->type == 57)) || (u->bio & SIM_BIO_STRENGTH)) ? SIM_LOADS : 1;   /* workers, the Prime Maker and Tywald carry 2, others 1, 2 with Strength (WW.EXE) */
 	int n = slots - u->loads - (u->item[0] != 0) - (u->item[1] != 0);
 	return n < 0 ? 0 : n;

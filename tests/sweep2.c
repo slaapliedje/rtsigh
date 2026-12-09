@@ -2,8 +2,11 @@
 /* sweep2 WARWIND2_DIR [MINUTES] [MAP...]: loads every War Wind II map (the 58 of
  * SCENARIO/LEVELS/LEVELS.DAT and those in DATA/NETWORK), or the maps named, and lets every side's
  * fighters go for the nearest enemy for MINUTES of game time (default 3): there are no computer
- * players for War Wind II yet, so this is only a fight everywhere at once. Each step it checks the
- * rules in check.h. Each map runs in a process of its own, several at once; a crash or a hang (no
+ * players for War Wind II yet, so this is only a fight everywhere at once. Meanwhile each side's
+ * workers cut the nearest trees and bring the loads home, whoever has the Persuasion skill hires
+ * the townspeople near it, and every ten seconds each side tries one training. Each step it checks
+ * the rules in check.h, and that no side's resources fall below nothing or pass what its stores
+ * hold. Each map runs in a process of its own, several at once; a crash or a hang (no
  * end after five real minutes) is reported and the sweep goes on. Prints one line a map and exits
  * 1 if any map failed. Uses your own War Wind II data. */
 #include "../engine/sim.h"
@@ -28,10 +31,26 @@ static int cheb2(const Unit *a, const Unit *b)
 	return dx > dy ? dx : dy;
 }
 
+static const uint8_t trainings[] = { 18, 20, 22, 37, 39, 41, 54, 56, 72, 74, 76, 30, 47, 61, 62, 65, 48 };
+
+static int isWorker(const Sim *s, const Unit *u) { int f = s->stats[u->type].from; return f >= 86 && f <= 95; }
+
+/* The nearest tree to the unit within 24 squares: 1 and its square, or 0. */
+static int nearTree(const Sim *s, const Unit *u, int *ox, int *oy)
+{
+	int r, x, y;
+	for (r = 1; r <= 24; r++)
+		for (y = u->sy - r; y <= u->sy + r; y++)
+			for (x = u->sx - r; x <= u->sx + r; x++)
+				if ((abs(x - u->sx) == r || abs(y - u->sy) == r) && simIsSource(s, x, y)) { *ox = x; *oy = y; return 1; }
+	return 0;
+}
+
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s;
-	static int sx[4096], sy[4096]; static uint32_t moved[4096];
+	static int sx[4096], sy[4096]; static uint32_t moved[4096]; static uint8_t owner0[4096], type0[4096];
+	long most[9], cut = 0; int hired = 0, trained = 0, p;
 	char err[256], exe[1024];
 	int i, j, start = 0, left = 0, stuck = 0;
 	uint32_t t, steps = (uint32_t)minutes * 60 * SIM_HZ;
@@ -42,13 +61,27 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (getenv("SWEEP_SEED")) s.rng += (uint32_t)atoi(getenv("SWEEP_SEED")) * 2654435761u;
 	if (s.capUnit > 4096) { printf("%-34s too many units for the sweep\n", map); return 1; }
 	for (i = 0; i < s.capUnit; i++) { sx[i] = sy[i] = -1; moved[i] = 0; }
-	for (i = 0; i < s.nUnit; i++) start += simAlive(&s.unit[i]);
+	for (i = 0; i < s.nUnit; i++) { start += simAlive(&s.unit[i]); owner0[i] = s.unit[i].owner; type0[i] = s.unit[i].type; }
+	for (p = 1; p <= 8; p++) most[p] = s.resources[p] > simStoreLimit(&s, p) ? s.resources[p] : simStoreLimit(&s, p);
 	if (check(&s, 0)) { printf("%-34s broken at the start (above)\n", map); return 1; }
 	for (t = 0; t < steps; t++) {
 		if (t % SIM_HZ == 0)
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i]; int best = -1, bd = 0;
-				if (u->state != UNIT_ALIVE || !u->owner || u->owner > 8 || u->target || !(s.stats[u->type].melee || s.stats[u->type].ranged)) continue;
+				int x, y;
+				if (u->state != UNIT_ALIVE || !u->owner || u->owner > 8 || u->target) continue;
+				if (isWorker(&s, u)) {                              /* workers: the trees, then home */
+					if (!u->job && !u->npath && simFreeSlots(&s, u) > 0 && nearTree(&s, u, &x, &y)) simOrderMine(&s, u->owner, i, x, y);
+					else if (!u->job && !u->npath && u->loads) simOrderReturn(&s, u->owner, i);
+					continue;
+				}
+				if (!u->job && simHirePrice2(&s, i) >= 0) {         /* whoever can: the nearest townsperson within 12 squares */
+					for (j = 0; j < s.nUnit; j++)
+						if (s.unit[j].state == UNIT_ALIVE && (s.unit[j].owner == 9 || s.unit[j].owner == 11) && s.unit[j].type >= 12 && cheb2(u, &s.unit[j]) <= 12 && (best < 0 || cheb2(u, &s.unit[j]) < bd)) { best = j; bd = cheb2(u, &s.unit[j]); }
+					if (best >= 0 && !simOrderHire2(&s, u->owner, i, best)) continue;
+					best = -1;
+				}
+				if (u->job || !(s.stats[u->type].melee || s.stats[u->type].ranged)) continue;
 				for (j = 0; j < s.nUnit; j++) {
 					int d;
 					if (!s.unit[j].owner || !simHostile(&s, u, &s.unit[j])) continue;
@@ -57,7 +90,21 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				}
 				if (best >= 0) simUnitAttack(&s, i, best);
 			}
+		if (t % (10 * SIM_HZ) == 5 * SIM_HZ)                    /* one training a side: the first unit and command that go through */
+			for (p = 1; p <= 8; p++) {
+				int done = 0; unsigned k;
+				for (i = 0; i < s.nUnit && !done; i++) {
+					if (s.unit[i].state != UNIT_ALIVE || s.unit[i].owner != p || s.unit[i].job || s.unit[i].target || s.unit[i].loads) continue;
+					for (k = 0; k < sizeof trainings && !done; k++)
+						if (simTrainsInto2(&s, s.unit[i].type, trainings[k])) done = !simOrderTrain(&s, p, i, trainings[k]);
+				}
+			}
 		simStep(&s);
+		for (p = 1; p <= 8; p++) {
+			long lim = simStoreLimit(&s, p);
+			if (s.resources[p] < 0 || s.resources[p] > (most[p] > lim ? most[p] : lim)) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim); return 1; }
+			if (s.resources[p] < most[p]) most[p] = s.resources[p] > lim ? s.resources[p] : lim;   /* above the limit only what it started with, and only downwards */
+		}
 		if (check(&s, t + 1)) { printf("%-34s broken after %.1f s (above)\n", map, (t + 1) / (double)SIM_HZ); return 1; }
 		for (i = 0; i < s.nUnit; i++) {
 			const Unit *u = &s.unit[i];
@@ -68,8 +115,13 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			}
 		}
 	}
-	for (i = 0; i < s.nUnit; i++) left += simAlive(&s.unit[i]);
-	printf("%-34s %-22.22s %4d units, %4d after %d min; %5u hits %5u misses %4u fell; %d stood a minute\n", map, w.title, start, left, minutes, (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.deaths, stuck);
+	for (i = 0; i < s.nUnit; i++) {
+		left += simAlive(&s.unit[i]);
+		if ((owner0[i] == 9 || owner0[i] == 11) && s.unit[i].owner >= 1 && s.unit[i].owner <= 8) hired++;
+		else if (s.unit[i].type != type0[i]) trained++;
+	}
+	for (p = 1; p <= 8; p++) cut += s.gathered[p];
+	printf("%-34s %-22.22s %4d units, %4d after %d min; %5u hits %5u misses %4u fell; %6ld cut, %2d hired, %2d trained; %d stood a minute\n", map, w.title, start, left, minutes, (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.deaths, cut, hired, trained, stuck);
 	return 0;
 }
 

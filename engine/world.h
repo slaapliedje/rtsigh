@@ -52,6 +52,7 @@ typedef struct {
 	Res mapArchive;                    /* when it came from a level archive */
 	char title[64];
 	int game;                          /* 1 War Wind, 2 War Wind II */
+	long startResources[9];            /* War Wind II: what player 1-8 starts with, as the map has it (0 in a campaign map) */
 	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
 	int markX, markY;                  /* the mission's designated location (block 8), squares; -1 none */
@@ -70,7 +71,9 @@ int  worldLoad(World *w, const char *dir, const char *map, char *err, int errlen
 /* War Wind II things of kind THING_FEATURE, by type: a building's roof, a ground piece (wall,
  * pipe, dirt), and what is not understood yet (map classes 4 and 5). */
 enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203 };
-#define WW2_WALL 29                     /* War Wind II's ground piece (map class 6) that nothing walks through: the defensive wall; 30 is the offensive wall, 31 and 32 the two roads */
+#define WW2_WALL 29
+#define WW2_TREES 9                    /* feature frames 0-8 are the trees a load is cut from (WARWIND2.EXE 0x408c90) */
+#define WW2_STUMP 25                   /* and 25-27 the stumps they leave */                     /* War Wind II's ground piece (map class 6) that nothing walks through: the defensive wall; 30 is the offensive wall, 31 and 32 the two roads */
 #define WW2_MOUNT 24                    /* War Wind II's unit type for a mount with its rider (the rider is a unit of its own on the same square) */
 #define WORLD_WW2_UNITSETS 7           /* RES.001: unit type t is entry 7 + t */
 void worldFree(World *w);

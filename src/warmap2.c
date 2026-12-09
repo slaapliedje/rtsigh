@@ -19,6 +19,7 @@ int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 	memcpy(m->desc, d + WARMAP2_DESC, 256);
 	m->gameType = le32(d + WARMAP2_GAMETYPE);
 	m->victory = le32(d + WARMAP2_VICTORY);
+	{ int k; for (k = 0; k < 8; k++) m->resources[k] = le32(d + 0x1a2 + 4 * k); }
 	m->climate = d[WARMAP2_CLIMATE];
 	m->cells = d + WARMAP2_CELLS + 8;
 	m->squares = d + p + 8;

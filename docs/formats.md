@@ -555,7 +555,7 @@ SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutoria
 | 0x14a | u32 game type: 0 Build Your Forces, 1 Battle Royal, 2 Team Up, 3 Computer Opponent, 4 Rabbit (the game's "Show Me" list; matches the descriptions) |
 | 0x14e | u32 victory condition (values 0-2 seen) |
 | 0x152 | three blocks of 8 bytes, one per player slot (header 1, 8): probably alliances, races, slot types (Melee Mountain: 0s; 0 1 2 3; 3 3 3 3) |
-| 0x182 | four arrays of 8 x u32 without headers: unknown (30 / 1000), starting resources?, starting influence?, unknown (20) |
+| 0x182 | four arrays of 8 x u32 without headers, one number a player slot. The second (0x1a2) is taken as the resources a player starts with (10 000-12 000 on most multiplayer maps, 1000 on Badlands; not checked in the game's code). The third (0-5000) is probably influence; the first (0-6000) and fourth (10-3000) are not identified |
 | 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
 | 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
 | then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3), below |
@@ -583,7 +583,7 @@ Object record (644 bytes; u16 unless noted; most of the rest is game state, most
 | +78 | byte, owner: player 1-8, 11 neutral (villages, creatures), 0 none (plants, walls; also 46 units on Badlands, not identified). On Badlands each of the three players has its buildings and exactly one unit (probably its leader) |
 | +82, +84 | x, y in squares (24 pixels) |
 | +90 | u32 flags: 0x20 inside something (a vehicle, a mount, a building); 0x80 on most units (not understood) |
-| +190, +194, +198, +202 | a vehicle: the numbers of up to four units inside it (the driver first). They stand in the map on a square the vehicle covers and have 0x20 set at +90; the squares name the vehicle |
+| +190, +194, +198, +202 | a vehicle: the numbers of up to four units inside it (the driver first). They stand in the map on a square the vehicle covers and have 0x20 set at +90; the squares name the vehicle. A being: the same four numbers are what it carries (a load of resources is an item of type 14 with its worth; type 27 of the unit table says how many it holds) |
 | +492 | a mount (unit type 24): the number of its rider, a unit of its own on the same square |
 | +498 | a unit that belongs to a building (a townsperson to its hut, a guard to its tower): the building's number |
 | +86 | sprite entry |
@@ -651,8 +651,9 @@ next one's first two). By int32 index:
 | 19, 20, 21 | price in resources, supplies, butanium |
 | 23 | 1-7, rising with the unit's worth (not understood) |
 | 24 | the type it is made from (a Farmer from townsperson 88, a Defender from Farmer 14), 0 none |
-| 25, 26 | bit masks: 25 one bit per special unit, 26 one bit per place that trains it (not checked) |
-| 27 | what it can carry |
+| 25 | a bit on each type that has to be researched before it can be made (the code at 0x426870 tests it against the player's discoveries), 0 on the rest |
+| 26 | bits: the buildings a player needs to make it, tested by the same code: for each bit a standing building of one of the types named. 0x1: 5 or 6; 0x2: 7 or 8; 0x4: 15 or 16; 0x8: 16; 0x10: 22 or 23; 0x20: 27; 0x40: 23; 0x80: 37; 0x100: 32 or 33; 0x200: 36; 0x400: 39; 0x800: 38; 0x40000: 26; 0x80000: 28; 0x100000: 18. The bits 0x1000-0x20000 on the vehicles and towers are not tested there |
+| 27 | how many things it carries: loads and items for a being, passengers for a vehicle |
 | 30 | kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob blast, 4 and 7 missile blast, 6 mental jolt, 8 flame, 10 freeze ray, 11 laser, 13 none |
 | 31-42 | skills, -1 without: 31 animal handling, 32 bomb planting, 33 building, 34 construction, 35 destruction, 36 detection, 38 magic, 39 persuasion, 40 stealth (37, 41, 42 not understood) |
 | 43 | squares a side: 1 or 2 (a 2 covers 2 x 2 squares from the one its record names) |
@@ -696,7 +697,9 @@ building or a machine, and raised by several side and status flags not identifie
 | +74, +76 | u16 bit masks: +74 one bit each for 16 of the buildings (towers, Dish, Antenna, Uplink, Barracks ...), +76 several bits on the schools and workshops; meaning not known |
 | +78 | int32: the building type it is made into (House of Justice: Sanctuary; Stronghold: Citadel; Headquarters: Base; College: Campus; Temple: Greater Temple; Academy: Arcanery; Garage: Bio-Wing; School of Growth: Corral), 0 none. +0 and +4 of the upgraded building are what it needs besides |
 | +82, +86, +90 | int32: up to three unit types it trains (School of Growth: Defender, Ranger; Barracks: Grunt, Frogman; Arcanery: Exterminator, Alchemist, Psionic ...), 0 none |
-| the rest | not understood (+48 5-10, +68 and +70 flags: 256 and 2048 on the eight town centres, +104 a number on the workshops) |
+| +48 | int32 5-10: how long it takes to build, as a place in the game's table of times at 0x4c609c (5: 45 s, 6: 60, 7: 75, 8: 90, 9: 105, 10: 120, if the game counts 16 steps a second; see the economy below). Not used by the engine yet |
+| +69 | byte: 1 on the buildings loads are brought to (the four town centres, the four they are made into, the Silo and the Warehouse) |
+| the rest | not understood (+70 flags: 2048 on the eight town centres, +104 a number on the workshops) |
 
 The sizes agree with the squares a building's number is written on in the maps (all of the
 footprint but, where someone is inside, the door square). Armour is not in the fields found.
@@ -719,6 +722,55 @@ square has a feature frame under 370, the byte for that frame in the table at 0x
 0 and the square is blocked (rocks, trunks), 1 or 2 and it stays what it was (2, frames 172-183,
 is not told apart yet). The same tables serve both climates. Against the 89 maps: every boat
 stands on water, 10 792 of 10 832 land units on land, none on a blocked square.
+
+### War Wind II's economy (read from WARWIND2.EXE's code, 2026-12-08)
+
+**Time.** The game's timed actions take their length from a table at 0x4c60a0: 16, 80, 240, 480,
+720, 960, 1200, 1440, 1680, 1920. Read as 16 steps a second that is 1, 5, 15, 30 ... 120 seconds,
+and the 1200 is the help's "roughly 75 seconds" for a load of butanium: so the engine takes 16
+steps for a second. Inferred, not measured in the running game.
+
+**Trees** (0x408c90, 0x42fc60 order 11, 0x429780). The trees a load is cut from are the square
+features with frames 0-8. Any being with a free place to carry (unit table 27) may cut. Cutting
+takes 160 steps (half with the bit 0x40000000 in the player's flags, probably the Work Song). It
+gives one load, an item of type 14 worth 100-200 for frames 0-2, 200-300 for 3-5 and 750-1250 for
+6-8, and the tree becomes a stump: frame 25 + (x + y) mod 3. A unit with neither of the skills 32
+and 33 goes home with each load; one with either goes on to the next tree until all its places are
+full. The Workbot (type 83) works the same way on frames 252-254 (order 0xf1), and each of its
+loads adds 7 to the player's butanium.
+
+**Stores** (0x492200, 0x42b9c0, 0x451d10, 0x493dc0). A load goes to the player's nearest standing
+building with byte +69 set. There a load of resources is added to the player's if the sum stays
+within what the stores hold, else it is not taken (the game drops it; the engine leaves it on the
+unit). A town centre (types 1, 11, 22, 32) holds 20 000 resources, 50 supplies and 50 butanium; made
+into the greater one (2, 12, 23, 33) 30 000, 100 and 100; a Silo or Warehouse (9, 20) 10 000, 50 and
+50. Canisters and Butanium Tanks (items 0 and 15) brought in add butanium, Supplies (item 9)
+supplies, each within its own limit. A Butanium Synthesizer or Refinery (19, 30) adds 7 to the
+butanium a player gets each time; a Gardens, Food Synthesizer, Mess Hall or Farm (0, 10, 21, 31)
+adds 5 to the supplies it makes. A unit that walks into another player's store without a load takes
+100-199 of that player's resources out as a load. The player's record is 0x6e2 bytes at 0x8ee000 +
+0x6e2 x player: +0x3d0 resources, +0x3d8 what the stores hold, +0x3dc and +0x3e0 supplies used and
+made, +0x3e4 and +0x3e8 the supplies limit and stock, +0x3f4 butanium made each time, +0x3f8 and
++0x3fc the butanium limit and stock, +0x108 the side (4 the Descendants), +0x114 + 4 x type how many
+of each building it has. The engine keeps resources and the limit; supplies and butanium not yet.
+
+**Hiring** (0x42f830, order 0x72). A unit with the Persuasion skill (39) hires a unit that belongs
+to nobody (owner 9 or 11). It costs (85 - 10 x skill) x 15 resources, x 10 instead when the player's
+number at +0x404 is 5000 (probably influence at its limit), plus the butanium of the unit's type;
+and where supplies are counted simply, the player has to make more than it uses. A townsperson
+becomes the worker of its race: 86 an Enlistee (52) or, for the Descendants, an Intern (70); 87 an
+Engineer (16); 88 a Farmer (14); 89 an Imperial Guard (33); 90 a Herdsman (35); 91-95, the ones
+"with potential", the type after each of those. Anyone else hired stays what it is.
+
+**Training** (0x493c80, 0x426870, orders 0x73 and 0x74). A training names a type. A unit of the
+type that one is made from (table 24) becomes it; for 14, 16, 18, 20, 22, 33, 35, 37, 39, 41, 52,
+54, 56, 70, 72, 74, 76 a unit of the type the next one is made from becomes the next (a Farmer
+"with potential" sent to become a Shaman becomes a Guru). 30, 47 and 61-65 have the one outcome,
+and a Colossus (48) is made of a Minister (42) or a War Alchemist (40). The player needs the
+buildings of the type's word 26 and the research of its word 25 and pays the type's price,
+supplies and butanium. The change itself comes 16 steps after it is started. Which building the
+unit goes to is not read yet: the engine sends it into the nearest of the player's that lists the
+training (building table +82, +86, +90).
 
 ### War Wind II campaigns
 Four campaigns of 12 missions each, in LEVELS.DAT order:

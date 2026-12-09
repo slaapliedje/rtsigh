@@ -19,6 +19,7 @@
 typedef struct {
 	char title[65], desc[257];
 	uint32_t gameType, victory;
+	uint32_t resources[8];         /* +0x1a2: what each player slot starts with (the second of four arrays of 8 at +0x182; the others not identified) */
 	unsigned climate;
 	const uint8_t *cells;          /* 1024 x 8 bytes */
 	const uint8_t *squares;        /* 16384 x 6 bytes */

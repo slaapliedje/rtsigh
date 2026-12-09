@@ -238,8 +238,21 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       difficulty's hit chance, songs, hunger and fuel, stealth.
       Bridges are walkable and defensive walls solid; the building table says what each
       building is made into and which units it trains (read, not used yet).
-      Next: trees as the resource, who its leaders and workers are, hiring and training by the
-      tables, the three goods; then the interface, computer players, the campaigns.
+      The economy's first part is the game's own (2026-12-08, from its code; docs/formats.md,
+      "War Wind II's economy"): any being that carries cuts trees (one load a tree, worth by
+      the kind of tree, 10 s, the tree left a stump), brings the loads to its side's nearest
+      store and is refused when the stores are full (20 000 a town centre, 30 000 the greater
+      one, 10 000 a Silo or Warehouse); a unit with Persuasion hires townspeople, who become
+      their race's worker; a training turns a unit into the type made from it, where the
+      player has the buildings and research the unit table asks for. A map's starting
+      resources are taken from its header. The sweep does all three on every map and checks
+      the limits. Assumed there: the hirer stands next to the townsperson, training happens
+      in the nearest building that lists it. The engine has no orders for any of it on screen.
+      Not done: supplies and butanium (stocks, limits, what makes them, what units use),
+      the Workbot, building and the times in the building table, research (so the types that
+      need it cannot be trained), stealing, items, who a side's leader is.
+      Next: building, supplies and butanium, research; then the interface, computer players,
+      the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

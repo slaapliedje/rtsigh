@@ -24,10 +24,13 @@ typedef struct {
 	int8_t destruction;                /* War Wind II: the Destruction skill, -1 none */
 	int16_t aim;                       /* War Wind II: added to the chance to hit (200: never misses) */
 	uint32_t flags;                    /* War Wind II: the type's flags (ww2exe.h) */
+	uint8_t carry, from;               /* War Wind II: loads or items it carries; the type it is hired or trained from, 0 none */
+	int8_t persuasion, gatherer;       /* War Wind II: the Persuasion skill, -1 none; 1 when it goes on cutting until it is full */
+	uint32_t special, trainer;         /* War Wind II: the research it needs (a bit), the buildings it needs (bits: sim.c) */
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE };
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
        ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
@@ -52,6 +55,7 @@ typedef struct {
 	uint16_t price, hp, sprite;
 	uint32_t need;                     /* steps of one builder's work */
 	uint16_t step;                     /* steps per 2 hit points of building or repair */
+	uint8_t store, trains[3];          /* War Wind II: loads are brought here; the unit types it trains, 0 none */
 } BuildingStats;
 
 /* A building ordered by a player: a site until its builder arrives, then going up, then done. */
@@ -382,6 +386,15 @@ int  simResearchRole(const Sim *s, int u);
 /* The discoveries a research by unit u (inside the building) could make now, as the game decides
  * them by race, building and the unit's rank; 0 = nothing to research there. */
 uint32_t simResearchOpen(const Sim *s, int u);
+/* War Wind II (WARWIND2.EXE; docs/formats.md, "War Wind II's economy"). Cutting trees and bringing
+ * the loads to a store are simOrderMine and simOrderReturn; training is simOrderTrain with the type
+ * the command names as `kind` (a unit "with potential" becomes the next type). */
+long simStoreLimit(const Sim *s, int owner);             /* the most resources the owner's stores hold; no limit in War Wind */
+int  simHirePrice2(const Sim *s, int hirer);             /* what this unit pays to hire a townsperson; -1: it cannot hire */
+int  simHiredType2(const Sim *s, int hirer, int type);   /* the type a hired unit of `type` becomes */
+int  simOrderHire2(Sim *s, int owner, int hirer, int target);   /* walks to a neutral unit and hires it: 0, -1, SIM_NEED_RESOURCES */
+int  simTrainsInto2(const Sim *s, int type, int to);     /* what a unit of `type` becomes by the training `to`: to, to + 1, or 0 it cannot */
+int  simMayTrain2(const Sim *s, int owner, int to);      /* 0, SIM_NEED_BUILDING, or SIM_FORBIDDEN (not researched yet) */
 long simResearchPrice(int race, int role);   /* resources; it also costs RESEARCH_INFLUENCE */
 #define RESEARCH_INFLUENCE 2500
 #define INFLUENCE_MAX 5000

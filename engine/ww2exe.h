@@ -27,6 +27,8 @@ typedef struct {
 	int stealth, sight, armour, mana;
 	int price, supplies, butanium;         /* resources; supplies and butanium to make it */
 	int from;                              /* the unit type it is trained or hired from, 0 none */
+	unsigned special;                      /* one bit a type that has to be researched first, 0 none */
+	unsigned trainer;                      /* bits: the buildings a player needs one of to make it (sim.c, needs2) */
 	int carry;
 	int attack;                            /* the kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob, 4 and 7 missile, 8 flame, 10 freeze, 11 laser, 13 none */
 	int size;                              /* squares a side: 1 or 2 */
@@ -43,6 +45,7 @@ typedef struct {
 	int price, butanium;
 	int upgrade;                           /* the building type it is made into (House of Justice: Sanctuary), 0 none */
 	int trains[3];                         /* unit types it trains, 0 none */
+	int store;                             /* 1: loads are brought here (the town centres, the Silo and the Warehouse) */
 } Ww2Building;
 
 #define WW2_TILE_FRAMES 39                 /* the most a terrain set has */
