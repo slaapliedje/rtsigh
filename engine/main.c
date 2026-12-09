@@ -71,6 +71,7 @@ static int thePlayer = 1;
 
 #define PEND2_PERSUADE 2000            /* War Wind II's waiting orders in g->pending: a click on who is to be hired, */
 #define PEND2_EXTEND   2001            /* on the unit that takes extended training, */
+#define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_TRAIN    2100            /* + the type: on the unit to train into it */
 #define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
 #define PLACE_VEHICLE 200              /* at or above: a vehicle, PLACE_VEHICLE + 0 Truck, 1 Barge, 2 Cruiser */
@@ -85,6 +86,7 @@ typedef struct {
 	int note2;                         /* 1 + the unit whose words are on the screen (the game stands still), 0 none */
 	int ask2; Rect askAt[2];           /* 1 + the question the won map ends in, and where its answers are clicked */
 	int carry2;                        /* this map was reached by winning the one before: who leads and who comes along is asked (again when it is played again) */
+	int useSlot;                       /* War Wind II: PEND2_USE: the place of the thing in the caster's hands */
 	int brief2, briefLines2; Rect briefAt[2];   /* War Wind II: the mission's words and "Start Game?" are up over the standing map (0x476b40 puts them up at every start that is not a load) */
 	int carryUp; Ui2CarryAt carryAt;   /* that screen is up (the game stands still), and where its parts are clicked */
 	int ended;                         /* the end screen is up: GAME_WON or GAME_LOST, 0 = playing */
@@ -1012,6 +1014,12 @@ static void button2(Game *g, const Ui2Button *b)
 	g->pending = -1; g->hint2 = -1;
 	if (b->no) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)b->no, buf, sizeof buf)); return; }
 	if (b->kind == U2B_STANCE) { simOrderStance2(&g->sim, PLAYER, b->value); return; }   /* for everybody selected */
+	if (b->kind == U2B_ITEM) {                              /* a held thing (0x4712f0): used at once, or it waits for a click on the map */
+		int how = simItemUse2(&g->sim, g->ui2.shown, b->value);
+		if (how == SIM_USE_NOW) simOrderUse2(&g->sim, PLAYER, g->ui2.shown, b->value, -1, -1);
+		else if (how) { g->caster = g->ui2.shown; g->useSlot = b->value; g->pending = PEND2_USE; g->hint2 = b->hint; }
+		return;
+	}
 	if (b->kind == U2B_BUILD && g->ui2.build >= 0) { g->placing = b->value; g->builder = g->ui2.build; g->hint2 = b->hint; }
 	else if (b->kind == U2B_RESEARCH && g->selB >= 0) report2(g, simOrderResearch2(&g->sim, PLAYER, g->selB, b->value));
 	else if (b->kind == U2B_GREATER && g->selB >= 0) report2(g, simOrderGreater2(&g->sim, PLAYER, g->selB));
@@ -1038,6 +1046,10 @@ static void pendingAt(Game *g, int x, int y)
 		if (g->pending == CMD_GROUP) { groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, g->caster); goto done; }
 		if (g->pending == CMD_WORKLAND && g->two && butaniumAt(g, mx, my)) goto done;
 		if (g->pending == PEND2_PERSUADE) { if (v && v != &g->sim.unit[g->caster]) report2(g, simOrderHire2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit))); goto done; }
+		if (g->pending == PEND2_USE) {
+			if (simOrderUse2(&g->sim, PLAYER, g->caster, g->useSlot, mx / WORLD_SQ, my / WORLD_SQ) == SIM_USE_HERE) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, 1727, buf, sizeof buf)); }   /* no bomb skill: the game's words for it */
+			goto done;
+		}
 		if (g->pending == PEND2_EXTEND) { if (v && v->owner == PLAYER) report2(g, simOrderExtend2(&g->sim, PLAYER, (int)(v - g->sim.unit))); goto done; }
 		if (g->pending >= PEND2_TRAIN) { if (v && v->owner == PLAYER) report2(g, simOrderTrain(&g->sim, PLAYER, (int)(v - g->sim.unit), g->pending - PEND2_TRAIN)); goto done; }
 		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
@@ -1910,6 +1922,8 @@ static void botReportGame(Game *g)
 			}
 		}
 		{ int f = firstSelected(g); printf(" stance=%d", f >= 0 ? g->sim.unit[f].stance : -1); }
+		{ int f = firstSelected(g); const Unit *u = f >= 0 ? &g->sim.unit[f] : NULL;   /* the first selected unit: unit:life:sx:sy:armour:rage:frozen:free hands:bomb skill */
+		  if (u) printf(" first=%d:%d:%d:%d:%d:%d:%d:%d:%d", f, u->hp, u->sx, u->sy, simArmour2(&g->sim, u), u->rage, u->stunUntil > g->sim.tick, simFreeSlots(&g->sim, u), simSkill2(&g->sim, u, 1)); else printf(" first=-1"); }
 		printf(" things=%d take=%d:%d:%d:%d:%d:%d carry=", lying, bu, bu < 0 ? -1 : g->sim.unit[bu].sx, bu < 0 ? -1 : g->sim.unit[bu].sy, bt < 0 ? -1 : simItemKind2(&g->sim, bt),
 		       bt < 0 ? -1 : w->thing[bt].x / WORLD_SQ, bt < 0 ? -1 : w->thing[bt].y / WORLD_SQ);
 		for (i = 0; i < g->sim.nUnit && n < 16; i++) {
@@ -2498,6 +2512,8 @@ int main(int argc, char **argv)
 					else if (!strcmp(bot->set, "pause")) g.paused = bot->setTo != 0;
 					else if (!strcmp(bot->set, "time")) { botPlayFrames = 0; memset(lapMs, 0, sizeof lapMs); }   /* RTSIGH_TIME counts from the next frame */
 					else if (!strcmp(bot->set, "seen")) { memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh); g.fog.seen++; }   /* the whole map explored: buildings may be placed anywhere open */
+					else if (!strcmp(bot->set, "give")) { int f = firstSelected(&g); if (f < 0 || simGiveItem2(&g.sim, f, (int)bot->setTo, 3) < 0) snprintf(bot->error, sizeof bot->error, "give %ld", bot->setTo); }   /* War Wind II: a thing of that kind into the first selected unit's hands */
+					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
 					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);
 				}

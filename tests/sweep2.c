@@ -110,6 +110,153 @@ static int itemWalk(Sim *s, const char *map)
 	return itemsWhole(s, map) ? 1 : -1;
 }
 
+/* SWEEP_USE: a being of player 1's is handed one thing after another (simGiveItem2) and uses it,
+ * and what the rules say must follow: held things change its armour, eating and skills and
+ * change them back when put down; a Medical Kit heals up to three times and not at full life; a
+ * Teleport Device takes it to an open square for half its life and not farther than six; a bomb
+ * goes off in the hands of a unit without the bomb skill, or is thrown, lies and goes off; a
+ * Rage Potion gives 5 armour and the unit is dead 250 steps later. Every thing stays in one
+ * place throughout. Returns the number of things tried, -1 wrong (printed). */
+static int useSubject(const Sim *s, int skilled)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != 1 || u->state != UNIT_ALIVE || s->stats[u->type].cls != 1 || u->type < 12 || !s->stats[u->type].speed || u->in[2] || simFreeSlots(s, u) < 1) continue;
+		if (skilled >= 0 && (simSkill2(s, u, 1) >= 1) != skilled) continue;
+		return i;
+	}
+	return -1;
+}
+
+#define USE_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
+static int useCheck(Sim *s, const char *map, int tried[ITEM2_KINDS], int *thrown, int *nearNo)
+{
+	static const uint8_t bombs[5] = { ITEM2_POISON, ITEM2_CHEMICAL, ITEM2_OIL, ITEM2_CRYO, ITEM2_DEFOLIATE };
+	World *w = s->world; Unit *u; int who, j, n = 0, a, k, t, b;
+	s->human = 1;
+	if ((who = useSubject(s, -1)) < 0) return 0;
+	u = &s->unit[who];
+	/* held: armour, rations, tools */
+	a = simArmour2(s, u);
+	if ((j = simGiveItem2(s, who, ITEM2_ARMOUR, 0)) < 0 || simArmour2(s, u) != a + 1) USE_FAIL("unit %d: Shield Armor in hand, armour %d -> %d", who, a, simArmour2(s, u));
+	if (simItemUse2(s, who, j) || simOrderUse2(s, 1, who, j, u->sx, u->sy) != -1 || !u->item[j]) USE_FAIL("unit %d: Shield Armor was used", who);
+	if (simOrderDrop(s, 1, who) || simArmour2(s, u) != a) USE_FAIL("unit %d: Shield Armor put down, armour %d, was %d", who, simArmour2(s, u), a);
+	tried[ITEM2_ARMOUR]++; n++;
+	a = simEats2(s, u);
+	if (simGiveItem2(s, who, ITEM2_RATIONS, 0) < 0 || simEats2(s, u) != (a ? a - 1 : 0) || simOrderDrop(s, 1, who) || simEats2(s, u) != a) USE_FAIL("unit %d: Rations: eats %d, was %d", who, simEats2(s, u), a);
+	tried[ITEM2_RATIONS]++; n++;
+	{
+		int c = simSkill2(s, u, 3), d = simSkill2(s, u, 4), bl = simSkill2(s, u, 2), g = simExtendGains2(s, u);
+		if (simGiveItem2(s, who, ITEM2_TOOLS, 0) < 0 || simSkill2(s, u, 3) != (c < 0 ? c : c + 1) || simSkill2(s, u, 4) != (d < 0 ? d : d + 1) || simSkill2(s, u, 2) != bl || simExtendGains2(s, u) != g)
+			USE_FAIL("unit %d: Work Tools: construction %d (was %d), destruction %d (was %d), building %d (was %d)", who, simSkill2(s, u, 3), c, simSkill2(s, u, 4), d, simSkill2(s, u, 2), bl);
+		if (simOrderDrop(s, 1, who) || simSkill2(s, u, 3) != c || simSkill2(s, u, 4) != d) USE_FAIL("unit %d: Work Tools put down and the skills did not go back", who);
+		tried[ITEM2_TOOLS]++; n++;
+	}
+	/* Medical Kit */
+	{
+		int max = s->stats[u->type].hp, use;
+		if ((j = simGiveItem2(s, who, ITEM2_MEDKIT, 3)) < 0) USE_FAIL("unit %d: no hand for a Medical Kit", who);
+		u->hp = (uint16_t)max;
+		if (simItemUse2(s, who, j) != SIM_USE_NOW || simOrderUse2(s, 1, who, j, -1, -1) != -1 || !u->item[j]) USE_FAIL("unit %d: a Medical Kit was used at full life", who);
+		for (use = 0; use < 3 && max > 1; use++) {
+			u->hp = 1;
+			if (!u->item[j] || simOrderUse2(s, 1, who, j, -1, -1) || u->hp > max || (u->hp < 12 && u->hp != max)) USE_FAIL("unit %d: Medical Kit, use %d: life %d of %d", who, use + 1, u->hp, max);
+		}
+		if (max > 1 && u->item[j]) USE_FAIL("unit %d: the Medical Kit is still there after three uses", who);
+		if (max <= 1) simOrderDrop(s, 1, who);
+		u->hp = (uint16_t)max;
+		tried[ITEM2_MEDKIT]++; n++;
+	}
+	if (!itemsWhole(s, map)) return -1;
+	/* Teleport Device */
+	{
+		int x0 = u->sx, y0 = u->sy, hp = u->hp, dx, dy, done = 0;
+		if ((j = simGiveItem2(s, who, ITEM2_TELEPORT, 0)) < 0 || simItemUse2(s, who, j) != SIM_USE_TELEPORT) USE_FAIL("unit %d: no hand for a Teleport Device", who);
+		if (simOrderUse2(s, 1, who, j, x0, y0) != -1 || (x0 + 7 < w->gw && simOrderUse2(s, 1, who, j, x0 + 7, y0) != -1) || (y0 + 5 < w->gh && x0 + 5 < w->gw && simOrderUse2(s, 1, who, j, x0 + 5, y0 + 5) != -1) || !u->item[j] || u->sx != x0 || u->sy != y0 || u->hp != hp)
+			USE_FAIL("unit %d: the Teleport Device went too far or nowhere", who);
+		for (dy = -6; dy <= 6 && !done; dy++)
+			for (dx = -6; dx <= 6 && !done; dx++) {
+				int x = x0 + dx, y = y0 + dy, q = y * w->gw + x, open;
+				if (!(dx | dy) || dx * dx + dy * dy >= 49 || x < 0 || y < 0 || x >= w->gw || y >= w->gh) continue;
+				open = !w->blocked[q] && !s->occ[q] && !(w->ground[q] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL));
+				if ((simOrderUse2(s, 1, who, j, x, y) == 0) != open) USE_FAIL("unit %d: Teleport Device to %d,%d: square open %d, and it %s", who, x, y, open, open ? "did not go" : "went");
+				if (!open) continue;
+				if (u->sx != x || u->sy != y || u->item[j] || u->hp != (hp / 2 > 0 ? hp / 2 : 1) || s->occ[q] != who + 1 || s->occ[y0 * w->gw + x0] == who + 1 || u->npath || u->nx >= 0)
+					USE_FAIL("unit %d: after the Teleport Device it is at %d,%d (wanted %d,%d) with life %d of %d", who, u->sx, u->sy, x, y, u->hp, hp);
+				done = 1;
+			}
+		if (!done) simOrderDrop(s, 1, who);
+		else { tried[ITEM2_TELEPORT]++; n++; }
+		u->hp = (uint16_t)s->stats[u->type].hp;
+	}
+	if (!itemsWhole(s, map)) return -1;
+	/* the bombs: in unskilled hands, then thrown by somebody with the skill */
+	for (b = 0; b < 5; b++) {
+		int kind = bombs[b], hp, x, y, plants = 0, thing;
+		if ((who = useSubject(s, 0)) < 0) break;
+		u = &s->unit[who]; u->hp = s->stats[u->type].hp; u->stunUntil = 0; hp = u->hp; x = u->sx; y = u->sy;
+		if ((j = simGiveItem2(s, who, kind, 0)) < 0 || simItemUse2(s, who, j) != SIM_USE_BOMB) USE_FAIL("unit %d: no hand for bomb %d", who, kind);
+		thing = u->item[j] - 1;
+		if (simOrderUse2(s, 1, who, j, x + (x + 3 < w->gw ? 3 : -3), y) != SIM_USE_HERE || u->item[j] || simItemKind2(s, thing) >= 0) USE_FAIL("unit %d without the bomb skill: bomb %d did not go off in its hands", who, kind);
+		if (u->hp > hp || (u->state == UNIT_ALIVE && hp - u->hp > 100)) USE_FAIL("unit %d: bomb %d in its hands, life %d -> %d", who, kind, hp, u->hp);
+		if (kind == ITEM2_CHEMICAL && u->state == UNIT_ALIVE && hp - u->hp < 11 - simArmour2(s, u)) USE_FAIL("unit %d: the Chemical Bomb in its hands took %d", who, hp - u->hp);
+		if (kind == ITEM2_POISON && !s->stats[u->type].eats && u->hp != hp) USE_FAIL("unit %d does not eat, and its own Poison Potion took %d", who, hp - u->hp);
+		if (kind == ITEM2_CRYO && u->state == UNIT_ALIVE && u->stunUntil <= s->tick && s->stats[u->type].react) USE_FAIL("unit %d: the Cryo Bomb in its hands did not freeze it", who);
+		if (kind == ITEM2_DEFOLIATE) {
+			int px, py;
+			for (py = y - 2; py <= y + 2; py++) for (px = x - 2; px <= x + 2; px++) if (px >= 0 && py >= 0 && px < w->gw && py < w->gh) plants += (w->ground[py * w->gw + px] & GROUND_FOREST) || (w->plant[py * w->gw + px] >= 0 && !w->thing[w->plant[py * w->gw + px]].hidden);
+			if (plants) USE_FAIL("unit %d: after the Defoliate Bomb %d plants stand within two squares", who, plants);
+		}
+		u->stunUntil = 0;
+		tried[kind]++; n++;
+		if (!itemsWhole(s, map)) return -1;
+	}
+	for (b = 0; b < 5; b++) {
+		int kind = bombs[b], x, y, thing, fuse = -1, f;
+		if ((who = useSubject(s, 1)) < 0) break;
+		u = &s->unit[who]; u->hp = s->stats[u->type].hp; u->stunUntil = 0; x = u->sx; y = u->sy;   /* thawed, if the last bomb froze it */
+		for (k = 0; k < 8; k++) {                           /* at a square three off that is a short walk away; at its feet if there is none */
+			static const int8_t ox[8] = { 3, -3, 0, 0, 3, 3, -3, -3 }, oy[8] = { 0, 0, 3, -3, 3, -3, 3, -3 };
+			int px = u->sx + ox[k], py = u->sy + oy[k], len;
+			if (px < 0 || py < 0 || px >= w->gw || py >= w->gh || (len = simPathLength(s, who, px, py)) < 1 || len > 6) continue;
+			x = px; y = py; break;
+		}
+		if ((j = simGiveItem2(s, who, kind, 0)) < 0) USE_FAIL("unit %d: no hand for bomb %d", who, kind);
+		thing = u->item[j] - 1;
+		if (simOrderUse2(s, 1, who, j, x, y) != 0 || u->job != JOB_USE) USE_FAIL("unit %d with the bomb skill: bomb %d was not thrown", who, kind);
+		for (t = 0; t < 400 && simItemKind2(s, thing) >= 0; t++) {
+			simStep(s);
+			for (f = 0; f < SIM_FUSES; f++) if (s->fuse2[f].thing == thing + 1) { if (fuse < 0) fuse = t; if (s->fuse2[f].x != x || s->fuse2[f].y != y || w->thing[thing].kind != THING_FEATURE || simItemAt(s, x, y) == thing) USE_FAIL("unit %d: thrown bomb %d does not lie at %d,%d out of reach", who, kind, x, y);
+				if (fuse == t && (abs(u->sx - x) > (s->stats[u->type].range ? s->stats[u->type].range : 1) || abs(u->sy - y) > (s->stats[u->type].range ? s->stats[u->type].range : 1))) USE_FAIL("unit %d threw bomb %d from %d,%d at %d,%d, farther than its reach", who, kind, u->sx, u->sy, x, y); }
+			if (!itemsWhole(s, map)) return -1;
+		}
+		if (simItemKind2(s, thing) >= 0) {                 /* it fell before it threw, or holds the thing still */
+			if (s->unit[who].state != UNIT_ALIVE) continue;
+			if (s->unit[who].job == JOB_USE) USE_FAIL("unit %d (type %d): bomb %d neither thrown nor given up in 400 steps: at %d,%d for %d,%d, npath %d nx %d tries %d stun %d target %d way %d", who, u->type, kind, u->sx, u->sy, x, y, u->npath, u->nx, u->tries, u->stunUntil > s->tick, u->target, simPathLength(s, who, x, y));
+			if (simOrderDrop(s, 1, who)) USE_FAIL("unit %d could not put bomb %d down", who, kind);   /* no way near the square: it keeps the thing */
+			(*nearNo)++;
+			continue;
+		}
+		for (f = 0; f < SIM_FUSES; f++) if (s->fuse2[f].thing == thing + 1) USE_FAIL("unit %d: bomb %d is gone and its fuse is not", who, kind);
+		if (fuse >= 0 && (t - fuse < 50 || t - fuse > 50 + 5 * 255 + 9)) USE_FAIL("unit %d: bomb %d lay %d steps", who, kind, t - fuse);
+		(*thrown)++; tried[kind]++; n++;
+	}
+	/* Rage Potion, last: the unit dies of it */
+	if ((who = useSubject(s, -1)) >= 0) {
+		u = &s->unit[who]; a = simArmour2(s, u);
+		if ((j = simGiveItem2(s, who, ITEM2_RAGE, 0)) < 0 || simItemUse2(s, who, j) != SIM_USE_NOW || simOrderUse2(s, 1, who, j, -1, -1) || u->item[j] || !u->rage || simArmour2(s, u) != a + 5 || u->diesAt != s->tick + 250)
+			USE_FAIL("unit %d: Rage Potion: armour %d (was %d), rage %d", who, simArmour2(s, u), a, u->rage);
+		for (k = 0; k < 249; k++) simStep(s);
+		t = u->state == UNIT_ALIVE;
+		for (k = 0; k < 4; k++) simStep(s);
+		if (u->state == UNIT_ALIVE) USE_FAIL("unit %d lives %d steps after its Rage Potion", who, 253);
+		(void)t;
+		tried[ITEM2_RAGE]++; n++;
+	}
+	return itemsWhole(s, map) ? n : -1;
+}
+
 /* What the map lets nobody make (World.forbid2). Each byte of the four arrays is one unit or
  * building type's and no type has two; with the map's own bytes a forbidden unit type is trained
  * by no player, a forbidden building is in no list of the person's (the others' as before), and
@@ -253,6 +400,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (!itemsWhole(&s, map)) return 1;
 		if ((r = itemWalk(&s, map)) < 0) return 1;
 		printf("%-34s %3d things lie on the map, %d are carried, %d are a mission's own; %s\n", map, lying, held, quest, r ? "one was picked up and put down" : "none in reach of player 1");
+		return 0;
+	}
+	if (getenv("SWEEP_USE")) {                              /* using what is carried */
+		int tried[ITEM2_KINDS] = { 0 }, thrown = 0, nearNo = 0, k, n = useCheck(&s, map, tried, &thrown, &nearNo);
+		if (n < 0) return 1;
+		printf("%-34s %2d uses:", map, n);
+		for (k = 0; k < ITEM2_KINDS; k++) if (tried[k]) printf(" %d:%d", k, tried[k]);
+		printf(" thrown %d no-way %d\n", thrown, nearNo);
 		return 0;
 	}
 	if (getenv("SWEEP_BUTANIUM")) {                         /* how much butanium ground, how much of it blocked, and how many places take a Butanium Synth */

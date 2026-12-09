@@ -51,6 +51,10 @@ static void newMage(Sim *s, Unit *u);
  * the rules that ask for them applies to its maps. */
 static int rules2;
 static int starved2(const Sim *s, const Unit *u);
+static int held2(const Sim *s, const Unit *u, int kind);
+static int fused2(const Sim *s, int thing);
+static void use2(Sim *s, Unit *u);
+static void fuses2(Sim *s);
 static uint8_t vehicle2[256];
 #define RACE_BUILDINGS (rules2 ? 0 : 24)
 #define ROLE(type) (rules2 ? -1 : (int)((type) % 6))
@@ -79,6 +83,7 @@ static int loadStats2(Sim *s, const char *exe)
 		u->shotsClose = (uint8_t)w->closeShots; u->shotsFar = (uint8_t)w->farShots; u->kind = (uint8_t)w->attack; u->cls = (uint8_t)w->cls;
 		u->aim = (int16_t)w->aim; u->flags = w->flags; u->destruction = (int8_t)w->skill[4];
 		u->delay = (uint8_t)(w->fireDelay > 255 ? 255 : w->fireDelay);
+		u->react = (uint8_t)(w->reaction < 0 ? 0 : w->reaction > 255 ? 255 : w->reaction);
 		u->range = (uint8_t)(w->range > 0 ? w->range : 1);
 		u->price = (uint16_t)w->price;
 		u->group = (uint8_t)(t < 12 ? 11 : 5);              /* the creatures come first, as in War Wind; the rest a plain rank until its leaders and workers are known */
@@ -1201,7 +1206,7 @@ static void strike2(Sim *s, Unit *u, Unit *v, int ranged)
 	for (k = 0; k < shots && max; k++) {
 		int dmg;
 		if ((int)rnd(s, 100) >= chance) continue;
-		dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) - d->armour;
+		dmg = (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1) - simArmour2(s, v);   /* a Rage Potion doubles it (0x4260d0); armour with what is held (0x425e30) */
 		total += dmg > 0 ? dmg : 0; hit = 1;
 	}
 	if (!hit) { s->misses++; return; }
@@ -1219,7 +1224,7 @@ static void strikeBuilding2(Sim *s, Unit *u, int k, int ranged)
 	u->struck = s->tick ? s->tick : 1;
 	for (i = 0; i < shots && max; i++) {
 		if ((int)rnd(s, 100) >= chance) continue;
-		total += lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0); hit = 1;
+		total += (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1); hit = 1;
 	}
 	if (!hit) { s->misses++; return; }
 	s->hits++;
@@ -1595,7 +1600,7 @@ static void fight(Sim *s, Unit *u)
 			if (squaresApart(u, v) > 1 && a->ranged) shoot(s, u, v);
 			else strike(s, u, v, 0);
 		}
-		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; }   /* Blood Boil: twice as fast (WW.EXE) */
+		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; if (u->rage) u->cool = (uint16_t)(u->cool * 3 / 4); }   /* Blood Boil: twice as fast (WW.EXE) */
 		return;
 	}
 	if (!u->target && u->targetB) { fightBuilding(s, u); return; }
@@ -2493,8 +2498,12 @@ static int store2(const Sim *s, const Unit *u)            /* 0x492200: the owner
 static int eats2(const Sim *s, const Unit *u)
 {
 	const UnitStats *st = &s->stats[u->type];
-	return st->eats ? st->eats : !s->food && st->cls == 1 && (st->flags & 0x20000);   /* counted simply, every humanoid being is one */
+	int e = st->eats ? st->eats : !s->food && st->cls == 1 && (st->flags & 0x20000);   /* counted simply, every humanoid being is one */
+	e -= held2(s, u, ITEM2_RATIONS);                       /* each Rations it holds, one less (0x425d20) */
+	return e < 0 ? 0 : e;
 }
+
+int simEats2(const Sim *s, const Unit *u) { return rules2 ? eats2(s, u) : 0; }
 
 static int starved2(const Sim *s, const Unit *u)
 {
@@ -2667,7 +2676,7 @@ static void workbot2(Sim *s, Unit *u)
  * ten numbers on the unit; as nothing else changes them here, the unit keeps how many trainings it
  * has had. Not kept: the two magic skills, which also wait for the player's spell level. Assumed:
  * a unit trained into another type starts from that type's skills. */
-int simSkill2(const Sim *s, const Unit *u, int k)
+static int skill2(const Sim *s, const Unit *u, int k)   /* its own, without what it holds */
 {
 	const UnitStats *st = &s->stats[u->type];
 	int base, top;
@@ -2678,12 +2687,21 @@ int simSkill2(const Sim *s, const Unit *u, int k)
 	return base >= top ? base : base + u->trained > top ? top : base + u->trained;
 }
 
+/* With Work Tools (0x425f40, 0x425fb0): each one held is one more Construction (a being's) and
+ * one more Destruction, for a unit that has the skill at all. */
+int simSkill2(const Sim *s, const Unit *u, int k)
+{
+	int v = skill2(s, u, k);
+	if (v < 0 || (k != 3 && k != 4) || (k == 3 && s->stats[u->type].cls != 1)) return v;
+	return v + held2(s, u, ITEM2_TOOLS);
+}
+
 int simExtendGains2(const Sim *s, const Unit *u)
 {
 	const UnitStats *st = &s->stats[u->type];
 	int k, n = 0;
 	if (!rules2) return 0;
-	for (k = 0; k < 10; k++) if (k != 6 && k != 7 && st->skill[k] >= 0 && simSkill2(s, u, k) < s->skillMax[st->side5][k]) n++;
+	for (k = 0; k < 10; k++) if (k != 6 && k != 7 && st->skill[k] >= 0 && skill2(s, u, k) < s->skillMax[st->side5][k]) n++;
 	return n;
 }
 
@@ -5330,6 +5348,7 @@ void simStep(Sim *s)
 			if ((k = pieceAt(s->world, u->sx, u->sy)) < 0 || simAllied(s, s->world->thing[k].owner, u->owner)) continue;   /* an ally's offensive wall spares it (assumed) */
 			hurt(s, NULL, u, 2 + (int)rnd(s, 6));
 		}
+	if (rules2) fuses2(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (u->state != UNIT_ALIVE || !u->job) continue;
@@ -5341,6 +5360,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
 		else if (u->job == JOB_HIRE) hire2(s, u);
+		else if (u->job == JOB_USE) use2(s, u);
 		else if (u->job == JOB_BUTANIUM) workbot2(s, u);
 		else if (u->job == JOB_EXTEND) extend2(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
@@ -5532,7 +5552,7 @@ int simItemAt(const Sim *s, int sx, int sy)
 	int i;
 	for (i = 0; i < s->world->nThing; i++) {
 		const Thing *t = &s->world->thing[i];
-		if (s->item[i] && t->kind == THING_FEATURE && t->x / WORLD_SQ == sx && t->y / WORLD_SQ == sy) return i;
+		if (s->item[i] && t->kind == THING_FEATURE && t->x / WORLD_SQ == sx && t->y / WORLD_SQ == sy && !fused2(s, i)) return i;
 	}
 	return -1;
 }
@@ -5757,6 +5777,241 @@ static void dropAll(Sim *s, Unit *u)                      /* a fallen unit's ite
 	int j;
 	for (j = 0; j < SIM_SLOTS; j++)
 		if (u->item[j]) { putDown(s, u->item[j] - 1, u->sx, u->sy, u->facing); u->item[j] = 0; }
+}
+
+/* ---- War Wind II: using what is carried (WARWIND2.EXE 0x4712f0: a click on a held thing; the
+ * orders 0x49, 0x4a, 0xde, 3 and 4 of 0x43c030; 0x458800, 0x4586c0, 0x458940, 0x458c80,
+ * 0x458ad0 and the bombs 0x457890, 0x458350, 0x457fe0, 0x457c30, 0x457430; 0x425e30, 0x425d20,
+ * 0x425f40, 0x425fb0 for what only has to be held).
+ *
+ * Held: Shield Armor is 1 armour each, Rations 1 less eaten each, Work Tools 1 more Construction
+ * and Destruction each. Medical Kit: nothing at full life; else a roll of 11-40 is tried, and if
+ * that would not fill the unit a second roll is added (ours: never past full; the game's second
+ * roll can go over), else it is full; three uses. Rage Potion: blows count double, 5 more
+ * armour, the fire delay three quarters, and 250 steps later the unit dies (0x432a70). Teleport
+ * Device: to a square the unit could stand on, 1 to 6 squares off (the game's distance is a
+ * float cut short: taken as the straight line), for half its life. A bomb or the Poison Potion,
+ * in the hands of a unit without the bomb skill, goes off where the unit stands; else the unit
+ * walks until the square is within its attack's reach and throws: the thing lies there for 50
+ * steps and the thrower's combat time (react x 5 + 5, 0-3 more or less) and goes off (a unit
+ * whose attack is of kind 3 sets it off at once). All but the Defoliate Bomb take the square and
+ * the eight round it, and everything standing there, friend or foe, the thrower too:
+ *   Poison Potion 16-75, half off the middle, armour not counted, and only when the thrower's
+ *     type eats (the game's code tests the thrower, its help says the target);
+ *   Chemical Bomb 11-100 less armour;  Oil Bomb 26-50, half off the middle, less armour;
+ *   Cryo Bomb 6-10 less armour, and a being that lives stands frozen for three of its own
+ *     combat times;
+ *   Defoliate Bomb: plants gone two squares round; beings whose type has flag 0x80000 take 3-10
+ *     on the inner nine squares, armour not counted.
+ * A building takes a roll for each of its squares in the blast. A Bonca Fledgling (type 1, as
+ * the code has it) that lives through any but the Cryo Bomb is held for 80 steps.
+ * Not done: enchanted things (twice the effect), the faster walk of rage, the scorched ground,
+ * a teleport into a vehicle, the Fog Device, mines and alarms, a vehicle's or building's armour,
+ * what the help says of farms and gardens under a Defoliate Bomb (not in that routine). ---- */
+
+static int held2(const Sim *s, const Unit *u, int kind)   /* how many of a kind it holds */
+{
+	int j, n = 0;
+	if (!rules2) return 0;
+	for (j = 0; j < SIM_SLOTS; j++) if (u->item[j] && s->item[u->item[j] - 1] == kind + 1) n++;
+	return n;
+}
+
+static int fused2(const Sim *s, int thing)               /* thrown and not yet gone off: nobody picks it up */
+{
+	int f;
+	for (f = 0; f < SIM_FUSES; f++) if (s->fuse2[f].thing == thing + 1) return 1;
+	return 0;
+}
+
+int simArmour2(const Sim *s, const Unit *u)
+{
+	const UnitStats *st = &s->stats[u->type];
+	return st->armour + (st->cls == 1 ? held2(s, u, ITEM2_ARMOUR) : 0) + (u->rage ? 5 : 0);
+}
+
+int simItemUse2(const Sim *s, int ui, int slot)
+{
+	const Unit *u; int k;
+	if (!rules2 || ui < 0 || ui >= s->nUnit || slot < 0 || slot >= SIM_SLOTS) return 0;
+	u = &s->unit[ui];
+	if (u->state != UNIT_ALIVE || !u->item[slot]) return 0;
+	k = s->item[u->item[slot] - 1] - 1;
+	return k == ITEM2_MEDKIT || k == ITEM2_RAGE ? SIM_USE_NOW : k == ITEM2_POISON || (k >= ITEM2_CHEMICAL && k <= ITEM2_DEFOLIATE) ? SIM_USE_BOMB : k == ITEM2_TELEPORT ? SIM_USE_TELEPORT : 0;
+}
+
+static void spend2(Sim *s, Unit *u, int slot)            /* the thing in that place is used up (0x40a360) */
+{
+	int t = u->item[slot] - 1;
+	s->item[t] = 0; s->world->thing[t].kind = THING_GONE; u->item[slot] = 0;
+}
+
+static void blast2(Sim *s, int by, int byType, int kind, int cx, int cy)
+{
+	World *w = s->world;
+	Unit *att = by && by <= s->nUnit && s->unit[by - 1].state == UNIT_ALIVE ? &s->unit[by - 1] : NULL;
+	int r = kind == ITEM2_DEFOLIATE ? 2 : 1, organic = s->stats[byType].eats > 0, i, x, y;
+	event(s, SIM_EV_BLAST, kind, (int32_t)cx * WORLD_SQ << 8, (int32_t)cy * WORLD_SQ << 8);
+	puff(s, ((int32_t)cx * WORLD_SQ << 8) + CENTRE, ((int32_t)cy * WORLD_SQ << 8) + CENTRE, 851);   /* the game's effect picture (RES.001 0x353); three of its frames, ours */
+	if (kind == ITEM2_DEFOLIATE) {                         /* trees, shrubs and stumps go */
+		int any = 0;
+		for (y = cy - 2; y <= cy + 2; y++)
+			for (x = cx - 2; x <= cx + 2; x++) {
+				int k = y * w->gw + x;
+				if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->plant[k] < 0) continue;
+				w->thing[w->plant[k]].hidden = 1; w->ground[k] &= (uint8_t)~GROUND_FOREST; s->left[k] = 0; any = 1;
+			}
+		if (any) pathsStale();
+	}
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *v = &s->unit[i];
+		const UnitStats *d = &s->stats[v->type];
+		int ring, dmg = 0, hit = 1;
+		if (v->state != UNIT_ALIVE || abs(v->sx - cx) > r || abs(v->sy - cy) > r) continue;
+		ring = abs(v->sx - cx) > abs(v->sy - cy) ? abs(v->sx - cx) : abs(v->sy - cy);
+		switch (kind) {
+		case ITEM2_POISON: if (!organic) continue; dmg = (16 + (int)rnd(s, 60)) / (ring ? 2 : 1); break;
+		case ITEM2_CHEMICAL: dmg = 11 + (int)rnd(s, 90) - simArmour2(s, v); break;
+		case ITEM2_OIL: dmg = (26 + (int)rnd(s, 25)) / (ring ? 2 : 1) - simArmour2(s, v); break;
+		case ITEM2_CRYO: dmg = 6 + (int)rnd(s, 5) - simArmour2(s, v); break;
+		default:
+			if (ring < 2 && d->cls == 1 && (d->flags & 0x80000)) dmg = 3 + (int)rnd(s, 8); else hit = 0;
+		}
+		if (hit) hurt(s, att, v, dmg > 0 ? dmg : 0);
+		if (v->state != UNIT_ALIVE) continue;
+		if (kind == ITEM2_CRYO) {
+			if (d->cls == 1) {
+				int base = d->react * 5 + 5, o = (int)rnd(s, 4), t = rnd(s, 2) ? base + o : base - o;
+				v->stunUntil = s->tick + (uint32_t)(t > 0 ? t : 0) * 3;
+			}
+		} else if (v->type == 1) v->stunUntil = s->tick + 80;
+		else if (!hit && att && v->type >= 12) fired2(s, att, v);   /* not hurt, but it answers (0x451700) */
+	}
+	if (kind == ITEM2_DEFOLIATE) return;
+	for (i = 0; i < w->nThing; i++) {                      /* a building: a roll for each of its squares in the blast */
+		const Thing *t = &w->thing[i];
+		int x0, y0, bx, by2;
+		if (t->kind != THING_BUILDING || !s->bhp[i] || (kind == ITEM2_POISON && !organic)) continue;
+		x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
+		for (by2 = y0; by2 < y0 + s->bstats[t->type].h && s->bhp[i]; by2++)
+			for (bx = x0; bx < x0 + s->bstats[t->type].w && s->bhp[i]; bx++) {
+				int mid = bx == cx && by2 == cy;
+				if (abs(bx - cx) > 1 || abs(by2 - cy) > 1 || w->thing[i].kind != THING_BUILDING) continue;
+				hurtBuilding(s, att, i, kind == ITEM2_POISON ? (16 + (int)rnd(s, 60)) / (mid ? 1 : 2) : kind == ITEM2_CHEMICAL ? 11 + (int)rnd(s, 90) :
+				                        kind == ITEM2_OIL ? (26 + (int)rnd(s, 25)) / (mid ? 1 : 2) : 6 + (int)rnd(s, 5));
+			}
+	}
+}
+
+int simOrderUse2(Sim *s, int owner, int ui, int slot, int tx, int ty)
+{
+	World *w = s->world; Unit *u;
+	int how = simItemUse2(s, ui, slot), t, k;
+	if (!how) return -1;
+	u = &s->unit[ui];
+	if (u->owner != owner || u->stunUntil > s->tick) return -1;
+	t = u->item[slot] - 1; k = s->item[t] - 1;
+	if (k == ITEM2_MEDKIT) {
+		int max = s->stats[u->type].hp, a;
+		if (u->hp >= max) return -1;
+		a = 11 + (int)rnd(s, 30);
+		if (u->hp + a < max) { a = u->hp + 11 + (int)rnd(s, 30); u->hp = (uint16_t)(a > max ? max : a); } else u->hp = (uint16_t)max;
+		if (s->itemAmt[t] < 1 || s->itemAmt[t] > 3) s->itemAmt[t] = 3;
+		if (!--s->itemAmt[t]) spend2(s, u, slot);
+		event(s, SIM_EV_USE, ui, u->x, u->y);
+		return 0;
+	}
+	if (k == ITEM2_RAGE) {
+		spend2(s, u, slot);
+		u->rage = 1; u->diesAt = s->tick + 250;
+		event(s, SIM_EV_USE, ui, u->x, u->y);
+		return 0;
+	}
+	if (tx < 0 || ty < 0 || tx >= w->gw || ty >= w->gh) return -1;
+	if (k == ITEM2_TELEPORT) {
+		int dx = tx - u->sx, dy = ty - u->sy, sq = ty * w->gw + tx;
+		if (!(dx | dy) || dx * dx + dy * dy >= 49 || u->in[2]) return -1;
+		if (w->blocked[sq] || s->occ[sq] || (w->ground[sq] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return -1;   /* where it could stand (0x409410; taken as: open land) */
+		spend2(s, u, slot);
+		u->hp = (uint16_t)(u->hp / 2 > 0 ? u->hp / 2 : 1);
+		release(s, u);
+		u->sx = (int16_t)tx; u->sy = (int16_t)ty; u->nx = u->ny = -1; u->npath = 0; u->wayN = 0;
+		u->x = (int32_t)tx * WORLD_SQ << 8; u->y = (int32_t)ty * WORLD_SQ << 8;
+		u->target = 0; u->targetB = 0; u->site = 0; u->job = JOB_NONE; u->takeT = 0;
+		s->occ[sq] = (uint16_t)(ui + 1);
+		event(s, SIM_EV_USE, ui, u->x, u->y);
+		return 0;
+	}
+	if (simSkill2(s, u, 1) < 1) {                          /* no bomb skill: it goes off in its hands */
+		int x = u->sx, y = u->sy, type = u->type;
+		spend2(s, u, slot);
+		blast2(s, ui + 1, type, k, x, y);
+		return SIM_USE_HERE;
+	}
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0;
+	u->job = JOB_USE; u->takeT = (uint16_t)(t + 1); u->castX = (int16_t)tx; u->castY = (int16_t)ty; u->tries = 0;
+	return 0;
+}
+
+static void use2(Sim *s, Unit *u)                        /* on its way to throw the thing takeT at castX, castY */
+{
+	const UnitStats *a = &s->stats[u->type];
+	World *w = s->world;
+	int t = u->takeT - 1, ui = (int)(u - s->unit), j, d, kind, f, tx = u->castX, ty = u->castY;
+	for (j = 0; j < SIM_SLOTS && (t < 0 || u->item[j] != t + 1); j++) ;
+	if (j == SIM_SLOTS) { u->job = JOB_NONE; u->takeT = 0; return; }   /* it no longer holds it */
+	if (u->nx >= 0) return;
+	d = abs(u->sx - tx) > abs(u->sy - ty) ? abs(u->sx - tx) : abs(u->sy - ty);
+	if (d > reach(u, a)) {
+		if (u->npath) return;
+		if (++u->tries > 8) { u->job = JOB_NONE; u->takeT = 0; return; }   /* cannot get near */
+		moveOne(s, ui, tx, ty);
+		u->takeT = (uint16_t)(t + 1); u->castX = (int16_t)tx; u->castY = (int16_t)ty;
+		return;
+	}
+	u->npath = 0; u->job = JOB_NONE; u->takeT = 0; u->item[j] = 0;
+	faceTo(u, tx - u->sx, ty - u->sy);
+	kind = s->item[t] - 1;
+	event(s, SIM_EV_USE, ui, u->x, u->y);
+	for (f = 0; f < SIM_FUSES && s->fuse2[f].thing; f++) ;
+	if (a->kind == 3 || f == SIM_FUSES) {                  /* set off at once (order 3); or no room to keep it (ours) */
+		s->item[t] = 0; w->thing[t].kind = THING_GONE;
+		blast2(s, ui + 1, u->type, kind, tx, ty);
+		return;
+	}
+	{
+		int base = a->react * 5 + 5, o = (int)rnd(s, 4), fuse = rnd(s, 2) ? base + o : base - o;
+		s->fuse2[f].thing = (uint16_t)(t + 1); s->fuse2[f].by = (uint16_t)(ui + 1); s->fuse2[f].byType = u->type;
+		s->fuse2[f].x = (int16_t)tx; s->fuse2[f].y = (int16_t)ty; s->fuse2[f].at = s->tick + 50 + (uint32_t)(fuse > 0 ? fuse : 0);
+		w->thing[t].x = tx * WORLD_SQ; w->thing[t].y = ty * WORLD_SQ; w->thing[t].kind = THING_FEATURE;   /* it lies there meanwhile */
+	}
+}
+
+static void fuses2(Sim *s)
+{
+	int f;
+	for (f = 0; f < SIM_FUSES; f++) {
+		int t = s->fuse2[f].thing - 1, kind, by = s->fuse2[f].by, type = s->fuse2[f].byType, x = s->fuse2[f].x, y = s->fuse2[f].y;
+		if (t < 0 || s->tick < s->fuse2[f].at) continue;
+		kind = s->item[t] - 1;
+		s->fuse2[f].thing = 0; s->item[t] = 0; s->world->thing[t].kind = THING_GONE;
+		if (kind >= 0) blast2(s, by, type, kind, x, y);
+	}
+}
+
+int simGiveItem2(Sim *s, int ui, int kind, int amt)
+{
+	World *w = s->world; Unit *u; int j, t;
+	if (!rules2 || ui < 0 || ui >= s->nUnit || kind < 0 || kind >= ITEM2_KINDS) return -1;
+	u = &s->unit[ui];
+	if (simFreeSlots(s, u) <= 0) return -1;
+	for (j = 0; j < SIM_SLOTS && u->item[j]; j++) ;
+	if (j == SIM_SLOTS) return -1;
+	if ((t = worldAddThing(w, u->sx, u->sy, THING_GONE, WORLD_WW2_ITEM, 0, worldSet(w, 0, 846), (unsigned)kind)) < 0) return -1;
+	w->thing[t].ox = WORLD_ANCHOR_X; w->thing[t].oy = WORLD_ANCHOR_Y;
+	s->item[t] = (uint8_t)(kind + 1); s->itemAmt[t] = (uint16_t)amt;
+	u->item[j] = (uint16_t)(t + 1);
+	return j;
 }
 
 /* ---- Vehicles (WW.EXE: four passenger slots each, units inside count as the side's; the way

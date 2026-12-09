@@ -22,6 +22,7 @@
 #define CROSS      112
 #define STR_COMMAND  102               /* + command */
 #define STR_STANCE   193               /* + stance */
+#define STR_ITEM     218               /* + kind of thing (ITEM2_) */
 #define STR_TO_BUILD 130               /* + place in the build list */
 #define STR_TO_DO    43                /* + frame of TO_DO */
 #define STR_NO_INFLUENCE 954           /* the four "not now" and the busy building (0x471f00) */
@@ -163,16 +164,22 @@ static void unitPanel(Ui2 *u, World *w, const Sim *s, const Unit *v, Surface *ou
 	}
 	kit(u, w, out, all, F_BURNS, 0, 0); kit(u, w, out, all, F_EATS, 0, 0);
 	number(w, out, FONT, 507, 125, 23, st->burns);
-	number(w, out, FONT, 507, 161, 23, st->eats);
-	kit(u, w, out, all, F_ARMOUR, 0, 0); number(w, out, FONT, 517, 202, 23, st->armour);
+	number(w, out, FONT, 507, 161, 23, simEats2(s, v));
+	kit(u, w, out, all, F_ARMOUR, 0, 0); number(w, out, FONT, 517, 202, 23, simArmour2(s, v));
 	if (simSkill2(s, v, 7) > 0) { kit(u, w, out, all, F_MAGIC, 0, 0); number(w, out, FONT, 552, 203, 26, simSkill2(s, v, 7)); }
 	kit(u, w, out, all, F_ATTACK, 0, 0); number(w, out, FONT, 588, 203, 24, attack(st));
 	if (!own) return;
+	u->shown = (int)(v - s->unit);
 	for (k = 0; k < st->carry && k < 3; k++) {            /* what it carries: the slots, a thing's picture in each (its place in the slot is ours) */
 		const D3grFrame *sl = frameOf(w, KIT + (unsigned)u->side, F_SLOT), *it;
 		int kind = v->item[k] ? simItemKind2(s, v->item[k] - 1) : -1;
 		kit(u, w, out, all, F_SLOT, 46 * k, 0);
 		if (sl && kind >= 0 && (it = frameOf(w, ITEMS, kind))) gfxBlit(out, all, it, sl->x + 46 * k + ((int)sl->w - (int)it->w) / 2, sl->y + ((int)sl->h - (int)it->h) / 2, 0);
+		if (sl && kind >= 0 && u->nButton < UI2_BUTTONS) {   /* a click on it uses it (0x4712f0); the 28 x 28 in the slot's middle, ours */
+			Ui2Button *b = &u->button[u->nButton++];
+			b->kind = U2B_ITEM; b->value = (int16_t)k; b->no = 0; b->hint = (int16_t)(STR_ITEM + kind); b->icon = 0;
+			b->x = (int16_t)(sl->x + 46 * k + ((int)sl->w - 28) / 2); b->y = (int16_t)(sl->y + ((int)sl->h - 28) / 2);
+		}
 	}
 	for (k = 0; k < 4; k++) {                              /* the four stances (0x466dd0): aggressive, defensive, reactive, evasive, 30 apart from 505,223 */
 		kit(u, w, out, all, F_MODES + 2 * k, 0, 0);
@@ -397,7 +404,7 @@ void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out)
 	number(w, out, FONT, 37, 7, 98, s->resources[p]);
 	number(w, out, s->butanium[p] < simButaniumLimit2(s, p) ? FONT : FONT_FULL, 208, 7, 98, s->butanium[p]);
 	if (s->food) number(w, out, s->supplies[p] < simSuppliesLimit2(s, p) ? FONT : FONT_FULL, 379, 7, 98, s->supplies[p]);
-	u->nButton = 0;
+	u->nButton = 0; u->shown = -1;
 	if (u->build >= 0 && (u->build != sel || s->unit[sel].state != UNIT_ALIVE || s->unit[sel].owner != p)) u->build = -1;   /* its builder is no longer the one selected */
 	if (u->bar.open && (u->bar.unit >= s->nUnit || !s->unit[u->bar.unit].selected || s->unit[u->bar.unit].state != UNIT_ALIVE)) u->bar.open = 0;
 	if (u->build >= 0) buildList(u, w, s, u->build, out);    /* in place of the unit's plate (0x469340) */

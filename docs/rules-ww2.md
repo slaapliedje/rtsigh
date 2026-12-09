@@ -312,8 +312,32 @@ From WARWIND2.EXE's code (formats.md, "Things to carry"). In the engine (engine/
   canisters and tanks (butanium, 1), supplies with Use Food (1), while the limit has room.
   Over the limit the unit keeps the thing (the game puts it down at the door).
 - A unit that dies leaves its things where it fell. A new building removes what lies under it.
-- Not there: using any of them (kits, potions, bombs, armour, rations, teleport, tools, mines,
-  alarm), the extra place from an upgrade, the message about bombs.
+- Not there: the extra place from an upgrade, the fog device, mines and alarms.
+
+## Using what is carried
+From WARWIND2.EXE's code (formats.md, "Using what is carried"). In the engine (engine/sim.c,
+`simOrderUse2`, `blast2`; the panel's buttons on a unit's held things, engine/ui2.c):
+- Held: each Shield Armor is 1 armour, each Rations 1 less eaten, each Work Tools 1 more
+  Construction and Destruction for a unit that has the skill. The panel's numbers count them.
+- A click on a held thing in the panel uses it. A Medical Kit heals (a roll of 11-40, or to
+  full; nothing at full life) and is good for three uses. A Rage Potion doubles the unit's
+  blows, gives 5 armour and a quarter less fire delay, and 250 steps later the unit dies.
+- A Teleport Device, a bomb or the Poison Potion wait for a click on the map. The device takes
+  the unit to open land 1-6 squares off for half its life.
+- A unit without the bomb skill has the bomb go off where it stands (the game's message says
+  so). One with it walks into its attack's reach and throws: the thing lies on the square for
+  50 steps and the thrower's combat time, then goes off. Everything on the square and the eight
+  round it is hit, the thrower's side too; buildings take a roll for each square in the blast.
+  Chemical 11-100, Oil 26-50 (half off the middle), Cryo 6-10 and frozen, Poison 16-75 (half off
+  the middle, no armour, and only from a thrower whose type eats, as the code has it). The
+  Defoliate Bomb clears the plants two squares round and hurts only the beings its flag names.
+- Our own: the blast is shown with three frames of the game's effect picture; a Medical Kit
+  never heals past full; the 28 x 28 middle of a slot is the button.
+- Assumed: the teleport's distance is the straight line; a landing square is open land.
+- Not there: enchanted things, the scorched ground, teleporting into a vehicle, the faster walk
+  of rage (in the help, not found in the code), sounds, computer players using things.
+- Checks: `SWEEP_USE=1 build/sweep2` (every map with a being of player 1's: each kind used, 177
+  bombs thrown); `make bot-ww2-use` through the screen.
 
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the

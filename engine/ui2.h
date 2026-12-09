@@ -19,7 +19,7 @@
  * RES.001 entry 696 frame n is its picture. The engine has these of the 28. */
 enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_STORE = 5, U2_DROP = 6, U2_PERSUADE = 15, U2_GROUP = 17, U2_TALK = 25, U2_COMMANDS = 28 };
 /* A button in the panel's middle: what a builder may put up, or what a building does. */
-enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER, U2B_STANCE };   /* STANCE: one of a unit's four (value: STANCE2_) */
+enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER, U2B_STANCE, U2B_ITEM };   /* STANCE: one of a unit's four (value: STANCE2_); ITEM: a thing the shown unit holds (value: its place) */
 typedef struct {
 	uint8_t kind;                      /* U2B_ */
 	int16_t value;                     /* a building type, a research's bit, the unit type trained into */
@@ -36,6 +36,7 @@ typedef struct {
 	Res art; D3gr boxKit; int boxOk;   /* RES.005 entry 75: the 32 pieces boxes are built of */
 	struct { int open, unit, x, y, step, n; uint8_t cmd[U2_COMMANDS]; } bar;   /* the row of commands beside a unit */
 	int build;                         /* the unit whose build list fills the panel's middle, -1 none */
+	int shown;                         /* the unit the panel shows (whose held things the U2B_ITEM buttons are), -1 none */
 	int list[52], listOk;              /* the build lists (ww2exe.h) */
 	Ui2Button button[UI2_BUTTONS]; int nButton;   /* what the panel offers now: set by ui2Draw */
 } Ui2;

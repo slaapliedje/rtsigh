@@ -16,7 +16,8 @@
  *   look SX SY          the view centred on that square (the bots' own way to get somewhere)
  *   set NAME N          the player's res(ources) or inf(luence) to N; quick (work in no time) or inn (fills fast) on or off;
  *                       disc: every discovery made; pause on or off; msg: the message on screen away;
- *                       seen: the whole map explored; time: RTSIGH_TIME's count starts again here. For reaching every
+ *                       seen: the whole map explored; time: RTSIGH_TIME's count starts again here; War Wind II: give K
+ *                       puts a thing of kind K into the first selected unit's hands, hp N sets its life. For reaching every
  *                       feature soon; not something a player can do.
  *   quit                ends the program
  * Lines starting with # and empty lines are skipped. The report starts with "@S " (main.c). */

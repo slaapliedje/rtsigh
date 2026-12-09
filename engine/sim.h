@@ -33,13 +33,15 @@ typedef struct {
 	int8_t skill[10];                  /* War Wind II: the type's ten skills, -1 none (ww2exe.h); a unit's own: simSkill2 */
 	uint8_t side5;                     /* War Wind II: which row of the highest skills is its (0-4, from the type's flags) */
 	uint8_t priceSupplies, priceButanium;   /* War Wind II: and what making it takes of each */
+	uint8_t react;                     /* War Wind II: the table's second combat time (+44), from which a throw's and a freeze's time are made */
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND, JOB_USE };
 /* War Wind II's things to carry (map class 7): Sim.item holds 1 + the kind, their names are
  * RES.000 218 + kind and their pictures RES.001 entry 846, frame kind. 19-28 are the missions' own. */
-enum { ITEM2_CANISTER = 0, ITEM2_MEDKIT = 1, ITEM2_SUPPLIES = 9, ITEM2_RATIONS = 10, ITEM2_FOG = 11, ITEM2_TOOLS = 13,
+enum { ITEM2_CANISTER = 0, ITEM2_MEDKIT = 1, ITEM2_POISON = 2, ITEM2_RAGE = 3, ITEM2_CHEMICAL = 4, ITEM2_OIL = 5, ITEM2_CRYO = 6, ITEM2_DEFOLIATE = 7,
+       ITEM2_ARMOUR = 8, ITEM2_SUPPLIES = 9, ITEM2_RATIONS = 10, ITEM2_FOG = 11, ITEM2_TELEPORT = 12, ITEM2_TOOLS = 13,
        ITEM2_RESOURCES = 14, ITEM2_TANK = 15, ITEM2_QUEST = 19, ITEM2_KINDS = 29 };
 #define SIM_SLOTS 4                      /* places for things a unit carries: War Wind uses two, War Wind II up to four */
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
@@ -169,6 +171,7 @@ typedef struct {
 	uint32_t stunUntil;                /* stunned (after Command Voice) until this step */
 	uint32_t diesAt;                   /* a summoned creature goes at this step, 0 never */
 	uint8_t illusion;                  /* Phantasm: its blows do nothing; Clairvoyance and Seer end it */
+	uint8_t rage;                      /* War Wind II: it has drunk a Rage Potion (and dies at diesAt) */
 } Unit;
 enum { EFF_NONE, EFF_SHIELD, EFF_BOIL, EFF_LANDVISION, EFF_GROUNDFRIEND, EFF_REGEN, EFF_QUEST };   /* WW.EXE's object +0x1b */
 
@@ -197,7 +200,8 @@ enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_H
        /* for sound (WW.EXE's calls): a unit strikes or fires (a = the unit), is hit and stands (a = the unit), a job in a
         * building is done (a = the owner), an item picked up (a = the unit) or put down, a unit joins the player (a = the unit) */
        SIM_EV_ATTACK, SIM_EV_HURT, SIM_EV_DONE, SIM_EV_PICKUP, SIM_EV_DROP, SIM_EV_JOIN,
-       SIM_EV_WORK, SIM_EV_FOUND, SIM_EV_NOWAY };   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
+       SIM_EV_WORK, SIM_EV_FOUND, SIM_EV_NOWAY,
+       SIM_EV_USE, SIM_EV_BLAST };       /* War Wind II: a unit (a) has used a thing it held; a bomb of kind a (ITEM2_) has gone off */   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
              /* a worker's stroke at a resource (a = the unit); a building begins to rise (a = the owner) */   /* DRONE: a = the drone's sound (RES.003) */          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING };   /* ABOARD: a passenger in a vehicle, off the map; FLYING: a drone in the air, over everything and not to be hurt (WW.EXE) */
@@ -205,6 +209,7 @@ enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING };   /* ABOAR
 /* A ranged attack in flight, and the sparks it leaves behind (seen in the game: the Shaman's bolt
  * is frame 0 of RES.001 set 269, its trail and the burst on the target frames 1-3). */
 #define SIM_MAXSHOTS 128
+#define SIM_FUSES 16
 #define SIM_MAXPUFFS 512
 #define SHOT_AT_BUILDING 0xffff
 typedef struct {
@@ -291,6 +296,7 @@ typedef struct {
 	uint32_t waits, detours, stops, swaps;   /* counts, for tests */
 	uint32_t hits, misses, deaths, shots;
 	Shot shot[SIM_MAXSHOTS];
+	struct { uint16_t thing, by; uint8_t byType; int16_t x, y; uint32_t at; } fuse2[SIM_FUSES];   /* War Wind II: bombs thrown and lying until they go off: 1 + the thing (0 free), 1 + who threw it and its type, the square, the step */
 	Puff puff[SIM_MAXPUFFS];
 	/* Events for sound (and anything else outside the simulation): the caller reads ev[0..nev) and
 	 * clears nev; when full the oldest stay. Not part of the game's outcome. */
@@ -391,6 +397,20 @@ void simUnitStance2(Sim *s, int unit, int stance);
 int  simFreeSlots(const Sim *s, const Unit *u);
 int  simOrderTake(Sim *s, int owner, int unit, int thing);
 int  simOrderDrop(Sim *s, int owner, int unit);
+/* War Wind II: using what a unit holds (sim.c, "using what is carried"). simItemUse2: what a
+ * click on the thing in that place would do: 0 nothing, SIM_USE_NOW at once (Medical Kit, Rage
+ * Potion), SIM_USE_BOMB or SIM_USE_TELEPORT after a click on a square. simOrderUse2 does it (tx,
+ * ty: the square, not read for SIM_USE_NOW): 0 done or on its way, -1 not now (nothing there,
+ * full life, too far, no room to land), SIM_USE_HERE the bomb went off where the unit stands,
+ * for want of the bomb skill. simArmour2 and simEats2: a unit's armour and what it eats with
+ * what it holds counted. simGiveItem2 (for tests): a new thing of a kind into the unit's first
+ * free place; the place, or -1. */
+enum { SIM_USE_NOW = 1, SIM_USE_BOMB, SIM_USE_TELEPORT, SIM_USE_HERE };
+int  simItemUse2(const Sim *s, int unit, int slot);
+int  simOrderUse2(Sim *s, int owner, int unit, int slot, int tx, int ty);
+int  simArmour2(const Sim *s, const Unit *u);
+int  simEats2(const Sim *s, const Unit *u);
+int  simGiveItem2(Sim *s, int unit, int kind, int amt);
 /* Vehicles: a unit walks up to an own vehicle with room and gets in; a vehicle lets everyone out
  * on the free squares round it (land for land units). A passenger counts as alive. */
 /* The Hall of Heroes: may unit u go into it (the owner's living units but the leader, its

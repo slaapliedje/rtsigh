@@ -1246,7 +1246,79 @@ A class 7 object is a thing a being can carry. There are 29 kinds, named by RES.
 - A building put down removes the things under it (0x4926e0).
 - Class 6 types 16-28 use the same pictures: mines and alarms as set objects.
 
-Not read: what any of the things does when used.
+What the things do when used is in the next section. Not read: the fog device, the mines and
+alarms (kinds 16-18) as set objects, the quest objects beyond what the goals ask.
+
+#### Using what is carried (WARWIND2.EXE 0x4712f0, 0x43c030 orders 3, 4, 0x45-0x4a, 0xde; 0x458800, 0x4586c0, 0x458940, 0x458c80, 0x458ad0; 0x457890, 0x458350, 0x457fe0, 0x457c30, 0x457430; 0x425e30, 0x425d20, 0x425f40, 0x425fb0, 0x426050, 0x4260d0, 0x425be0, 0x432a70, read 2026-12-09)
+
+A click on a held thing in the panel (0x4712f0) first marks that thing "in use" (orders 0x45,
+0x46, 0x47 for the first three places set flag 0x20000000 on it) and then, by its kind:
+
+| Kind | Click does | Order |
+|---|---|---|
+| 1 medical kit | used at once | 0x49 |
+| 3 rage potion | used at once | 0x4a |
+| 2 poison potion, 4 chemical, 5 oil, 6 cryo, 7 defoliate bomb | the pointer waits for a square | 3 if the unit type's attack kind (+0x78) is 3, else 4 |
+| 12 teleport device | the pointer waits for a square | 0xde |
+| anything else | order 0x42 (not read) | |
+
+Things that only have to be held (all four places are looked at):
+- Kind 8, shield armour: armour + 1 each (0x425e30; + 2 enchanted).
+- Kind 10, rations: what the unit eats - 1 each, not below 0 (0x425d20; - 2 enchanted).
+- Kind 13, work tools: Construction + 1 each for a being, Destruction + 1 each (0x425f40,
+  0x425fb0), only where the unit has the skill (-1 stays -1). An enchanted one also gives
+  Building + 1 (0x426050).
+
+Enchanted is flag 0x2000000 on the thing (the help names a spell for it); it doubles or betters each effect.
+
+Medical kit (0x458800): nothing at full life (life + 10 with one unit flag). Otherwise a roll
+of 11-40 is tried: if life + roll is under full, a second roll is added (which can go past
+full), else the unit is full; enchanted fills it. The kit's amount, set to 3 if outside 0-3,
+goes down one; at 0 the kit is gone.
+
+Rage potion (0x4586c0), only for a unit with fewer than two of its 16 status bits set: status
+bit 0x400 (the status word, record +0x48), a 250-step timer on slot 0x11, the potion gone.
+While raging: damage doubled (0x4260d0), armour + 5 (0x425e30), the fire delay times 0.75
+(0x425be0). When the timer has run out the unit's own step (0x432a70) takes the bit off and
+kills the unit (0x44f000).
+
+Teleport device (0x458940): for a unit of size 1; the square must be 1-6 away (8 enchanted;
+0x4350b0, a float distance cut to an integer) and either hold a vehicle or be one the unit may
+stand on by the usual test (0x409410). Life is halved (not below 1; not when enchanted), the
+unit is put there (0x435e70: a being already there dies, a vehicle there loses its passengers
+and takes the unit), the device is gone.
+
+The bombs and the poison potion (orders 3, 4): a unit whose bomb skill (record +0x106) is
+under 1 has the thing go off on its own square at once, and its player is told (string 1727).
+Otherwise the order is carried out like an attack order: the unit walks until the square is in
+reach. Then order 3 sets it off at once; order 4 throws it (0x458c80): the thing leaves the
+hand and lies on the square (flag 0x40000000) with a timer of the thrower's combat time + 50,
+and goes off when that runs out. The combat time (0x42d4f0, kind 2) is the type's second
+combat number (+0x2c, less 1 for each of two unit flags and 2 for a research) times 5, plus 5,
+plus or minus 0-3.
+
+Going off (0x458ad0 by kind; a class 6 set object counts as a chemical bomb): a sound, an
+effect object on the square (class 8 type 0x1b, picture RES.001 0x353), on plain ground a
+scorched tile, and for every object on the squares named that is not in states 6 or 7:
+
+| Kind | Squares | Damage (0x44fb30) |
+|---|---|---|
+| 2 poison | 3 x 3 | 16-75, halved off the middle, armour not counted; class 7 skipped; only when the type of the unit that used it eats (+0x70 > 0; the help says organic targets) |
+| 4 chemical | 3 x 3 | 11-100 less armour |
+| 5 oil | 3 x 3 | 26-50, halved off the middle, less armour |
+| 6 cryo | 3 x 3 | 6-10 less armour; a being that lives is frozen (flag 0x40000) for three of its own combat times (twice that enchanted); a being of size 2 there ends the routine |
+| 7 defoliate | 5 x 5 | plants removed on all 25; on the inner 9 a being whose type has flag 0x80000 takes 3-10, armour not counted (the test for the outer ring is a roll modulo 1, so never) |
+
+An object that lives is told who attacked it (0x451700); in all but the cryo routine an object
+of type 1 is instead held for 80 steps (timer slot 6). A thing that is enchanted does double
+damage. The help's damage to farms and gardens from the defoliate bomb is not in that routine.
+
+In the engine (engine/sim.c, "using what is carried"): all of the above except enchanted
+things, the scorched tile, a teleport onto a vehicle or onto a being, the size tests (beings
+that carry are of size 1), the two unit flags and the research in the combat time, and
+vehicles' and buildings' armour. The rage potion's faster walk (the help has it) was not found
+in the code read and is not done. The teleport's distance is taken as the straight line, and
+its landing test as open land.
 
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 

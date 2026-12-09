@@ -327,8 +327,14 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       resources, canisters, tanks and supplies in with Store; goals count them.
       `SWEEP_ITEMS=1 build/sweep2` has a unit take and drop one on every map that
       allows it; `make bot-ww2-items` does it through the screen.
-      Not there: using any of them (kits, potions, bombs, armour, rations, teleport,
-      tools, mines, alarm).
+      Using them (formats.md "Using what is carried"): armour, rations and tools count
+      while held; a click on a held thing in the panel uses a Medical Kit or a Rage
+      Potion, or waits for a click on the map for a Teleport Device, a bomb or the
+      Poison Potion (thrown by a unit with the bomb skill, going off in the hands of
+      one without). `SWEEP_USE=1 build/sweep2` uses every kind on every map that has
+      a being of player 1's; `make bot-ww2-use` does it through the screen.
+      Not there: enchanted things, the fog device, mines and alarms, teleporting into
+      a vehicle, the computer using things.
       The game's cases for single maps (formats.md "What the code does for single
       maps"; there are no mission scripts): the order of the maps with its seven
       questions, units that have to live, what units have to say (Talk to), map 23's
