@@ -171,6 +171,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	w->gw = WARMAP2_GW; w->gh = WARMAP2_GH;
 	w->blocked = calloc((size_t)w->gw * w->gh, 1);
 	w->ground = calloc((size_t)w->gw * w->gh, 1);
+	w->under = calloc((size_t)w->gw * w->gh, 1);
 	w->plant = malloc(sizeof *w->plant * (size_t)w->gw * w->gh);
 	if (!w->blocked || !w->ground || !w->plant) return fail(err, errlen, "%s", "out of memory");
 	for (i = 0; i < w->gw * w->gh; i++) w->plant[i] = -1;
@@ -222,7 +223,14 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 				if ((t = addThing(w, (int)o.x, (int)o.y, THING_WALL, o.type, o.owner, set, o.type))) { t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y; }
 				break;
 			}
+			if (o.type >= WW2_BARRICADE && o.type <= WW2_ROAD_YAVAUN) {   /* a wall or road piece (sim.c, "walls, roads and bridges") */
+				if ((t = addThing(w, (int)o.x, (int)o.y, THING_WALL, o.type, o.owner, set, o.frame))) { t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y; }
+				break;
+			}
 			if ((t = addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_GROUND, o.owner, set, o.frame))) { t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y; }
+			break;
+		case 4: case 5:                                     /* a bridge, a control bridge: 2 x 2 squares from here */
+			addThing(w, (int)o.x, (int)o.y, THING_BRIDGE, o.cls, o.owner, set, o.frame);
 			break;
 		case 7: {                                           /* things to carry (RES.001 entry 846, a frame a kind) */
 			/* the kind of one lying about is its picture: the game makes that its type when it is
@@ -234,7 +242,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 			if (held) t->kind = THING_GONE;
 			break;
 		}
-		default:                                            /* classes 4 and 5: not understood yet, shown as the map draws them */
+		default:                                            /* anything else: shown as the map draws it */
 			addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_OTHER, o.owner, set, o.frame);
 			break;
 		}
@@ -253,6 +261,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 					g = set < 3 && frame < WW2_TILE_FRAMES ? tile[set][frame * 16 + (y & 3) * 4 + (x & 3)] : 1;
 					if (g == 2) w->ground[y * w->gw + x] |= GROUND_WATER;
 					if (!g || (f < WW2_FEATURES && !feat[f])) w->blocked[y * w->gw + x] = 1;
+					if (!set && f >= 27 && (f >= WW2_FEATURES || feat[f])) w->under[y * w->gw + x] |= WORLD_UNDER_BRIDGE;   /* 0x47cbe0 with -10: the picture is of set 0, nothing grows there that stops a unit */
 				}
 		else fprintf(stderr, "rtsigh: no ground tables in WARWIND2.EXE, every square is open land\n");
 	}
@@ -272,12 +281,29 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		w->startInfluence[i + 1] = m.influence[i] <= 1000000 ? (long)m.influence[i] : 0;
 		w->startSupplies[i + 1] = m.supplies[i] <= 1000000 ? (long)m.supplies[i] : 0;
 	}
+	for (i = 0; i < w->gw * w->gh; i++)                   /* the land itself, for when a bridge or a wall goes */
+		w->under[i] |= (uint8_t)((w->ground[i] & GROUND_WATER ? WORLD_UNDER_WATER : 0) | (w->blocked[i] ? WORLD_UNDER_BLOCKED : 0));
+	w->pieceEntry2 = (uint16_t)(WARMAP2_FEATURES + m.climate);
+	/* walls, roads and bridges as the map has them: a barricade's square is shut, a fence's and
+	 * a road's are marked, a bridge's four are land (a control bridge's while it is out: frame 1) */
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		int k = (t->y / WORLD_SQ) * w->gw + t->x / WORLD_SQ, dx, dy;
+		if (t->kind == THING_WALL && t->type == WW2_BARRICADE) w->blocked[k] = 1;
+		else if (t->kind == THING_WALL && t->type == WW2_FENCE) w->ground[k] |= GROUND_OFFWALL;
+		else if (t->kind == THING_WALL && (t->type == WW2_ROAD_HUMAN || t->type == WW2_ROAD_YAVAUN)) w->ground[k] |= GROUND_ROCKROAD;
+		else if (t->kind == THING_BRIDGE && (t->type == WW2_BRIDGE || t->frame))
+			for (dy = 0; dy < 2; dy++)
+				for (dx = 0; dx < 2; dx++) {
+					int x = t->x / WORLD_SQ + dx, y = t->y / WORLD_SQ + dy;
+					if (x < w->gw && y < w->gh) { w->blocked[y * w->gw + x] = 0; w->ground[y * w->gw + x] &= (uint8_t)~GROUND_WATER; }
+				}
+	}
 	/* a square under a building is the building's: the map names the object standing on each */
 	for (i = 0; i < w->gw * w->gh; i++) {
 		unsigned slot = (unsigned)(m.squares[6 * i] | m.squares[6 * i + 1] << 8);
 		if (!slot || slot > maxSlot) continue;
-		if (slotClass[slot] == 3 || (slotClass[slot] == 6 && slotType[slot] == WW2_WALL)) w->blocked[i] = 1;
-		else if (slotClass[slot] == 4 || slotClass[slot] == 5) { w->blocked[i] = 0; w->ground[i] &= (uint8_t)~GROUND_WATER; }   /* a bridge piece covers 2 x 2 squares: land to walk on (boats do not pass under: assumed, as in War Wind) */
+		if (slotClass[slot] == 3) w->blocked[i] = 1;   /* a bridge piece covers 2 x 2 squares: land to walk on (boats do not pass under: assumed, as in War Wind) */
 	}
 	free(slotClass); free(slotType);
 	if (sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");

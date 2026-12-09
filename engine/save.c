@@ -8,10 +8,10 @@
 #include <string.h>
 #include "save.h"
 
-#define SAVE_VERSION 23                /* 23: what a War Wind II builder lays (the laid things' numbers); 22: War Wind II's use of carried things (rage, thrown bombs); 21: War Wind II's leaders and kept units between maps; 20: what a map forbids; 19: War Wind II's missions (notes, who has to live, map 23's parts); 18: War Wind II's stances; 17: four places for carried things; 16: War Wind II's campaign goals; 15: War Wind II's research and a unit's trainings; 14: War Wind II's supplies and butanium; 13: names from the Hall; 12: more events for sound; 11: a scenario's setup; 2: units and heroes carry bio-upgrades; 3: alliances; 4: the human player; 5: mission scripts; 6: wandering creatures; 7: spell effects; 8: drones; 9: the computer's barges; 10: the Inns' strategies */
+#define SAVE_VERSION 24                /* 24: War Wind II's walls, roads and bridges, and where a thing made during play is drawn (ox, oy); 23: what a War Wind II builder lays (the laid things' numbers); 22: War Wind II's use of carried things (rage, thrown bombs); 21: War Wind II's leaders and kept units between maps; 20: what a map forbids; 19: War Wind II's missions (notes, who has to live, map 23's parts); 18: War Wind II's stances; 17: four places for carried things; 16: War Wind II's campaign goals; 15: War Wind II's research and a unit's trainings; 14: War Wind II's supplies and butanium; 13: names from the Hall; 12: more events for sound; 11: a scenario's setup; 2: units and heroes carry bio-upgrades; 3: alliances; 4: the human player; 5: mission scripts; 6: wandering creatures; 7: spell effects; 8: drones; 9: the computer's barges; 10: the Inns' strategies */
 #define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 
-typedef struct { int32_t x, y; int16_t arc; uint16_t entry; uint16_t frame; uint8_t kind, type, owner, mirror, hidden; } SavedThing;
+typedef struct { int32_t x, y; int16_t arc; uint16_t entry; uint16_t frame; int16_t ox, oy; uint8_t kind, type, owner, mirror, hidden; } SavedThing;
 
 static int put(FILE *f, uint32_t tag, const void *data, size_t size)
 {
@@ -59,7 +59,7 @@ int saveWrite(const char *path, const SaveInfo *info, const Hall *hall, const Wo
 		if (!(t = calloc((size_t)w->nThing + 1, sizeof *t))) { fclose(f); return -1; }
 		for (i = 0; i < w->nThing; i++) {
 			const Thing *th = &w->thing[i];
-			t[i].x = th->x; t[i].y = th->y; t[i].frame = th->frame; t[i].kind = th->kind; t[i].type = th->type;
+			t[i].x = th->x; t[i].y = th->y; t[i].frame = th->frame; t[i].kind = th->kind; t[i].type = th->type; t[i].ox = th->ox; t[i].oy = th->oy;
 			t[i].owner = th->owner; t[i].mirror = th->mirror; t[i].hidden = th->hidden;
 			setCode(w, th->set, &t[i].arc, &t[i].entry);
 		}
@@ -126,7 +126,7 @@ int saveReadState(const char *path, World *w, Sim *s, Fog *fg, Ai *ai, Victory *
 	for (i = 0; i < dims[2]; i++) {
 		Thing *th = &w->thing[i];
 		const D3gr *set = t[i].arc >= 0 ? worldSet(w, t[i].arc, t[i].entry) : NULL;
-		th->x = t[i].x; th->y = t[i].y; th->frame = t[i].frame; th->kind = t[i].kind; th->type = t[i].type;
+		th->x = t[i].x; th->y = t[i].y; th->frame = t[i].frame; th->kind = t[i].kind; th->type = t[i].type; th->ox = t[i].ox; th->oy = t[i].oy;
 		th->owner = t[i].owner; th->mirror = t[i].mirror; th->hidden = t[i].hidden;
 		if (set || t[i].arc < 0) th->set = set;
 		if (i >= w->nThing) w->order[i] = i;

@@ -43,6 +43,11 @@ package that changes its speed by terrain:
 Flyers ignore terrain; hovercraft and boats treat water as open ground; burrowing and jumping units
 are unaffected while underground or in the air.
 
+The game's code has the same numbers (formats.md, "Roads, walls and bridges", speed), and the
+engine applies them to its speed levels: a road square or a road's shoulder counts as road,
+growth numbers 9-59 and 90-92 as bush, the trees as forest. Roadsters still enter the trees.
+Land units stay off water; a bridge's squares are land.
+
 ## Economy
 - **Three goods:** Resources (harvested from trees, returned to a town centre or store), Butanium
   (Workbots and Butanium Rigs give 7 about every 75 s), Supplies (an optional game setting).
@@ -363,11 +368,46 @@ From WARWIND2.EXE's code (formats.md, "Mines and alarms"). In the engine (engine
   is the help's number; other owners' mines are never drawn; vehicles trip mines too (the code
   read is the beings' step); a click sets a Remote Mine off whatever is selected.
 - Not there: the Detection skill finding mines, an attack on an alarm (only blasts hurt it),
-  the alarm's sound, computer players laying things, the roads, barricades, fences and bridges
-  of the same list.
+  the alarm's sound, computer players laying things.
+- A mine does nothing to its owner's own units, buildings, walls, alarms and bridges: the
+  game's Friendly Fire option, which is off unless the player turns it on (the option itself
+  is not in the engine). An alarm can be attacked like a wall piece.
 - Checks: `SWEEP_SETS=1 build/sweep2` (every map: the map's own are live and every alarm rings
   when it should; on 80 maps a unit walks onto its own and another owner's Trip Mine; units
   with the skill lay each thing by order); `make bot-ww2-sets` through the screen.
+
+## Roads, walls and bridges
+From WARWIND2.EXE's code (formats.md, "Roads, walls and bridges"). In the engine (engine/sim.c,
+`simOrderLayLine2`, `wallPut2`, `roadPut2`, `bridgePut2`, `simToggleBridge2`):
+- The maps bring 2538 barricades, 1019 fence pieces, 10489 road pieces, 517 bridges and 44
+  control bridges. All are live.
+- A builder's list has, after the buildings and before the mines: road (Building 1; 5 s a
+  piece), barricade (Building 2; 5 s), electric fence (Building 3; 15 s), bridge (Building 1;
+  45 s), control bridge (Building 2; 75 s and 2 butanium). Prices and times are read from the
+  game's tables.
+- Road, barricade and fence: click the thing, press on a square and let go on another: the
+  unit lays a line along the row or column, a piece at a time, each paid as it is begun. The
+  line ends where a piece has no room or cannot be paid. Sides 1 and 2 lay the Yavaunian
+  road, sides 3 and 4 the Human one.
+- A barricade shuts its square (75 life, armour 3). A fence lets units through and bites one
+  standing on it for 2-7 less armour four times a second (50 life): nobody's units always,
+  another owner's unless both owners are computer players or nobody. Paths go round fences
+  where they can. Both can be attacked, by anyone but their owner, and blown up.
+- A wall piece shows the frame its four neighbours of the same kind make; a road gives the four
+  squares beside it a shoulder. Both from the game's tables. Roads are never hurt.
+- A bridge (100 life, armour 1) and a control bridge (200) make 2 x 2 squares land. A click on
+  one's own control bridge draws it in, another puts it out. A unit on it that cannot be on
+  the water dies when it goes, as when a blast brings a bridge down. The maps' control bridges
+  start drawn in, as their records have it.
+- Our own or assumed: the builder stands beside the square (the game: within two squares, or
+  on it); a wall needs open land with nobody on it and a shoulder open land; a bridge may go
+  wherever the game's ground test lets it, which is on land too; the armour is the help's.
+- Not there: attacking a bridge (only blasts hurt one), the fence sending a creature one
+  square on, the builder uncovered by laying, computer players laying or working a bridge.
+- Checks: `SWEEP_WALLS=1 build/sweep2` (every map: the maps' pieces are live and every wall
+  piece shows the frame the table makes of its neighbours; the speed numbers; pieces and
+  bridges put down, blown up and worked; lines laid by order); `make bot-ww2-walls` through
+  the screen.
 
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the

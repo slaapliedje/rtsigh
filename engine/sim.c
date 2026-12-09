@@ -13,7 +13,9 @@
 #define REGEN_EVERY 20                 /* Resilience heals a point this often outside: half the treatment rate (help) */
 #define WORK_STROKE 24                 /* steps between a miner's strokes, for their sound (assumed) */
 #define WORK_SWING 10                  /* steps of the work swing before each 2 points (assumed: fits the Sanctuary's 180-195 s) */
-static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL) && !t->hidden; }
+static int rules2;
+/* a piece a unit can strike: War Wind's two walls; War Wind II's barricade, fence and alarm (0x44fb30) */
+static int isWall(const Thing *t) { return t->kind == THING_WALL && !t->hidden && (rules2 ? t->type == WW2_BARRICADE || t->type == WW2_FENCE || t->type == WW2_ALARM : t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL); }
 
 /* Harvesting (see the harvesting section below for what is seen and what assumed). */
 #define MINE_STEPS    (7 * SIM_HZ)     /* per load: a trip minus the walk, halved */
@@ -49,14 +51,22 @@ static void newMage(Sim *s, Unit *u);
  * leader's seat, 1 the inn, 2 homes, 3-5 the schools). War Wind II's vehicles are what its unit
  * table says; its ranks, races, drones and the roles of its buildings are not in yet, so none of
  * the rules that ask for them applies to its maps. */
-static int rules2;
 static int starved2(const Sim *s, const Unit *u);
 static int held2(const Sim *s, const Unit *u, int kind);
 static void explode2(Sim *s, int k);
 static void lay2(Sim *s, Unit *u);
 static void alarms2(Sim *s);
-static void hurtSet2(Sim *s, int k, int dmg);
-#define ALARM2_HP 50                   /* the help's number for a Security Alarm (the code read sets a new one's life to its maker's number: taken as a slip) */
+#define ALARM2_HP 50
+#define BARRICADE2_HP 75                 /* 0x455a60; the help's number too */
+#define FENCE2_HP 50
+#define BRIDGE2_HP 100                   /* 0x42c740 */
+#define CONTROL2_HP 200
+static int pieceAt2(const World *w, int x, int y, int type);
+static int fenceHurts2(const Sim *s, int fenceOwner, int unitOwner);
+static int blastOwner2 = -1;             /* while a mine goes off: its owner, whose units, buildings, walls and bridges it spares (0x44e890 hands the mine to 0x44fb30 as the attacker, and 0x44fb30 does nothing to a target of the attacker's owner while Friendly Fire is off) */
+static void breakPiece2(Sim *s, int k);
+static void hurtBridge2(Sim *s, Unit *by, int k, int dmg);
+static int bush2(const World *w, int k);                   /* the help's number for a Security Alarm (the code read sets a new one's life to its maker's number: taken as a slip) */
 static int fused2(const Sim *s, int thing);
 static void use2(Sim *s, Unit *u);
 static void fuses2(Sim *s);
@@ -74,6 +84,7 @@ static int loadStats2(Sim *s, const char *exe)
 	int t, r;
 	if ((r = ww2ExeUnits(exe, un)) || (r = ww2ExeBuildings(exe, bd))) return r;
 	if ((r = ww2ExeResearchUnit(exe, s->researchUnit2))) return r;
+	{ int wl[32], rd[16], k; if ((r = ww2ExePieces(exe, wl, rd))) return r; for (k = 0; k < 32; k++) s->wallFrame2[k] = (int8_t)wl[k]; for (k = 0; k < 16; k++) s->roadFrame2[k] = (int16_t)rd[k]; }
 	{ Ww2Laid ld[WW2_LAID]; int k; if ((r = ww2ExeLaid(exe, ld))) return r;
 	  for (k = 0; k < WW2_LAID; k++) { s->laid2[k].ask = (uint16_t)ld[k].ask; s->laid2[k].price = (uint16_t)ld[k].price; s->laid2[k].butanium = (uint8_t)ld[k].butanium; s->laid2[k].steps = (uint16_t)(ld[k].time * SIM_HZ / 16); } }
 	{ signed char mx[5][WW2_SKILLS]; int a, b2; if ((r = ww2ExeSkillMax(exe, mx))) return r; for (a = 0; a < 5; a++) for (b2 = 0; b2 < 10; b2++) s->skillMax[a][b2] = mx[a][b2]; }
@@ -294,10 +305,26 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	if (u->effect == EFF_BOIL || u->effect == EFF_QUEST || u->effect == EFF_GROUNDFRIEND) level++;   /* WW.EXE: +2 of its speed points, a road's +2 (one level here) */
 	int gx = u->nx >= 0 ? u->nx : u->sx, gy = u->nx >= 0 ? u->ny : u->sy;     /* the square it walks into */
 	uint8_t g = w->ground[gy * w->gw + gx];
-	if (g & GROUND_PAVED) { level += 2; cap = 10; }
+	if (rules2) {
+		/* WARWIND2.EXE 0x432a70: the type's speed number, changed by the ground under the unit for
+		 * the three kinds of mover that walk or drive (exactly 1 normal, 2 roadster, 4 off-road):
+		 * in the trees normal -2, off-road +1; in the bush normal -1, roadster -2; in the open
+		 * roadster -1, off-road -2; and on a road piece, on top of that, normal +1, roadster +3,
+		 * off-road -3. Never under 2. The game then takes its steps a square from a table
+		 * (0x4b7b40: 24, 24, 12, 8, 6, 4, 3, 2 and 2 from 7 up); here a number is still one of the
+		 * engine's levels (its speed + 2, 12.3 pixels a second each), which is ours. */
+		int mv = s->stats[u->type].move;
+		if (mv == WW2_MOVE_NORMAL || mv == WW2_MOVE_ROADSTER || mv == WW2_MOVE_OFFROAD) {
+			if (g & GROUND_FOREST) level += mv == WW2_MOVE_NORMAL ? -2 : mv == WW2_MOVE_OFFROAD ? 1 : 0;
+			else if (bush2(w, gy * w->gw + gx)) level += mv == WW2_MOVE_NORMAL ? -1 : mv == WW2_MOVE_ROADSTER ? -2 : 0;
+			else level += mv == WW2_MOVE_ROADSTER ? -1 : mv == WW2_MOVE_OFFROAD ? -2 : 0;
+			if (g & GROUND_ROCKROAD) level += mv == WW2_MOVE_NORMAL ? 1 : mv == WW2_MOVE_ROADSTER ? 3 : -3;
+		}
+	}
+	else if (g & GROUND_PAVED) { level += 2; cap = 10; }
 	else if (g & GROUND_ROCKROAD) level += 1;
 	else if ((g & GROUND_FOREST) && !rules2 && !(u->type >= 32 && u->type <= 41)) level -= 1;
-	if (rules2) level -= starved2(s, u);                 /* WARWIND2.EXE 0x432a70 takes 2 off its walking step for each; one level here (assumed) */   /* 32-41: Eaggra. War Wind II's trees: not known to slow anything */
+	if (rules2) level -= starved2(s, u);                 /* WARWIND2.EXE 0x432a70 takes 2 off its walking step for each; one level here (assumed) */   /* 32-41: Eaggra */
 	if (level > cap) level = cap;
 	if (level < 4) level = 4;
 	return (level - 3) * 105;                           /* 12.3 px/s * 256 / 30 steps */
@@ -365,7 +392,10 @@ int simInit(Sim *s, World *w, const char *exe)
 		if (t->kind != THING_WALL) continue;
 		if (t->type == WW2_TRIP) w->ground[(t->y / WORLD_SQ) * w->gw + t->x / WORLD_SQ] |= GROUND_MINE;
 		if (t->type == WW2_ALARM) s->bhp[i] = ALARM2_HP;
+		if (t->type == WW2_BARRICADE) s->bhp[i] = BARRICADE2_HP;
+		if (t->type == WW2_FENCE) s->bhp[i] = FENCE2_HP;
 	}
+	if (rules2) for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BRIDGE) s->bhp[i] = w->thing[i].type == WW2_CONTROL ? CONTROL2_HP : BRIDGE2_HP;
 	for (i = 0; i < w->nThing; i++) {                     /* a building blocks its whole footprint: the map names one object a square, */
 		const Thing *t = &w->thing[i];                    /* and under the Eaggra 2 depot that is the weapons stored there, not the depot */
 		int x, y;
@@ -481,6 +511,7 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 	if (u->swims) return (w->ground[y * w->gw + x] & GROUND_WATER) != 0;
 	if (u->amphib == 2) return 1;                       /* a flyer: over anything */
 	if (u->amphib && (w->ground[y * w->gw + x] & GROUND_WATER)) return 1;
+	if (rules2 && (w->ground[y * w->gw + x] & GROUND_WATER)) return 0;   /* War Wind II's water is not in `blocked`: a bridge's squares are not water while it is there */
 	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return 1;   /* walking out of a building */
 	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return 1;   /* or out of the one before */
 	return !w->blocked[y * w->gw + x];
@@ -940,7 +971,7 @@ floored:
 			if (k >= 4 && (!STAND(nx, cy) || !STAND(cx, ny))) continue;
 			g = S.g[cur] + (k < 4 ? 10 : 14);
 			if (w->ground[nb] & GROUND_OFFWALL) {             /* another side's offensive wall: worth a long way round (ours, not WW.EXE's: not looked for) */
-				int pc = pieceAt(w, nx, ny);
+				int pc = rules2 ? -1 : pieceAt(w, nx, ny);       /* War Wind II: a fence's square costs everybody more (0x4877a0: 400 times; here the same 200 on top) */
 				if (pc < 0 || !simAllied(s, w->thing[pc].owner, u->owner)) g += 200;
 			}
 			g += 100 * S.bite[nb];                            /* on or beside a plant that bites: worth a long way round too (ours) */
@@ -1418,6 +1449,7 @@ static void breakWall(Sim *s, int k)
 	World *w = s->world;
 	Thing *t = &w->thing[k];
 	int x = t->x / WORLD_SQ, y = t->y / WORLD_SQ, i;
+	if (rules2) { breakPiece2(s, k); return; }
 	s->bhp[k] = 0; t->hidden = 1; t->kind = THING_GONE;
 	w->blocked[y * w->gw + x] = 0; w->ground[y * w->gw + x] &= (uint8_t)~GROUND_OFFWALL; pathsStale();
 	for (i = 0; i < s->nUnit; i++) if (s->unit[i].targetB == k + 1) s->unit[i].targetB = 0;
@@ -1474,6 +1506,7 @@ static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
 	const Thing *t = &s->world->thing[k];
 	int32_t ex = (int32_t)t->x << 8, ey = (int32_t)t->y << 8;
 	if ((t->kind != THING_BUILDING && !isWall(t)) || !s->bhp[k]) return;
+	if (rules2 && isWall(t) && ((u && u->owner == t->owner) || blastOwner2 == (int)t->owner || (dmg -= t->type == WW2_BARRICADE ? 3 : t->type == WW2_ALARM ? 1 : 0) <= 0)) return;   /* 0x44fb30: nothing from its own owner; the help's armour: a barricade 3, an alarm 1, a fence none */
 	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); event(s, SIM_EV_STRUCT_HIT, k, ex, ey); return; }
 	if (isWall(t)) { breakWall(s, k); event(s, SIM_EV_WALL_BROKEN, k, ex, ey); return; }
 	raze(s, u, k);
@@ -5362,11 +5395,18 @@ void simStep(Sim *s)
 			t->frame = (inside ? 0 : 1) + (s->bhp[i] <= b->hp / 2 ? 2 : 0);   /* damaged at half or less (WW.EXE) */
 		}
 	}
-	if (s->tick % 4 == 0)                                     /* offensive walls: 2-7 to anyone not the wall's owner standing on one, every 4th step (WW.EXE) */
+	if (rules2 ? s->tick % 15 == 0 || s->tick % 15 == 8 : s->tick % 4 == 0)   /* offensive walls: 2-7 to anyone not the wall's owner standing on one, every 4th step (WW.EXE); War Wind II's fence the same, every 4th of its 16 steps a second (0x432a70) */
 		for (i = 0; i < s->nUnit; i++) {
 			Unit *u = &s->unit[i];
 			int k;
 			if (u->state != UNIT_ALIVE || !(s->world->ground[u->sy * s->world->gw + u->sx] & GROUND_OFFWALL)) continue;
+			if (rules2) {                                     /* less its armour, as 0x44fb30 is asked to */
+				int dmg;
+				if (u->amphib == 2 || (k = pieceAt2(s->world, u->sx, u->sy, WW2_FENCE)) < 0 || !fenceHurts2(s, s->world->thing[k].owner, u->owner)) continue;
+				dmg = 2 + (int)rnd(s, 6) - simArmour2(s, u);
+				hurt(s, NULL, u, dmg > 0 ? dmg : 0);
+				continue;
+			}
 			if ((k = pieceAt(s->world, u->sx, u->sy)) < 0 || simAllied(s, s->world->thing[k].owner, u->owner)) continue;   /* an ally's offensive wall spares it (assumed) */
 			hurt(s, NULL, u, 2 + (int)rnd(s, 6));
 		}
@@ -5913,9 +5953,16 @@ static void blast2(Sim *s, int by, int byType, int kind, int cx, int cy)
 	for (i = 0; i < w->nThing; i++) {                      /* a building: a roll for each of its squares in the blast */
 		const Thing *t = &w->thing[i];
 		int x0, y0, bx, by2;
-		if (t->kind == THING_WALL && t->type == WW2_ALARM && kind != ITEM2_POISON && abs(t->x / WORLD_SQ - cx) <= 1 && abs(t->y / WORLD_SQ - cy) <= 1) {   /* an alarm takes it too (0x44fb30) */
+		if (isWall(t) && kind != ITEM2_POISON && abs(t->x / WORLD_SQ - cx) <= 1 && abs(t->y / WORLD_SQ - cy) <= 1) {   /* an alarm, a barricade or a fence takes it too (0x44fb30) */
 			int mid = t->x / WORLD_SQ == cx && t->y / WORLD_SQ == cy;
-			hurtSet2(s, i, (kind == ITEM2_CHEMICAL ? 11 + (int)rnd(s, 90) : kind == ITEM2_OIL ? (26 + (int)rnd(s, 25)) / (mid ? 1 : 2) : 6 + (int)rnd(s, 5)) - 1);
+			hurtBuilding(s, att, i, kind == ITEM2_CHEMICAL ? 11 + (int)rnd(s, 90) : kind == ITEM2_OIL ? (26 + (int)rnd(s, 25)) / (mid ? 1 : 2) : 6 + (int)rnd(s, 5));
+			continue;
+		}
+		if (t->kind == THING_BRIDGE && kind != ITEM2_POISON) {  /* and a bridge, for each of its squares in the blast */
+			for (by2 = t->y / WORLD_SQ; by2 < t->y / WORLD_SQ + 2; by2++)
+				for (bx = t->x / WORLD_SQ; bx < t->x / WORLD_SQ + 2; bx++)
+					if (abs(bx - cx) <= 1 && abs(by2 - cy) <= 1 && w->thing[i].kind == THING_BRIDGE)
+						hurtBridge2(s, att, i, kind == ITEM2_CHEMICAL ? 11 + (int)rnd(s, 90) : kind == ITEM2_OIL ? (26 + (int)rnd(s, 25)) / (bx == cx && by2 == cy ? 1 : 2) : 6 + (int)rnd(s, 5));
 			continue;
 		}
 		if (t->kind != THING_BUILDING || !s->bhp[i] || (kind == ITEM2_POISON && !organic)) continue;
@@ -6060,10 +6107,244 @@ int simGiveItem2(Sim *s, int ui, int kind, int amt)
  * each of its squares in the blast, as with the bombs.
  * An alarm rings while a unit of another owner is within 8 squares of it either way (beings of
  * owners 0-4, vehicles of any owner but nobody's), and those units are uncovered as by a blow.
- * Not done: seeing other owners' mines with the Detection skill (they are never shown), an
- * attack on an alarm (only blasts hurt it), the alarm's sound, half the time with the game's
- * player flag 0x40000000, the builder being uncovered by laying, computer players laying. ---- */
+ * A mine does nothing to what its own owner has: the game hands the mine to its damage routine
+ * as the attacker, and that routine spares the attacker's owner while Friendly Fire is off.
+ * Not done: seeing other owners' mines with the Detection skill (they are never shown), the
+ * alarm's sound, half the time with the game's player flag 0x40000000, the builder being
+ * uncovered by laying, computer players laying, the Friendly Fire option itself. ---- */
 
+
+/* ---- War Wind II: walls, roads and bridges (WARWIND2.EXE 0x42fc60, 0x42f300, 0x42c740, 0x455a60,
+ * 0x455d70, 0x4553f0, 0x42d1a0, 0x4122a0, 0x47cbe0, 0x432a70, 0x4328d0, 0x44fb30, 0x4548f0, 0x456020) ----
+ * A barricade (75 life) shuts its square; an electric fence (50) lets units through and bites:
+ * every 4th of the game's steps 2-7, less armour, to a unit standing on it that is nobody's, or
+ * another owner's unless both that owner and the fence's are computer players or nobody. Either
+ * shows the frame its four neighbours of the same kind make (the game's table), and can be
+ * struck: nothing from its own owner, and gone at 0.
+ * A road is its own square plus a shoulder on each of the four squares beside it, pieces of the
+ * same type whose frame says on which sides the road lies; a square between two roads carries two
+ * pieces. Roads are never hurt. A unit on a road square or a shoulder moves by simSpeedPerTick's
+ * numbers. A builder of sides 1 and 2 lays the Yavaunian road, of 3 and 4 the Human one.
+ * A bridge (100 life) and a control bridge (200) make their 2 x 2 squares land. A control
+ * bridge's owner draws it in and out again; a unit on it that cannot be on what is underneath
+ * dies when it goes, as it does when either bridge is destroyed.
+ * Laying: the builder goes beside the square (a bridge: within two squares of its corner both
+ * ways, as in the game), the price is taken, and after the thing's time it is there. A person's
+ * road, barricade or fence goes on square by square towards the end of the line it was given.
+ * Ours or assumed: the builder beside the square (the game: within two squares, on it too);
+ * where a piece may go (open land without water or trees, and nobody there for a wall; no water
+ * round a road, as in the game); a shoulder only on open land; armour from the help (barricade
+ * 3, bridge 1); the ground under a new bridge (world_ww2.c, WORLD_UNDER_BRIDGE).
+ * Not done: a strike at a bridge (only blasts hurt one), the fence pushing a creature on, the
+ * builder being uncovered, computer players laying or working a control bridge. ---- */
+
+static int person2(const Sim *s, int owner) { return !s->human || owner == s->human; }
+
+static int pieceAt2(const World *w, int x, int y, int type)
+{
+	int i;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return -1;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->kind == THING_WALL && (int)t->type == type && t->x / WORLD_SQ == x && t->y / WORLD_SQ == y) return i;
+	}
+	return -1;
+}
+
+int simPieceAt2(const Sim *s, int x, int y, int type) { return rules2 ? pieceAt2(s->world, x, y, type) : -1; }
+int simBridgeAt2(const Sim *s, int x, int y) { return rules2 ? bridgeAt(s->world, x, y) : -1; }
+
+static int fenceHurts2(const Sim *s, int fenceOwner, int unitOwner)   /* 0x432a70 */
+{
+	if (!unitOwner) return 1;
+	if (unitOwner == fenceOwner) return 0;
+	return person2(s, unitOwner) || (fenceOwner && person2(s, fenceOwner));
+}
+
+static int bush2(const World *w, int k)                  /* 0x408c40: the square's growth is 9-59 or 90-92 (the shrubs; under 9 are the trees) */
+{
+	int p = w->plant[k], f;
+	if (p < 0 || w->thing[p].kind != THING_PLANT) return 0;
+	f = w->thing[p].frame;
+	return (f >= 9 && f <= 59) || (f >= 90 && f <= 92);
+}
+
+int simWallFrame2(const Sim *s, int x, int y, int type)
+{
+	const World *w = s->world;
+	int bits = 4 | (pieceAt2(w, x, y + 1, type) >= 0 ? 1 : 0) | (pieceAt2(w, x + 1, y, type) >= 0 ? 2 : 0) |
+	           (pieceAt2(w, x - 1, y, type) >= 0 ? 8 : 0) | (pieceAt2(w, x, y - 1, type) >= 0 ? 16 : 0);
+	return (type == WW2_BARRICADE ? 256 : 274) + s->wallFrame2[bits];
+}
+
+static void reframe2(Sim *s, int k)                      /* a wall piece by its neighbours; the two straight runs have two looks each, one taken at random (0x455d70) */
+{
+	Thing *t = &s->world->thing[k];
+	int f, off;
+	if (t->kind != THING_WALL || (t->type != WW2_BARRICADE && t->type != WW2_FENCE)) return;
+	f = simWallFrame2(s, t->x / WORLD_SQ, t->y / WORLD_SQ, t->type);
+	off = f - (t->type == WW2_BARRICADE ? 256 : 274);
+	if (off == 13 || off == 15) { if (t->frame == f || t->frame == f + 1) return; f += (int)rnd(s, 2); }
+	if (t->set && (unsigned)f < t->set->count) t->frame = (uint16_t)f;
+}
+
+static int wallPut2(Sim *s, int x, int y, int type, int owner)
+{
+	static const int dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 };
+	World *w = s->world;
+	const D3gr *set = worldSet(w, 1, w->pieceEntry2);
+	int base = type == WW2_BARRICADE ? 256 : 274, k, d;
+	if (!set || (unsigned)(base + 17) >= set->count) return -1;
+	if ((k = worldAddThing(w, x, y, THING_WALL, (unsigned)type, (unsigned)owner, set, (unsigned)(base + s->wallFrame2[4]))) < 0) return -1;
+	w->thing[k].ox = WORLD_ANCHOR_X; w->thing[k].oy = WORLD_ANCHOR_Y;
+	s->item[k] = 0; s->itemAmt[k] = 0; s->bhp[k] = type == WW2_BARRICADE ? BARRICADE2_HP : FENCE2_HP;
+	if (type == WW2_BARRICADE) { w->blocked[y * w->gw + x] = 1; pathsStale(); }
+	else w->ground[y * w->gw + x] |= GROUND_OFFWALL;
+	reframe2(s, k);
+	for (d = 0; d < 4; d++) { int n = pieceAt2(w, x + dx[d], y + dy[d], type); if (n >= 0) reframe2(s, n); }
+	return k;
+}
+
+static void breakPiece2(Sim *s, int k)                   /* a barricade, a fence or an alarm at no life (0x4548f0, 0x456020) */
+{
+	static const int dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 };
+	World *w = s->world;
+	Thing *t = &w->thing[k];
+	int x = t->x / WORLD_SQ, y = t->y / WORLD_SQ, type = t->type, sq = y * w->gw + x, i;
+	s->bhp[k] = 0; t->kind = THING_GONE; t->hidden = 1;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].targetB == k + 1) s->unit[i].targetB = 0;
+	if (type == WW2_BARRICADE) { w->blocked[sq] = w->under && (w->under[sq] & WORLD_UNDER_BLOCKED); pathsStale(); }
+	if (type == WW2_FENCE) w->ground[sq] &= (uint8_t)~GROUND_OFFWALL;
+	if (type == WW2_BARRICADE || type == WW2_FENCE)
+		for (i = 0; i < 4; i++) { int n = pieceAt2(w, x + dx[i], y + dy[i], type); if (n >= 0) reframe2(s, n); }
+}
+
+/* roads: the sides a road lies on, kept in its pieces' frames */
+static int roadBitsOfFrame2(const Sim *s, int frame, int type)
+{
+	int b, f = frame + (type == WW2_ROAD_YAVAUN ? 21 : 0);
+	for (b = 1; b < 16; b++) if (s->roadFrame2[b] == f) return b;
+	return 0;
+}
+
+int simRoadBits2(const Sim *s, int x, int y, int type)
+{
+	const World *w = s->world; int i, bits = 0;
+	if (!rules2 || x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->kind == THING_WALL && (int)t->type == type && t->x / WORLD_SQ == x && t->y / WORLD_SQ == y) bits |= roadBitsOfFrame2(s, t->frame, type);
+	}
+	return bits;
+}
+
+static void roadSet2(Sim *s, int x, int y, int type, int owner, int bits)   /* the square shows those sides: one piece, or two for a road on both sides of it (0x4553f0) */
+{
+	World *w = s->world;
+	const D3gr *set = worldSet(w, 1, w->pieceEntry2);
+	int want[2], nwant = 1, have = 0, i, less = type == WW2_ROAD_YAVAUN ? 21 : 0;
+	if (bits == 5) { want[0] = s->roadFrame2[4]; want[1] = s->roadFrame2[1]; nwant = 2; }
+	else if (bits == 10) { want[0] = s->roadFrame2[2]; want[1] = s->roadFrame2[8]; nwant = 2; }
+	else want[0] = s->roadFrame2[bits & 15];
+	for (i = 0; i < nwant; i++) if ((want[i] -= less) < 0 || !set || (unsigned)want[i] >= set->count) return;
+	for (i = 0; i < w->nThing; i++) {
+		Thing *t = &w->thing[i];
+		if (t->kind != THING_WALL || (int)t->type != type || t->x / WORLD_SQ != x || t->y / WORLD_SQ != y) continue;
+		if (have < nwant) t->frame = (uint16_t)want[have++];
+		else { t->kind = THING_GONE; t->hidden = 1; }
+	}
+	for (; have < nwant; have++) {
+		int k = worldAddThing(w, x, y, THING_WALL, (unsigned)type, (unsigned)owner, set, (unsigned)want[have]);
+		if (k < 0) return;
+		w->thing[k].ox = WORLD_ANCHOR_X; w->thing[k].oy = WORLD_ANCHOR_Y;
+		s->item[k] = 0; s->itemAmt[k] = 0; s->bhp[k] = 0;
+	}
+	w->ground[y * w->gw + x] |= GROUND_ROCKROAD;
+}
+
+static int shoulderRoom2(const World *w, int x, int y)   /* ours: open land */
+{
+	int k;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	k = y * w->gw + x;
+	return !w->blocked[k] && !(w->ground[k] & (GROUND_WATER | GROUND_FOREST | GROUND_CRYSTAL));
+}
+
+static void roadPut2(Sim *s, int x, int y, int type, int owner)
+{
+	static const int dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 }, bit[4] = { 4, 8, 1, 2 };   /* the square north of it has the road to its south, and so on (0x4c464c) */
+	int d;
+	roadSet2(s, x, y, type, owner, 15);
+	for (d = 0; d < 4; d++) {
+		int nx = x + dx[d], ny = y + dy[d], b;
+		if (!shoulderRoom2(s->world, nx, ny)) continue;
+		b = simRoadBits2(s, nx, ny, type);
+		if (b != 15 && (b | bit[d]) != b) roadSet2(s, nx, ny, type, owner, b | bit[d]);
+	}
+}
+
+/* bridges */
+static void bridgeGround2(Sim *s, int k, int land)       /* its four squares: land while it is there and out, else what lies underneath */
+{
+	World *w = s->world;
+	const Thing *t = &w->thing[k];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x, y, i;
+	for (y = y0; y < y0 + 2 && y < w->gh; y++)
+		for (x = x0; x < x0 + 2 && x < w->gw; x++) {
+			int sq = y * w->gw + x;
+			if (land) { w->blocked[sq] = 0; w->ground[sq] &= (uint8_t)~GROUND_WATER; continue; }
+			for (i = 0; i < w->nThing; i++) {                 /* another bridge over the same square holds it */
+				const Thing *o = &w->thing[i];
+				if (i != k && o->kind == THING_BRIDGE && !o->hidden && (o->type == WW2_BRIDGE || o->frame) && x >= o->x / WORLD_SQ && y >= o->y / WORLD_SQ && x < o->x / WORLD_SQ + 2 && y < o->y / WORLD_SQ + 2) break;
+			}
+			if (i < w->nThing || !w->under) continue;
+			w->blocked[sq] = (w->under[sq] & WORLD_UNDER_BLOCKED) != 0;
+			if (w->under[sq] & WORLD_UNDER_WATER) w->ground[sq] |= GROUND_WATER;
+			if (s->occ[sq]) {                                 /* who stood on it and cannot be there now (0x44f000) */
+				Unit *v = &s->unit[s->occ[sq] - 1];
+				if (v->state == UNIT_ALIVE && !canStand(w, v, x, y)) hurt(s, NULL, v, v->hp + 1);
+			}
+		}
+	pathsStale();
+}
+
+static void hurtBridge2(Sim *s, Unit *by, int k, int dmg)   /* 0x44fb30, classes 4 and 5 */
+{
+	Thing *t = &s->world->thing[k];
+	if (t->kind != THING_BRIDGE || !s->bhp[k] || (by && by->owner == t->owner) || blastOwner2 == (int)t->owner || --dmg <= 0) return;   /* the help: armour 1 */
+	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
+	s->bhp[k] = 0;
+	t->hidden = 1;                                         /* out of bridgeAt's sight before its squares are given back */
+	bridgeGround2(s, k, 0);
+	t->kind = THING_GONE;
+	event(s, SIM_EV_WALL_BROKEN, k, (int32_t)t->x << 8, (int32_t)t->y << 8);
+}
+
+int simToggleBridge2(Sim *s, int owner, int k)           /* order 0xdd: +8 between 1 (out) and 0 (drawn in) */
+{
+	Thing *t;
+	if (!rules2 || k < 0 || k >= s->world->nThing) return -1;
+	t = &s->world->thing[k];
+	if (t->kind != THING_BRIDGE || t->type != WW2_CONTROL || t->hidden || (int)t->owner != owner || !s->bhp[k] || !t->set || t->set->count < 2) return -1;
+	t->frame = (uint16_t)!t->frame;
+	bridgeGround2(s, k, t->frame != 0);
+	return 0;
+}
+
+static int bridgeRoom2(const Sim *s, int x, int y)       /* 0x4122a0: all four squares on ground that takes one, with nothing on them */
+{
+	const World *w = s->world; int dx, dy;
+	if (x < 0 || y < 0 || x + 1 >= w->gw || y + 1 >= w->gh || !w->under) return 0;
+	for (dy = 0; dy < 2; dy++)
+		for (dx = 0; dx < 2; dx++) {
+			int sq = (y + dy) * w->gw + x + dx;
+			if (!(w->under[sq] & WORLD_UNDER_BRIDGE) || (w->under[sq] & WORLD_UNDER_BLOCKED) || w->blocked[sq] || s->occ[sq]) return 0;
+			if (bridgeAt(w, x + dx, y + dy) >= 0 || simSetAt2(s, x + dx, y + dy) >= 0 || (w->ground[sq] & (GROUND_OFFWALL | GROUND_ROCKROAD))) return 0;
+		}
+	return 1;
+}
+
+int simSetAt2(const Sim *s, int x, int y);
 static int setAdd2(Sim *s, int owner, int kind, int x, int y, int by)
 {
 	World *w = s->world;
@@ -6086,18 +6367,48 @@ int simSetAt2(const Sim *s, int x, int y)
 	return -1;
 }
 
-static int setRoom2(const Sim *s, int what, int x, int y)   /* may it be laid there: open land, and no mine or alarm there already (taken from 0x409410: where a unit could stand) */
+static int setRoom2(const Sim *s, int what, int x, int y, int self)   /* self: 1 + a unit that may be standing there (the builder, who steps off first), 0 nobody; may it be laid there: open land, and no mine or alarm there already (taken from 0x409410: where a unit could stand) */
 {
-	const World *w = s->world; int k;
+	const World *w = s->world; int k, dx, dy;
 	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	if (what == LAY2_BRIDGE || what == LAY2_CONTROL) return bridgeRoom2(s, x, y);
 	k = y * w->gw + x;
 	if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;
+	if (what == LAY2_ROAD) {                               /* 0x42f300: no water on the eight squares round it; and not on a bridge, a wall or a road's own square */
+		for (dy = -1; dy <= 1; dy++)
+			for (dx = -1; dx <= 1; dx++)
+				if (x + dx >= 0 && y + dy >= 0 && x + dx < w->gw && y + dy < w->gh && w->under && (w->under[(y + dy) * w->gw + x + dx] & WORLD_UNDER_WATER)) return 0;
+		return !(w->ground[k] & GROUND_OFFWALL) && bridgeAt(w, x, y) < 0 && simRoadBits2(s, x, y, WW2_ROAD_HUMAN) != 15 && simRoadBits2(s, x, y, WW2_ROAD_YAVAUN) != 15;
+	}
+	if (what == LAY2_BARRICADE || what == LAY2_FENCE)      /* nobody on it, nothing set there, not on a bridge */
+		return (!s->occ[k] || s->occ[k] == self) && !(w->ground[k] & GROUND_OFFWALL) && simSetAt2(s, x, y) < 0 && bridgeAt(w, x, y) < 0;
 	return what == LAY2_BOMB || simSetAt2(s, x, y) < 0;
+}
+
+int simLayRoom2(const Sim *s, int ui, int what, int x, int y)
+{
+	if (!rules2 || ui < 0 || ui >= s->nUnit || what < 0 || what >= LAY2_KINDS) return 0;
+	return setRoom2(s, what, x, y, ui + 1);
+}
+
+static int bridgePut2(Sim *s, int x, int y, int type, int owner)   /* 0x42c740: a bridge (RES.001 885), a control bridge (884) out at once */
+{
+	World *w = s->world;
+	const D3gr *set = worldSet(w, 0, type == WW2_BRIDGE ? 885u : 884u);
+	int k = set && set->count > (type == WW2_CONTROL) ? worldAddThing(w, x, y, THING_BRIDGE, (unsigned)type, (unsigned)owner, set, type == WW2_CONTROL) : -1;
+	if (k < 0) return -1;
+	s->item[k] = 0; s->itemAmt[k] = 0; s->bhp[k] = type == WW2_BRIDGE ? BRIDGE2_HP : CONTROL2_HP;
+	bridgeGround2(s, k, 1);
+	return k;
 }
 
 int simPlaceSet2(Sim *s, int owner, int kind, int x, int y)
 {
-	if (!rules2 || kind < WW2_TRIP || kind > WW2_ALARM || !setRoom2(s, LAY2_TRIP, x, y)) return -1;
+	if (!rules2) return -1;
+	if (kind == WW2_BARRICADE || kind == WW2_FENCE) return setRoom2(s, kind == WW2_BARRICADE ? LAY2_BARRICADE : LAY2_FENCE, x, y, 0) ? wallPut2(s, x, y, kind, owner) : -1;
+	if (kind == WW2_ROAD_HUMAN || kind == WW2_ROAD_YAVAUN) { if (!setRoom2(s, LAY2_ROAD, x, y, 0)) return -1; roadPut2(s, x, y, kind, owner); return pieceAt2(s->world, x, y, kind); }
+	if (kind == WW2_BRIDGE || kind == WW2_CONTROL) return setRoom2(s, LAY2_BRIDGE, x, y, 0) ? bridgePut2(s, x, y, kind, owner) : -1;
+	if (kind < WW2_TRIP || kind > WW2_ALARM || !setRoom2(s, LAY2_TRIP, x, y, 0)) return -1;
 	return setAdd2(s, owner, kind, x, y, 0);
 }
 
@@ -6111,46 +6422,59 @@ int simLayPrice2(const Sim *s, int what, int *butanium)
 int simMayLay2(const Sim *s, int ui, int what)
 {
 	const Unit *u; int c, need;
-	if (!rules2 || ui < 0 || ui >= s->nUnit || what < LAY2_TRIP || what > LAY2_BOMB) return SIM_CANNOT;
+	if (!rules2 || ui < 0 || ui >= s->nUnit || what < 0 || what > LAY2_BOMB) return SIM_CANNOT;
 	u = &s->unit[ui];
 	if (u->state != UNIT_ALIVE || u->owner < 1 || u->owner > 8) return SIM_CANNOT;
+	if (what < LAY2_TRIP) {                                /* 0x454260: by Building; a road and a bridge 1, a barricade and a control bridge 2, a fence 3 */
+		if (simSkill2(s, u, 2) < (what == LAY2_FENCE ? 3 : what == LAY2_BARRICADE || what == LAY2_CONTROL ? 2 : 1)) return SIM_CANNOT;
+		return s->resources[u->owner] < s->laid2[what].ask ? SIM_NEED_RESOURCES : 0;
+	}
 	c = simSkill2(s, u, 3);                                /* Construction, Work Tools counted (0x425f40) */
 	need = what == LAY2_TRIP ? 3 : what == LAY2_REMOTE ? 2 : what == LAY2_ALARM ? 1 : simSide2(u->type) == 1 ? 3 : 2;   /* the bomb: by the player's side in the game, here the unit's */
 	if (c < need) return SIM_CANNOT;
 	return s->resources[u->owner] < s->laid2[what].ask ? SIM_NEED_RESOURCES : 0;
 }
 
-int simOrderLay2(Sim *s, int owner, int ui, int what, int tx, int ty)
+int simOrderLayLine2(Sim *s, int owner, int ui, int what, int tx, int ty, int ex, int ey)
 {
-	Unit *u; int r;
+	Unit *u; int r, n = 0, dx = 0, dy = 0;
 	if (!rules2 || ui < 0 || ui >= s->nUnit) return SIM_CANNOT;
 	u = &s->unit[ui];
 	if (u->owner != owner || u->stunUntil > s->tick) return SIM_CANNOT;
 	if ((r = simMayLay2(s, ui, what))) return r;
 	if (s->resources[owner] < s->laid2[what].price) return SIM_NEED_RESOURCES;
 	if (s->butanium[owner] < s->laid2[what].butanium) return SIM_NEED_BUTANIUM;
-	if (!setRoom2(s, what, tx, ty)) return SIM_CANNOT;
+	if (!setRoom2(s, what, tx, ty, ui + 1)) return SIM_CANNOT;
+	if (what <= LAY2_FENCE && person2(s, owner)) {         /* 0x42d1a0: a person's line, along the row or the column */
+		if (abs(ex - tx) >= abs(ey - ty)) { dx = ex > tx ? 1 : ex < tx ? -1 : 0; n = abs(ex - tx); }
+		else { dy = ey > ty ? 1 : -1; n = abs(ey - ty); }
+	}
 	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->takeT = 0;
 	u->job = JOB_LAY; u->layKind = (uint8_t)what; u->layX = (int16_t)tx; u->layY = (int16_t)ty; u->jobt = 0; u->tries = 0;
+	u->layLeft = (uint8_t)(n > 255 ? 255 : n); u->layDx = (int8_t)dx; u->layDy = (int8_t)dy;
 	return 0;
 }
+
+int simOrderLay2(Sim *s, int owner, int ui, int what, int tx, int ty) { return simOrderLayLine2(s, owner, ui, what, tx, ty, tx, ty); }
 
 static void lay2(Sim *s, Unit *u)                        /* on its way to (layX, layY), or at work beside it */
 {
 	World *w = s->world;
 	int ui = (int)(u - s->unit), what = u->layKind, tx = u->layX, ty = u->layY, d, p = u->owner;
-	if (what < LAY2_TRIP || what > LAY2_BOMB) { u->job = JOB_NONE; return; }
+	int big = what == LAY2_BRIDGE || what == LAY2_CONTROL, reach = big ? 2 : 1;
+	if (what < 0 || what > LAY2_BOMB) { u->job = JOB_NONE; return; }
 	if (u->nx >= 0) return;
 	if (!u->jobt) {
-		int x, y, bx = -1, by = -1, best = 1 << 30;
+		int x, y, bx = -1, by = -1, best = 1 << 30, on;
 		d = abs(u->sx - tx) > abs(u->sy - ty) ? abs(u->sx - tx) : abs(u->sy - ty);
-		if (d != 1) {
+		on = u->sx >= tx && u->sy >= ty && u->sx <= tx + big && u->sy <= ty + big;
+		if (d > reach || on) {
 			if (u->npath) return;
 			if (++u->tries > 8) { u->job = JOB_NONE; return; }   /* cannot get beside it */
-			for (y = ty - 1; y <= ty + 1; y++)                  /* the free square beside it that is nearest */
-				for (x = tx - 1; x <= tx + 1; x++) {
+			for (y = ty - reach; y <= ty + reach; y++)          /* the free square by it that is nearest */
+				for (x = tx - reach; x <= tx + reach; x++) {
 					int o, dd;
-					if ((x == tx && y == ty) || x < 0 || y < 0 || x >= w->gw || y >= w->gh || !canStand(w, u, x, y)) continue;
+					if ((x >= tx && y >= ty && x <= tx + big && y <= ty + big) || x < 0 || y < 0 || x >= w->gw || y >= w->gh || !canStand(w, u, x, y)) continue;
 					o = s->occ[y * w->gw + x];
 					if (o && o - 1 != ui) continue;
 					dd = (x - u->sx) * (x - u->sx) + (y - u->sy) * (y - u->sy);
@@ -6160,7 +6484,7 @@ static void lay2(Sim *s, Unit *u)                        /* on its way to (layX,
 			moveOne(s, ui, bx, by);
 			return;
 		}
-		if (!setRoom2(s, what, tx, ty) || s->resources[p] < s->laid2[what].price || s->butanium[p] < s->laid2[what].butanium) { u->job = JOB_NONE; return; }   /* 0x42f300: no room now, or it cannot be paid */
+		if (!setRoom2(s, what, tx, ty, 0) || s->resources[p] < s->laid2[what].price || s->butanium[p] < s->laid2[what].butanium) { u->job = JOB_NONE; return; }   /* 0x42f300: no room now, or it cannot be paid */
 		s->resources[p] -= s->laid2[what].price; s->butanium[p] -= s->laid2[what].butanium;
 		u->npath = 0; faceTo(u, tx - u->sx, ty - u->sy);
 		u->jobt = 1;
@@ -6173,15 +6497,21 @@ static void lay2(Sim *s, Unit *u)                        /* on its way to (layX,
 		if (t >= 0) { w->thing[t].ox = WORLD_ANCHOR_X; w->thing[t].oy = WORLD_ANCHOR_Y; s->item[t] = ITEM2_CHEMICAL + 1; s->itemAmt[t] = 0; }
 		return;
 	}
-	if (simSetAt2(s, tx, ty) < 0) setAdd2(s, p, what == LAY2_TRIP ? WW2_TRIP : what == LAY2_REMOTE ? WW2_REMOTE : WW2_ALARM, tx, ty, ui + 1);
-}
-
-static void hurtSet2(Sim *s, int k, int dmg)             /* an alarm in a blast (0x44fb30, class 6) */
-{
-	Thing *t = &s->world->thing[k];
-	if (t->kind != THING_WALL || t->type != WW2_ALARM || dmg <= 0) return;
-	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); return; }
-	s->bhp[k] = 0; t->kind = THING_GONE;
+	if (what >= LAY2_TRIP) {
+		if (simSetAt2(s, tx, ty) < 0) setAdd2(s, p, what == LAY2_TRIP ? WW2_TRIP : what == LAY2_REMOTE ? WW2_REMOTE : WW2_ALARM, tx, ty, ui + 1);
+		return;
+	}
+	if (!setRoom2(s, what, tx, ty, 0)) return;                /* somebody stepped onto it meanwhile: the price is lost (0x42c740 fails the same way) */
+	if (big) { bridgePut2(s, tx, ty, what == LAY2_BRIDGE ? WW2_BRIDGE : WW2_CONTROL, p); return; }
+	if (what == LAY2_ROAD) roadPut2(s, tx, ty, simSide2(u->type) <= 2 ? WW2_ROAD_YAVAUN : WW2_ROAD_HUMAN, p);   /* 0x42c740: by the builder's side */
+	else wallPut2(s, tx, ty, what == LAY2_BARRICADE ? WW2_BARRICADE : WW2_FENCE, p);
+	if (u->layLeft) {                                      /* 0x42d1a0: on to the next square of the line, while there is room and the price */
+		int nx = tx + u->layDx, ny = ty + u->layDy;
+		u->layLeft--;
+		if (setRoom2(s, what, nx, ny, ui + 1) && s->resources[p] >= s->laid2[what].price) {
+			u->job = JOB_LAY; u->layX = (int16_t)nx; u->layY = (int16_t)ny; u->tries = 0;
+		}
+	}
 }
 
 static void explode2(Sim *s, int k)                      /* 0x40a530, 0x44e890 */
@@ -6189,10 +6519,10 @@ static void explode2(Sim *s, int k)                      /* 0x40a530, 0x44e890 *
 	World *w = s->world;
 	Thing *t = &w->thing[k];
 	const UnitStats *row = &s->stats[WW2_REMOTE];          /* the game's look-up for anything but a Trip Mine: the unit table's row of the mine's type */
-	int cx = t->x / WORLD_SQ, cy = t->y / WORLD_SQ, kind = t->type, i, by = s->itemAmt[k];
+	int cx = t->x / WORLD_SQ, cy = t->y / WORLD_SQ, kind = t->type, i, by = s->itemAmt[k], was = blastOwner2;
 	Unit *att = by && by <= s->nUnit && s->unit[by - 1].state == UNIT_ALIVE ? &s->unit[by - 1] : NULL;
 	if (t->kind != THING_WALL || (kind != WW2_TRIP && kind != WW2_REMOTE)) return;
-	t->kind = THING_GONE;
+	t->kind = THING_GONE; blastOwner2 = t->owner;
 	if (kind == WW2_TRIP) w->ground[cy * w->gw + cx] &= (uint8_t)~GROUND_MINE;
 	event(s, SIM_EV_BLAST, kind, (int32_t)cx * WORLD_SQ << 8, (int32_t)cy * WORLD_SQ << 8);
 	puff(s, ((int32_t)cx * WORLD_SQ << 8) + CENTRE, ((int32_t)cy * WORLD_SQ << 8) + CENTRE, 851);
@@ -6200,7 +6530,7 @@ static void explode2(Sim *s, int k)                      /* 0x40a530, 0x44e890 *
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *v = &s->unit[i];
 		int dmg;
-		if (v->state != UNIT_ALIVE || abs(v->sx - cx) > 1 || abs(v->sy - cy) > 1) continue;
+		if (v->state != UNIT_ALIVE || abs(v->sx - cx) > 1 || abs(v->sy - cy) > 1 || v->owner == blastOwner2) continue;   /* 0x44fb30: the mine is the attacker, and nothing of its own owner's is hurt (the game's Friendly Fire option, off unless the player turns it on; the option itself is not done) */
 		dmg = MINE2_ROLL(v->sx == cx && v->sy == cy) - simArmour2(s, v) - (s->stats[v->type].kind == 3 ? 3 : 0);
 		hurt(s, att, v, dmg > 0 ? dmg : 0);
 		if (v->state == UNIT_ALIVE && v->type == 1) v->stunUntil = s->tick + 80;
@@ -6210,16 +6540,23 @@ static void explode2(Sim *s, int k)                      /* 0x40a530, 0x44e890 *
 		int x0 = o->x / WORLD_SQ, y0 = o->y / WORLD_SQ, bx, by2;
 		if (o->kind == THING_WALL && abs(x0 - cx) <= 1 && abs(y0 - cy) <= 1) {
 			if (o->type == WW2_TRIP || o->type == WW2_REMOTE) explode2(s, i);   /* this one is gone already, so the chain ends */
-			else if (o->type == WW2_ALARM) hurtSet2(s, i, MINE2_ROLL(x0 == cx && y0 == cy) - 1);
+			else if (isWall(o)) hurtBuilding(s, att, i, MINE2_ROLL(x0 == cx && y0 == cy));   /* an alarm, a barricade, a fence (0x44fb30) */
 			continue;
 		}
-		if (o->kind != THING_BUILDING || !s->bhp[i]) continue;
+		if (o->kind == THING_BRIDGE) {                         /* a bridge: for each of its squares in the blast */
+			for (by2 = y0; by2 < y0 + 2; by2++)
+				for (bx = x0; bx < x0 + 2; bx++)
+					if (abs(bx - cx) <= 1 && abs(by2 - cy) <= 1 && w->thing[i].kind == THING_BRIDGE) hurtBridge2(s, att, i, MINE2_ROLL(bx == cx && by2 == cy));
+			continue;
+		}
+		if (o->kind != THING_BUILDING || !s->bhp[i] || (int)o->owner == blastOwner2) continue;
 		for (by2 = y0; by2 < y0 + s->bstats[o->type].h && s->bhp[i]; by2++)
 			for (bx = x0; bx < x0 + s->bstats[o->type].w && s->bhp[i]; bx++) {
 				if (abs(bx - cx) > 1 || abs(by2 - cy) > 1 || w->thing[i].kind != THING_BUILDING) continue;
 				hurtBuilding(s, att, i, MINE2_ROLL(bx == cx && by2 == cy));
 			}
 	}
+	blastOwner2 = was;
 #undef MINE2_ROLL
 }
 

@@ -153,6 +153,7 @@ typedef struct {
 	int caster;                        /* the unit whose spell (pending = CMD_SPELLS + spell) waits for its target */
 	uint8_t okColour, badColour;
 	int dragging, dx0, dy0;            /* left button held: where it went down (screen) */
+	int lining, lx0, ly0;              /* War Wind II: the button went down for a road, barricade or fence: the square the line starts on */
 	uint8_t selColour, dragColour;
 } Game;
 
@@ -442,6 +443,7 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 		if (g->two) {                                       /* War Wind II (0x472e60): a click on one's own Remote Mine sets it off (the game wants nothing selected for it, its help a unit: here either) */
 			int cx = (g->view.x + x1 - g->view.screen.x0) / WORLD_SQ, cy = (g->view.y + y1 - g->view.screen.y0) / WORLD_SQ, m = simSetAt2(&g->sim, cx, cy);
 			if (m >= 0 && !simDetonate2(&g->sim, PLAYER, m)) return;
+			if ((m = simBridgeAt2(&g->sim, cx, cy)) >= 0 && !simToggleBridge2(&g->sim, PLAYER, m)) return;   /* and on one's own control bridge draws it in, or out again (0x472e60 case 5, order 0xdd) */
 		}
 		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < (g->two ? 40 : 24)) {
 			const Thing *b = &g->world.thing[t];
@@ -511,7 +513,7 @@ static int enemyBuildingAt(Game *g, int mx, int my, int anyWall)
 	for (i = 0; i < g->world.nThing; i++) {
 		const Thing *t = &g->world.thing[i];
 		const BuildingStats *b;
-		if (t->kind == THING_WALL && (t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL) && !t->hidden && g->sim.bhp[i] && t->owner != PLAYER &&
+		if (t->kind == THING_WALL && (g->two ? t->type == WW2_BARRICADE || t->type == WW2_FENCE || t->type == WW2_ALARM : t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL) && !t->hidden && g->sim.bhp[i] && t->owner != PLAYER &&
 		    (anyWall || t->owner != 0) && t->x / WORLD_SQ == sx && t->y / WORLD_SQ == sy) return i;   /* a wall: another's, or with Attack anyone's */
 		if (t->kind != THING_BUILDING || t->owner == PLAYER || t->owner == 0 || t->type >= SIM_BUILDING_TYPES || !g->sim.bhp[i]) continue;
 		b = &g->sim.bstats[t->type];
@@ -1039,6 +1041,21 @@ static void button2(Game *g, const Ui2Button *b)
 }
 
 /* The left click that completes a Move or Attack. */
+/* War Wind II: where a line begun at (lx0, ly0) ends with the mouse at screen (x, y): along the
+ * row or the column, whichever the mouse has gone further on. */
+static void lineEnd(const Game *g, int x, int y, int *ex, int *ey)
+{
+	int mx, my;
+	if (x < g->view.screen.x0) x = g->view.screen.x0;
+	if (y < g->view.screen.y0) y = g->view.screen.y0;
+	if (x >= g->view.screen.x1) x = g->view.screen.x1 - 1;
+	if (y >= g->view.screen.y1) y = g->view.screen.y1 - 1;
+	mx = (g->view.x + x - g->view.screen.x0) / WORLD_SQ; my = (g->view.y + y - g->view.screen.y0) / WORLD_SQ;
+	if (mx >= g->world.gw) mx = g->world.gw - 1;
+	if (my >= g->world.gh) my = g->world.gh - 1;
+	if (abs(mx - g->lx0) >= abs(my - g->ly0)) { *ex = mx; *ey = g->ly0; } else { *ex = g->lx0; *ey = my; }
+}
+
 static void pendingAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
@@ -1193,7 +1210,7 @@ static void endScreen(Game *g, int state)
 	g->endStat[3] = g->sim.lost[PLAYER]; g->endStat[4] = g->sim.built[PLAYER]; g->endStat[5] = g->sim.killed[PLAYER];
 	if (g->two || uiEndOpen(&g->ui, state == GAME_WON, g->endPalette)) memcpy(g->endPalette, g->world.palette, sizeof g->endPalette);
 	g->ended = state; g->newPalette = 1;
-	g->ui.bar.open = 0; g->placing = -1; g->pending = -1; g->dragging = 0;
+	g->ui.bar.open = 0; g->placing = -1; g->pending = -1; g->dragging = 0; g->lining = 0;
 }
 
 /* The quick save: one file in the platform's folder for saved games. */
@@ -1547,6 +1564,10 @@ static void step(Game *g, Input *in)
 		pressed &= ~1u;
 	}
 	if ((pressed & 2) && g->placing >= 0) { g->placing = -1; g->ui.hint = -1; g->hint2 = -1; pressed &= ~2u; }
+	if ((pressed & 1) && g->two && g->pending >= PEND2_LAY + LAY2_ROAD && g->pending <= PEND2_LAY + LAY2_FENCE && inView(g, in->pmx, in->pmy)) {
+		g->lining = 1; pressed &= ~1u;                    /* a line: from this square to the one the button comes up on (0x42d1a0) */
+		g->lx0 = (g->view.x + in->pmx - g->view.screen.x0) / WORLD_SQ; g->ly0 = (g->view.y + in->pmy - g->view.screen.y0) / WORLD_SQ;
+	}
 	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
 	if ((pressed & 3) && in->pmx - ox >= 531 && in->pmx - ox < 591 && in->pmy >= 27 && in->pmy < 101) {   /* the leader's portrait (help): right centres on the leader, left on the last fight */
 		int x = -1, y = -1;
@@ -1573,6 +1594,14 @@ static void step(Game *g, Input *in)
 		if (y >= g->minimap.area.y1) y = g->minimap.area.y1 - 1;
 		if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) centreView(g, mx, my);
 		if (!(in->buttons & 1)) g->mapDrag = 0;
+	}
+	if (g->lining && (g->pending < PEND2_LAY || g->pending > PEND2_LAY + LAY2_FENCE)) g->lining = 0;
+	if ((released & 1) && g->lining) {
+		int ex, ey;
+		lineEnd(g, in->rmx, in->rmy, &ex, &ey);
+		g->lining = 0; answerSound(g);
+		report2(g, simOrderLayLine2(&g->sim, PLAYER, g->builder, g->pending - PEND2_LAY, g->lx0, g->ly0, ex, ey));
+		g->pending = -1; g->ui.hint = -1; g->hint2 = -1;
 	}
 	if ((released & 1) && g->dragging) {
 		int x = in->rmx < g->view.screen.x1 ? in->rmx : g->view.screen.x1 - 1;
@@ -1774,6 +1803,13 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, &mid, g->gask, in ? t.mx : -1, in ? t.my : -1);
 		if (g->ui.opt.open) optPanelDraw(&g->ui.opt, &mid, in ? &t : NULL);
 	}
+	if (in && g->lining) {                               /* the line so far, square by square */
+		int ex, ey, x0, y0, x1, y1;
+		lineEnd(g, in->mx, in->my, &ex, &ey);
+		x0 = (g->lx0 < ex ? g->lx0 : ex) * WORLD_SQ - g->view.x + g->view.screen.x0; x1 = ((g->lx0 > ex ? g->lx0 : ex) + 1) * WORLD_SQ - g->view.x + g->view.screen.x0 - 1;
+		y0 = (g->ly0 < ey ? g->ly0 : ey) * WORLD_SQ - g->view.y + g->view.screen.y0; y1 = ((g->ly0 > ey ? g->ly0 : ey) + 1) * WORLD_SQ - g->view.y + g->view.screen.y0 - 1;
+		gfxRect(s, g->view.screen, x0, y0, x1, y1, g->dragColour);
+	}
 	if (in && g->dragging && (abs(in->mx - g->dx0) >= DRAG || abs(in->my - g->dy0) >= DRAG))
 		gfxRect(s, g->view.screen, g->dx0 < in->mx ? g->dx0 : in->mx, g->dy0 < in->my ? g->dy0 : in->my,
 		        g->dx0 > in->mx ? g->dx0 : in->mx, g->dy0 > in->my ? g->dy0 : in->my, g->dragColour);
@@ -1936,11 +1972,19 @@ static void botReportGame(Game *g)
 			}
 		}
 		{ int f = firstSelected(g); printf(" stance=%d", f >= 0 ? g->sim.unit[f].stance : -1); }
-		{ int f = firstSelected(g); const Unit *u = f >= 0 ? &g->sim.unit[f] : NULL;   /* the first selected unit: unit:life:sx:sy:armour:rage:frozen:free hands:bomb skill:construction */
-		  if (u) printf(" first=%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", f, u->hp, u->sx, u->sy, simArmour2(&g->sim, u), u->rage, u->stunUntil > g->sim.tick, simFreeSlots(&g->sim, u), simSkill2(&g->sim, u, 1), simSkill2(&g->sim, u, 3)); else printf(" first=-1"); }
+		{ int f = firstSelected(g); const Unit *u = f >= 0 ? &g->sim.unit[f] : NULL;   /* the first selected unit: unit:life:sx:sy:armour:rage:frozen:free hands:bomb skill:construction:building */
+		  if (u) printf(" first=%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d", f, u->hp, u->sx, u->sy, simArmour2(&g->sim, u), u->rage, u->stunUntil > g->sim.tick, simFreeSlots(&g->sim, u), simSkill2(&g->sim, u, 1), simSkill2(&g->sim, u, 3), simSkill2(&g->sim, u, 2)); else printf(" first=-1"); }
 		{ int q = 0;                                        /* mines and alarms: thing:type:owner:sx:sy:frame:life */
 		  printf(" sets=");
-		  for (i = 0; i < w->nThing && q < 24; i++) if (w->thing[i].kind == THING_WALL) printf("%s%d:%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, w->thing[i].type, w->thing[i].owner, w->thing[i].x / WORLD_SQ, w->thing[i].y / WORLD_SQ, w->thing[i].frame, g->sim.bhp[i]); }
+		  for (i = 0; i < w->nThing && q < 24; i++) if (w->thing[i].kind == THING_WALL && w->thing[i].type >= WW2_TRIP && w->thing[i].type <= WW2_ALARM) printf("%s%d:%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, w->thing[i].type, w->thing[i].owner, w->thing[i].x / WORLD_SQ, w->thing[i].y / WORLD_SQ, w->thing[i].frame, g->sim.bhp[i]); }
+		{ int q = 0, f = firstSelected(g);               /* walls, roads and bridges within 8 squares of the first selected unit: thing:kind:type:owner:sx:sy:frame:life (kind 4 a bridge, 5 a wall or road piece) */
+		  printf(" pieces=");
+		  for (i = w->nThing - 1; f >= 0 && i >= 0 && q < 120; i--) {   /* the newest first */
+			const Thing *t = &w->thing[i];
+			if (!(t->kind == THING_BRIDGE || (t->kind == THING_WALL && t->type >= WW2_BARRICADE && t->type <= WW2_ROAD_YAVAUN))) continue;
+			if (abs(t->x / WORLD_SQ - g->sim.unit[f].sx) > 8 || abs(t->y / WORLD_SQ - g->sim.unit[f].sy) > 8) continue;
+			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, t->kind, t->type, t->owner, t->x / WORLD_SQ, t->y / WORLD_SQ, t->frame, g->sim.bhp[i]);
+		  } }
 		printf(" things=%d take=%d:%d:%d:%d:%d:%d carry=", lying, bu, bu < 0 ? -1 : g->sim.unit[bu].sx, bu < 0 ? -1 : g->sim.unit[bu].sy, bt < 0 ? -1 : simItemKind2(&g->sim, bt),
 		       bt < 0 ? -1 : w->thing[bt].x / WORLD_SQ, bt < 0 ? -1 : w->thing[bt].y / WORLD_SQ);
 		for (i = 0; i < g->sim.nUnit && n < 16; i++) {
@@ -2074,7 +2118,7 @@ static int startMap(Game *g, char *err, int errlen)
 	g->view.screen = g->two ? UI2_VIEW : (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
 	if (g->view.screen.x1 - g->view.screen.x0 > g->world.pw) g->view.screen.x1 = g->view.screen.x0 + g->world.pw;   /* never more than the map */
 	if (g->view.screen.y1 - g->view.screen.y0 > g->world.ph) g->view.screen.y1 = g->view.screen.y0 + g->world.ph;
-	g->pending = -1; g->hint2 = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0; g->selB = -1;
+	g->pending = -1; g->hint2 = -1; g->placing = -1; g->dragging = 0; g->lining = 0; g->mapDrag = 0; g->selB = -1;
 	g->okColour = nearestColour(g->world.palette, 0, 152, 0);
 	g->badColour = nearestColour(g->world.palette, 248, 0, 0);
 	if (!g->fogForced) g->fogMode = g->opt.v[OPT_SMOOTHFOG] ? FOG_SMOOTH : FOG_CLASSIC;

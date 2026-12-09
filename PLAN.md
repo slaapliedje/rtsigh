@@ -340,8 +340,16 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Chemical Bombs from its list; a Trip Mine goes off under another owner's unit,
       a Remote Mine at its owner's click, an alarm rings at units within 8 squares.
       `SWEEP_SETS=1 build/sweep2` and `make bot-ww2-sets` check it.
-      Not there: the Detection skill (other owners' mines are never shown), attacking
-      an alarm, the computer laying things, roads, barricades, fences and bridges.
+      Not there: the Detection skill (other owners' mines are never shown), the
+      computer laying things.
+      Roads, walls and bridges (formats.md "Roads, walls and bridges"): the maps' own
+      barricades, fences, roads, bridges and control bridges are live; a builder lays
+      each from its list, roads and walls in lines; fences bite, barricades block and
+      both can be destroyed; roads, bush and trees change speed by the kind of mover;
+      a click works one's own control bridge; land units stay off water (nothing kept
+      them off it before). `SWEEP_WALLS=1 build/sweep2` and `make bot-ww2-walls`
+      check it. Not there: attacking a bridge, the game's Friendly Fire option (its
+      default, off, is what mines follow), the computer laying or working bridges.
       The game's cases for single maps (formats.md "What the code does for single
       maps"; there are no mission scripts): the order of the maps with its seven
       questions, units that have to live, what units have to say (Talk to), map 23's

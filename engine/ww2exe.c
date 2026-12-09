@@ -127,6 +127,16 @@ int ww2ExeLaid(const char *exe, Ww2Laid out[WW2_LAID])
 	return 0;
 }
 
+int ww2ExePieces(const char *exe, int wall[32], int road[16])
+{
+	uint8_t b[32 * 4]; int k;
+	if (readAt(exe, 0x4c4500u, b, 32 * 4)) return -1;
+	for (k = 0; k < 32; k++) { wall[k] = i32(b + 4 * k); if (wall[k] < -1 || wall[k] > 17 || ((k & 4) != 0) != (wall[k] >= 0)) return -2; }
+	if (readAt(exe, 0x4c4580u, b, 16 * 4)) return -1;
+	for (k = 0; k < 16; k++) { road[k] = i32(b + 4 * k); if (k ? road[k] < 349 || road[k] > 371 : road[k] != -1) return -2; }
+	return 0;
+}
+
 int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST])
 {
 	uint8_t b[WW2_BUILD_LIST * 4]; int k;

@@ -710,9 +710,9 @@ footprint but, where someone is inside, the door square). Armour is not in the f
 covering more than one square is named on each. Class 4 (type 0, 100 hit points) and class 5
 (type 0, 200) are the bridge and the control bridge: each piece covers 2 x 2 squares, four in
 five lie on water. Class 6 by type: 29 the defensive wall (75 hit points), 30 the offensive
-wall (50), 31 and 32 the two roads (30; units stand on them), 16 and 18 not known (no hit
-points, no unit ever on them). The engine makes a bridge's squares land, a defensive wall's
-blocked.
+wall (50), 31 and 32 the two roads (30; units stand on them), 16 and 18 the Trip Mine and
+the Security Alarm ("Mines and alarms"). The engine makes a bridge's squares land, a defensive
+wall's blocked ("Roads, walls and bridges").
 
 **The ground** (read from the game's code, 2026-12-08: the function at 0x47c6e0 answers what
 a square is). In memory the game keeps the terrain cells (frame, set) and the squares as the map
@@ -1397,7 +1397,92 @@ Different from the above: the unit stands beside the square named and the thing 
 that square; every unit an alarm finds is uncovered, not the first; an alarm has 50 life (the
 help's number; see 0x40a0d0 above) and 1 armour; another owner's mines are never drawn (the
 Detection skill is not in the engine); a click sets a Remote Mine off whatever is selected.
-Not done: status bit 8, the scorched tile, an attack on an alarm, the sound, the halved time.
+A mine spares its owner's units, buildings, walls and bridges ("Roads, walls and bridges",
+damage). An alarm can be struck like a wall piece. Not done: status bit 8, the scorched tile,
+the sound, the halved time.
+
+#### Roads, walls and bridges (WARWIND2.EXE 0x454260, 0x42fc60, 0x42f300, 0x4122a0, 0x47cbe0, 0x42c740, 0x455a60, 0x455d70, 0x4553f0, 0x42d1a0, 0x465460, 0x432a70, 0x4328d0, 0x4877a0, 0x44fb30, 0x44e890, 0x4548f0, 0x456020, 0x472e60, 0x43c030 order 0xdd, read 2026-12-09)
+
+**On the maps.** 89 maps bring 2538 barricades and 1019 fence pieces (class 6, types 29 and
+30), 10489 road pieces (types 31 the Human road, 32 the Yavaunian), 517 bridges (class 4) and
+44 control bridges (class 5; on BORDOUT, BORDWAR, campaign map 20 and tutorial map 57, owners
+1, 3 and 4, all with +8 = 0). Class 6 pieces are drawn from the editor archive's entry 6 +
+climate; bridges from RES.001 entry 885, control bridges from 884 (frame 0 four corner posts,
+frame 1 the deck).
+
+**The orders** (0x42fc60 hands unit, class, type and price record to 0x42f300; the list and
+the skills are in the table under "Mines and alarms"): 0x50 bridge (class 4), 0x51 control
+bridge (class 5), 0x56 barricade (class 6 type 0x1d), 0x57 fence (0x1e), 0x58 road (0x1f).
+0x42f300 wants the unit within two squares of the target both ways. For a bridge, 0x4122a0
+wants the 2 x 2 squares from the target inside the map and each passing 0x47cbe0 with -10: the
+cell's ground picture is of set 0, no object stands on the square, and the square's growth
+number is 27 or more with table 0x4c77a8 not 0 for it. For a road, none of the eight squares
+round the target is water (0x47c6e0 = 2). For a wall or road the stand test (0x409410) is
+made only when the unit is in neither the target's row nor its column.
+
+**Done** (0x42c740, when the order's time is out). A bridge: 0x40a0d0(0, 4, 0x32), picture
+0x80010375, +8 = 0, life 100, the builder's owner, written on its four squares. A control
+bridge: 0x40a0d0(0, 5, 0x32), picture 0x80010374, +8 = 1, life 200. A barricade: 0x455a60 with
+grid 0x8c5440 and type 0x1d; a fence: 0x455a60 with grid 0x8bd440 and type 0x1e; a road by the
+builder's side (0x465460): sides 1 and 2 lay type 0x20 (grid 0x8c9440), sides 3 and 4 type
+0x1f (grid 0x8b9440), through 0x4553f0. A wall fails when the target cannot be stood on and
+the being on it is not the builder. For a person (player flag 2 clear), after a wall or road
+piece: if the line's end (+0x182) is in the piece's column or row, 0x42d1a0 gives the same
+order for the next square towards it, as long as that square can be stood on (or is the
+builder's) and has no bridge; otherwise the target (+0x62) becomes -1 and the order ends.
+
+**Wall pieces** (0x455a60, 0x455d70). A grid byte per square: 4 the piece itself, 1 a piece to
+the south, 2 east, 8 west, 0x10 north (0x4c4640 and 0x4c4648 hold the bits by direction).
+Barricades join barricades, fences fences. The frame is 256 (barricade) or 274 (fence) plus
+table 0x4c4500[byte] (32 numbers; -1 where bit 4 is clear). The two straight runs (west and
+east; north and south) have two frames each, one taken at random. A new piece is
+0x40a0d0(type, 6, 0x3c) with life 75 or 50. Removal (0x4548f0, 0x456020) clears the bits and
+gives the neighbours their new frames. All 3557 wall pieces on the maps show the frame this
+table makes of their neighbours.
+
+**Road pieces** (0x4553f0). The square's byte becomes 0xf; the squares north, east, south and
+west of it get |= 4, 8, 1, 2 (0x4c464c): a shoulder, an object of the same type, whose frame
+is table 0x4c4580[byte] (16 numbers; the Yavaunian road's are 21 less). A byte of 5 or 10 (a
+road on both sides) is drawn as two objects. Life 30; the damage routine takes nothing from
+roads.
+
+**Speed** (0x432a70, each step). The unit's own number (+0x136), +6 with player flag
+0x10000000, -2 for each of the two food states, then by its movement kind (unit table +8,
+exactly 1 normal, 2 roadster, 4 off-road): in trees (growth 0-8, 0x408c90) normal -2, off-road
++1; in bush (growth 9-59, 90-92, or 1000 up but 0x55a; 0x408c40) normal -1, roadster -2; in the
+open roadster -1, off-road -2; and on top, with a class 6 object of type 0x1f or 0x20 on the
+square, normal +1, roadster +3, off-road -3. Never under 2. The steps a square takes come from
+table 0x4b7b40 by that number (0x4b7ae0 a second table of the same kind). Skipped for flag
+0x200000, order 0xad and two more flags.
+
+**The fence** (0x432a70, 0x4328d0). A being on a square with a type 0x1e object is bitten if
+its owner is 0; not if the owners are the same; otherwise unless its owner is a computer player
+(flag 2) and the fence's is 0 or a computer too. Every 4th step: rand % 6 + 2 through 0x44fb30
+with armour counted; a unit of owner 0 or above 4 is also sent one square on. The path finder
+(0x4877a0) makes a fence's square cost 400 times as much, one's own Trip Mine 300 times.
+
+**Damage** (0x44fb30). Nothing when attacker and target have the same owner, unless the
+game's Friendly Fire option (0x4bbd80: 0 in the file, kept with the game's settings under
+that name) is on. A blast (0x44e890) hands the exploding object over as the attacker, so a mine spares its
+owner's side. Classes 4 and 5 lose life and at 0 are removed with what stands on their four
+squares; class 6 types 0x1d, 0x1e and 0x12 lose life and are removed at 0.
+
+**The control bridge.** A click on one of the player's (0x472e60 case 5) sends order 0xdd,
+which turns +8 between 1 and 0. Over water +8 = 0 counts as no bridge: a unit there that
+neither hovers nor flies dies (0x44f000). Nothing else sends 0xdd.
+
+In the engine (engine/sim.c, "walls, roads and bridges"; world_ww2.c makes the maps' pieces
+THING_WALL of types 29-32 and bridges THING_BRIDGE of types 4 and 5, and keeps the land under
+them in World.under; ww2exe.c `ww2ExePieces` reads the two frame tables): as above, and
+different in this: the builder stands beside the square (a bridge: within two squares of its
+corner); a wall goes on open land with nobody on it, a shoulder on open land only; the speed
+number is one of the engine's levels, not the game's steps a square; a barricade has armour 3
+and a bridge 1 (the help's numbers; the code's new records have none); the ground test for a
+bridge uses the loader's table of what a unit can cross. War Wind II's land units now stay off
+water: before this step nothing kept them off it. Not done: striking a bridge (only blasts
+hurt one), the fence sending a creature on, the Friendly Fire option, thrown bombs sparing the
+thrower's side, the builder being uncovered, computer players laying anything or working a
+control bridge.
 
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 

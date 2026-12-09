@@ -16,6 +16,8 @@
 #include "../engine/ww2exe.h"
 #include "../engine/ai.h"
 #include "../engine/victory.h"
+#include "../engine/save.h"
+#include "../engine/fog.h"
 #include "check.h"
 #include <dirent.h>
 #include <signal.h>
@@ -133,9 +135,9 @@ static int useSubject(const Sim *s, int skilled)
  * alarm has its life), and every alarm rings exactly when a unit the rule names is within 8.
  * Then, with a being of player 1's: its own Trip Mine does nothing under it; a Remote Mine goes
  * off for its owner alone, takes the mine next to it with it and hurts an alarm beside it by the
- * roll less 1; another owner's alarm near the being rings; another owner's Trip Mine goes off
- * under it for 60 less its armour (and 30 more from the being's own mine beside it, set off by
- * the first). Last, the units of player 1's with the Construction for it lay one of each thing
+ * roll less 1, but not its owner's own; another owner's alarm near the being rings; another
+ * owner's Trip Mine goes off under it for 60 less its armour (the being's own mine beside it,
+ * set off by the first, does nothing to it). Last, the units of player 1's with the Construction for it lay one of each thing
  * by order: paid at the square, there after its time, and nobody without the skill may. */
 #define SET_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
 static int alarmWants(const Sim *s, const Thing *t)       /* the rule, said again here: is there a unit that makes this alarm ring */
@@ -174,7 +176,7 @@ static int setsCheck(Sim *s, const char *map, int cnt[8])
 	s->human = 1;
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *th = &w->thing[i];
-		if (th->kind != THING_WALL) continue;
+		if (th->kind != THING_WALL || (th->type >= WW2_BARRICADE && th->type <= WW2_ROAD_YAVAUN)) continue;
 		if (th->type < WW2_TRIP || th->type > WW2_ALARM) SET_FAIL("thing %d: a set object of type %d", i, th->type);
 		if (th->type == WW2_TRIP) { cnt[0]++; if (!(w->ground[(th->y / WORLD_SQ) * w->gw + th->x / WORLD_SQ] & GROUND_MINE)) SET_FAIL("thing %d: a Trip Mine whose square is not marked", i); }
 		if (th->type == WW2_ALARM) { cnt[1]++; if (s->bhp[i] != 50) SET_FAIL("thing %d: an alarm with %d life", i, s->bhp[i]); }
@@ -242,13 +244,14 @@ static int setsCheck(Sim *s, const char *map, int cnt[8])
 	/* a Remote Mine: its owner's alone; it takes the mine beside it along, and hurts the alarm */
 	x = y = -1;
 	if (openNear(s, who, 4, 0, &x, &y)) {
-		int r1 = simPlaceSet2(s, 1, WW2_REMOTE, x, y), r2 = simPlaceSet2(s, 1, WW2_REMOTE, x + 1, y), al = simPlaceSet2(s, 1, WW2_ALARM, x - 1, y);
+		int r1 = simPlaceSet2(s, 1, WW2_REMOTE, x, y), r2 = simPlaceSet2(s, 1, WW2_REMOTE, x + 1, y), al = simPlaceSet2(s, 2, WW2_ALARM, x - 1, y), al1 = simPlaceSet2(s, 1, WW2_ALARM, x, y - 1);
 		if (r1 < 0) SET_FAIL("no Remote Mine could be put at %d,%d", x, y);
 		if (simPlaceSet2(s, 1, WW2_TRIP, x, y) >= 0) SET_FAIL("two mines on %d,%d", x, y);
 		if (simDetonate2(s, 2, r1) != -1 || w->thing[r1].kind != THING_WALL) SET_FAIL("a Remote Mine went off for another player");
 		if (simDetonate2(s, 1, r1) || w->thing[r1].kind != THING_GONE) SET_FAIL("a Remote Mine did not go off for its owner");
 		if (r2 >= 0 && w->thing[r2].kind != THING_GONE) SET_FAIL("the mine beside it did not go off with it");
-		if (al >= 0 && w->thing[al].kind == THING_WALL && (s->bhp[al] > 47 || s->bhp[al] < 50 - 2 * 12)) SET_FAIL("the alarm beside it has %d life left", s->bhp[al]);
+		if (al >= 0 && w->thing[al].kind == THING_WALL && (s->bhp[al] > 47 || s->bhp[al] < 50 - 2 * 12)) SET_FAIL("player 2's alarm beside it has %d life left", s->bhp[al]);
+		if (al1 >= 0 && (w->thing[al1].kind != THING_WALL || s->bhp[al1] != 50)) SET_FAIL("player 1's mine hurt player 1's alarm (%d left)", s->bhp[al1]);
 		if (simDetonate2(s, 1, r1) != -1) SET_FAIL("a mine went off twice");
 	}
 	if (u->state != UNIT_ALIVE) return 1;
@@ -274,22 +277,340 @@ static int setsCheck(Sim *s, const char *map, int cnt[8])
 		if ((e = simPlaceSet2(s, 2, WW2_TRIP, ex, ey)) < 0) SET_FAIL("no Trip Mine could be put at %d,%d", ex, ey);
 		u->hp = 400; u->stunUntil = 0;                      /* life enough to count what both mines take */
 		arm = simArmour2(s, u) + (s->stats[u->type].kind == 3 ? 3 : 0);
-		want = (60 - arm > 0 ? 60 - arm : 0) + (30 - arm > 0 ? 30 - arm : 0);
+		want = 60 - arm > 0 ? 60 - arm : 0;                 /* its own mine beside it goes off too and does nothing to it */
 		simOrderMove(s, 1, ex, ey);
 		for (t = 0; t < 10 * SIM_HZ && u->state == UNIT_ALIVE && w->thing[e].kind == THING_WALL; t++) {
 			hp0 = u->hp; mines0 = 0;
-			for (i = 0; i < w->nThing; i++) mines0 += w->thing[i].kind == THING_WALL && w->thing[i].type != WW2_ALARM;
+			for (i = 0; i < w->nThing; i++) mines0 += w->thing[i].kind == THING_WALL && (w->thing[i].type == WW2_TRIP || w->thing[i].type == WW2_REMOTE);
 			simStep(s);
 		}
-		for (i = 0; i < w->nThing; i++) mines1 += w->thing[i].kind == THING_WALL && w->thing[i].type != WW2_ALARM;
+		for (i = 0; i < w->nThing; i++) mines1 += w->thing[i].kind == THING_WALL && (w->thing[i].type == WW2_TRIP || w->thing[i].type == WW2_REMOTE);
 		if (w->thing[e].kind == THING_WALL) { cnt[7]++; return 1; }   /* it never got there */
 		if (!(u->sx == ex && u->sy == ey) && u->state == UNIT_ALIVE) SET_FAIL("player 2's Trip Mine at %d,%d went off with unit %d at %d,%d", ex, ey, who, u->sx, u->sy);
 		if (w->thing[m].kind == THING_WALL) SET_FAIL("the Trip Mine beside it did not go off with it");
 		/* exactly the two mines' worth, but for a blow that lands in the same step (up to 25); a mine of the map's caught in the blast adds its own */
-		if (u->state != UNIT_ALIVE || hp0 - u->hp < want || (mines0 - mines1 == 2 && hp0 - u->hp > want + 25)) SET_FAIL("unit %d (armour %d) lost %d on a Trip Mine and the one beside it, %d wanted", who, arm, hp0 - u->hp, want);
+		if (u->state != UNIT_ALIVE || hp0 - u->hp < want || (mines0 - mines1 == 2 && hp0 - u->hp > want + 25)) SET_FAIL("unit %d (armour %d) lost %d on player 2's Trip Mine with its own beside it, %d wanted", who, arm, hp0 - u->hp, want);
 		if (w->ground[ey * w->gw + ex] & GROUND_MINE) SET_FAIL("the square is still marked after the mine went off");
 	}
 	return itemsWhole(s, map) ? 2 : -1;
+}
+
+/* The game as it stands, saved and read back over the same map started afresh: every thing
+ * where it was, of the same kind, type, owner, frame, drawing offsets and life, and the land
+ * shut and marked the same. (Things made during play have offsets no fresh map gives them.) */
+static int savedBack(const char *dir, const char *map, const char *exe, const World *w, const Sim *s)
+{
+	static World w2; static Sim s2; static Fog f, f2; static Ai a, a2; static Victory v, v2; static Hall hall;
+	char path[64], err[256]; SaveInfo info; uint8_t *ghost; int i, bad = 0;
+	size_t gsize = (size_t)s->capUnit * 16;
+	snprintf(path, sizeof path, "out/sweep2-%ld.sav", (long)getpid());
+	memset(&info, 0, sizeof info); info.stage = SAVE_PLAYING; info.slot = -1; info.carried = -1; snprintf(info.map, sizeof info.map, "%.63s", map);
+	if (!(ghost = calloc(gsize, 1)) || fogInit(&f, w, 1, 0) || aiInit(&a, s, 1, NULL, NULL, NULL)) { printf("%-34s no memory for the save\n", map); return 1; }
+	victoryInit(&v, s, 0, NULL);
+	if (saveWrite(path, &info, &hall, w, s, &f, &a, &v, ghost, gsize)) { printf("%-34s could not be saved to %s\n", map, path); return 1; }
+	if (worldLoad(&w2, dir, map, err, sizeof err) || simInit(&s2, &w2, exe) || fogInit(&f2, &w2, 1, 0) || aiInit(&a2, &s2, 1, NULL, NULL, NULL)) { remove(path); printf("%-34s would not start again\n", map); return 1; }
+	victoryInit(&v2, &s2, 0, NULL);
+	i = saveReadState(path, &w2, &s2, &f2, &a2, &v2, ghost, gsize);
+	remove(path);
+	if (i) { printf("%-34s its save could not be read back\n", map); return 1; }
+	if (w->nThing != w2.nThing) { printf("%-34s %d things saved, %d read back\n", map, w->nThing, w2.nThing); return 1; }
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *p = &w->thing[i], *q = &w2.thing[i];
+		if (p->x == q->x && p->y == q->y && p->kind == q->kind && p->type == q->type && p->frame == q->frame && p->ox == q->ox && p->oy == q->oy && p->owner == q->owner && s->bhp[i] == s2.bhp[i]) continue;
+		if (!bad++) printf("%-34s thing %d read back from the save: kind %d/%d type %d/%d frame %d/%d offsets %d,%d/%d,%d life %d/%d\n", map, i, p->kind, q->kind, p->type, q->type, p->frame, q->frame, p->ox, p->oy, q->ox, q->oy, s->bhp[i], s2.bhp[i]);
+	}
+	if (memcmp(w->blocked, w2.blocked, (size_t)w->gw * w->gh) || memcmp(w->ground, w2.ground, (size_t)w->gw * w->gh)) { bad++; printf("%-34s the land read back from the save is not the land saved\n", map); }
+	free(ghost);
+	return bad != 0;
+}
+
+/* SWEEP_WALLS: walls, roads and bridges.
+ * What the map brings: a barricade's square is shut and it has 75 life; a fence's is marked, open
+ * and it has 50; every road piece's frame is one the game's road table knows and its square is
+ * marked; a bridge's four squares are land (a control bridge's only while it is out), with 100
+ * or 200 life; every wall piece shows the frame the game's table makes of its neighbours (all
+ * 3557 on the maps do). Counted, not failed: road squares whose open neighbours lack a shoulder.
+ * The speed numbers, said again here: each kind of mover on a road, in the open, in bush and in
+ * trees against its own number.
+ * Then pieces are put down by player 1 and 2 near a being of player 1's: a barricade shuts its
+ * square and opens it again when mines have brought it down, its neighbour taking a new frame;
+ * its owner's own mine does not touch it; a fence bites another owner's unit standing on it by
+ * 2-7 less armour twice in 15 steps and its own owner's never; a road makes its shoulders, two
+ * pieces on a square between two roads, and no blast hurts it; a control bridge is land, water
+ * when drawn in, land again, its owner's alone to work, and mines bring a bridge down.
+ * Last, by order: who has the Building for a thing may lay it and nobody else; a line of three
+ * is paid three times and there after its time; a bridge where one fits in reach.
+ * After all of it the game is saved and read back (savedBack). */
+static int openRun(Sim *s, int who, int dist, int n, int *ox, int *oy)   /* n open squares in a row, the first `dist` off the unit, a road allowed on each */
+{
+	const World *w = s->world; const Unit *u = &s->unit[who];
+	int x, y, i;
+	for (y = u->sy - dist; y <= u->sy + dist; y++)
+		for (x = u->sx - dist; x <= u->sx + dist; x++) {
+			if (x < 2 || y < 2 || x + n + 1 >= w->gw || y + 2 >= w->gh || (abs(x - u->sx) < dist && abs(y - u->sy) < dist)) continue;
+			for (i = 0; i < n; i++) {
+				int k = y * w->gw + x + i;
+				if (s->occ[k] || (w->ground[k] & (GROUND_ROCKROAD | GROUND_OFFWALL | GROUND_MINE)) || !simLayRoom2(s, who, LAY2_ROAD, x + i, y) || !simLayRoom2(s, who, LAY2_BARRICADE, x + i, y) ||
+				    s->occ[k - w->gw] || s->occ[k + w->gw] || w->blocked[k - w->gw] || w->blocked[k + w->gw] || (w->ground[k - w->gw] | w->ground[k + w->gw]) & (GROUND_ROCKROAD | GROUND_OFFWALL | GROUND_FOREST | GROUND_CRYSTAL)) break;
+			}
+			if (i < n) continue;
+			if (simPathLength(s, who, x, y + 1) < 1 || simPathLength(s, who, x, y + 1) > 3 * dist + 6) continue;
+			*ox = x; *oy = y;
+			return 1;
+		}
+	return 0;
+}
+
+static int piecesOn(const World *w, int x, int y, int type)
+{
+	int i, n = 0;
+	for (i = 0; i < w->nThing; i++) n += w->thing[i].kind == THING_WALL && (int)w->thing[i].type == type && w->thing[i].x / WORLD_SQ == x && w->thing[i].y / WORLD_SQ == y;
+	return n;
+}
+
+static int speedWant(const Sim *s, const Unit *u, int road, int ground)   /* ground: 0 open, 1 bush, 2 trees */
+{
+	static const int by[3][3] = { { 0, -1, -2 }, { -1, -2, 0 }, { -2, 0, 1 } }, onRoad[3] = { 1, 3, -3 };
+	int mv = s->stats[u->type].move, k = mv == 1 ? 0 : mv == 2 ? 1 : mv == 4 ? 2 : -1, level = s->stats[u->type].speed;
+	if (k >= 0) level += by[k][ground] + (road ? onRoad[k] : 0);
+	if (level > 9) level = 9;
+	if (level < 4) level = 4;
+	return (level - 3) * 105;
+}
+
+static int wallsCheck(Sim *s, const char *map, int cnt[24])
+{
+	World *w = s->world; Unit *u; int i, who, t, x, y, k;
+	s->human = 1;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *th = &w->thing[i];
+		int tx = th->x / WORLD_SQ, ty = th->y / WORLD_SQ, sq = ty * w->gw + tx, f;
+		if (th->kind == THING_BRIDGE) {
+			int dx, dy, out = th->type == WW2_BRIDGE || th->frame;
+			cnt[th->type == WW2_CONTROL ? 4 : 3]++;
+			if (th->type != WW2_BRIDGE && th->type != WW2_CONTROL) SET_FAIL("thing %d: a bridge of type %d", i, th->type);
+			if (s->bhp[i] != (th->type == WW2_CONTROL ? 200 : 100)) SET_FAIL("thing %d: a bridge with %d life", i, s->bhp[i]);
+			for (dy = 0; dy < 2; dy++) for (dx = 0; dx < 2; dx++) {
+				int q = (ty + dy) * w->gw + tx + dx;
+				if (tx + dx >= w->gw || ty + dy >= w->gh) continue;
+				if (out && (w->blocked[q] || (w->ground[q] & GROUND_WATER))) SET_FAIL("thing %d: the bridge's square %d,%d is not land", i, tx + dx, ty + dy);
+				if (!out && simBridgeAt2(s, tx + dx, ty + dy) == i && (w->under[q] & WORLD_UNDER_WATER) && !(w->ground[q] & GROUND_WATER)) {
+					int j, held = 0;
+					for (j = 0; j < w->nThing; j++) held |= j != i && w->thing[j].kind == THING_BRIDGE && (w->thing[j].type == WW2_BRIDGE || w->thing[j].frame) && tx + dx >= w->thing[j].x / WORLD_SQ && ty + dy >= w->thing[j].y / WORLD_SQ && tx + dx < w->thing[j].x / WORLD_SQ + 2 && ty + dy < w->thing[j].y / WORLD_SQ + 2;
+					if (!held) SET_FAIL("thing %d: the drawn-in control bridge's square %d,%d is land", i, tx + dx, ty + dy);
+				}
+			}
+			continue;
+		}
+		if (th->kind != THING_WALL) continue;
+		if (th->type == WW2_BARRICADE || th->type == WW2_FENCE) {
+			cnt[th->type == WW2_FENCE]++;
+			if (th->type == WW2_BARRICADE ? !w->blocked[sq] : !(w->ground[sq] & GROUND_OFFWALL)) SET_FAIL("thing %d: the wall piece's square %d,%d is not marked", i, tx, ty);
+			if (s->bhp[i] != (th->type == WW2_BARRICADE ? 75 : 50)) SET_FAIL("thing %d: a wall piece with %d life", i, s->bhp[i]);
+			f = simWallFrame2(s, tx, ty, th->type);
+			if (th->frame != f && th->frame != f + 1) SET_FAIL("thing %d: the wall piece at %d,%d shows frame %d; its neighbours make %d", i, tx, ty, th->frame, f);
+		}
+		if (th->type == WW2_ROAD_HUMAN || th->type == WW2_ROAD_YAVAUN) {
+			static const int dx[4] = { 0, 1, 0, -1 }, dy[4] = { -1, 0, 1, 0 }, bit[4] = { 4, 8, 1, 2 };
+			int d, b = simRoadBits2(s, tx, ty, th->type);
+			cnt[2]++;
+			if (!b) SET_FAIL("thing %d: a road piece at %d,%d with frame %d, which the game's table does not have", i, tx, ty, th->frame);
+			if (!(w->ground[sq] & GROUND_ROCKROAD)) SET_FAIL("thing %d: the road piece's square %d,%d is not marked", i, tx, ty);
+			if (b == 15) for (d = 0; d < 4; d++) {
+				int nx = tx + dx[d], ny = ty + dy[d], q = ny * w->gw + nx;
+				if (nx < 0 || ny < 0 || nx >= w->gw || ny >= w->gh || w->blocked[q] || (w->ground[q] & (GROUND_WATER | GROUND_FOREST | GROUND_CRYSTAL))) continue;
+				if (!(simRoadBits2(s, nx, ny, th->type) & bit[d])) cnt[6]++;
+			}
+		}
+	}
+	for (i = 0; i < s->nUnit; i++) {                       /* the speed numbers */
+		Unit v = s->unit[i];
+		int road, ground, got;
+		if (v.state != UNIT_ALIVE || v.owner < 1 || v.owner > 8 || !s->stats[v.type].speed || v.type < 12) continue;
+		v.nx = -1; v.bio = 0; v.effect = 0;
+		for (y = 0; y < w->gh; y += 3) for (x = (y / 3) % 3; x < w->gw; x += 3) {
+			int q = y * w->gw + x, p = w->plant[q], pf = p >= 0 && w->thing[p].kind == THING_PLANT ? w->thing[p].frame : -1;
+			road = (w->ground[q] & GROUND_ROCKROAD) != 0;
+			ground = w->ground[q] & GROUND_FOREST ? 2 : (pf >= 9 && pf <= 59) || (pf >= 90 && pf <= 92) ? 1 : 0;
+			v.sx = (int16_t)x; v.sy = (int16_t)y;
+			got = simSpeedPerTick(s, &v);
+			if (got != speedWant(s, &v, road, ground) && got != speedWant(s, &v, road, ground) - 105 && got != speedWant(s, &v, road, ground) - 210)   /* less for hunger, which this does not look into */
+				SET_FAIL("unit %d (type %d, mover %d) at %d,%d (road %d, ground %d): speed %d, not %d", i, v.type, s->stats[v.type].move, x, y, road, ground, got, speedWant(s, &v, road, ground));
+			cnt[7 + (road ? 0 : 1 + ground)]++;
+		}
+		break;                                              /* one unit a map: enough squares */
+	}
+	if ((who = useSubject(s, -1)) < 0) return 0;
+	u = &s->unit[who];
+	/* laying by order comes first, while everybody is whole */
+	{
+		static const int need[5] = { 1, 2, 3, 1, 2 };
+		int what;
+		for (what = LAY2_ROAD; what <= LAY2_CONTROL; what++) {
+			int b = -1, j, price, but = 0, r, tx = -1, ty = -1, began, n = what <= LAY2_FENCE ? 3 : 1, type;
+			long res0, but0;
+			for (j = 0; j < s->nUnit && b < 0; j++) {
+				const Unit *v = &s->unit[j];
+				int c;
+				if (v->owner != 1 || v->state != UNIT_ALIVE || s->stats[v->type].cls != 1 || !s->stats[v->type].speed || v->in[2]) continue;
+				c = simSkill2(s, v, 2);
+				if (c < need[what]) { if (simMayLay2(s, j, what) != SIM_CANNOT) SET_FAIL("unit %d (Building %d) may lay thing %d", j, c, what); continue; }
+				b = j;
+			}
+			if (b < 0) continue;
+			price = simLayPrice2(s, what, &but);
+			if (price < 1) SET_FAIL("thing %d has no price", what);
+			s->resources[1] = 0;
+			if (simMayLay2(s, b, what) != SIM_NEED_RESOURCES) SET_FAIL("unit %d may lay thing %d with nothing to pay", b, what);
+			s->resources[1] = 9000; s->butanium[1] = but;
+			if (simMayLay2(s, b, what)) SET_FAIL("unit %d may not lay thing %d (%d)", b, what, simMayLay2(s, b, what));
+			if (what <= LAY2_FENCE) { if (!openRun(s, b, 2, 3, &tx, &ty)) continue; }
+			else {
+				int bx, by, best = 1 << 30;
+				for (by = s->unit[b].sy - 6; by <= s->unit[b].sy + 6; by++) for (bx = s->unit[b].sx - 6; bx <= s->unit[b].sx + 6; bx++) {
+					int d = (bx - s->unit[b].sx) * (bx - s->unit[b].sx) + (by - s->unit[b].sy) * (by - s->unit[b].sy);
+					if (d < best && d > 8 && simLayRoom2(s, b, what, bx, by)) { best = d; tx = bx; ty = by; }
+				}
+				if (tx < 0) continue;
+			}
+			if (but) { s->butanium[1] = 0; if (simOrderLay2(s, 1, b, what, tx, ty) != SIM_NEED_BUTANIUM) SET_FAIL("unit %d: thing %d ordered without its butanium", b, what); s->butanium[1] = but; }
+			if (simOrderLay2(s, 2, b, what, tx, ty) != SIM_CANNOT) SET_FAIL("unit %d took a laying order from another player", b);
+			res0 = s->resources[1]; but0 = s->butanium[1];
+			if ((r = simOrderLayLine2(s, 1, b, what, tx, ty, tx + n - 1, ty))) SET_FAIL("unit %d: laying thing %d at %d,%d refused (%d)", b, what, tx, ty, r);
+			began = -1;
+			for (t = 0; t < 240 * SIM_HZ && s->unit[b].state == UNIT_ALIVE && s->unit[b].job == JOB_LAY; t++) {
+				s->unit[b].hp = s->stats[s->unit[b].type].hp;       /* it is not to die at work in this test */
+				simStep(s);
+				if (began < 0 && s->resources[1] != res0) began = t;
+			}
+			if (s->unit[b].state != UNIT_ALIVE) continue;
+			if (began < 0) { cnt[17]++; continue; }                 /* it could not get beside the square: nothing paid, nothing laid */
+			type = what == LAY2_BARRICADE ? WW2_BARRICADE : what == LAY2_FENCE ? WW2_FENCE : simSide2(s->unit[b].type) <= 2 ? WW2_ROAD_YAVAUN : WW2_ROAD_HUMAN;
+			if (what <= LAY2_FENCE) {
+				int laid = 0;
+				for (j = 0; j < n; j++) laid += what == LAY2_ROAD ? simRoadBits2(s, tx + j, ty, type) == 15 : simPieceAt2(s, tx + j, ty, type) >= 0 && w->thing[simPieceAt2(s, tx + j, ty, type)].owner == 1;
+				if (!laid) SET_FAIL("unit %d: nothing of thing %d lies from %d,%d after the order", b, what, tx, ty);
+				if (res0 - s->resources[1] != (long)price * laid && res0 - s->resources[1] != (long)price * (laid + 1)) SET_FAIL("unit %d: %d pieces of thing %d cost %ld, not %d each", b, laid, what, res0 - s->resources[1], price);
+				if (laid == n) cnt[18]++;
+				else if (what == LAY2_ROAD && !s->unit[b].target && simLayRoom2(s, b, what, tx + laid, ty)) SET_FAIL("unit %d: the road stopped after %d of %d pieces with room for the next at %d,%d", b, laid, n, tx + laid, ty);
+			} else {
+				k = simBridgeAt2(s, tx, ty);
+				if (res0 - s->resources[1] != price || but0 - s->butanium[1] != but) SET_FAIL("unit %d: thing %d cost %ld resources and %ld butanium, not %d and %d", b, what, res0 - s->resources[1], but0 - s->butanium[1], price, but);
+				if (k < 0) { cnt[17]++; continue; }                 /* somebody stepped onto it meanwhile */
+				if (w->thing[k].owner != 1 || w->thing[k].type != (what == LAY2_BRIDGE ? WW2_BRIDGE : WW2_CONTROL) || (what == LAY2_CONTROL && !w->thing[k].frame)) SET_FAIL("unit %d: thing %d is not at %d,%d after the order", b, what, tx, ty);
+			}
+			if (t - began < 20) SET_FAIL("unit %d: thing %d took %d steps", b, what, t - began);
+			cnt[11 + what]++;
+		}
+	}
+	if (u->state != UNIT_ALIVE) return 1;
+	u->hp = s->stats[u->type].hp; u->stunUntil = 0;
+	x = y = -1;
+	{ int d; for (d = 3; d <= 8 && !openRun(s, who, d, 5, &x, &y); d++) { } if (d > 8) { cnt[23] = 1; return 1; } }
+	{	/* barricades: A at x, B at x + 1 */
+		int a = simPlaceSet2(s, 2, WW2_BARRICADE, x, y), fa, b, m, n;
+		if (a < 0) SET_FAIL("no barricade could be put at %d,%d", x, y);
+		fa = w->thing[a].frame;
+		if (!w->blocked[y * w->gw + x] || s->bhp[a] != 75) SET_FAIL("the new barricade at %d,%d: shut %d, life %d", x, y, w->blocked[y * w->gw + x], s->bhp[a]);
+		if (simPlaceSet2(s, 2, WW2_BARRICADE, x, y) >= 0 || simPlaceSet2(s, 2, WW2_FENCE, x, y) >= 0) SET_FAIL("two wall pieces on %d,%d", x, y);
+		if ((b = simPlaceSet2(s, 2, WW2_BARRICADE, x + 1, y)) < 0) SET_FAIL("no barricade could be put at %d,%d", x + 1, y);
+		if (w->thing[a].frame == fa || w->thing[a].frame == w->thing[b].frame || w->thing[a].frame != simWallFrame2(s, x, y, WW2_BARRICADE) || w->thing[b].frame != simWallFrame2(s, x + 1, y, WW2_BARRICADE))
+			SET_FAIL("two barricades side by side show frames %d and %d (alone: %d)", w->thing[a].frame, w->thing[b].frame, fa);
+		if ((m = simPlaceSet2(s, 2, WW2_REMOTE, x, y + 1)) >= 0) {   /* its owner's mine */
+			simDetonate2(s, 2, m);
+			if (s->bhp[a] != 75 || s->bhp[b] != 75) SET_FAIL("player 2's mine hurt player 2's barricades (%d, %d)", s->bhp[a], s->bhp[b]);
+		}
+		for (n = 0; n < 40 && w->thing[a].kind == THING_WALL; n++) {   /* another's, until it is down */
+			int was = s->bhp[a];
+			if ((m = simPlaceSet2(s, 1, WW2_REMOTE, x, y + 1)) < 0) break;
+			u->hp = 400;
+			simDetonate2(s, 1, m);
+			if (w->thing[a].kind == THING_WALL && s->bhp[a] > was) SET_FAIL("a blast mended the barricade");
+		}
+		if (n == 40) SET_FAIL("40 mines did not bring the barricade at %d,%d down (%d left)", x, y, s->bhp[a]);
+		if (w->thing[a].kind == THING_WALL) { cnt[23] = 2; return 1; }   /* no room for the mine any more */
+		if (w->blocked[y * w->gw + x]) SET_FAIL("the square %d,%d stays shut after its barricade fell", x, y);
+		if (w->thing[b].kind == THING_WALL && w->thing[b].frame != fa) SET_FAIL("the barricade left alone shows frame %d, not %d", w->thing[b].frame, fa);
+		cnt[19]++;
+	}
+	if (u->state != UNIT_ALIVE) return 1;
+	{	/* a road at x + 3 and its shoulders; a second two squares on */
+		int rx = x + 3, r1, r2, m, things;
+		if (simPieceAt2(s, rx - 1, y, WW2_BARRICADE) >= 0 || !simLayRoom2(s, who, LAY2_ROAD, rx, y) || !simLayRoom2(s, who, LAY2_ROAD, rx + 2, y)) { cnt[23] = 3; return 1; }   /* x + 2 .. x + 4 were found open; the blasts may have changed that */
+		if ((r1 = simPlaceSet2(s, 1, WW2_ROAD_HUMAN, rx, y)) < 0) SET_FAIL("no road could be put at %d,%d", rx, y);
+		if (simRoadBits2(s, rx, y, WW2_ROAD_HUMAN) != 15 || !(w->ground[y * w->gw + rx] & GROUND_ROCKROAD)) SET_FAIL("the road at %d,%d is not a road", rx, y);
+		if (simRoadBits2(s, rx, y - 1, WW2_ROAD_HUMAN) != 4 || simRoadBits2(s, rx, y + 1, WW2_ROAD_HUMAN) != 1 || simRoadBits2(s, rx - 1, y, WW2_ROAD_HUMAN) != 2 || simRoadBits2(s, rx + 1, y, WW2_ROAD_HUMAN) != 8)
+			SET_FAIL("the road at %d,%d has shoulders %d %d %d %d", rx, y, simRoadBits2(s, rx, y - 1, WW2_ROAD_HUMAN), simRoadBits2(s, rx + 1, y, WW2_ROAD_HUMAN), simRoadBits2(s, rx, y + 1, WW2_ROAD_HUMAN), simRoadBits2(s, rx - 1, y, WW2_ROAD_HUMAN));
+		if (simPlaceSet2(s, 1, WW2_ROAD_HUMAN, rx, y) >= 0) SET_FAIL("a road on a road at %d,%d", rx, y);
+		if ((r2 = simPlaceSet2(s, 1, WW2_ROAD_HUMAN, rx + 2, y)) < 0) SET_FAIL("no road could be put at %d,%d", rx + 2, y);
+		if (simRoadBits2(s, rx + 1, y, WW2_ROAD_HUMAN) != 10 || piecesOn(w, rx + 1, y, WW2_ROAD_HUMAN) != 2) SET_FAIL("the square between two roads has sides %d in %d pieces", simRoadBits2(s, rx + 1, y, WW2_ROAD_HUMAN), piecesOn(w, rx + 1, y, WW2_ROAD_HUMAN));
+		if (simPlaceSet2(s, 1, WW2_ROAD_HUMAN, rx + 1, y) < 0 || simRoadBits2(s, rx + 1, y, WW2_ROAD_HUMAN) != 15 || piecesOn(w, rx + 1, y, WW2_ROAD_HUMAN) != 1) SET_FAIL("a road laid between two roads: sides %d in %d pieces", simRoadBits2(s, rx + 1, y, WW2_ROAD_HUMAN), piecesOn(w, rx + 1, y, WW2_ROAD_HUMAN));
+		things = piecesOn(w, rx, y, WW2_ROAD_HUMAN) + piecesOn(w, rx, y + 1, WW2_ROAD_HUMAN);
+		if ((m = simPlaceSet2(s, 2, WW2_REMOTE, rx, y + 1)) >= 0) {
+			u->hp = 400; simDetonate2(s, 2, m);
+			if (piecesOn(w, rx, y, WW2_ROAD_HUMAN) + piecesOn(w, rx, y + 1, WW2_ROAD_HUMAN) != things) SET_FAIL("a blast took a road piece at %d,%d", rx, y);
+		}
+		cnt[20]++;
+	}
+	if (u->state != UNIT_ALIVE) return 1;
+	{	/* a fence under the being: another owner's bites, its own does not */
+		int fx = -1, fy = -1, f, round;
+		for (round = 0; round < 2 && openNear(s, who, 1, 0, &fx, &fy); round++) {
+			int owner = round ? 1 : 2, arm, hp0, lo, hi;
+			if ((f = simPlaceSet2(s, owner, WW2_FENCE, fx, fy)) < 0) break;
+			if (w->blocked[fy * w->gw + fx] || !(w->ground[fy * w->gw + fx] & GROUND_OFFWALL) || s->bhp[f] != 50) SET_FAIL("the new fence at %d,%d: shut %d, life %d", fx, fy, w->blocked[fy * w->gw + fx], s->bhp[f]);
+			{ int j; for (j = 0; j < s->nUnit; j++) s->unit[j].selected = j == who; }
+			u->stance = 3;                                    /* it is to stand there whatever comes */
+			simOrderMove(s, 1, fx, fy);
+			for (t = 0; t < 10 * SIM_HZ && u->state == UNIT_ALIVE && !(u->sx == fx && u->sy == fy && u->nx < 0); t++) { u->hp = 400; simStep(s); }
+			if (u->state != UNIT_ALIVE || u->sx != fx || u->sy != fy) break;
+			while (s->tick % 15) { u->hp = 400; simStep(s); }
+			u->hp = 400; u->hitBy = 0; hp0 = u->hp; arm = simArmour2(s, u);
+			for (t = 0; t < 30; t++) simStep(s);
+			if (u->state != UNIT_ALIVE || u->sx != fx || u->sy != fy || w->thing[f].kind != THING_WALL) break;
+			if (u->hitBy) { cnt[17]++; break; }               /* somebody struck it meanwhile: nothing to be said */
+			lo = 4 * (2 - arm > 0 ? 2 - arm : 0); hi = 4 * (7 - arm > 0 ? 7 - arm : 0);
+			if (owner == 1 ? hp0 != u->hp : hp0 - u->hp < lo || hp0 - u->hp > hi) SET_FAIL("unit %d (armour %d) stood 30 steps on player %d's fence and lost %d", who, arm, owner, hp0 - u->hp);
+			cnt[21]++;
+			simOrderMove(s, 1, x + 2, y + 1);                  /* off it again */
+			for (t = 0; t < 4 * SIM_HZ && u->state == UNIT_ALIVE && u->sx == fx && u->sy == fy; t++) { u->hp = 400; simStep(s); }
+		}
+	}
+	/* bridges: anywhere on the map one fits over water */
+	{
+		int bx = -1, by = -1, c, b, m, n, dx, dy, wet = 0;
+		for (y = 1; y < w->gh - 2 && bx < 0; y++)
+			for (x = 1; x < w->gw - 2 && bx < 0; x++)
+				if (simLayRoom2(s, who, LAY2_BRIDGE, x, y) && (w->ground[y * w->gw + x] & w->ground[y * w->gw + x + 1] & w->ground[(y + 1) * w->gw + x] & w->ground[(y + 1) * w->gw + x + 1] & GROUND_WATER)) { bx = x; by = y; }
+		if (bx < 0) return 2;
+		if ((c = simPlaceSet2(s, 1, WW2_CONTROL, bx, by)) < 0) SET_FAIL("no control bridge could be put at %d,%d", bx, by);
+		if (!w->thing[c].frame || s->bhp[c] != 200) SET_FAIL("the new control bridge: frame %d, life %d", w->thing[c].frame, s->bhp[c]);
+		if (simPlaceSet2(s, 1, WW2_BRIDGE, bx + 1, by) >= 0) SET_FAIL("a bridge on a bridge at %d,%d", bx + 1, by);
+		for (n = 0; n < 3; n++) {
+			wet = 0;
+			for (dy = 0; dy < 2; dy++) for (dx = 0; dx < 2; dx++) wet += (w->ground[(by + dy) * w->gw + bx + dx] & GROUND_WATER) != 0;
+			if (wet != (n == 1 ? 4 : 0)) SET_FAIL("the control bridge at %d,%d, worked %d times, has %d squares of water", bx, by, n, wet);
+			if (simToggleBridge2(s, 2, c) != -1) SET_FAIL("player 2 worked player 1's control bridge");
+			if (n < 2 && simToggleBridge2(s, 1, c)) SET_FAIL("player 1 could not work its control bridge");
+		}
+		if ((b = simPlaceSet2(s, 2, WW2_BRIDGE, bx + 2, by)) >= 0 || (b = simPlaceSet2(s, 2, WW2_BRIDGE, bx, by + 2)) >= 0 || (b = simPlaceSet2(s, 2, WW2_BRIDGE, bx - 2, by)) >= 0) {
+			int qx = w->thing[b].x / WORLD_SQ, qy = w->thing[b].y / WORLD_SQ, wasWater = 0;
+			if (simToggleBridge2(s, 1, b) != -1 || simToggleBridge2(s, 2, b) != -1) SET_FAIL("a plain bridge was worked like a control bridge");
+			for (dy = 0; dy < 2; dy++) for (dx = 0; dx < 2; dx++) { wasWater += (w->under[(qy + dy) * w->gw + qx + dx] & WORLD_UNDER_WATER) != 0; if (w->ground[(qy + dy) * w->gw + qx + dx] & GROUND_WATER) SET_FAIL("the new bridge at %d,%d has water on it", qx, qy); }
+			for (n = 0; n < 60 && w->thing[b].kind == THING_BRIDGE; n++) {
+				if ((m = simPlaceSet2(s, 1, WW2_REMOTE, qx, qy)) < 0) break;
+				simDetonate2(s, 1, m);
+			}
+			if (w->thing[b].kind == THING_BRIDGE) SET_FAIL("%d mines did not bring the bridge at %d,%d down (%d left)", n, qx, qy, s->bhp[b]);
+			wet = 0;
+			for (dy = 0; dy < 2; dy++) for (dx = 0; dx < 2; dx++) wet += (w->ground[(qy + dy) * w->gw + qx + dx] & GROUND_WATER) != 0;
+			if (wet != wasWater) SET_FAIL("the fallen bridge at %d,%d left %d squares of water, %d before it", qx, qy, wet, wasWater);
+			if (w->thing[c].kind != THING_BRIDGE) SET_FAIL("player 1's mines brought player 1's control bridge down");
+			cnt[22]++;
+		}
+		cnt[16]++;
+	}
+	return 3;
 }
 
 #define USE_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
@@ -570,6 +891,16 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (r < 0) return 1;
 		printf("%-34s on the map: %d trip mines, %d alarms; %s; laid by order: %d trip, %d remote, %d alarm, %d bomb\n", map, cnt[0], cnt[1], r == 2 ? "mines and an alarm tried, a Trip Mine walked onto" : r ? "mines and an alarm tried" : "no being of player 1's to try them", cnt[2], cnt[3], cnt[4], cnt[5]);
 		if (getenv("SWEEP_SETS_WHY") && r == 1) printf("%-34s   stopped early: no way to lay %d, never reached the mine %d\n", map, cnt[6], cnt[7]);
+		return 0;
+	}
+	if (getenv("SWEEP_WALLS")) {                            /* walls, roads and bridges */
+		int cnt[24] = { 0 }, r = wallsCheck(&s, map, cnt);
+		if (r < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s on the map: %d barricades, %d fences, %d road pieces, %d bridges, %d control bridges, all in their frames; missing shoulders %d; speeds asked %d/%d/%d/%d; %s; barricade %d, road %d, fence %d, bridge down %d, control bridge %d; laid by order: road %d, barricade %d, fence %d, bridge %d, control %d (lines whole %d, no way %d)\n",
+		       map, cnt[0], cnt[1], cnt[2], cnt[3], cnt[4], cnt[6], cnt[7], cnt[8], cnt[9], cnt[10],
+		       r == 3 ? "pieces and bridges tried" : r == 2 ? "pieces tried, no water for a bridge" : !r ? "no being of player 1's" : cnt[23] == 1 ? "stopped: no open run near" : cnt[23] == 2 ? "stopped: no room for the mine" : cnt[23] == 3 ? "stopped: the run is not open any more" : "stopped: the being fell",
+		       cnt[19], cnt[20], cnt[21], cnt[22], cnt[16], cnt[11], cnt[12], cnt[13], cnt[14], cnt[15], cnt[18], cnt[17]);
 		return 0;
 	}
 	if (getenv("SWEEP_USE")) {                              /* using what is carried */

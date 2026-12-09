@@ -83,6 +83,11 @@ int ww2ExeResearchUnit(const char *exe, unsigned char type[16]);
  * butanium and time (the game's steps, from its table of times): what the order takes, from the
  * record the order's code names (0x42fc60: the trip mine's is the bomb's, 0x4c4400). */
 #define WW2_LAID 9
+/* The frame of a wall piece by its neighbours (0x4c4500: 32 numbers by the bits 1 south, 2 east,
+ * 4 itself, 8 west, 16 north; added to 256 for a barricade, 274 for a fence) and of a road piece
+ * by the sides a road lies on (0x4c4580: 16 numbers by the bits 1 north, 2 east, 4 south, 8 west
+ * of it, 15 the road itself; a Human road's frames, a Yavaunian road's are 21 less). */
+int ww2ExePieces(const char *exe, int wall[32], int road[16]);
 typedef struct { int ask, price, butanium, time; } Ww2Laid;
 int ww2ExeLaid(const char *exe, Ww2Laid out[WW2_LAID]);
 int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST]);

@@ -78,7 +78,7 @@ def main():
         if not bar:
             return me[0], None
         g.send("click %d %d L" % (bar[0][1], bar[0][2])); g.send("report")
-        return me[0], [b for b in entries(g.s.get("btn", "")) if b[0] == BTN_LAY]
+        return me[0], [b for b in entries(g.s.get("btn", "")) if b[0] == BTN_LAY and b[1] >= TRIP]   # roads, walls and bridges come first in the list: ww2walls.py
 
     me, lay = offered()
     if not check(lay is not None and sorted(b[1] for b in lay) == [TRIP, REMOTE, ALARM, BOMB] and not [b for b in lay if b[2]],

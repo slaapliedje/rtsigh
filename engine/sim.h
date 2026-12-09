@@ -290,6 +290,7 @@ typedef struct {
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint8_t *detect;                   /* 9 x gw x gh: per player, the highest stealth level found on each square (remade every step) */
 	struct { uint16_t ask, price, steps; uint8_t butanium; } laid2[9];   /* War Wind II: what a builder lays, by LAY2_ (ww2exe.h, Ww2Laid; steps: the simulation's) */
+	int8_t wallFrame2[32]; int16_t roadFrame2[16];   /* War Wind II: a wall or road piece's frame by its neighbours (ww2exe.h, ww2ExePieces) */
 	uint8_t researchUnit2[16];         /* War Wind II: the unit type each of the first 16 researches is for (0x4c6570) */
 	uint8_t mission2, phase2; uint16_t ev2;   /* War Wind II: the campaign map 1-48 (0 none), map 23's part, EV2_ bits */
 	uint32_t tick;
@@ -422,11 +423,22 @@ int  simGiveItem2(Sim *s, int unit, int kind, int amt);
  * SIM_NEED_RESOURCES, SIM_NEED_BUTANIUM, SIM_CANNOT (not there). simLayPrice2: its resources,
  * and through *butanium its butanium. simSetAt2: the mine or alarm (a World.thing) on a square,
  * -1 none. simDetonate2: the owner's Remote Mine goes off (0x43c030 order 0xdc); 0 if it did.
- * simPlaceSet2 puts a mine or an alarm (WW2_TRIP, WW2_REMOTE, WW2_ALARM) down at once, for tests:
- * the thing, or -1. An alarm that has begun to ring raises SIM_EV_ALARM (a: the thing). */
+ * simPlaceSet2 puts a mine or an alarm (WW2_TRIP, WW2_REMOTE, WW2_ALARM), a wall or road piece
+ * (WW2_BARRICADE ... WW2_ROAD_YAVAUN) or a bridge (WW2_BRIDGE, WW2_CONTROL) down at once, for
+ * tests: the thing, or -1. An alarm that has begun to ring raises SIM_EV_ALARM (a: the thing). */
 enum { LAY2_ROAD, LAY2_BARRICADE, LAY2_FENCE, LAY2_BRIDGE, LAY2_CONTROL, LAY2_TRIP, LAY2_REMOTE, LAY2_ALARM, LAY2_BOMB, LAY2_KINDS };
 int  simMayLay2(const Sim *s, int unit, int what);
 int  simOrderLay2(Sim *s, int owner, int unit, int what, int tx, int ty);
+/* A road, a barricade or a fence in a line: from (tx, ty) towards (ex, ey) along the longer of
+ * the two ways, a piece at a time, each paid as it is begun; it ends where a piece has no room.
+ * Anything else is laid once, at (tx, ty); a bridge covers the 2 x 2 squares from there. */
+int  simOrderLayLine2(Sim *s, int owner, int unit, int what, int tx, int ty, int ex, int ey);
+int  simLayRoom2(const Sim *s, int unit, int what, int x, int y);   /* 1 if that thing may be laid there by that unit now */
+int  simPieceAt2(const Sim *s, int x, int y, int type);            /* the wall or road piece (WW2_BARRICADE ...) on a square, -1 none */
+int  simBridgeAt2(const Sim *s, int x, int y);                     /* the bridge covering a square, -1 none */
+int  simToggleBridge2(Sim *s, int owner, int thing);               /* a control bridge of the player's: drawn in, or out again; 0 done */
+int  simWallFrame2(const Sim *s, int x, int y, int type);          /* the frame a wall piece there would show by its neighbours */
+int  simRoadBits2(const Sim *s, int x, int y, int type);           /* the sides a road of that type lies on (1 north, 2 east, 4 south, 8 west of it; 15: the road itself) */
 int  simLayPrice2(const Sim *s, int what, int *butanium);
 int  simSetAt2(const Sim *s, int x, int y);
 int  simDetonate2(Sim *s, int owner, int thing);

@@ -41,6 +41,8 @@ typedef struct {
 	int gw, gh;                        /* size in squares */
 	uint8_t *blocked;                  /* gw x gh: 1 where no unit may stand (water, buildings, walls) */
 	uint8_t *ground;                   /* gw x gh: GROUND_* flags for speed */
+	uint8_t *under;                    /* War Wind II, gw x gh: the land itself before bridges and walls (WORLD_UNDER_*); NULL in War Wind */
+	uint16_t pieceEntry2;              /* War Wind II: the editor archive's entry with this map's walls and roads (6 + climate) */
 	int32_t *plant;                    /* gw x gh: the plant thing on the square, -1 none */
 	int pw, ph;                        /* size in pixels */
 	WorldCell *cell;
@@ -86,6 +88,13 @@ int  worldLoad(World *w, const char *dir, const char *map, char *err, int errlen
 /* War Wind II things of kind THING_FEATURE, by type: a building's roof, a ground piece (wall,
  * pipe, dirt), and what is not understood yet (map classes 4 and 5). */
 enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203, WORLD_WW2_ITEM = 204 };   /* ITEM: a thing to carry, its frame the kind (sim.h, ITEM2_); THING_GONE while carried */
+/* War Wind II's walls and roads (map class 6): THING_WALL of these types, a frame of the map's
+ * ground set (pieceEntry2) by its neighbours. A barricade's square is blocked; a fence's has
+ * GROUND_OFFWALL, a road's (and its shoulders') GROUND_ROCKROAD. Bridges (map classes 4 and 5)
+ * are THING_BRIDGE of type 4 or 5 over 2 x 2 squares; a control bridge's frame says whether it
+ * is out (1) or drawn in (0). */
+enum { WW2_BARRICADE = 29, WW2_FENCE = 30, WW2_ROAD_HUMAN = 31, WW2_ROAD_YAVAUN = 32, WW2_BRIDGE = 4, WW2_CONTROL = 5 };
+enum { WORLD_UNDER_WATER = 1, WORLD_UNDER_BLOCKED = 2, WORLD_UNDER_BRIDGE = 4 };   /* BRIDGE: the ground lets a bridge piece lie here (0x47cbe0) */
 enum { WW2_TRIP = 16, WW2_REMOTE = 17, WW2_ALARM = 18, WW2_ALARM_RINGS = 29 };   /* War Wind II's set objects (map class 6): THING_WALL of these types, drawn from RES.001 entry 846 with the type as the frame; a ringing alarm shows frame 29 */
 #define WW2_WALL 29                    /* War Wind II's ground piece (map class 6) that nothing walks through: the defensive wall; 30 is the offensive wall, 31 and 32 the two roads */
 #define WW2_TREES 9                    /* feature frames 0-8 are the trees a load is cut from (WARWIND2.EXE 0x408c90) */

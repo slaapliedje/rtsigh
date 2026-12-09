@@ -248,10 +248,10 @@ static void buildList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
 		if ((no = why(simMayBuild(s, unit, type))) < 0) continue;
 		n += button(u, w, out, U2B_BUILD, type, no, TO_BUILD, k, STR_TO_BUILD + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));
 	}
-	for (k = LAY2_TRIP; k <= LAY2_BOMB; k++) {              /* 0x466d60 list 2, 0x454260 */
+	for (k = LAY2_ROAD; k <= LAY2_BOMB; k++) {              /* 0x466d60 list 2, 0x454260 */
 		int no = why(simMayLay2(s, unit, k));
 		if (no < 0 || no == STR_BUSY) continue;
-		n += button(u, w, out, U2B_LAY, k, no, TO_LAY, k, STR_TO_LAY + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));
+		n += button(u, w, out, U2B_LAY, k, no, TO_LAY, k, k == LAY2_ROAD && side <= 2 ? STR_TO_LAY - 1 : STR_TO_LAY + k, 505 + 30 * (n % 4), 96 + 32 * (n / 4));   /* sides 1 and 2 lay the Yavaunian road (string 2) */
 	}
 }
 

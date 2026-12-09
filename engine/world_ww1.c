@@ -322,6 +322,6 @@ void worldFree(World *w)
 	if (w->mapArchive.data) resClose(&w->mapArchive);
 	for (a = 0; a < w->nCut; a++) { free((void *)w->cut[a].pixels); free(w->cut[a].runs); }
 	free(w->cut); free(w->carrier);
-	free(w->mapFile); free(w->cell); free(w->thing); free(w->building); free(w->blocked); free(w->ground); free(w->plant); free(w->order);
+	free(w->mapFile); free(w->cell); free(w->thing); free(w->building); free(w->blocked); free(w->ground); free(w->under); free(w->plant); free(w->order);
 	memset(w, 0, sizeof *w);
 }
