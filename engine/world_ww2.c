@@ -240,7 +240,12 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		unsigned f = warmap2SquareFeature(&m, i % w->gw, i / w->gw);
 		if (f >= WW2_BUTANIUM0 && f <= WW2_BUTANIUM1) w->ground[i] |= GROUND_BUTANIUM;
 	}
-	for (i = 0; i < 8; i++) w->startResources[i + 1] = m.resources[i] <= 1000000 ? (long)m.resources[i] : 0;
+	for (i = 0; i < 8; i++) {
+		w->startResources[i + 1] = m.resources[i] <= 1000000 ? (long)m.resources[i] : 0;
+		w->startButanium[i + 1] = m.butanium[i] <= 1000000 ? (long)m.butanium[i] : 0;
+		w->startInfluence[i + 1] = m.influence[i] <= 1000000 ? (long)m.influence[i] : 0;
+		w->startSupplies[i + 1] = m.supplies[i] <= 1000000 ? (long)m.supplies[i] : 0;
+	}
 	/* a square under a building is the building's: the map names the object standing on each */
 	for (i = 0; i < w->gw * w->gh; i++) {
 		unsigned slot = (unsigned)(m.squares[6 * i] | m.squares[6 * i + 1] << 8);

@@ -264,9 +264,17 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       stays out of the finished building; the second colours of a same-side enemy.
       Leaders are the eleven types the game's code names (12-13, 31-32, 49-51, 66-69): a
       side that starts with one is out when it dies.
-      Next: supplies and butanium, research, a unit's own skills (extended training); then
-      the interface, computer players,
-      the campaigns.
+      Supplies and butanium, read from the game's code: butanium is settled every 75 s
+      (7 a Synth or Refinery and a Workbot at work, less 1 a vehicle), supplies every 45 s
+      where the game is played with Use Food, and with it off (the game's default) they
+      are a count: 5 a farm, 1 a unit that eats, nobody hired at the limit. Out of either,
+      the units that use it hit 30 % less and walk slower, and influence falls. The
+      map header's four player arrays are butanium, resources, influence and supplies.
+      The sweep sends Workbots to butanium and checks that no stock goes below nothing or
+      grows past what the stores hold, with Use Food off and on. Not there: items that
+      bring supplies or butanium, the unit states that change what a unit uses.
+      Next: research, a unit's own skills (extended training); then the interface,
+      computer players, the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

@@ -21,6 +21,9 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && (t->type == 
 #define TICKS2(n) ((n) * SIM_HZ / 16)  /* War Wind II's own steps, 16 a second (see "War Wind II: stores" below) */
 #define HARVEST2_STEPS TICKS2(160)
 #define TRAIN2_STEPS   TICKS2(16)
+#define SUPPLIES2_STEPS TICKS2(720)    /* supplies are settled every 45 s, butanium every 75 (WARWIND2.EXE 0x4c6088, 0x4c6090) */
+#define BUTANIUM2_STEPS TICKS2(1200)
+#define WORKBOT 83
 #define CRYSTAL_LOADS 4
 #define FOREST_LOADS  8
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
@@ -43,6 +46,7 @@ static void newMage(Sim *s, Unit *u);
  * table says; its ranks, races, drones and the roles of its buildings are not in yet, so none of
  * the rules that ask for them applies to its maps. */
 static int rules2;
+static int starved2(const Sim *s, const Unit *u);
 static uint8_t vehicle2[256];
 #define RACE_BUILDINGS (rules2 ? 0 : 24)
 #define ROLE(type) (rules2 ? -1 : (int)((type) % 6))
@@ -78,6 +82,8 @@ static int loadStats2(Sim *s, const char *exe)
 		u->persuasion = (int8_t)w->skill[8]; u->gatherer = w->skill[2] >= 0 || w->skill[3] >= 0;   /* building or construction (0x426050, 0x425f40) */
 		u->build = (int8_t)w->skill[2]; u->construct = (int8_t)w->skill[3];
 		u->special = w->special; u->trainer = w->trainer;
+		u->eats = (uint8_t)(w->eats > 0 && w->eats < 255 ? w->eats : 0); u->burns = (uint8_t)(w->burns > 0 && w->burns < 255 ? w->burns : 0);
+		u->priceSupplies = (uint8_t)(w->supplies > 0 && w->supplies < 255 ? w->supplies : 0); u->priceButanium = (uint8_t)(w->butanium > 0 && w->butanium < 255 ? w->butanium : 0);
 		u->move = (uint8_t)w->move;
 		u->known = 1;
 	}
@@ -85,6 +91,7 @@ static int loadStats2(Sim *s, const char *exe)
 		BuildingStats *b = &s->bstats[t];
 		b->w = (uint8_t)bd[t].w; b->h = (uint8_t)bd[t].h; b->hp = (uint16_t)bd[t].hp; b->price = (uint16_t)bd[t].price;
 		b->store = (uint8_t)bd[t].store; b->kind = (uint8_t)bd[t].kind; b->greater = (uint8_t)bd[t].upgrade;
+		b->supplies = (uint8_t)(bd[t].supplies > 0 && bd[t].supplies < 255 ? bd[t].supplies : 0); b->butanium = (uint8_t)(bd[t].butanium > 0 && bd[t].butanium < 255 ? bd[t].butanium : 0);
 		/* building (0x42ef70, 0x42be10, 0x42c1c0): half the table's time with nothing to show, then 2 hit
 		 * points every (time / 2) / hit points of the game's steps, at least 1 */
 		b->per = (uint16_t)(bd[t].time / 2 / bd[t].hp > 1 ? bd[t].time / 2 / bd[t].hp : 1);
@@ -267,7 +274,8 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (g & GROUND_PAVED) { level += 2; cap = 10; }
 	else if (g & GROUND_ROCKROAD) level += 1;
-	else if ((g & GROUND_FOREST) && !rules2 && !(u->type >= 32 && u->type <= 41)) level -= 1;   /* 32-41: Eaggra. War Wind II's trees: not known to slow anything */
+	else if ((g & GROUND_FOREST) && !rules2 && !(u->type >= 32 && u->type <= 41)) level -= 1;
+	if (rules2) level -= starved2(s, u);                 /* WARWIND2.EXE 0x432a70 takes 2 off its walking step for each; one level here (assumed) */   /* 32-41: Eaggra. War Wind II's trees: not known to slow anything */
 	if (level > cap) level = cap;
 	if (level < 4) level = 4;
 	return (level - 3) * 105;                           /* 12.3 px/s * 256 / 30 steps */
@@ -336,7 +344,10 @@ int simInit(Sim *s, World *w, const char *exe)
 		if (w->ground[i] & GROUND_CRYSTAL) s->left[i] = CRYSTAL_LOADS;   /* the pods do not block: the maps start units on them */
 		else if (w->ground[i] & GROUND_FOREST) s->left[i] = rules2 ? 1 : FOREST_LOADS;   /* War Wind II: a tree is one load (WARWIND2.EXE 0x429780) */
 	}
-	if (rules2) for (i = 1; i <= 8; i++) s->resources[i] = w->startResources[i];
+	if (rules2) for (i = 1; i <= 8; i++) {
+		s->resources[i] = w->startResources[i]; s->supplies[i] = w->startSupplies[i]; s->butanium[i] = w->startButanium[i];
+		s->influence[i] = w->startInfluence[i] > INFLUENCE_MAX ? INFLUENCE_MAX : w->startInfluence[i];
+	}
 	for (i = 0; i < w->nThing; i++) {
 		Thing *th = &w->thing[i];
 		Unit *u;
@@ -1150,7 +1161,7 @@ static void strike2(Sim *s, Unit *u, Unit *v, int ranged)
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
 	int close = !ranged || a->kind == 9, shots = close ? a->shotsClose : a->shotsFar;
 	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged;
-	int chance = 65 + a->aim + (ranged ? 0 : 15) - (v->npath ? 10 : 0) + (d->cls == 2 ? 10 : 0) - (d->flags & 0x20000 ? 10 : 0), total = 0, hit = 0, k;
+	int chance = 65 + a->aim + (ranged ? 0 : 15) - (v->npath ? 10 : 0) + (d->cls == 2 ? 10 : 0) - (d->flags & 0x20000 ? 10 : 0) - starved2(s, u) * 30, total = 0, hit = 0, k;
 	u->struck = s->tick ? s->tick : 1;
 	if (v->dormant) {
 		v->dormant = 0; v->waking = 1;
@@ -1173,7 +1184,7 @@ static void strikeBuilding2(Sim *s, Unit *u, int k, int ranged)
 {
 	const UnitStats *a = &s->stats[u->type];
 	int close = !ranged || a->kind == 9, shots = close ? a->shotsClose : a->shotsFar;
-	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged, chance = 65 + a->aim + 30 + (ranged ? 0 : 15), total = 0, hit = 0, i;
+	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged, chance = 65 + a->aim + 30 + (ranged ? 0 : 15) - starved2(s, u) * 30, total = 0, hit = 0, i;
 	u->struck = s->tick ? s->tick : 1;
 	for (i = 0; i < shots && max; i++) {
 		if ((int)rnd(s, 100) >= chance) continue;
@@ -2268,17 +2279,201 @@ static int store2(const Sim *s, const Unit *u)            /* 0x492200: the owner
 	return best;
 }
 
+/* ---- War Wind II: supplies and butanium ----
+ * Read from WARWIND2.EXE (0x46caf0, 0x46cb80, 0x46cc10 the settling; 0x425d20, 0x425de0 what a
+ * unit uses; 0x42b9c0, 0x451d10 what buildings add; 0x42fc60 order 0xf1 and 0x426400 the Workbot;
+ * 0x478ed0 paying). The game keeps running counts in the player's record; here they are counted
+ * from what stands and lives each time they are asked for.
+ *
+ * Butanium: every 1200 of the game's steps (75 s) the stock gets what is made less what is used: 7 a
+ * standing Butanium Synthesizer or Refinery (19, 30), 7 a Workbot at work next to a butanium
+ * square, less the unit table's number for each unit (1 or 2 for most vehicles and machines). It does not grow
+ * past the limit the stores give (50 a town centre, Silo or Warehouse, 100 a greater town centre);
+ * a stock that starts above the limit only falls. Below nothing it is nothing, the player is "dry"
+ * until the next time it is not, and its influence is cut to 2500.
+ *
+ * Supplies, with the game's "Use Food" off (its default): no stock at all. A Gardens, Food
+ * Synthesizer, Mess Hall or Farm (0, 10, 21, 31) makes 5, every unit that eats uses 1, and nobody
+ * can be hired while used is not below made. With it on: the same sum as butanium every 720 steps
+ * (45 s) with the table's own numbers for what a unit eats; out of supplies the player is
+ * "hungry" and its influence is gone.
+ *
+ * A hungry player's units that eat, and a dry player's that use butanium, hit 30 % less often
+ * and walk slower.
+ *
+ * Not kept: the items that lower what a unit eats (10), the unit states in which the game counts
+ * a unit as using one more or none (object flags 0x4, 0x8000000, 0x22400000, 0x400000: not
+ * identified), the songs a hungry player loses, and one oddity of the game's: with Use Food on a
+ * farm that falls takes 4 off what is made, not the 5 it gave. Assumed: nothing is settled at the
+ * very first step. */
+static int eats2(const Sim *s, const Unit *u)
+{
+	const UnitStats *st = &s->stats[u->type];
+	return st->eats ? st->eats : !s->food && st->cls == 1 && (st->flags & 0x20000);   /* counted simply, every humanoid being is one */
+}
+
+static int starved2(const Sim *s, const Unit *u)
+{
+	if (!rules2 || u->owner < 1 || u->owner > 8) return 0;
+	return (s->hungry[u->owner] && eats2(s, u) > 0) + (s->dry[u->owner] && s->stats[u->type].burns > 0);
+}
+
+static int count2(const Sim *s, int owner, int a, int b, int c, int d)   /* standing buildings of four types */
+{
+	const World *w = s->world; int i, n = 0;
+	for (i = 0; i < w->nThing; i++) {
+		int t = w->thing[i].type;
+		if (w->thing[i].owner == owner && (t == a || t == b || t == c || t == d) && standing2(s, i)) n++;
+	}
+	return n;
+}
+
+int simSuppliesMade2(const Sim *s, int owner) { return rules2 ? 5 * count2(s, owner, 0, 10, 21, 31) : 0; }
+
+int simSuppliesUsed2(const Sim *s, int owner)
+{
+	int i, n = 0;
+	if (!rules2) return 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int e;
+		if (u->owner != owner || (u->state != UNIT_ALIVE && u->state != UNIT_ABOARD)) continue;
+		e = eats2(s, u);
+		n += s->food ? e : e > 0;
+	}
+	return n;
+}
+
+int simSuppliesLimit2(const Sim *s, int owner)
+{
+	return rules2 ? 50 * count2(s, owner, 1, 11, 22, 32) + 100 * count2(s, owner, 2, 12, 23, 33) + 50 * count2(s, owner, 9, 20, 9, 20) : 0;
+}
+
+int simButaniumLimit2(const Sim *s, int owner) { return simSuppliesLimit2(s, owner); }   /* the same stores hold as much of each */
+
+int simButaniumMade2(const Sim *s, int owner)
+{
+	int i, n;
+	if (!rules2) return 0;
+	n = 7 * count2(s, owner, 19, 30, 19, 30);
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner == owner && u->state == UNIT_ALIVE && u->job == JOB_BUTANIUM && u->jobt) n += 7;
+	}
+	return n;
+}
+
+int simButaniumUsed2(const Sim *s, int owner)
+{
+	int i, n = 0;
+	if (!rules2) return 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner == owner && (u->state == UNIT_ALIVE || u->state == UNIT_ABOARD)) n += s->stats[u->type].burns;
+	}
+	return n;
+}
+
+static long settled2(long stock, long limit, long d)      /* 0x46caf0, 0x46cb80: may be below nothing */
+{
+	if (limit < stock + d) {
+		if (limit >= stock) d = limit - stock;
+		else if (d >= 0) d = 0;
+	}
+	return stock + d;
+}
+
+static void supplies2(Sim *s)
+{
+	int p;
+	if (!s->tick) return;
+	if (s->tick % BUTANIUM2_STEPS == 0)
+		for (p = 1; p <= 8; p++) {
+			long v = settled2(s->butanium[p], simButaniumLimit2(s, p), (long)simButaniumMade2(s, p) - simButaniumUsed2(s, p));
+			s->dry[p] = v < 0; s->butanium[p] = v < 0 ? 0 : v;
+			if (v < 0 && s->influence[p] > 2500) s->influence[p] = 2500;
+		}
+	if (s->food && s->tick % SUPPLIES2_STEPS == 0)
+		for (p = 1; p <= 8; p++) {
+			long v = settled2(s->supplies[p], simSuppliesLimit2(s, p), (long)simSuppliesMade2(s, p) - simSuppliesUsed2(s, p));
+			s->hungry[p] = v < 0; s->supplies[p] = v < 0 ? 0 : v;
+			if (v < 0) s->influence[p] = 0;
+		}
+	if (s->tick % TICKS2(16) == 0)                          /* 0x46cc10: influence comes back by itself, 5 a second */
+		for (p = 1; p <= 8; p++) if (s->influence[p] < INFLUENCE_MAX) s->influence[p] += 5;
+}
+
+/* The Workbot (type 83, order 0xf1): it goes to butanium of frames 252-254 (0x408cc0) and works
+ * for as long as one of the eight squares round it is such a square; while it does, 7 more
+ * butanium each time (0x42fc60 adds it when it gets there, 0x426400 takes it off with any other
+ * order). */
+static int butaniumAt(const Sim *s, int x, int y)
+{
+	const World *w = s->world; int k;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	k = w->plant[y * w->gw + x];
+	return k >= 0 && w->thing[k].frame >= WW2_BUTANIUM0 && w->thing[k].frame <= WW2_BUTANIUM0 + 2;
+}
+
+static int butaniumNear(const Sim *s, const Unit *u)
+{
+	int dx, dy;
+	for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++)
+		if ((dx || dy) && butaniumAt(s, u->sx + dx, u->sy + dy)) { return 1 + (dy + 1) * 3 + (dx + 1); }
+	return 0;
+}
+
+/* It works from a square next to the butanium, never on it (the game looks at the eight squares
+ * round the Workbot): the nearest of those it can stand on. Assumed: which of them the game picks. */
+static void toButanium(Sim *s, Unit *u)
+{
+	const World *w = s->world; int dx, dy, bx = u->srcx, by = u->srcy; long bd = -1;
+	for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+		int x = u->srcx + dx, y = u->srcy + dy; long d;
+		if (!(dx || dy) || x < 0 || y < 0 || x >= w->gw || y >= w->gh || !canStand(w, u, x, y) || s->occ[y * w->gw + x]) continue;
+		d = (long)(x - u->sx) * (x - u->sx) + (long)(y - u->sy) * (y - u->sy);
+		if (bd < 0 || d < bd) { bd = d; bx = x; by = y; }
+	}
+	moveOne(s, (int)(u - s->unit), bx, by);
+}
+
+int simOrderButanium2(Sim *s, int owner, int unit, int sx, int sy)
+{
+	Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit || !butaniumAt(s, sx, sy)) return -1;
+	u = &s->unit[unit];
+	if (u->owner != owner || u->state != UNIT_ALIVE || u->type != WORKBOT) return -1;
+	u->target = 0; u->site = 0; u->job = JOB_BUTANIUM; u->jobt = 0; u->tries = 0;
+	u->srcx = (int16_t)sx; u->srcy = (int16_t)sy;
+	if (!butaniumNear(s, u)) toButanium(s, u);
+	return 0;
+}
+
+static void workbot2(Sim *s, Unit *u)
+{
+	int k;
+	if (u->npath || u->nx >= 0) { u->jobt = 0; return; }   /* walking */
+	if ((k = butaniumNear(s, u))) {
+		if (!u->jobt) { u->jobt = 1; u->facing = (uint8_t)facingOf((k - 1) % 3 - 1, (k - 1) / 3 - 1); }
+		return;
+	}
+	u->jobt = 0;
+	if (++u->tries > 3) { u->job = JOB_NONE; return; }       /* cannot get next to it */
+	toButanium(s, u);
+}
+
 /* Hiring (0x42f830, order 0x72): a unit with the Persuasion skill hires a unit that is nobody's
  * (owner 9 or 11) for (85 - 10 x skill) x 15 resources (x 10 with influence at its limit of 5000:
  * not kept here). A townsperson becomes the worker of its race, a Human an Enlistee or, for the
  * Descendants, an Intern; anyone else stays what it is. Assumed: the hirer has to stand next to
  * it, and whose side the hirer's type belongs to stands for the player's (the game keeps that in
- * the player's record). Not kept: the supplies a player needs to spare. */
+ * the player's record). With supplies only counted (Sim.food 0) the player has to make more
+ * than it uses; the butanium of the hired unit's type is asked for and taken. */
 int simHirePrice2(const Sim *s, int hirer)
 {
 	int p;
 	if (!rules2 || hirer < 0 || hirer >= s->nUnit || (p = s->stats[s->unit[hirer].type].persuasion) < 1) return -1;
-	return (85 - 10 * p) * 15;
+	return (85 - 10 * p) * (s->influence[s->unit[hirer].owner <= 8 ? s->unit[hirer].owner : 0] >= INFLUENCE_MAX ? 10 : 15);
 }
 
 int simHiredType2(const Sim *s, int hirer, int type)
@@ -2299,6 +2494,8 @@ int simOrderHire2(Sim *s, int owner, int hirer, int target)
 	u = &s->unit[hirer];
 	if (u->owner != owner || u->state != UNIT_ALIVE || !hireable2(&s->unit[target])) return -1;
 	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
+	if (!s->food && simSuppliesMade2(s, owner) - simSuppliesUsed2(s, owner) < 1) return SIM_NEED_SUPPLIES;
+	if (s->butanium[owner] < s->stats[s->unit[target].type].priceButanium) return SIM_NEED_BUTANIUM;
 	u->target = 0; u->site = 0; u->job = JOB_HIRE; u->takeT = (uint16_t)(target + 1); u->tries = 0;
 	return 0;
 }
@@ -2315,8 +2512,9 @@ static void hire2(Sim *s, Unit *u)
 		return;
 	}
 	u->job = JOB_NONE; u->takeT = 0;
-	if (s->resources[u->owner] < price) return;
-	s->resources[u->owner] -= price;
+	if (s->resources[u->owner] < price || s->butanium[u->owner] < s->stats[v->type].priceButanium) return;
+	if (!s->food && simSuppliesMade2(s, u->owner) - simSuppliesUsed2(s, u->owner) < 1) return;
+	s->resources[u->owner] -= price; s->butanium[u->owner] -= s->stats[v->type].priceButanium;
 	type = simHiredType2(s, (int)(u - s->unit), v->type);
 	v->owner = u->owner; s->world->thing[v->thing].owner = u->owner;
 	if (type != v->type) becomes(s, v, type);
@@ -2330,7 +2528,8 @@ static void hire2(Sim *s, Unit *u)
  * the next. Each bit of the type's building word asks for a standing building of the player's,
  * and its research bit has to be among the player's discoveries. It costs the new type's price.
  * Assumed: it is done inside the nearest of the player's buildings that lists the command's type
- * (the building table's three), paid at the order. Not kept: supplies and butanium. */
+ * (the building table's three), paid at the order: the price, the type's butanium and, with
+ * Use Food on, its supplies (0x426bb0, 0x478ed0). */
 static const struct { uint32_t bit; uint8_t a, b; } need2[] = {
 	{ 0x1, 5, 6 }, { 0x2, 7, 8 }, { 0x4, 15, 16 }, { 0x8, 16, 16 }, { 0x10, 22, 23 }, { 0x20, 27, 27 }, { 0x40, 23, 23 },
 	{ 0x80, 37, 37 }, { 0x100, 32, 33 }, { 0x200, 36, 36 }, { 0x400, 39, 39 }, { 0x800, 38, 38 },
@@ -2380,7 +2579,10 @@ static int orderTrain2(Sim *s, Unit *u, int to)
 	if ((r = simMayTrain2(s, u->owner, into))) return r;
 	if ((k = trainer2(s, u, to)) < 0) return SIM_NEED_BUILDING;
 	if (s->resources[u->owner] < s->stats[into].price) return SIM_NEED_RESOURCES;
-	s->resources[u->owner] -= s->stats[into].price;
+	if (s->butanium[u->owner] < s->stats[into].priceButanium) return SIM_NEED_BUTANIUM;
+	if (s->food && s->supplies[u->owner] < s->stats[into].priceSupplies) return SIM_NEED_SUPPLIES;
+	s->resources[u->owner] -= s->stats[into].price; s->butanium[u->owner] -= s->stats[into].priceButanium;
+	if (s->food) s->supplies[u->owner] -= s->stats[into].priceSupplies;
 	u->target = 0; u->site = 0;
 	u->job = JOB_TRAIN; u->trainTo = (uint8_t)into; u->jobt = 0; u->tries = 0;
 	enter(s, u, k);
@@ -3913,6 +4115,9 @@ static int mayBuild2(const Sim *s, const Unit *u, int type)
 		if (a >= 0 && !owns2(s, u->owner, a, b >= 0 ? b : a)) return SIM_NEED_BUILDING - a;
 	}
 	if (s->resources[u->owner] < s->bstats[type].price) return SIM_NEED_RESOURCES;
+	if (s->butanium[u->owner] < s->bstats[type].butanium) return SIM_NEED_BUTANIUM;   /* 0x490fc0: asked for, not taken (0x42ef70 pays resources alone) */
+	if (s->food ? s->supplies[u->owner] < s->bstats[type].supplies
+	            : s->bstats[type].supplies && simSuppliesUsed2(s, u->owner) == simSuppliesMade2(s, u->owner)) return SIM_NEED_SUPPLIES;   /* counted simply: only when used is exactly what is made, as the game has it */
 	return 0;
 }
 
@@ -4546,6 +4751,7 @@ void simStep(Sim *s)
 	scriptUnits(s);
 	if (!s->creaturesListed) listCreatures(s);
 	meteors(s);
+	if (rules2) supplies2(s);
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
@@ -4615,6 +4821,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
 		else if (u->job == JOB_HIRE) hire2(s, u);
+		else if (u->job == JOB_BUTANIUM) workbot2(s, u);
 		else if (u->job == JOB_TRAIN || u->job == JOB_RESEARCH) study(s, u); else work(s, u);
 	}
 	for (i = 0; i < s->nUnit; i++) {                         /* out of a building it was inside */

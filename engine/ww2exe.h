@@ -26,6 +26,7 @@ typedef struct {
 	int range, rangeMin;
 	int stealth, sight, armour, mana;
 	int price, supplies, butanium;         /* resources; supplies and butanium to make it */
+	int eats, burns;                       /* supplies and butanium it uses while it lives (+112, +116) */
 	int from;                              /* the unit type it is trained or hired from, 0 none */
 	unsigned special;                      /* one bit a type that has to be researched first, 0 none */
 	unsigned trainer;                      /* bits: the buildings a player needs one of to make it (sim.c, needs2) */

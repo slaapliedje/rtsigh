@@ -555,7 +555,7 @@ SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutoria
 | 0x14a | u32 game type: 0 Build Your Forces, 1 Battle Royal, 2 Team Up, 3 Computer Opponent, 4 Rabbit (the game's "Show Me" list; matches the descriptions) |
 | 0x14e | u32 victory condition (values 0-2 seen) |
 | 0x152 | three blocks of 8 bytes, one per player slot (header 1, 8): probably alliances, races, slot types (Melee Mountain: 0s; 0 1 2 3; 3 3 3 3) |
-| 0x182 | four arrays of 8 x u32 without headers, one number a player slot. The second (0x1a2) is taken as the resources a player starts with (10 000-12 000 on most multiplayer maps, 1000 on Badlands, 0 to 25 000 in the campaign maps; not checked in the game's code). The third (0-5000) is probably influence; the first (0-6000) and fourth (10-3000) are not identified |
+| 0x182 | four arrays of 8 x u32 without headers, one number a player slot, in the order the game's own reader and writer take them (0x47e720; its error messages name them): butanium (0x182), resources (0x1a2: 10 000-12 000 on most multiplayer maps, 1000 on Badlands, 0 to 25 000 in the campaign maps), influence (0x1c2, 0-5000) and supplies (0x1e2). Before them: stance, production and type, 8 bytes each from 0x152, and 24 bytes not read |
 | 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
 | 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
 | then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3), below |
@@ -736,8 +736,7 @@ takes 160 steps (half with the bit 0x40000000 in the player's flags, probably th
 gives one load, an item of type 14 worth 100-200 for frames 0-2, 200-300 for 3-5 and 750-1250 for
 6-8, and the tree becomes a stump: frame 25 + (x + y) mod 3. A unit with neither the building nor the
 construction skill (33, 34) goes home with each load; one with either goes on to the next tree until all its places are
-full. The Workbot (type 83) works the same way on frames 252-254 (order 0xf1), and each of its
-loads adds 7 to the player's butanium.
+full. The Workbot (type 83) has an order of its own for butanium (0xf1, below).
 
 **Stores** (0x492200, 0x42b9c0, 0x451d10, 0x493dc0). A load goes to the player's nearest standing
 building with byte +69 set. There a load of resources is added to the player's if the sum stays
@@ -752,7 +751,44 @@ adds 5 to the supplies it makes. A unit that walks into another player's store w
 0x6e2 x player: +0x3d0 resources, +0x3d8 what the stores hold, +0x3dc and +0x3e0 supplies used and
 made, +0x3e4 and +0x3e8 the supplies limit and stock, +0x3f4 butanium made each time, +0x3f8 and
 +0x3fc the butanium limit and stock, +0x108 the side (4 the Descendants), +0x114 + 4 x type how many
-of each building it has. The engine keeps resources and the limit; supplies and butanium not yet.
+of each building it has. The engine keeps resources and the limit, and counts the rest from what
+stands and lives (next).
+
+**Supplies and butanium** (0x46caf0, 0x46cb80, 0x46cc10; 0x425d20, 0x425de0; 0x478ed0). The main
+loop settles butanium whenever the step counter divides by 1200 (75 s; the number at 0x4c6090),
+supplies when it divides by 720 (45 s; 0x4c6088) and only where the game is played with "Use Food"
+(a setting of the player's, off as the program comes; a saved game carries its own), and adds 5
+influence to every player below 5000 every 16 steps. Settling is the same sum for both: the stock
+gets what is made less what is used; a stock at or under the limit stops at the limit, one that is
+already over it does not grow. Below nothing it becomes nothing and the player is marked: out of
+butanium its influence is cut to 2500, out of supplies it is set to 0 and the player's songs end.
+While a player is marked, each of its units that uses the thing hits 30 % less often (both attack
+routines) and has 2 taken off its walking step (0x432a70).
+
+- Butanium made: 7 a standing Butanium Synthesizer or Refinery (19, 30), and 7 a Workbot at work.
+  The Workbot's order (0xf1) sends it to butanium of feature frames 252-254 (0x408cc0; a Synth may
+  stand on 255 too). When one of the eight squares round it is such a square the 7 is added, and
+  any other order takes it off again (0x426400). Used: the unit table's +116 for every unit: 1 or
+  2 for all vehicles but one and for thirteen beings (the Workbot and other machines among them), 0
+  for the other 67.
+- Supplies made: 5 a standing Gardens, Food Synthesizer, Mess Hall or Farm. Used: the unit table's
+  +112 (1 for 51 beings, 2 for five, 3 for one vehicle, 0 for the rest: the other vehicles, the
+  townspeople, the machines and a few more). With Use Food off there is no stock: each
+  unit that eats (and every humanoid being whose number is 0) counts 1, and nobody is hired while
+  used is not below made. A building with a supplies price needs that much in stock with Use Food
+  on; with it off the test only fails when used is exactly what is made. The price is asked for,
+  not taken: the building order pays resources alone.
+- Paying (0x478ed0) takes resources, influence, supplies and butanium in one call, supplies only
+  with Use Food on. Training pays the type's three prices (+76, +80, +84), hiring the price and the
+  butanium of the unit's type.
+
+The engine does these (Sim.food is the setting, off). Not there: the items that lower what a unit
+eats (type 10), the unit states in which the game counts a unit as using one more or nothing
+(object flags 0x4, 0x8000000, 0x22400000 and 0x400000, not identified), deliveries of Canisters,
+Tanks and Supplies (items are not in War Wind II's rules yet), the songs. One thing is left out on
+purpose: with Use Food on a farm that falls takes 4 off what is made, not the 5 it gave. Assumed:
+the first settling is not at step 0; a slower walk is one speed level; a Workbot goes to the
+nearest free square beside the butanium.
 
 **Hiring** (0x42f830, order 0x72). A unit with the Persuasion skill (39) hires a unit that belongs
 to nobody (owner 9 or 11). It costs (85 - 10 x skill) x 15 resources, x 10 instead when the player's

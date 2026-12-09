@@ -47,11 +47,24 @@ static int nearTree(const Sim *s, const Unit *u, int *ox, int *oy)
 	return 0;
 }
 
+/* The nearest butanium a Workbot works at (feature frames 252-254). */
+static int nearButanium(const Sim *s, const Unit *u, int *ox, int *oy)
+{
+	const World *w = s->world; int x, y, bd = 1 << 20, found = 0;
+	for (y = 0; y < w->gh; y++) for (x = 0; x < w->gw; x++) {
+		int k, d;
+		if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || (k = w->plant[y * w->gw + x]) < 0 || w->thing[k].frame < 252 || w->thing[k].frame > 254) continue;
+		d = abs(x - u->sx) > abs(y - u->sy) ? abs(x - u->sx) : abs(y - u->sy);
+		if (d < bd) { bd = d; *ox = x; *oy = y; found = 1; }
+	}
+	return found;
+}
+
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s;
 	static int sx[4096], sy[4096]; static uint32_t moved[4096]; static uint8_t owner0[4096], type0[4096];
-	long most[9], cut = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p;
+	long most[9], cut = 0, wasB[9], wasS[9], limB[9] = { 0 }, limS[9] = { 0 }, gotB = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p, bots = 0, atWork = 0, dry = 0, hungry = 0;
 	char err[256], exe[1024];
 	int i, j, start = 0, left = 0, stuck = 0;
 	uint32_t t, steps = (uint32_t)minutes * 60 * SIM_HZ;
@@ -60,10 +73,13 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (ww2ExeFind(dir, exe, sizeof exe)) { printf("%-34s no WARWIND2.EXE\n", map); return 1; }
 	if (simInit(&s, &w, exe)) { printf("%-34s simulation would not start\n", map); return 1; }
 	if (getenv("SWEEP_SEED")) s.rng += (uint32_t)atoi(getenv("SWEEP_SEED")) * 2654435761u;
+	if (getenv("SWEEP_FOOD")) s.food = 1;                   /* the game's "Use Food": supplies as a stock */
 	if (s.capUnit > 4096) { printf("%-34s too many units for the sweep\n", map); return 1; }
 	for (i = 0; i < s.capUnit; i++) { sx[i] = sy[i] = -1; moved[i] = 0; }
 	for (i = 0; i < s.nUnit; i++) { start += simAlive(&s.unit[i]); owner0[i] = s.unit[i].owner; type0[i] = s.unit[i].type; }
 	for (p = 1; p <= 8; p++) most[p] = s.resources[p] > simStoreLimit(&s, p) ? s.resources[p] : simStoreLimit(&s, p);
+	if (getenv("SWEEP_TRACE")) for (p = 1; p <= 8; p++) if (simSuppliesUsed2(&s, p) || simButaniumUsed2(&s, p) || simSuppliesLimit2(&s, p))
+		printf("%-34s   player %d starts with %ld butanium (%d made, %d used, stores hold %d), %ld supplies (%d made, %d used), %ld influence\n", map, p, s.butanium[p], simButaniumMade2(&s, p), simButaniumUsed2(&s, p), simButaniumLimit2(&s, p), s.supplies[p], simSuppliesMade2(&s, p), simSuppliesUsed2(&s, p), s.influence[p]);
 	if (check(&s, 0)) { printf("%-34s broken at the start (above)\n", map); return 1; }
 	if (getenv("SWEEP_BUTANIUM")) {                         /* how much butanium ground, how much of it blocked, and how many places take a Butanium Synth */
 		int n = 0, bl = 0, places = 0, x, y;
@@ -81,6 +97,13 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				const Unit *u = &s.unit[i]; int best = -1, bd = 0;
 				int x, y;
 				if (u->state != UNIT_ALIVE || !u->owner || u->owner > 8 || u->target) continue;
+				if (u->type == 83) {                                /* a Workbot: to the nearest butanium */
+					if (!u->job && !u->npath && nearButanium(&s, u, &x, &y)) {
+						int r = simOrderButanium2(&s, u->owner, i, x, y);
+						if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: Workbot %d of player %d at %d,%d sent to butanium at %d,%d: %d (way %d)\n", map, t / (double)SIM_HZ, i, u->owner, u->sx, u->sy, x, y, r, simPathLength(&s, i, x, y));
+					}
+					continue;
+				}
 				if (isWorker(&s, u)) {                              /* workers: the trees, then home */
 					if (u->site) continue;                          /* it is building */
 					if (!u->job && !u->npath && simFreeSlots(&s, u) > 0 && nearTree(&s, u, &x, &y)) simOrderMine(&s, u->owner, i, x, y);
@@ -142,7 +165,16 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 						if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: player %d makes a building into type %d\n", map, t / (double)SIM_HZ, p, w.thing[i].type);
 						break;
 					}
+		for (p = 1; p <= 8; p++) { wasB[p] = s.butanium[p]; wasS[p] = s.supplies[p]; }
+		if (s.tick % (1200 * SIM_HZ / 16) == 0 || s.tick % (720 * SIM_HZ / 16) == 0) for (p = 1; p <= 8; p++) { limB[p] = simButaniumLimit2(&s, p); limS[p] = simSuppliesLimit2(&s, p); }
 		simStep(&s);
+		for (p = 1; p <= 8; p++) {                              /* neither stock below nothing, and neither grows past what the stores hold */
+			if (s.butanium[p] < 0 || s.supplies[p] < 0 || s.influence[p] < 0 || s.influence[p] > 5000 || (s.butanium[p] > wasB[p] && s.butanium[p] > limB[p]) || (s.supplies[p] > wasS[p] && s.supplies[p] > limS[p]) || (!s.food && (s.supplies[p] != wasS[p] || s.hungry[p]))) {
+				printf("%-34s player %d has %ld butanium (was %ld, stores hold %ld), %ld supplies (was %ld, hold %ld), %ld influence after %.1f s\n", map, p, s.butanium[p], wasB[p], limB[p], s.supplies[p], wasS[p], limS[p], s.influence[p], (t + 1) / (double)SIM_HZ);
+				return 1;
+			}
+			if (s.butanium[p] > wasB[p]) gotB += s.butanium[p] - wasB[p];
+		}
 		for (p = 1; p <= 8; p++) {
 			long lim = simStoreLimit(&s, p);
 			if (s.resources[p] < 0 || s.resources[p] > (most[p] > lim ? most[p] : lim)) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim); return 1; }
@@ -163,8 +195,9 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if ((owner0[i] == 9 || owner0[i] == 11) && s.unit[i].owner >= 1 && s.unit[i].owner <= 8) hired++;
 		else if (s.unit[i].type != type0[i]) trained++;
 	}
-	for (p = 1; p <= 8; p++) { cut += s.gathered[p]; built += (int)s.built[p]; }
-	printf("%-34s %-22.22s %4d units, %4d after %d min; %5u hits %5u misses %4u fell; %6ld cut, %2d hired, %2d trained, %d of %d built, %d made greater; %d stood a minute\n", map, w.title, start, left, minutes, (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.deaths, cut, hired, trained, built, ordered, greater, stuck);
+	for (p = 1; p <= 8; p++) { cut += s.gathered[p]; built += (int)s.built[p]; dry += s.dry[p]; hungry += s.hungry[p]; }
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].state == UNIT_ALIVE && s.unit[i].type == 83 && s.unit[i].owner >= 1 && s.unit[i].owner <= 8) { bots++; atWork += s.unit[i].job == JOB_BUTANIUM && s.unit[i].jobt; }
+	printf("%-34s %-22.22s %4d units, %4d after %d min; %5u hits %5u misses %4u fell; %6ld cut, %2d hired, %2d trained, %d of %d built, %d made greater; butanium +%ld, %d of %d Workbots at work, %d dry %d hungry; %d stood a minute\n", map, w.title, start, left, minutes, (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.deaths, cut, hired, trained, built, ordered, greater, gotB, atWork, bots, dry, hungry, stuck);
 	return 0;
 }
 

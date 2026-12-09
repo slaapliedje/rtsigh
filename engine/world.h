@@ -53,6 +53,7 @@ typedef struct {
 	char title[64];
 	int game;                          /* 1 War Wind, 2 War Wind II */
 	long startResources[9];            /* War Wind II: what player 1-8 starts with, as the map's header has it */
+	long startButanium[9], startInfluence[9], startSupplies[9];
 	uint16_t buildingArt;              /* War Wind II: the RES.001 entry of building type 0's picture on this terrain; + the type */
 	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */

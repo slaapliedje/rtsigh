@@ -28,10 +28,12 @@ typedef struct {
 	int8_t build, construct;           /* War Wind II: the two skills buildings ask for, -1 none */
 	int8_t persuasion, gatherer;       /* War Wind II: the Persuasion skill, -1 none; 1 when it goes on cutting until it is full */
 	uint32_t special, trainer;         /* War Wind II: the research it needs (a bit), the buildings it needs (bits: sim.c) */
+	uint8_t eats, burns;               /* War Wind II: supplies and butanium it uses while it lives */
+	uint8_t priceSupplies, priceButanium;   /* War Wind II: and what making it takes of each */
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE };
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM };
 /* Items (WW.EXE): kind = a map class 6 object's frame + 3; their names are RES.000 929 + kind. */
 enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLAG, ITEM_ARMOR, ITEM_TABLET,
        ITEM_SCROLL, ITEM_ROUNDS, ITEM_EXPLOSIVES, ITEM_WEAPONS, ITEM_SPELLSCROLL, ITEM_RESEARCHSCROLL, ITEM_NATURALSLAG };
@@ -61,6 +63,7 @@ typedef struct {
 	uint16_t per;                      /* War Wind II: the game's own steps (16 a second) per 2 hit points after that */
 	uint8_t greater;                   /* War Wind II: the building type it can be made into, 0 none */
 	uint8_t store, trains[3];          /* War Wind II: loads are brought here; the unit types it trains, 0 none */
+	uint8_t supplies, butanium;        /* War Wind II: what the player has to have of each to build it (asked for, not taken) */
 } BuildingStats;
 
 /* A building ordered by a player: a site until its builder arrives, then going up, then done. */
@@ -234,6 +237,9 @@ typedef struct {
 	uint16_t upgradeSteps;             /* WW.EXE's time for an upgrade (its time table, entry 3), as simulation steps (assumed) */               /* per player, for tests */
 	uint32_t discovered[9];            /* per player: the race's discoveries made (bits 0-17, docs/formats.md) */
 	long influence[9];                 /* per player, 0-5000 */
+	long supplies[9], butanium[9];     /* War Wind II, per player: the two stocks */
+	uint8_t food;                      /* War Wind II's "Use Food": 0 supplies only count who may be made (the game's default), 1 they are a stock that is eaten */
+	uint8_t hungry[9], dry[9];         /* War Wind II: out of supplies, out of butanium when they were last settled */
 	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
 	uint8_t ally[9];
 	uint8_t scripted[13];              /* a mission script runs the side: 1 with no plan of its own (modes 0-3), 2 with one */
@@ -410,6 +416,17 @@ int  simBuildingSide2(int type);                         /* and of a building ty
  * room for the greater footprint) or SIM_NEED_RESOURCES. */
 int  simMayGreater2(const Sim *s, int owner, int thing);
 int  simOrderGreater2(Sim *s, int owner, int thing);
+/* War Wind II's supplies and butanium (sim.c, "supplies and butanium"). Made and used are counted
+ * from what stands and lives; simOrderButanium2 sends a Workbot to a butanium square next to which
+ * it works (7 more butanium each time while it does): 0 or -1. */
+enum { SIM_NEED_SUPPLIES = -3001, SIM_NEED_BUTANIUM = -3002 };
+int  simSuppliesMade2(const Sim *s, int owner);
+int  simSuppliesUsed2(const Sim *s, int owner);
+int  simSuppliesLimit2(const Sim *s, int owner);
+int  simButaniumMade2(const Sim *s, int owner);
+int  simButaniumUsed2(const Sim *s, int owner);
+int  simButaniumLimit2(const Sim *s, int owner);
+int  simOrderButanium2(Sim *s, int owner, int unit, int sx, int sy);
 int  simOrderHire2(Sim *s, int owner, int hirer, int target);   /* walks to a neutral unit and hires it: 0, -1, SIM_NEED_RESOURCES */
 int  simTrainsInto2(const Sim *s, int type, int to);     /* what a unit of `type` becomes by the training `to`: to, to + 1, or 0 it cannot */
 int  simMayTrain2(const Sim *s, int owner, int to);      /* 0, SIM_NEED_BUILDING, or SIM_FORBIDDEN (not researched yet) */
