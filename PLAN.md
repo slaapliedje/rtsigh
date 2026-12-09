@@ -394,8 +394,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Pathfinder, The Eye, Nature Seeing, Earth Form, Resurrection, Implore For Help,
       Worldly Sight, casters joining for a spell, enchanted things' doubled effect,
       the computer casting.
-      Not there: the cases of maps 18, 24, 26, 28 and 33, the flag that
-      leads from map 10 to 12, the films, the game's own screen between maps, the
+      Single maps (formats.md, "Instructions" and "The trader"): the trader's
+      Purchase list on maps 10, 14, 19 and 26 (with map 10's way on to 12 and map
+      26's keys), the convoys' routes on maps 24 and 28 with their ways to lose,
+      and the scatter on map 18. `SWEEP_ORDERS=1` and `=2 build/sweep2` and
+      `make bot-ww2-trader` check it. Map 33's case cannot come up with the
+      shipped map and is not there.
+      Not there: the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 

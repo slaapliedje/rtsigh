@@ -500,8 +500,8 @@ leader dies and won when its goal record holds, tested once a second here (the g
 - After "Victory" a click brings the map the game goes on to (formats.md, "The order of the
   maps"); on seven maps the question with its two answers comes first, answered by a click
   or the keys 1 and 2. After "Defeat" the same map again. A campaign that is over ends the
-  program for now. Assumed: map 10 always goes on to 11 (the game's other way, to 12, hangs
-  on a flag that was not read), and map 44's first place always ends the campaign.
+  program for now. Map 10 goes on to 12 when its trader has sold the map's quest object,
+  else to 11. Assumed: map 44's first place always ends the campaign.
 - **The mission's words.** Every campaign map that is not a loaded game begins standing
   still under a box with its words (objective, restrictions, story) and the question whether
   to start; after the choosing screen where there is one. Yes or the key y starts the map; No
@@ -509,7 +509,29 @@ leader dies and won when its goal record holds, tested once a second here (the g
   Escape for no; the box kept on the screen for the two longest texts (formats.md, "The words
   before a map, and the game's boxes"). Not there: reading them again during the map (not
   looked for in the game's code); the short objective stays in the bottom bar.
-- Not there: maps 18, 24, 26, 28 and 33's own cases, the films, the tutorials' words.
+- **Traders** (maps 10, 14, 19 and 26; formats.md, "The trader"). A selected unit that sells
+  offers Purchase in its row, whoever owns it. Its list stands in a box and the game stands
+  still: Rations 500, Work Tools 1500, Medical Kit 2000, Shield Armor 2500 resources; on
+  map 10 a quest object as well (3000; having bought it, the campaign goes on to map 12),
+  on map 26 the keys (3000, once); on map 19 one quest object alone, for nothing, after
+  which the trader sells no more. A click on a line buys it: the trader needs a hand free,
+  the person the resources (said if not), and the thing is put down beside the trader
+  with whatever else it held. The last line, Escape or the right button: nothing bought.
+- **Map 26's keys.** Buying them puts the riders out of player 2's vehicle, which is then
+  nobody's; only a unit that carries the keys can get into it (and it is the person's
+  from then on).
+- **Maps 24 and 28: the convoys.** Player 2's units and vehicles are aggressive and walk a
+  fixed route, on 24 from the start, on 28 after about three minutes (3000 of the game's
+  steps). One that sees a unit or vehicle of the person's gives the route up and fights,
+  unless it has no attack. One that reaches the route's end leaves the map: on 24 that
+  loses the mission, on 28 only when it is the truck the goal names (destroying it wins).
+  Ours: a unit that has stopped as near to a route square as it can get counts as there.
+- **Map 18.** When player 2's leader dies its other units scatter, each in a direction
+  taken by chance, seven squares at a time. Simplified from the game's wandering (which
+  zigzags and turns by its own table); they still fight what they see.
+- A carried quest object that leaves the map with a unit loses the mission, as in the game.
+- Not there: map 33's case (it cannot come up with the shipped map), the films, the
+  tutorials' words.
 
 ## What a map allows
 From WARWIND2.EXE's code (formats.md, "What a map lets a side make"): a map names the unit and

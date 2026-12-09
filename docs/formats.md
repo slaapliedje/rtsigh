@@ -983,7 +983,7 @@ Player 10's are the ones to rescue (0x40c9f0, every step): a unit or vehicle of 
 one of the person's units on a square next to it, or a building of player 10 with one in the box
 from one square before its corner to two past its far sides, becomes the person's.
 
-#### What the code does for single maps (WARWIND2.EXE 0x422a80, 0x45fec0, 0x4657a0, 0x45f013, 0x46ccd0, 0x46cc40, 0x44f000, 0x44fb30, 0x46d8f0, 0x487e60, read 2026-12-09)
+#### What the code does for single maps (WARWIND2.EXE 0x422a80, 0x45fec0, 0x4657a0, 0x45f013, 0x46ccd0, 0x46cc40, 0x44f000, 0x44fb30, 0x46d8f0, 0x487e60, 0x4063d0, 0x405cf0, 0x402bf0, 0x413010, 0x4012c0, 0x434030, 0x41f4c0, 0x4194d0, 0x4293a0, 0x49c510, 0x40a1a0, table 0x4b7070, read 2026-12-09)
 
 War Wind II's missions have no script files. What is special about a map is in the game's code,
 as tests of the map's number; the rest is in the map's own records:
@@ -1010,7 +1010,7 @@ and 55 pixels under the question, clicked between x 155 and 480; 0x45f013 takes 
 | 6, 7 | 8 |
 | 8 | question 0: first answer 10, second 9 |
 | 9 | 11 |
-| 10 | 12 if the person's flag 0x400 is set, else 11. The flag comes from 0x4194d0 (to do with thing 21 on this map); not read |
+| 10 | 12 if the person's flag 0x400 is set, else 11. The flag is set when the map's trader sells quest object 21 (0x4194d0, "The trader" below) |
 | 11, 12 | the campaign is over |
 | 19 | question 1: first 21, second 20; without a question 20 if player 3's unit of type 66 has died |
 | 20 | question 2: first 22, second 23 |
@@ -1039,17 +1039,99 @@ Every other map goes on to the next one. "Over" is the campaign's last film and 
   in the state word at +0x48 of its record: the Soothing Voice's bit ("Spells and inventions"). On the
   map that Prime Minister sits in a vehicle, where no spell finds him; he has to be got out
   of it first (a lost vehicle's riders are put down, see there).
-- 18: when player 2's leader dies, all of player 2's units are given order 5 with a number
-  0-7 (0x44f000); the order was not read.
+- 18: when player 2's leader dies, each of player 2's other units is given instruction 5 with
+  a number 0-7 taken by chance (0x44f000): it wanders off in that direction ("Instructions"
+  below).
 - 23: in two parts (0x46ccd0). The first ends when players 2 and 3 have no units left, or
   when the person orders one of their units to attack an Obblinox of their own (0x44fb30);
   then every unit and vehicle of the person's that is an Obblinox (types 35, 36, 39, 40 by
   0x44e7d0) becomes player 2's, aggressive (0x46cc40), and from then on the goal is tested.
-- 24 and 28: at the start every unit and vehicle of player 2 is made aggressive and given
-  order 0x2f with 1 (24) or 0 (28); the order was not read.
-- 26 and 33: tests where a unit gets into a vehicle (0x434030): on 33 the mission is lost
-  when a unit that is not the person's gets into the vehicle of type 103; 26 was not read.
+- 24 and 28: at the start every unit and vehicle of player 2 on the map is made aggressive
+  and given instruction 0x2f with the number 1 (24) or 0 (28): it follows a route of squares
+  and leaves the map at its end ("Instructions" below). On 24 the mission is lost when the
+  first of them gets there. On 28 the goal (0x4012c0) keeps the vehicle it names (class 2,
+  type 103: player 2's truck, which starts with two riders): won when that is destroyed,
+  lost when it has been taken off the map, which is what the end of its route does.
+- 26: a unit is only let into the map's object 21 (player 2's vehicle of type 58, the one
+  the goal wants at the marker) while that is nobody's if it holds quest object 22 in one
+  of its four hands (0x434030); otherwise nothing happens. The map's trader sells object
+  22, and that sale is also what makes the vehicle nobody's ("The trader" below).
+- 33: the mission is lost when a unit that is not the person's gets into a vehicle of type
+  103 (0x434030). Map 33 as shipped has no such vehicle (the type is on maps 28, 45 and 48
+  only), so the case never comes up; the engine does not have it.
 - 10 and 40: the flags in "The order of the maps".
+
+**Instructions.** A unit or vehicle carries an instruction (+0x17e of it in memory, 0 none)
+and a number that goes with it (+0x182). One that has an instruction is passed over by its
+computer player's own routine (0x406a10) and each step given to the instruction's routine
+instead (0x4063d0, a table of 48). The shipped maps set none in their records; the code
+gives two:
+
+- 5, wander (0x402bf0): the number is a direction, 0-7. The unit goes that way in legs of
+  seven squares (the four straight directions in a zigzag, 0x413010), turns one or two
+  directions on at the map's edge or where it cannot go on, and still looks for targets as
+  any unit does.
+- 0x2f, route (0x405cf0): the number picks one of two lists of squares at 0x4b7070 (2 x 14
+  pairs of 16-bit numbers, x then y, -1 after the last):
+
+  | number | map | squares |
+  |---|---|---|
+  | 0 | 28 | 89,85 · 42,100 · 28,64 · 60,59 · 65,0 |
+  | 1 | 24 | 49,122 · 49,90 · 38,77 · 54,71 · 73,51 · 73,36 · 91,36 · 91,55 · 112,55 · 113,18 · 29,18 · 29,37 · 0,37 |
+
+  Each step the unit looks through its sight for something of another owner that it would
+  take on (0x494f40, outwards from itself). If that is a unit or vehicle of the person's, and
+  its own type has an attack (attack kind not 13), the instruction is cleared for good and
+  it behaves as any aggressive unit. Otherwise, with number 1 at once, with number 0 once
+  the game has run more than 2999 of its steps (about three minutes): with no square yet,
+  or standing on the one it was given, it takes the next and walks there. Past the last
+  square the unit is taken off the map with whatever rides in it (0x427040), and with
+  number 1 the mission is lost.
+
+When a carried quest object (kinds 19-28) is taken out of the game, by whatever way, the
+mission is lost at the next test (0x40a1a0).
+
+**The trader.** A unit whose record has a number other than 0 in the 16 bits at +486 is
+offered command 26, Purchase (0x487e60, bit 26), whoever owns it; four units on the shipped
+maps: map 10 (type 98, player 11), 14 (type 97, player 11), 19 (type 66, player 3, the one
+whose death decides the map after 19) and 26 (type 99, player 2, one that has to live). The
+command (message 0x7d) puts a list in the middle of the screen while the game stands still
+(0x41f4c0): a box at 144,100, 18 pieces wide and 13 high, two more for each line past five;
+lines 32 apart from y 128, each centred in 320 pixels, the one under the pointer in the
+other font. The lines are RES.000 strings 819-827 by the menu's numbers 22-30:
+
+| line | sold | price | where |
+|---|---|---|---|
+| 22 | Rations (kind 10) | 500 | all but map 19 |
+| 23 | Fog Device (kind 11) | 1000 | never listed |
+| 24 | Work Tools (13) | 1500 | all but map 19 |
+| 25 | Medical Kit (1) | 2000 | all but map 19 |
+| 26 | Shield Armor (8) | 2500 | all but map 19 |
+| 27 | quest object 21 | 3000 | map 10 |
+| 28 | quest object 22 | 3000 | map 26, while the trader is one that has to live |
+| 29 | quest object 19 | 0 | map 19 only, and alone |
+| 30 | nothing | | always last |
+
+A purchase (0x4194d0) needs a free hand of the trader's and the price in the person's
+resources (else string 1000). The thing is made in the trader's hand; then the trader puts
+down everything it holds on the squares round it, starting where it faces, its own square
+if none is free (0x4293a0), and the game goes on. Besides:
+
+- a quest object sold ends the trader's having to live;
+- object 21 on map 10 sets the flag that leads to map 12;
+- object 22 puts the riders of the map's object 21 out (0x49c510); a vehicle so emptied
+  becomes nobody's, which is what lets the person's unit with the keys in;
+- object 19 is not made: map 19's trader holds one already and puts that down with the
+  rest; its number at +486 is cleared, so it sells nothing more.
+
+The engine (sim.c, "what single maps tell a player's units to do" and "the trader"):
+`simMission2` gives the routes, `routes2` and `roam2` step them, `simShop2` and
+`simOrderBuy2` are the list and the purchase, `ui2Shop` the box. Ours or assumed: a unit
+that has stopped as near to a route square as it can get counts as there (one unit to a
+square); wandering is seven squares at a time with one turn on when no way is found; the
+nearest thing in sight stands for the first the game's search finds; map 26's vehicle is
+the trader's player's first one, and any vehicle that is nobody's on that map wants the
+keys; that an emptied vehicle becomes nobody's is done for the keys' sale only.
 
 The mission's set-up call (0x47bbc0: player, kind, a number, attacks or not) gives each
 computer player one of the routines at 0x4c6d10 by its kind: 0 only moves its units (0x498390),
@@ -1907,9 +1989,9 @@ and Group move, by the pointer or the key; the build list with the side's buildi
 building's researches, trainings, extended training and greater building. A right click on a
 unit that belongs to nobody hires it where a selected unit can (ours), and one on butanium
 sends the selected Workbots there. Of the things laid on the ground the list has the two mines,
-the alarm and the bomb. Not there: the other commands, the side's machines, roads, walls and
-bridges, the grants, the changed pointer (the bottom line names the order
-that waits instead).
+the alarm and the bomb. Talk to and Purchase are in the bar of any unit that has words or
+sells, whoever owns it ("What the code does for single maps"). Not there: the other commands,
+the grants, the changed pointer (the bottom line names the order that waits instead).
 
 
 ## WW.EXE data tables (War Wind 1)

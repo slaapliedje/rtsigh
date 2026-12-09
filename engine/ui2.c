@@ -337,6 +337,7 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	v = &s->unit[unit]; st = &s->stats[v->type];
 	if (v->state != UNIT_ALIVE) return 0;
 	if (v->note) m |= 1u << U2_TALK;                        /* it has something to say, whoever's it is (0x487e60, bit 25) */
+	if (v->sells) m |= 1u << U2_PURCHASE;                   /* a trader, whoever's it is (bit 26) */
 	if (v->owner != player) return m;
 	if (st->speed) m |= 1u << U2_MOVE | 1u << U2_GROUP;
 	if (st->kind != 13) m |= 1u << U2_ATTACK;
@@ -545,6 +546,23 @@ void ui2Ask(Ui2 *u, World *w, Surface *out, int q, Rect at[2])
 		int y = y0 + lines * 12 + (k ? 0x37 : 0x23);
 		uiGlyphs(g, out, 170, y, ui2Text(u, 1729u + (unsigned)q + (unsigned)k, words, sizeof words));
 		at[k] = (Rect){ 155, y - 4, 481, y + 12 };
+	}
+}
+
+void ui2Shop(Ui2 *u, World *w, Surface *out, const uint8_t *kind, int n, int mx, int my, Rect *at)
+{
+	const D3gr *g = worldSet(w, 0, FONT), *lit = worldSet(w, 0, FONT_FULL);
+	char b[64]; int k;
+	if (!g) { for (k = 0; k <= n; k++) at[k] = (Rect){ 0, 0, 0, 0 }; return; }
+	box(u, out, 144, 100, 13 + (n > 4 ? 2 * (n - 4) : 0), 18);
+	for (k = 0; k <= n; k++) {
+		/* the menu's numbers 22-30: Rations, (Fog Device, never listed), Work Tools, Medical Kit, Shield Armor, quest objects 21, 22 and 19, Nothing */
+		unsigned str = k == n ? 827u : kind[k] == 10 ? 819u : kind[k] == 13 ? 821u : kind[k] == 1 ? 822u : kind[k] == 8 ? 823u : kind[k] == 21 ? 824u : kind[k] == 22 ? 825u : 826u;
+		int y = 128 + 32 * k, over;
+		at[k] = (Rect){ 144, y, 465, y + 21 };
+		over = mx >= at[k].x0 && mx < at[k].x1 && my >= at[k].y0 && my < at[k].y1;
+		ui2Text(u, str, b, sizeof b);
+		uiGlyphs(over && lit ? lit : g, out, 144 + ((320 - uiGlyphsWidth(g, b)) >> 1), y + 5, b);
 	}
 }
 

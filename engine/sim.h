@@ -168,6 +168,8 @@ typedef struct {
 	uint8_t stance;                    /* War Wind II: STANCE2_ */
 	uint8_t autoT;                     /* War Wind II: its target is its own choice, not an order (a unit holding its ground lets such a one go) */
 	uint8_t must, note;                /* War Wind II: its death loses the mission; 1 + its place in World.note, 0 none */
+	uint8_t sells;                     /* War Wind II: it is a trader (simShop2) */
+	uint8_t route, routeAt, roam;      /* War Wind II, single maps: 1 + the route it is sent along (ROUTE2_LEFT: it has left the map at its end) and how many of its squares it has been given; 1 + the direction 0-7 it wanders in */
 	uint8_t squad;                     /* 1 + its squad (a mission script's), 0 none */
 	uint16_t hitBy;                    /* 1 + the unit that last hurt it, 0 none */
 	int16_t homeX, homeY;              /* a wandering creature's first square (set with wanderAt) */
@@ -280,6 +282,7 @@ typedef struct {
 	int8_t skillMax[5][10];            /* War Wind II: the highest extended training takes each skill, by side5 */
 	struct { uint8_t level, self, range; uint16_t mana, time; } spell2[SIM_SPELLS2];   /* War Wind II: the spells and inventions (ww2exe.h, Ww2Spell) */
 	uint8_t spellN2[5][6], spellFirst2[5];   /* by side5: how many spells each level adds, and the kind's first */
+	int16_t route2[2][14][2];          /* War Wind II: the two routes of maps 28 and 24 (ww2exe.h, ww2ExeRoutes) */
 	int8_t area2[SIM_AREA2][2];        /* the squares round a place the area spells reach, as offsets */
 	uint8_t magic2[9][2];              /* per player: the spell level reached by research, [0] for side5 1, 2 and 4, [1] for 0 and 3 */
 	struct { int32_t thing; uint16_t left; uint8_t bit, owner; } lab[SIM_LABS];   /* War Wind II: research under way in a building; left 0 = free */
@@ -409,8 +412,16 @@ void simOrderStance2(Sim *s, int owner, int stance);
  * (docs/formats.md, "What the game's code does for single maps"). simMission2 says which map,
  * 1-48, is played. Sim.ev2 keeps what happened that the mission's end asks about; Sim.phase2 is
  * 1 in the second part of map 23. simNoteRead2: the person has read what the unit has to say. */
-enum { EV2_MUST = 1, EV2_T66 = 2, EV2_T91 = 4, EV2_BONCA = 8, EV2_READ = 16, EV2_PACIFIED = 32 };   /* PACIFIED: map 9's Prime Minister of player 2 has been under a Soothing Voice (0x40cca0) */
+enum { EV2_MUST = 1, EV2_T66 = 2, EV2_T91 = 4, EV2_BONCA = 8, EV2_READ = 16, EV2_PACIFIED = 32, EV2_PHOTO = 64, EV2_LEFT = 128 };   /* PHOTO: map 10's trader has sold the photograph (on to map 12); LEFT: on map 24 a unit has reached its route's end (lost) */
+#define ROUTE2_LEFT 255   /* PACIFIED: map 9's Prime Minister of player 2 has been under a Soothing Voice (0x40cca0) */
 void simMission2(Sim *s, int level);
+/* War Wind II: a trader (0x487e60 bit 26, 0x41f4c0, 0x4194d0). simShop2: what the unit sells on
+ * this map, as item kinds (ITEM2_) with their prices in resources; the number of them, 0 when it
+ * sells nothing. simOrderBuy2: the player pays, the trader takes the thing in a free hand and
+ * puts all it holds down round itself. 0, SIM_NEED_RESOURCES, or -1 (not sold, or no hand free). */
+#define SIM_SHOP2 6
+int  simShop2(const Sim *s, int unit, uint8_t kind[SIM_SHOP2], uint16_t price[SIM_SHOP2]);
+int  simOrderBuy2(Sim *s, int owner, int unit, int kind);
 void simNoteRead2(Sim *s, int unit);
 void simUnitStance2(Sim *s, int unit, int stance);
 int  simFreeSlots(const Sim *s, const Unit *u);

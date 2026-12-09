@@ -87,6 +87,7 @@ typedef struct {
 	int level2;                        /* War Wind II: a campaign mission, the map 1-48 (LEVELS.DAT slot + 1); 0 not */
 	int nextLevel2;                    /* the map that follows it once won (victoryNext2) */
 	int note2;                         /* 1 + the unit whose words are on the screen (the game stands still), 0 none */
+	int shop2; Rect shopAt[SIM_SHOP2 + 1];   /* 1 + the trader whose list is on the screen (the game stands still), and where its lines are clicked */
 	int ask2; Rect askAt[2];           /* 1 + the question the won map ends in, and where its answers are clicked */
 	int carry2;                        /* this map was reached by winning the one before: who leads and who comes along is asked (again when it is played again) */
 	int useSlot;                       /* War Wind II: PEND2_USE: the place of the thing in the caster's hands */
@@ -1021,6 +1022,7 @@ static void command2(Game *g, int cmd)
 	if (cmd == U2_STOP) { simOrderStop(&g->sim, PLAYER); return; }
 	if (cmd == U2_BUILD) { g->ui2.build = unit; g->ui2.spells = -1; return; }
 	if (cmd == U2_CAST) { g->ui2.spells = unit; g->ui2.build = -1; return; }   /* its list of spells in the panel (0x46a820) */
+	if (cmd == U2_PURCHASE) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; if (simShop2(&g->sim, unit, kd, pr)) g->shop2 = unit + 1; return; }   /* its list (message 0x7d, the game's state 10) */
 	if (cmd == U2_TALK) { if (g->sim.unit[unit].note) { g->note2 = unit + 1; simNoteRead2(&g->sim, unit); } return; }   /* what it has to say (message 0x7c) */
 	if (cmd == U2_DROP || cmd == U2_STORE) {                 /* at once, for everybody selected */
 		int i;
@@ -1489,6 +1491,21 @@ static void step(Game *g, Input *in)
 		if (go) carryDone(g);
 		return;
 	}
+	if (g->shop2) {                                     /* a trader's list: a click on a line buys it; the last line, Escape or the right button: nothing */
+		uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2];
+		int n = simShop2(&g->sim, g->shop2 - 1, kd, pr), k, pick = -1;
+		if (in->quit) { g->quit = 1; return; }
+		for (k = 0; k <= n && (pressed & 1); k++)
+			if (in->pmx >= g->shopAt[k].x0 && in->pmx < g->shopAt[k].x1 && in->pmy >= g->shopAt[k].y0 && in->pmy < g->shopAt[k].y1) pick = k;
+		if (!n || in->key[KEY_ESCAPE] || (pressed & 2) || pick == n) g->shop2 = 0;
+		else if (pick >= 0) {
+			int r = simOrderBuy2(&g->sim, PLAYER, g->shop2 - 1, kd[pick]);
+			if (r == SIM_NEED_RESOURCES) { ui2Text(&g->ui2, 1000u, g->ui.msg, sizeof g->ui.msg); g->ui.msgTicks = UI_MSG_TICKS; }   /* 0x478ed0 */
+			else if (!r) g->shop2 = 0;                  /* bought: back to the map */
+		}
+		in->ntyped = 0; in->key[KEY_ESCAPE] = 0;
+		return;
+	}
 	if (g->note2) {                                     /* a unit's words: a click or a key takes them away (0x471f00) */
 		if (in->key[KEY_ESCAPE] || in->quit) g->quit = 1;
 		else if (pressed || in->ntyped) g->note2 = 0;
@@ -1662,7 +1679,7 @@ static void step(Game *g, Input *in)
 		for (p = 0; p < 9; p++) g->sim.hitChance[p] = (uint8_t)optionsHitChance(&g->opt, p == PLAYER);
 		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
 		if (g->paused) g->speedAcc = 0;
-		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->carryUp && !g->brief2) {
+		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->shop2 && !g->carryUp && !g->brief2) {
 			g->speedAcc -= 4;
 			aiStep(&g->ai, &g->sim);
 			simStep(&g->sim);
@@ -1818,6 +1835,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		char line[64];
 		if (g->note2 && g->note2 <= g->sim.nUnit && g->sim.unit[g->note2 - 1].note) ui2Note(&g->ui2, &g->world, s, g->world.note[g->sim.unit[g->note2 - 1].note - 1]);
 		if (g->ask2) ui2Ask(&g->ui2, &g->world, s, g->ask2 - 1, g->askAt);
+		if (g->shop2) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; int n = simShop2(&g->sim, g->shop2 - 1, kd, pr); if (n) ui2Shop(&g->ui2, &g->world, s, kd, n, in ? in->mx : -1, in ? in->my : -1, g->shopAt); else g->shop2 = 0; }
 		if (g->carryUp) ui2Carry(&g->ui2, &g->world, s, &g->hall, carryLimit(g), &g->carryAt);
 		else if (g->brief2) g->briefLines2 = ui2Brief(&g->ui2, &g->world, s, g->level2, in ? in->mx : -1, in ? in->my : -1, g->briefAt);
 		if (g->ended) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, g->ended == GAME_WON ? 1017u : 1018u, words, sizeof words)); }   /* the game's "Victory" and "Defeat" */
@@ -1939,7 +1957,7 @@ static void botReportGame(Game *g)
 {
 	const View *v = &g->view;
 	int i, n, sel = 0, first = -1;
-	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? (g->askUnits ? "briefing:ask" : "briefing") : g->carryUp ? "carry" : g->brief2 ? "briefing" : g->note2 ? "note" : g->ask2 ? "ask" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
+	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? (g->askUnits ? "briefing:ask" : "briefing") : g->carryUp ? "carry" : g->brief2 ? "briefing" : g->note2 ? "note" : g->shop2 ? "shop" : g->ask2 ? "ask" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
 	                  g->ui.helpOn ? "help" : g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
 	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { sel++; if (first < 0) first = i; }
 	printf("@S f=%lu scr=%s map=%s slot=%d me=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, PLAYER, g->sim.tick,
@@ -2076,6 +2094,16 @@ static void botReportGame(Game *g)
 			const Unit *u = &g->sim.unit[i];
 			if (u->note && u->state == UNIT_ALIVE) printf("%s%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->sx, u->sy, u->owner, u->type);
 		}
+		printf(" traders=");                                /* who sells: unit, square, owner, type */
+		for (i = 0, n = 0; i < g->sim.nUnit; i++) {
+			const Unit *u = &g->sim.unit[i];
+			if (u->sells && u->state == UNIT_ALIVE) printf("%s%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->sx, u->sy, u->owner, u->type);
+		}
+		printf(" shop=");                                   /* the list that is up: kind, price and the middle of its line; the last is "nothing" */
+		if (g->shop2) {
+			uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; int k, m = simShop2(&g->sim, g->shop2 - 1, kd, pr);
+			for (k = 0; k <= m; k++) printf("%s%d:%d:%d:%d", k ? ";" : "", k < m ? kd[k] : -1, k < m ? pr[k] : 0, (g->shopAt[k].x0 + g->shopAt[k].x1) / 2, (g->shopAt[k].y0 + g->shopAt[k].y1) / 2);
+		}
 	}
 	if (g->mapOn && !g->briefing && g->hallState < 0) {        /* what is on the map view, in screen pixels (the middle of each) */
 		int x0 = v->screen.x0 - v->x, y0 = v->screen.y0 - v->y;
@@ -2153,7 +2181,7 @@ static int startMap(Game *g, char *err, int errlen)
 	Scenario sc;
 	const char *dir = g->dir, *map = g->map;
 	g->level2 = 0;
-	g->note2 = 0; g->ask2 = 0; g->nextLevel2 = 0; g->carryUp = 0; g->brief2 = 0;
+	g->note2 = 0; g->shop2 = 0; g->ask2 = 0; g->nextLevel2 = 0; g->carryUp = 0; g->brief2 = 0;
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
@@ -2635,6 +2663,7 @@ int main(int argc, char **argv)
 					else if (!strcmp(bot->set, "seen")) { memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh); g.fog.seen++; }   /* the whole map explored: buildings may be placed anywhere open */
 					else if (!strcmp(bot->set, "give")) { int f = firstSelected(&g); if (f < 0 || simGiveItem2(&g.sim, f, (int)bot->setTo, 3) < 0) snprintf(bot->error, sizeof bot->error, "give %ld", bot->setTo); }   /* War Wind II: a thing of that kind into the first selected unit's hands */
 					else if (!strcmp(bot->set, "but")) g.sim.butanium[PLAYER] = bot->setTo;
+					else if (!strcmp(bot->set, "unit")) { int f = firstSelected(&g); if (f < 0 || simAddUnit(&g.sim, g.sim.unit[f].type, PLAYER, (int)(bot->setTo & 255), (int)(bot->setTo >> 8)) < 0) snprintf(bot->error, sizeof bot->error, "unit %ld", bot->setTo); }   /* another of the first selected unit's type on the square x + 256 * y: for places only a long way round leads to */
 					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
 					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);

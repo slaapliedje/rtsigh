@@ -79,6 +79,10 @@ int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS]);
 #define WW2_SPELLS 31
 #define WW2_SPELL_AREA 73
 typedef struct { int level, self, mana, range, time; } Ww2Spell;
+/* The two routes single maps send a player's units along (0x4b7070: 14 squares each as pairs of
+ * 16-bit numbers, -1 past the last; the first is map 28's, the second map 24's). */
+#define WW2_ROUTE 14
+int ww2ExeRoutes(const char *exe, short route[2][WW2_ROUTE][2]);
 int ww2ExeSpells(const char *exe, Ww2Spell out[WW2_SPELLS], unsigned char spellN[5][6], unsigned char spellFirst[5], signed char area[WW2_SPELL_AREA][2]);
 /* The unit type each of the first sixteen researches is for (0x4c6570): where a map forbids the
  * type, the research is not offered either. */

@@ -118,6 +118,8 @@ bot-ww2-makes: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2makes.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-makes
 bot-ww2-spells: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2spells.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-spells
+bot-ww2-trader: $(B)/rtsigh-asan
+	python3 -I tools/bot/ww2trader.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-trader
 bot-ww2-use: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2use.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-use
 bot-ww2-story: $(B)/rtsigh-asan
@@ -156,7 +158,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: sweep2 sweep2-ai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: sweep2 sweep2-ai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

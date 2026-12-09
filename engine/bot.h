@@ -17,7 +17,8 @@
  *   set NAME N          the player's res(ources) or inf(luence) to N; quick (work in no time) or inn (fills fast) on or off;
  *                       disc: every discovery made; pause on or off; msg: the message on screen away;
  *                       seen: the whole map explored; time: RTSIGH_TIME's count starts again here; War Wind II: give K
- *                       puts a thing of kind K into the first selected unit's hands, hp N sets its life, but N the player's butanium. For reaching every
+ *                       puts a thing of kind K into the first selected unit's hands, hp N sets its life, but N the player's butanium,
+ *                       unit N puts another unit of the first selected one's type on the free square x + 256 * y. For reaching every
  *                       feature soon; not something a player can do.
  *   quit                ends the program
  * Lines starting with # and empty lines are skipped. The report starts with "@S " (main.c). */

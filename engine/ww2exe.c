@@ -124,6 +124,21 @@ int ww2ExeSpells(const char *exe, Ww2Spell out[WW2_SPELLS], unsigned char spellN
 	return 0;
 }
 
+int ww2ExeRoutes(const char *exe, short route[2][WW2_ROUTE][2])
+{
+	uint8_t b[2 * WW2_ROUTE * 4]; int r, k;
+	if (readAt(exe, 0x4b7070u, b, sizeof b)) return -1;
+	for (r = 0; r < 2; r++)
+		for (k = 0; k < WW2_ROUTE; k++) {
+			const uint8_t *q = b + 4 * (WW2_ROUTE * r + k);
+			int x = (int16_t)(q[0] | q[1] << 8), y = (int16_t)(q[2] | q[3] << 8);
+			if (x < -1 || x > 127 || y < -1 || y > 127 || (x < 0) != (y < 0)) return -2;
+			route[r][k][0] = (short)x; route[r][k][1] = (short)y;
+		}
+	if (route[0][0][0] < 0 || route[1][0][0] < 0 || route[0][WW2_ROUTE - 1][0] >= 0 || route[1][WW2_ROUTE - 1][0] >= 0) return -2;
+	return 0;
+}
+
 int ww2ExeResearchUnit(const char *exe, unsigned char type[16])
 {
 	uint8_t b[16 * 4]; int k;

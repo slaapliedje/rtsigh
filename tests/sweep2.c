@@ -639,6 +639,269 @@ static int spellsCheck(Sim *s, const char *map, int cnt[SIM_SPELLS2 + 4])
 	return 1;
 }
 
+/* SWEEP_ORDERS: what single maps tell units to do, and the trader (sim.c, "what single maps tell
+ * a player's units to do" and "the trader"). On every map: who has a route after the map's
+ * set-up (player 2's units and vehicles on maps 24 and 28, nobody else anywhere) and that nobody
+ * wanders; every trader's list for the map, a purchase without the means, each purchase with
+ * them (the price, the thing lying by the trader, its hands empty), map 10's other way on, map
+ * 19's object for nothing and the end of its trading, map 26's keys (the vehicle emptied and
+ * nobody's, shut to a unit without the keys, open to one with them); a vehicle that is nobody's
+ * elsewhere takes anybody. Maps 24 and 28: a unit on a route gives it up with one of the
+ * person's beside it, one without an attack does not; then with nobody in the way they walk
+ * the route square by square, leave at its end, and the mission is lost with the first to
+ * leave (24) or with the goal's vehicle (28; nothing sets out before 3000 of the game's steps;
+ * on map 24 they set out at once). On map 28 the first on foot to be given the route's last
+ * square is handed a quest object: when it leaves, that is the event that loses a mission,
+ * too (the test then takes the event back and goes on to the vehicle).
+ * SWEEP_ORDERS=2 instead has them all killed (24) or the vehicle destroyed (28): won. Last,
+ * player 2's leader is killed: on map 18 all its other units wander, elsewhere nobody does. */
+#define TICKS2(n) ((n) * SIM_HZ / 16)   /* the game's own steps (sim.c) */
+#define OR_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
+static void orGone(Sim *s, int i)                         /* the test's own hand: off the map */
+{
+	Unit *u = SU(i); World *w = s->world; int j;
+	if (u->state == UNIT_DEAD) return;
+	if (s->occ[u->sy * w->gw + u->sx] == i + 1) s->occ[u->sy * w->gw + u->sx] = 0;
+	if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] == i + 1) s->occ[u->ny * w->gw + u->nx] = 0;
+	for (j = 0; j < SIM_CARGO; j++) u->cargo[j] = 0;
+	u->state = UNIT_DEAD; u->hp = 0; u->aboard = 0; u->selected = 0; u->npath = 0; u->nx = u->ny = -1; w->thing[u->thing].hidden = 1;
+}
+static int orBeside(Sim *s, int type, int owner, int x, int y)   /* a new unit on a free square next to x, y; -1 none */
+{
+	const World *w = s->world; int dx, dy, i;
+	for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+		int q;
+		if ((!dx && !dy) || x + dx < 0 || y + dy < 0 || x + dx >= w->gw || y + dy >= w->gh) continue;
+		q = (y + dy) * w->gw + x + dx;
+		if (w->blocked[q] || s->occ[q] || (w->ground[q] & (GROUND_WATER | GROUND_FOREST))) continue;
+		if ((i = simAddUnit(s, type, owner, x + dx, y + dy)) >= 0) return i;
+	}
+	return -1;
+}
+static int orLying(const Sim *s, int kind, int x, int y, int r)   /* things of a kind lying within r squares */
+{
+	const World *w = s->world; int cx, cy, n = 0, t;
+	for (cy = y - r; cy <= y + r; cy++) for (cx = x - r; cx <= x + r; cx++)
+		if (cx >= 0 && cy >= 0 && cx < w->gw && cy < w->gh && (t = simItemAt(s, cx, cy)) >= 0 && simItemKind2(s, t) == kind) n++;
+	return n;
+}
+static int orHeld(const Sim *s, const Unit *u, int kind)   /* kind < 0: anything */
+{
+	int j, n = 0;
+	for (j = 0; j < SIM_SLOTS; j++) if (u->item[j] && (kind < 0 || simItemKind2(s, u->item[j] - 1) == kind)) n++;
+	return n;
+}
+
+static int ordersCheck(Sim *s, Victory *v, const char *map, int level, int mode, int cnt[12])
+{
+	World *w = s->world;
+	uint8_t kd[SIM_SHOP2], k2[SIM_SHOP2]; uint16_t pr[SIM_SHOP2], p2[SIM_SHOP2];
+	int i, j, k, n, own = -1, n0 = s->nUnit;
+	for (k = 0; k < 2; k++) {                                /* the two routes */
+		for (n = 0; n < WW2_ROUTE && s->route2[k][n][0] >= 0; n++) if (s->route2[k][n][0] >= 128 || s->route2[k][n][1] < 0 || s->route2[k][n][1] >= 128) OR_FAIL("route %d has square %d,%d", k, s->route2[k][n][0], s->route2[k][n][1]);
+		if (n < 2 || n >= WW2_ROUTE) OR_FAIL("route %d has %d squares", k, n);
+	}
+	for (i = 0; i < s->nUnit; i++) {                         /* who is on a route */
+		const Unit *u = SU(i);
+		int want = (level == 24 || level == 28) && u->owner == 2 && u->state == UNIT_ALIVE && u->type >= 12 && (s->stats[u->type].cls == 1 || s->stats[u->type].cls == 2) ? (level == 24 ? 2 : 1) : 0;
+		if (u->route != want || u->routeAt || u->roam) OR_FAIL("unit %d (type %d, player %d, state %d): route %d (wanted %d), at %d, wanders %d", i, u->type, u->owner, u->state, u->route, want, u->routeAt, u->roam);
+		if (want && u->stance != STANCE2_AGGRESSIVE) OR_FAIL("unit %d on a route has stance %d", i, u->stance);
+		cnt[0] += want != 0;
+		if (own < 0 && u->owner == 1 && u->state == UNIT_ALIVE && s->stats[u->type].cls == 1 && u->type >= 12 && s->stats[u->type].speed && s->stats[u->type].carry > 0 && !u->sells) own = u->type;
+	}
+	for (i = 0; i < n0; i++) {                               /* the traders */
+		Unit *t = SU(i); long res = s->resources[1]; int want = 0, x[SIM_SHOP2], held, V = -1, A = -1;
+		n = simShop2(s, i, kd, pr);
+		if (!t->sells || t->state != UNIT_ALIVE) {
+			if (n || simOrderBuy2(s, 1, i, ITEM2_RATIONS) != -1) OR_FAIL("unit %d (type %d) is no trader and sells %d things", i, t->type, n);
+			continue;
+		}
+		cnt[1]++;
+		if (level != 19) { x[want++] = ITEM2_RATIONS; x[want++] = ITEM2_TOOLS; x[want++] = ITEM2_MEDKIT; x[want++] = ITEM2_ARMOUR; }
+		if (level == 10) x[want++] = 21;
+		if (level == 26 && t->must) x[want++] = 22;
+		if (level == 19) x[want++] = 19;
+		if (n != want) OR_FAIL("trader %d sells %d things, wanted %d", i, n, want);
+		for (k = 0; k < n; k++) {
+			int price = kd[k] == ITEM2_RATIONS ? 500 : kd[k] == ITEM2_TOOLS ? 1500 : kd[k] == ITEM2_MEDKIT ? 2000 : kd[k] == ITEM2_ARMOUR ? 2500 : kd[k] == 19 ? 0 : 3000;
+			if (kd[k] != x[k] || pr[k] != price) OR_FAIL("trader %d: thing %d is kind %d for %d, wanted kind %d for %d", i, k, kd[k], pr[k], x[k], price);
+		}
+		if (level == 26) {                                   /* its vehicle, and one of player 1's beside that */
+			for (j = 0; j < s->nUnit && V < 0; j++) if (SU(j)->owner == t->owner && SU(j)->state == UNIT_ALIVE && simIsVehicle(SU(j)->type)) V = j;
+			if (V < 0 || !simPassengers(SU(V)) || !t->must || own < 0) OR_FAIL("map 26: trader %d (has to live %d), vehicle %d, a type of player 1's %d", i, t->must, V, own);
+			if ((A = orBeside(s, own, 1, SU(V)->sx, SU(V)->sy)) < 0) OR_FAIL("map 26: no room beside the vehicle");
+			if (simOrderBoard(s, 1, A, V) != -1) OR_FAIL("map 26: a unit of player 1's may get into player %d's vehicle", SU(V)->owner);
+		}
+		held = orHeld(s, t, -1);
+		if (level == 19 && orHeld(s, t, 19) != 1) OR_FAIL("map 19: the trader holds %d of object 19", orHeld(s, t, 19));
+		if (simOrderBuy2(s, 1, i, ITEM2_FOG) != -1 || simOrderBuy2(s, 0, i, kd[0]) != -1 || simOrderBuy2(s, 9, i, kd[0]) != -1) OR_FAIL("trader %d sells what it does not list, or to nobody", i);
+		s->resources[1] = 0;
+		for (k = 0; k < n; k++)                              /* without the means */
+			if (pr[k] && (simOrderBuy2(s, 1, i, kd[k]) != SIM_NEED_RESOURCES || s->resources[1] || orHeld(s, t, -1) != held || !t->sells || s->ev2)) OR_FAIL("trader %d: thing %d bought with nothing", i, kd[k]);
+		for (k = 0; k < n; k++) {                            /* each thing */
+			int lay, ev = s->ev2, must = t->must, r, extra = 0;
+			if (simFreeSlots(s, t) >= 2 && kd[k] != ITEM2_TANK && simGiveItem2(s, i, ITEM2_TANK, 1) >= 0) extra = 1;   /* something else in its hands: put down as well */
+			lay = orLying(s, kd[k], t->sx, t->sy, 3) + orLying(s, ITEM2_TANK, t->sx, t->sy, 3);
+			s->resources[1] = pr[k] + 7;
+			if (level == 10 && victoryNext2(v, s, 0, NULL) != (kd[k] == 21 || !(s->ev2 & EV2_PHOTO) ? 11 : 12)) OR_FAIL("map 10 goes on to %d before object 21 is sold", victoryNext2(v, s, 0, NULL));
+			r = simOrderBuy2(s, 1, i, kd[k]);
+			if (r || s->resources[1] != 7) OR_FAIL("trader %d: buying thing %d answers %d and leaves %ld of %d", i, kd[k], r, s->resources[1], pr[k] + 7);
+			if (orHeld(s, t, -1) || orLying(s, kd[k], t->sx, t->sy, 3) + orLying(s, ITEM2_TANK, t->sx, t->sy, 3) != lay + 1 + extra) OR_FAIL("trader %d: after thing %d it holds %d, and %d of the kind and of what else it held lie by it (were %d, and %d more held)", i, kd[k], orHeld(s, t, -1), orLying(s, kd[k], t->sx, t->sy, 3) + orLying(s, ITEM2_TANK, t->sx, t->sy, 3), lay, extra);
+			cnt[2] += 100 * extra;
+			if (s->ev2 != (ev | (level == 10 && kd[k] == 21 ? EV2_PHOTO : 0))) OR_FAIL("trader %d: thing %d makes the events %d (were %d)", i, kd[k], s->ev2, ev);
+			if (t->must != (kd[k] > 18 ? 0 : must) || t->sells != (kd[k] != 19)) OR_FAIL("trader %d: after thing %d it has to live %d and sells %d", i, kd[k], t->must, t->sells);
+			cnt[2]++;
+		}
+		if (cnt[2] < 100 && s->stats[t->type].carry > 2) OR_FAIL("trader %d never had a second thing in its hands", i);   /* map 26's has three hands, the others one, or two with one full */
+		if (level == 10 && victoryNext2(v, s, 0, NULL) != 12) OR_FAIL("map 10 goes on to %d with object 21 sold", victoryNext2(v, s, 0, NULL));
+		if (level == 19 && simShop2(s, i, k2, p2)) OR_FAIL("map 19: the trader still sells");
+		if (level == 26) {                                   /* the keys are sold */
+			const Unit *vv = SU(V); int riders = 0, m = 0;
+			for (k = simShop2(s, i, k2, p2), j = 0; j < k; j++) if (k2[j] == 22) OR_FAIL("map 26: the keys are sold twice");
+			for (j = 0; j < n0; j++) if (j != V && j != i && SU(j)->owner == t->owner && SU(j)->state == UNIT_ALIVE && abs(SU(j)->sx - vv->sx) <= 2 && abs(SU(j)->sy - vv->sy) <= 2) riders++;
+			if (vv->owner || simPassengers(vv) || !riders || vv->state != UNIT_ALIVE) OR_FAIL("map 26: with the keys sold the vehicle is player %d's with %d aboard, %d of its player's beside it", vv->owner, simPassengers(vv), riders);
+			if (simOrderBoard(s, 1, A, V) != -1) OR_FAIL("map 26: a unit without the keys gets into the vehicle");
+			if (simGiveItem2(s, A, 22, 0) < 0 || simOrderBoard(s, 1, A, V)) OR_FAIL("map 26: a unit with the keys may not get in");
+			while (SU(A)->state == UNIT_ALIVE && m++ < 60) simStep(s);
+			if (SU(A)->state != UNIT_ABOARD || vv->owner != 1) OR_FAIL("map 26: the unit with the keys is in state %d and the vehicle player %d's", SU(A)->state, vv->owner);
+			cnt[3]++;
+		}
+		if (t->sells) {                                      /* no hand free: nothing happens */
+			while (simGiveItem2(s, i, ITEM2_SUPPLIES, 1) >= 0) ;
+			s->resources[1] = 9000;
+			if (!orHeld(s, t, -1) || simOrderBuy2(s, 1, i, kd[0]) != -1 || s->resources[1] != 9000) OR_FAIL("trader %d sells with its hands full", i);
+		}
+		s->resources[1] = res;
+	}
+	if ((level >= 1 && level <= 48) && cnt[1] != (level == 10 || level == 14 || level == 19 || level == 26)) OR_FAIL("level %d has %d traders", level, cnt[1]);
+	if (level != 26 && own >= 0)                              /* a vehicle that is nobody's takes anybody */
+		for (i = 0; i < n0; i++) {
+			const Unit *vv = SU(i); int A;
+			if (vv->owner || vv->state != UNIT_ALIVE || vv->hp <= 0 || !simIsVehicle(vv->type) || simPassengers(vv) || (A = orBeside(s, own, 1, vv->sx, vv->sy)) < 0) continue;
+			if (simOrderBoard(s, 1, A, i)) OR_FAIL("nobody's vehicle %d (type %d) takes no unit of type %d", i, vv->type, own);
+			orGone(s, A); cnt[4]++;
+		}
+	if (level == 24 || level == 28) {
+		int n1 = level == 24 ? 1 : 0, last, lead = simLeader2(s, 1), truck = -1, gone = 0, steps = 0, far = 0, lost = 0, first = -1, carrier = -1, carried = 0;
+		static uint8_t at0[4096];
+		if (s->nUnit > 4000 || lead < 0) OR_FAIL("map %d: %d units, leader %d", level, s->nUnit, lead);
+		for (last = 0; s->route2[n1][last + 1][0] >= 0; last++) ;
+		if (mode != 2 && own >= 0) {                         /* one of the person's in sight ends a route; not for one without an attack */
+			int R = -1, A, U = -1, ut = -1;
+			for (k = 12; k < 104 && ut < 0; k++) if (s->stats[k].cls == 1 && s->stats[k].kind == 13 && s->stats[k].speed) ut = k;
+			for (i = 0; i < n0 && R < 0; i++) {
+				const Unit *u = SU(i); int seen = 0;
+				if (!u->route || s->stats[u->type].cls != 1 || s->stats[u->type].kind == 13 || !(s->stats[u->type].melee || s->stats[u->type].ranged)) continue;
+				for (j = 0; j < n0; j++) if (SU(j)->owner == 1 && simAlive(SU(j)) && abs(SU(j)->sx - u->sx) <= 12 && abs(SU(j)->sy - u->sy) <= 12) seen = 1;
+				if (!seen) R = i;
+			}
+			if (R < 0 || (A = orBeside(s, own, 1, SU(R)->sx, SU(R)->sy)) < 0) OR_FAIL("map %d: no unit on a route to stand one of player 1's by", level);
+			orGone(s, A);
+			for (k = 3; k <= 8 && cnt[5] < 100; k++) {             /* first somebody else's it would take on: the route stays */
+				int X = orBeside(s, own, k, SU(R)->sx, SU(R)->sy), m;
+				if (X < 0) continue;
+				if (simHostile(s, SU(R), SU(X))) {
+					for (m = 0; m < 17; m++) simStep(s);
+					if (!SU(R)->route || SU(R)->state != UNIT_ALIVE) OR_FAIL("map %d: unit %d gives its route up for player %d's unit beside it (state %d)", level, R, k, SU(R)->state);
+					cnt[5] = 100;
+				}
+				orGone(s, X);
+			}
+			if (cnt[5] < 100) OR_FAIL("map %d: no other player's unit that unit %d would take on", level, R);
+			if ((A = orBeside(s, own, 1, SU(R)->sx, SU(R)->sy)) < 0) OR_FAIL("map %d: no room beside unit %d", level, R);
+			if (ut >= 0 && (U = orBeside(s, ut, 2, SU(A)->sx, SU(A)->sy)) >= 0) { SU(U)->route = (uint8_t)(n1 + 1); SU(U)->stance = STANCE2_AGGRESSIVE; }
+			for (k = 0; k < 17; k++) simStep(s);
+			if (SU(R)->route) OR_FAIL("map %d: unit %d keeps its route with one of the person's beside it", level, R);
+			if (U >= 0 && SU(U)->state == UNIT_ALIVE && SU(U)->route != n1 + 1) OR_FAIL("map %d: a unit without an attack (type %d) gives its route up", level, ut);
+			orGone(s, A); if (U >= 0) orGone(s, U);
+			cnt[5] = 1 + (U >= 0);                               /* (a route given up needs the person's unit: the other player's did not do it) */
+		}
+		for (i = 0; i < s->nUnit; i++) {                     /* nobody in the way: only player 2's and the person's leader, hidden away as a recruit is */
+			Unit *u = SU(i);
+			if (u->owner != 2 && i != lead && u->state != UNIT_ABOARD) orGone(s, i);
+			if (u->owner == 2 && simIsVehicle(u->type) && u->type == v->goal2[161] && truck < 0) truck = i;
+			at0[i] = 0;
+		}
+		SU(lead)->recruit = 1;
+		if (level == 28 && truck < 0) OR_FAIL("map 28 has no vehicle of the goal's type %d", v->goal2[161]);
+		if (victoryStep(v, s, 1) != GAME_ON) OR_FAIL("map %d is over before anybody has moved", level);
+		if (mode == 2) {                                     /* the other end: they are destroyed */
+			for (k = 0; k < 4; k++)
+				for (i = 0; i < s->nUnit; i++) if (SU(i)->owner == 2 && SU(i)->state == UNIT_ALIVE && (level == 24 || i == truck)) simHurtUnit(s, i, SU(i)->hp + 1);
+			for (k = 0; k < (level == 28 ? TICKS2(3000) + 40 * SIM_HZ : 5 * SIM_HZ); k++) simStep(s);
+			if (victoryStep(v, s, 1) != GAME_WON || (s->ev2 & EV2_LEFT)) OR_FAIL("map %d with %s destroyed: state %d, events %d", level, level == 24 ? "player 2's units" : "the vehicle", victoryStep(v, s, 1), s->ev2);
+			for (i = 0; i < s->nUnit; i++) gone += SU(i)->route == ROUTE2_LEFT;
+			cnt[6] = gone; cnt[8] = 2;
+			return 0;
+		}
+		while (!lost && steps++ < 40 * 60 * SIM_HZ) {
+			simStep(s);
+			if (level == 28 && s->tick < (uint32_t)TICKS2(3000)) { for (i = 0; i < s->nUnit; i++) if (SU(i)->routeAt || SU(i)->route == ROUTE2_LEFT) OR_FAIL("map 28: unit %d has set out at step %u", i, (unsigned)s->tick); continue; }
+			for (i = 0; i < s->nUnit; i++) {
+				Unit *u = SU(i); int d;
+				if (u->route == ROUTE2_LEFT && at0[i] != 255) {  /* it has left */
+					if (u->state != UNIT_DEAD || !w->thing[u->thing].hidden || s->occ[u->sy * w->gw + u->sx] == i + 1) OR_FAIL("map %d: unit %d has left in state %d", level, i, u->state);
+					if (!u->aboard && at0[i] != last + 1 && SU(i)->routeAt != 0) OR_FAIL("map %d: unit %d left after %d of the route's %d squares", level, i, at0[i], last + 1);
+					at0[i] = 255; gone++;
+					if (first < 0) first = i;
+					if (i == carrier) {                          /* the quest object went with it: lost; the test takes that back */
+						if (!(s->ev2 & EV2_MUST) || orHeld(s, u, -1) || victoryStep(v, s, 1) != GAME_LOST) OR_FAIL("map 28: unit %d left with a quest object: events %d, %d in its hands, state %d", i, s->ev2, orHeld(s, u, -1), victoryStep(v, s, 1));
+						s->ev2 &= (uint16_t)~EV2_MUST; v->state = GAME_ON; carried = 1;
+					}
+					continue;
+				}
+				if (!u->route || u->route == ROUTE2_LEFT || u->state != UNIT_ALIVE || u->routeAt == at0[i]) continue;
+				if (u->routeAt != at0[i] + 1) OR_FAIL("map %d: unit %d went from square %d of its route to %d", level, i, at0[i], u->routeAt);
+				if (at0[i]) {                                /* given the next: it stands at the one before, or as near as it got */
+					d = abs(u->sx - s->route2[n1][at0[i] - 1][0]) > abs(u->sy - s->route2[n1][at0[i] - 1][1]) ? abs(u->sx - s->route2[n1][at0[i] - 1][0]) : abs(u->sy - s->route2[n1][at0[i] - 1][1]);
+					if (d > far) far = d;
+					if (d > 3) OR_FAIL("map %d: unit %d was given square %d of its route %d squares from the one before", level, i, u->routeAt, d);
+				}
+				at0[i] = u->routeAt;
+				if (u->npath) {                              /* it walks towards the square it was given, not somewhere else */
+					int gx = s->route2[n1][u->routeAt - 1][0], gy = s->route2[n1][u->routeAt - 1][1];
+					int d0 = abs(u->sx - gx) > abs(u->sy - gy) ? abs(u->sx - gx) : abs(u->sy - gy), d1 = abs(u->path[0][0] - gx) > abs(u->path[0][1] - gy) ? abs(u->path[0][0] - gx) : abs(u->path[0][1] - gy);
+					if (d1 > d0 && d1 > 2) OR_FAIL("map %d: unit %d, given square %d of its route (%d,%d), walks to %d,%d", level, i, u->routeAt, gx, gy, u->path[0][0], u->path[0][1]);
+				}
+				if (level == 28 && carrier < 0 && u->routeAt == last + 1 && i != truck && u->state == UNIT_ALIVE && s->stats[u->type].cls == 1 && simGiveItem2(s, i, ITEM2_QUEST, 0) >= 0) carrier = i;
+			}
+			if (gone && level == 24 && !(s->ev2 & EV2_LEFT)) OR_FAIL("map 24: a unit has left and the event is not set");
+			if (level == 24 && steps == 10 * SIM_HZ) { for (i = 0, k = 0; i < s->nUnit; i++) k += SU(i)->routeAt > 0; if (k * 2 < cnt[0]) OR_FAIL("map 24: %d of %d have set out after ten seconds", k, cnt[0]); }
+			if (s->ev2 & EV2_MUST) OR_FAIL("map %d: the event of one that has to live is set", level);
+			for (i = 0; gone && i < s->nUnit; i++) if (SU(i)->state == UNIT_ABOARD && SU(i)->aboard && SU(SU(i)->aboard - 1)->route == ROUTE2_LEFT) OR_FAIL("map %d: unit %d is still aboard vehicle %d, which has left", level, i, SU(i)->aboard - 1);
+			if (!gone && (s->ev2 & EV2_LEFT)) OR_FAIL("map %d: the event is set and nobody has left", level);
+			if (level == 28 && (s->ev2 & EV2_LEFT)) OR_FAIL("map 28 sets map 24's event");
+			k = victoryStep(v, s, 1);
+			lost = level == 24 ? gone > 0 : SU(truck)->route == ROUTE2_LEFT;
+			if ((k == GAME_LOST) != lost || k == GAME_WON) OR_FAIL("map %d: state %d at step %d with %d gone%s", level, k, steps, gone, lost ? " and the mission's unit off the map" : "");
+		}
+		if (!lost) OR_FAIL("map %d: nobody reached the route's end in 40 minutes (%d gone)", level, gone);
+		if (level == 28 && !carried) OR_FAIL("map 28: nobody on foot left before the vehicle (carrier %d)", carrier);
+		cnt[6] = gone; cnt[7] = far; cnt[8] = 1; cnt[9] = steps / SIM_HZ;
+	}
+	{                                                        /* player 2's leader dies */
+		int L = -1, roamers = 0, dirs = 0, moved = 0; static int16_t at[4096][2];
+		for (i = 0; i < s->nUnit && L < 0; i++) if (SU(i)->owner == 2 && SU(i)->state == UNIT_ALIVE && simRank(SU(i)->type) == 1) L = i;
+		if (L >= 0 && s->nUnit <= 4096) {
+			simHurtUnit(s, L, SU(L)->hp + 1);
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *u = SU(i); int want = level == 18 && i != L && u->owner == 2 && simAlive(u) && u->type >= 12;
+				if ((u->roam != 0) != want || u->roam > 8) OR_FAIL("player 2's leader dead: unit %d (player %d, type %d, state %d) wanders %d", i, u->owner, u->type, u->state, u->roam);
+				if (u->roam) { roamers++; dirs |= 1 << (u->roam - 1); }
+				at[i][0] = u->sx; at[i][1] = u->sy;
+			}
+			if (level == 18) {
+				if (roamers < 4 || !(dirs & (dirs - 1))) OR_FAIL("map 18: %d units wander, directions %x", roamers, dirs);
+				for (k = 0; k < 40 * SIM_HZ; k++) simStep(s);
+				for (i = 0; i < s->nUnit; i++) if (SU(i)->roam && SU(i)->state == UNIT_ALIVE && (abs(SU(i)->sx - at[i][0]) >= 3 || abs(SU(i)->sy - at[i][1]) >= 3)) moved++;
+				if (moved * 3 < roamers) OR_FAIL("map 18: of %d units told to wander %d have got anywhere in 40 seconds", roamers, moved);
+			}
+			cnt[10] = roamers; cnt[11] = moved;
+		}
+	}
+	return 0;
+}
+
 /* SWEEP_MAKES: the machines a builder makes.
  * As the map starts, every being's answer for each of the 19 machines is worked out here again
  * from the unit table (its side, what the map forbids, the buildings its player has standing,
@@ -1516,6 +1779,27 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			printf("%-34s map 9: the Prime Minister %s; %s with everybody else gone; pacified %d, and %d after the spell is off; then %s\n", map, rode ? "got off his lost vehicle" : "was on foot", st[0] == GAME_ON ? "open" : st[0] == GAME_WON ? "WON" : "lost", st[1], st[2], st[3] == GAME_ON ? "open" : st[3] == GAME_WON ? "WON" : "lost");
 			if (st[0] != GAME_ON || !st[1] || !st[2] || st[3] != GAME_WON) return 1;
 		}
+		return 0;
+	}
+	if (getenv("SWEEP_ORDERS")) {                           /* what single maps tell units to do, and the trader */
+		static unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], alt[4][WW2_GOAL_SIZE]; int lv[4][12], cnt[12] = { 0 }, mode = atoi(getenv("SWEEP_ORDERS"));
+		if (strstr(map, "LEVELS.DAT:") && atoi(strrchr(map, ':') + 1) < WW2_LEVELS) level = atoi(strrchr(map, ':') + 1) + 1;
+		if (mode == 2 && level != 24 && level != 28) { printf("%-34s not one of the two maps\n", map); return 0; }
+		s.human = 1;
+		if (level) {
+			int a = level == 5 ? 0 : level == 10 ? 1 : level == 42 ? 2 : level == 44 ? 3 : -1;
+			if (ww2ExeCampaign(exe, lv, goal, alt)) { printf("%-34s no campaign tables in WARWIND2.EXE\n", map); return 1; }
+			simLeaderStart2(&s, 1, (level - 1) / 12 + 1, 0);
+			victoryCampaign2(&v, &s, level, w.markX, w.markY, goal[level - 1], a >= 0 ? alt[a] : NULL);
+		}
+		simMission2(&s, level);
+		if (ordersCheck(&s, &v, map, level, mode, cnt) < 0) return 1;
+		printf("%-34s level %2d: %2d on a route, %d trader(s), %d bought, keys %d, nobody's vehicles %d", map, level, cnt[0], cnt[1], cnt[2] % 100, cnt[3], cnt[4]);
+		if (cnt[8] == 1) printf("; stopped by sight %d; %d left, lost after %d s, given the next from up to %d squares off", cnt[5], cnt[6], cnt[9], cnt[7]);
+		if (cnt[8] == 2) printf("; destroyed: won, %d left afterwards", cnt[6]);
+		if (cnt[10]) printf("; %d wander, %d got somewhere", cnt[10], cnt[11]);
+		printf("\n");
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
 		return 0;
 	}
 	if (getenv("SWEEP_MAKES")) {                            /* the machines a builder makes */

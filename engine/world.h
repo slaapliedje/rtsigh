@@ -32,6 +32,7 @@ typedef struct {
 	uint8_t unseen;                    /* not drawn, for the player's eyes only (an enemy's land mine); the simulation never reads it */
 	uint8_t stance;                    /* War Wind II: a unit's stance as the map has it (sim.h, STANCE2_); read once, at the start */
 	uint8_t must;                      /* War Wind II: the mission is lost when this unit dies */
+	uint8_t sells;                     /* War Wind II: a trader (the 16-bit number at +486 of its record) */
 	uint8_t note;                      /* War Wind II: 1 + its place in World.note (what it has to say), 0 none */
 	int16_t ox, oy;                    /* drawn this far right and down of where a sprite of its square is (War Wind II's ground pieces and plants) */
 } Thing;

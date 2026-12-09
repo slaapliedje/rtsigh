@@ -98,7 +98,8 @@ static int loadStats2(Sim *s, const char *exe)
 	  if ((r = ww2ExeSpells(exe, sp, s->spellN2, s->spellFirst2, ar))) return r;
 	  for (k = 0; k < WW2_SPELLS; k++) { s->spell2[k].level = (uint8_t)sp[k].level; s->spell2[k].self = (uint8_t)sp[k].self; s->spell2[k].range = (uint8_t)sp[k].range; s->spell2[k].mana = (uint16_t)sp[k].mana; s->spell2[k].time = (uint16_t)sp[k].time; }
 	  for (k = 0; k < WW2_SPELL_AREA; k++) { s->area2[k][0] = ar[k][0]; s->area2[k][1] = ar[k][1]; }
-	  for (k = 0; k < 9; k++) s->magic2[k][0] = s->magic2[k][1] = 1; }   /* the spell level a player starts with (assumed: the research list only shows a next level above 0) */
+	  for (k = 0; k < 9; k++) s->magic2[k][0] = s->magic2[k][1] = 1; }
+	{ short rt[2][WW2_ROUTE][2]; int a, k; if ((r = ww2ExeRoutes(exe, rt))) return r; for (a = 0; a < 2; a++) for (k = 0; k < WW2_ROUTE; k++) { s->route2[a][k][0] = rt[a][k][0]; s->route2[a][k][1] = rt[a][k][1]; } }   /* the spell level a player starts with (assumed: the research list only shows a next level above 0) */
 	for (t = 0; t < WW2_UNIT_TYPES; t++) {
 		const Ww2Unit *w = &un[t];
 		UnitStats *u = &s->stats[t];
@@ -345,6 +346,12 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 static uint32_t rnd(Sim *s, uint32_t n);
 #define BRIDGE_HP 50                     /* a bridge piece (WW.EXE) */
 static void dropAll(Sim *s, Unit *u);
+static void scatter18(Sim *s, const Unit *leader);
+static int needsKeys26(const Sim *s, const Unit *u, const Unit *v);
+static int putDown(Sim *s, int k, int sx, int sy, int facing);
+static int armed(const Sim *s, const Unit *u);
+static int busy(const Unit *u);
+static int cheb(int ax, int ay, int bx, int by);
 static int canStand(const World *w, const Unit *u, int x, int y);
 static int riderOut2(Sim *s, const Unit *v, Unit *p)       /* War Wind II: off a lost vehicle; 0 when there is no square for it */
 {
@@ -468,7 +475,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
 		u->hp = s->stats[u->type].hp;
-		if (w->game == 2) { u->stance = th->stance & 3; u->must = th->must; u->note = th->note; }
+		if (w->game == 2) { u->stance = th->stance & 3; u->must = th->must; u->note = th->note; u->sells = th->sells; }
 		newMage(s, u);
 		u->x = th->x << 8; u->y = th->y << 8;
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
@@ -1393,6 +1400,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	event(s, SIM_EV_DEATH, (int)(v - s->unit), v->x, v->y);
 	if (rules2) {                                       /* what a mission's end asks about (0x44f000, 0x44fb30) */
 		if (v->must) s->ev2 |= EV2_MUST;
+		if (s->mission2 == 18 && v->owner == 2 && simRank(v->type) == 1) scatter18(s, v);
 		if (v->type == 66 && v->owner == 3) s->ev2 |= EV2_T66;
 		if (v->type == 91 && v->owner == 10) s->ev2 |= EV2_T91;
 		if (u && (u->type == 0 || u->type == 2) && s->stats[v->type].cls == 1) s->ev2 |= EV2_BONCA;
@@ -4821,7 +4829,184 @@ static void turn23(Sim *s)
 	s->phase2 = 1;
 }
 
-void simMission2(Sim *s, int level) { s->mission2 = (uint8_t)(level >= 1 && level <= 48 ? level : 0); s->phase2 = 0; s->ev2 = 0; }
+/* ---- War Wind II: what single maps tell a player's units to do (WARWIND2.EXE 0x422a80 the
+ * set-up, 0x4063d0 the 47 instructions a unit can be under, of which 0x405cf0 is the route and
+ * 0x402bf0 the wandering; docs/formats.md, "What the code does for single maps") ----
+ * Maps 24 and 28: every unit and vehicle of player 2 is made aggressive and sent along a route
+ * of squares (Sim.route2; map 28's is the first, map 24's the second). One that has in its
+ * sight somebody it would take on, and that is a unit or vehicle of the person's, gives the
+ * route up for good and fights (not a type without an attack). Map 24's set out at once, map
+ * 28's when 3000 of the game's steps have gone by. At each square the next is taken; past the
+ * last the unit is taken off the map with all aboard, and on map 24 the mission is then lost
+ * (map 28: victory.c, when the vehicle the goal names has left).
+ * Ours: the game wants a unit on the very square before it gives the next; here one that has
+ * come as near as it can get counts, since only one unit stands on a square. */
+static void leave2(Sim *s, Unit *u)                       /* 0x427040 */
+{
+	int j, k;
+	for (j = 0; j < SIM_CARGO; j++)
+		if (u->cargo[j]) {
+			Unit *p = &s->unit[u->cargo[j] - 1];
+			for (k = 0; k < SIM_SLOTS; k++) if (p->item[k]) { if (s->item[p->item[k] - 1] - 1 >= ITEM2_QUEST) s->ev2 |= EV2_MUST; s->item[p->item[k] - 1] = 0; p->item[k] = 0; }
+			p->state = UNIT_DEAD; p->hp = 0; p->aboard = 0; p->selected = 0; p->route = ROUTE2_LEFT; u->cargo[j] = 0;
+		}
+	for (k = 0; k < SIM_SLOTS; k++) if (u->item[k]) { if (s->item[u->item[k] - 1] - 1 >= ITEM2_QUEST) s->ev2 |= EV2_MUST; s->item[u->item[k] - 1] = 0; u->item[k] = 0; }   /* a quest object gone: lost (0x40a1a0) */
+	release(s, u);
+	u->state = UNIT_DEAD; u->hp = 0; u->selected = 0; u->npath = 0; u->nx = u->ny = -1; u->target = 0; u->targetB = 0; u->job = JOB_NONE; u->route = ROUTE2_LEFT;
+	s->world->thing[u->thing].hidden = 1;
+}
+
+static void routes2(Sim *s)
+{
+	int i, j;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i]; int n, best = -1, bd = 0, sight;
+		if (!u->route || u->route == ROUTE2_LEFT || u->state != UNIT_ALIVE || (s->tick + (uint32_t)i) % 8) continue;
+		n = u->route - 1; sight = simSight(s, u);
+		for (j = 0; j < s->nUnit; j++) {                     /* the nearest it would take on (0x494f40) */
+			const Unit *v = &s->unit[j]; int d;
+			if (v->state != UNIT_ALIVE || v->owner == u->owner || abs(v->sx - u->sx) > sight || abs(v->sy - u->sy) > sight) continue;
+			if (!simHostile(s, u, v) || v->recruit || simSeenAs(s, u->owner, v) >= 4) continue;
+			d = cheb(u->sx, u->sy, v->sx, v->sy);
+			if (best < 0 || d < bd) { best = j; bd = d; }
+		}
+		if (best >= 0 && s->unit[best].owner == s->human && s->human && armed(s, u)) {   /* the person's: the route is over */
+			u->route = 0; u->npath = 0; u->tgx = u->tgy = -1;
+			continue;
+		}
+		if (u->target || u->targetB) continue;               /* fighting back first */
+		if (!n && s->tick < (uint32_t)TICKS2(3000)) continue;
+		if (u->npath || u->nx >= 0) continue;                /* on its way */
+		for (j = 0; j < 2; j++) {
+			int at = u->routeAt, x, y;
+			if (at && (u->sx != s->route2[n][at - 1][0] || u->sy != s->route2[n][at - 1][1]) && !j) {   /* not there yet: go on */
+				moveOne(s, i, s->route2[n][at - 1][0], s->route2[n][at - 1][1]);
+				if (u->npath || u->nx >= 0) break;
+			}
+			if (at >= WW2_ROUTE || s->route2[n][at][0] < 0) {  /* past the last */
+				if (n == 1) s->ev2 |= EV2_LEFT;
+				leave2(s, u);
+				break;
+			}
+			x = s->route2[n][at][0]; y = s->route2[n][at][1];
+			u->routeAt++;
+			moveOne(s, i, x, y);
+			if (u->npath || u->nx >= 0 || (u->sx == x && u->sy == y)) break;
+		}
+	}
+}
+
+/* Map 18 (0x44f000): when player 2's leader dies every other unit of player 2 is told to wander,
+ * each in a direction 0-7 taken by chance. Wandering (0x402bf0, 0x413010): seven squares at a
+ * time, in a zigzag for the four straight directions, turning to the next direction where the
+ * way ends; it still fights what it sees.
+ * Ours: the turn is one direction on whenever no way is found, and seven squares every time
+ * (the game alternates seven and one on the diagonals and turns two on at the map's edge). */
+static void scatter18(Sim *s, const Unit *leader)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u == leader || u->owner != 2 || !simAlive(u) || u->type < 12) continue;
+		u->roam = (uint8_t)(1 + rnd(s, 8));
+	}
+}
+
+static void roam2(Sim *s)
+{
+	static const int8_t dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	const World *w = s->world; int i;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i]; int d, x, y;
+		if (!u->roam || u->state != UNIT_ALIVE || (s->tick + (uint32_t)i) % 16 || busy(u) || !s->stats[u->type].speed) continue;
+		d = u->roam - 1;
+		if (!(d & 1)) { d = (d + (u->routeAt & 1 ? 7 : 1)) & 7; u->routeAt ^= 1; }   /* a straight direction: to either side of it in turn */
+		x = u->sx + 7 * dx[d]; y = u->sy + 7 * dy[d];
+		if (x < 0) x = 0;
+		if (y < 0) y = 0;
+		if (x >= w->gw) x = w->gw - 1;
+		if (y >= w->gh) y = w->gh - 1;
+		if (x != u->sx || y != u->sy) moveOne(s, i, x, y);
+		if (!u->npath && u->nx < 0) u->roam = (uint8_t)(1 + (u->roam & 7));   /* no way: the next direction */
+	}
+}
+
+void simMission2(Sim *s, int level)
+{
+	int i;
+	s->mission2 = (uint8_t)(level >= 1 && level <= 48 ? level : 0); s->phase2 = 0; s->ev2 = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		u->route = u->routeAt = u->roam = 0;
+		if ((level == 24 || level == 28) && u->owner == 2 && u->state == UNIT_ALIVE && u->type >= 12 && (s->stats[u->type].cls == 1 || s->stats[u->type].cls == 2)) {
+			u->route = level == 24 ? 2 : 1; u->stance = STANCE2_AGGRESSIVE;
+		}
+	}
+}
+
+/* ---- War Wind II: the trader (WARWIND2.EXE 0x487e60 bit 26, 0x41f4c0 the list, 0x4194d0 a
+ * purchase, 0x4293a0, 0x49c510; docs/formats.md, "The trader") ----
+ * A unit whose record has a number at +486 offers Purchase, whoever owns it. It sells Rations,
+ * Work Tools, a Medical Kit and Shield Armor; map 10's also quest object 21 (and having sold it,
+ * the campaign goes on to map 12 instead of 11); map 26's, while it is one that has to live,
+ * quest object 22, the keys; map 19's nothing but quest object 19, which it holds, for nothing.
+ * The person pays in resources; the trader needs a hand free, takes the thing and puts all it
+ * holds down round itself. Selling object 21 or 22 ends its having to live; selling the keys
+ * empties the map's vehicle of its riders, which makes it nobody's (0x49c510), and from then
+ * on only a unit that holds the keys gets into it (0x434030); object 19 ends the trading.
+ * Ours: the vehicle is the first one of the trader's player (the game: the map's object 21). */
+static const struct { uint8_t kind; uint16_t price; } shop2[] = { { ITEM2_RATIONS, 500 }, { ITEM2_TOOLS, 1500 }, { ITEM2_MEDKIT, 2000 }, { ITEM2_ARMOUR, 2500 } };
+
+int simShop2(const Sim *s, int ui, uint8_t kind[SIM_SHOP2], uint16_t price[SIM_SHOP2])
+{
+	const Unit *u; int n = 0, k;
+	if (!rules2 || ui < 0 || ui >= s->nUnit) return 0;
+	u = &s->unit[ui];
+	if (!u->sells || u->state != UNIT_ALIVE) return 0;
+	if (s->mission2 != 19) for (k = 0; k < 4; k++) { kind[n] = shop2[k].kind; price[n++] = shop2[k].price; }
+	if (s->mission2 == 10) { kind[n] = 21; price[n++] = 3000; }
+	if (s->mission2 == 26 && u->must) { kind[n] = 22; price[n++] = 3000; }
+	if (s->mission2 == 19) { kind[n] = 19; price[n++] = 0; }
+	return n;
+}
+
+int simOrderBuy2(Sim *s, int owner, int ui, int kind)
+{
+	static const int8_t dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2];
+	World *w = s->world; Unit *u; int n = simShop2(s, ui, kd, pr), k, j, d;
+	for (k = 0; k < n && kd[k] != kind; k++) ;
+	if (k == n || owner < 1 || owner > 8) return -1;
+	u = &s->unit[ui];
+	if (simFreeSlots(s, u) <= 0) return -1;                 /* no hand free: nothing happens */
+	if (s->resources[owner] < pr[k]) return SIM_NEED_RESOURCES;
+	s->resources[owner] -= pr[k];
+	if (kind == 19) u->sells = 0;
+	else if (simGiveItem2(s, ui, kind, 0) >= 0) {
+		if (kind > 18) u->must = 0;
+		if (s->mission2 == 10 && kind == 21) s->ev2 |= EV2_PHOTO;
+		if (kind == 22)
+			for (j = 0; j < s->nUnit; j++) {
+				Unit *v = &s->unit[j];
+				if (v->owner != u->owner || v->state != UNIT_ALIVE || !simIsVehicle(v->type)) continue;
+				simOrderUnload(s, v->owner, j);
+				if (!simPassengers(v)) { v->owner = 0; w->thing[v->thing].owner = 0; v->target = 0; v->npath = 0; v->route = 0; }
+				break;
+			}
+	}
+	for (j = 0; j < SIM_SLOTS; j++) {                       /* all it holds, round itself from where it faces (0x4293a0) */
+		int t = u->item[j] - 1, put = 0;
+		if (t < 0) continue;
+		for (d = 0; d < 8 && !put; d++) {
+			int f = (u->facing + d) & 7, x = u->sx + dx[f], y = u->sy + dy[f];
+			if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || simItemAt(s, x, y) >= 0) continue;
+			w->thing[t].x = x * WORLD_SQ; w->thing[t].y = y * WORLD_SQ; w->thing[t].kind = THING_FEATURE; put = 1;
+		}
+		if (!put && !putDown(s, t, u->sx, u->sy, u->facing)) continue;
+		u->item[j] = 0;
+	}
+	return 0;
+}
 
 void simNoteRead2(Sim *s, int unit)
 {
@@ -5430,6 +5615,8 @@ void simStep(Sim *s)
 	scriptUnits(s);
 	if (rules2) stances2(s);
 	if (rules2 && s->mission2 == 23 && !s->phase2) turn23(s);
+	if (rules2 && (s->mission2 == 24 || s->mission2 == 28)) routes2(s);
+	if (rules2 && s->mission2 == 18) roam2(s);
 	if (!s->creaturesListed) listCreatures(s);
 	meteors(s);
 	if (rules2) { supplies2(s); labs2(s); }
@@ -7190,6 +7377,7 @@ int simOrderBoard(Sim *s, int owner, int ui, int vi)
 	u = &s->unit[ui]; v = &s->unit[vi];
 	if (u->owner != owner || (v->owner != owner && v->owner != 0) || u->state != UNIT_ALIVE || v->state != UNIT_ALIVE || u->recruit
 	    || simIsVehicle(u->type) || !simIsVehicle(v->type) || s->stats[u->type].group == 11 || simPassengers(v) >= SIM_CARGO) return -1;
+	if (needsKeys26(s, u, v)) return -1;
 	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0;
 	u->job = JOB_BOARD; u->aboard = (uint16_t)(vi + 1); u->tries = 0;
 	walkToVehicle(s, u, v);
@@ -7213,10 +7401,14 @@ static void walkToVehicle(Sim *s, Unit *u, const Unit *v)
 	moveOne(s, (int)(u - s->unit), tx, ty);
 }
 
+/* Map 26 (0x434030): into the vehicle that is nobody's only one that holds the keys gets (the
+ * game: the map's object 21 while nobody's; ours: any vehicle that is nobody's there). */
+static int needsKeys26(const Sim *s, const Unit *u, const Unit *v) { return rules2 && s->mission2 == 26 && !v->owner && !held2(s, u, 22); }
+
 static void board(Sim *s, Unit *u)
 {
 	Unit *v = u->aboard ? &s->unit[u->aboard - 1] : NULL;
-	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner)) { u->job = JOB_NONE; u->aboard = 0; return; }
+	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner) || needsKeys26(s, u, v)) { u->job = JOB_NONE; u->aboard = 0; return; }
 	{
 		int reach = v->swims && !u->swims ? 2 : 1;              /* a boat off the shore: from two squares (assumed) */
 		if (abs(u->sx - v->sx) <= reach && abs(u->sy - v->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }

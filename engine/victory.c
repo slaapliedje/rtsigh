@@ -295,9 +295,14 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 
 static int step2(Victory *v, const Sim *s, int human)
 {
-	int i, units = 0;
-	for (i = 0; i < s->nUnit; i++) units += s->unit[i].owner == human && simAlive(&s->unit[i]);
-	if (!units || (v->leader[human] && leaderUnit2(s, human) < 0) || (s->ev2 & EV2_MUST)) v->state = GAME_LOST;   /* 0x44f000: one that has to live is dead */
+	int i, k, units = 0, left = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		units += u->owner == human && simAlive(u);
+		if (v->level2 == 28 && v->found2 && u->route == ROUTE2_LEFT)   /* 0x4012c0: the vehicle map 28's goal names is off the map, at its route's end */
+			for (k = 0; k < 3; k++) left |= (v->goal2[160 + 2 * k] == 1 || v->goal2[160 + 2 * k] == 2) && v->goal2[161 + 2 * k] == u->type;
+	}
+	if (!units || (v->leader[human] && leaderUnit2(s, human) < 0) || (s->ev2 & (EV2_MUST | EV2_LEFT)) || left) v->state = GAME_LOST;   /* 0x44f000: one that has to live is dead; 0x405cf0: one of map 24's has got away */
 	else if (v->found2 && v->playable2 && !(v->level2 == 23 && !s->phase2)) {   /* map 23 is tested in its second part only (0x46ccd0) */
 		if (v->level2 == 9 && !(s->ev2 & EV2_PACIFIED)) ;     /* 0x4012c0: map 9's goal is not looked at until player 2's Prime Minister has been pacified */
 		else if (goal2Met(v, s, human, v->goal2)) v->state = GAME_WON;
@@ -323,7 +328,7 @@ int victoryNext2(const Victory *v, const Sim *s, int choice, int *ask)
 	case 6:  return 8;
 	case 8:  q = 0; a = 10; b = 9; break;
 	case 9:  return 11;
-	case 10: return 11;                                 /* 12 with a flag that using thing 21 sets (0x4194d0), not in the engine */
+	case 10: return s->ev2 & EV2_PHOTO ? 12 : 11;      /* 12 when the map's trader has sold quest object 21 (0x4194d0) */
 	case 11: case 12: return 0;
 	case 19: if (s->ev2 & EV2_T66) return 20; q = 3; a = 21; b = 20; break;   /* asked while player 3's type 66 lives */
 	case 20: q = 6; a = 22; b = 23; break;

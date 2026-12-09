@@ -17,7 +17,7 @@
 
 /* A unit's commands, by the game's numbers (0x487e60): RES.000 string 102 + n names one and
  * RES.001 entry 696 frame n is its picture. The engine has these of the 28. */
-enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_STORE = 5, U2_DROP = 6, U2_CAST = 11, U2_PERSUADE = 15, U2_GROUP = 17, U2_TALK = 25, U2_COMMANDS = 28 };
+enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_STORE = 5, U2_DROP = 6, U2_CAST = 11, U2_PERSUADE = 15, U2_GROUP = 17, U2_TALK = 25, U2_PURCHASE = 26, U2_COMMANDS = 28 };
 /* A button in the panel's middle: what a builder may put up, or what a building does. */
 enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER, U2B_STANCE, U2B_ITEM, U2B_LAY, U2B_MAKE, U2B_SPELL };   /* SPELL: a spell of the caster's list (value: its number, SPELL2_) */   /* MAKE: a machine the builder makes (value: its unit type); LAY: a thing the builder lays on the ground (value: LAY2_) */     /* STANCE: one of a unit's four (value: STANCE2_); ITEM: a thing the shown unit holds (value: its place) */
 typedef struct {
@@ -59,6 +59,12 @@ void ui2Ask(Ui2 *u, World *w, Surface *out, int q, Rect at[2]);
  * (mx, my) in the other colour. at[0], at[1]: where Yes and No are clicked. Returns the number of
  * lines the words take. */
 int  ui2Brief(Ui2 *u, World *w, Surface *out, int level, int mx, int my, Rect at[2]);
+/* What a trader sells (the game's menu of 0x41f4c0, drawn as its in-game menus are at
+ * 0x419d40): a box at 144,100, eighteen pieces wide and thirteen high and two more for every
+ * thing past four, a line every 32 pixels from y 128 in the middle of 320 pixels, the last one
+ * "Nothing, thanks"; the one pointed at in the other colour. RES.000 strings 819-827. kind[]:
+ * the n item kinds (ITEM2_). at[k]: where line k is clicked, at[n] the last one. */
+void ui2Shop(Ui2 *u, World *w, Surface *out, const uint8_t *kind, int n, int mx, int my, Rect *at);
 /* A line of words in the bottom bar. */
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text);
 /* Between two campaign maps: who leads and which kept units come along. The screen is ours (the
