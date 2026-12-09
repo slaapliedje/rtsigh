@@ -67,6 +67,8 @@ def main():
     def go(level):
         click(at("go"))
         g.send("wait 5"); g.send("report")
+        if g.s.get("scr") == "briefing":                     # the map's words: Yes
+            g.begin()
         return check(g.s.get("scr") == "play" and g.s.get("level") == str(level), "Go starts map %d (%s)" % (level, g.s.get("scr")))
 
     g.send("wait 10"); g.send("report")

@@ -19,13 +19,21 @@ SQ = 32      # a square on screen: the engine reports squares for what is off sc
 
 
 class Game:
-    def __init__(self, exe, ww2, out, level):
+    def __init__(self, exe, ww2, out, level, words=False):   # words: leave the mission's words up (ww2brief.py is the test of them)
         env = dict(os.environ, RTSIGH_HOME=os.path.join(out, "home"), SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
         os.makedirs(env["RTSIGH_HOME"], exist_ok=True)
         self.out = out
         self.p = subprocess.Popen([exe, "--bot", "--fog", "off", ww2, "SCENARIO/LEVELS/LEVELS.DAT:%d" % (level - 1)], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=open(os.path.join(out, "stderr.txt"), "w"), text=True, env=env, cwd=out)
         self.s = {}
+        if not words:
+            self.begin()
+
+    def begin(self):          # the mission's words and "Start Game?": Yes
+        self.send("report")
+        if self.s.get("scr") == "briefing":
+            self.send("key y"); self.send("wait 2"); self.send("report")
+        return self.s
 
     def send(self, cmd):
         self.p.stdin.write(cmd + "\n"); self.p.stdin.flush()
@@ -104,7 +112,9 @@ def main():
             break
     if check(g.s.get("level") == "2" and g.s.get("scr") == "carry", "a click brings mission 2, which first asks who comes along (%s, level %s)" % (g.s.get("scr"), g.s.get("level"))):
         g.send("key return"); g.send("wait 5"); g.send("report")   # nobody: ww2carry.py is the test of that screen
-    check(g.s.get("level") == "2" and g.s.get("scr") == "play", "Enter there starts it (%s, level %s)" % (g.s.get("scr"), g.s.get("level")))
+    if check(g.s.get("level") == "2" and g.s.get("scr") == "briefing", "Enter there brings its words (%s, level %s)" % (g.s.get("scr"), g.s.get("level"))):
+        g.begin()
+    check(g.s.get("level") == "2" and g.s.get("scr") == "play", "and Yes starts it (%s, level %s)" % (g.s.get("scr"), g.s.get("level")))
     g.send("wait 200"); g.send("report")
     check(g.s.get("scr") == "play" and g.three("lead")[0] >= 0, "which goes on with its leader")
     g.shot("next")

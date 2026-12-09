@@ -995,7 +995,7 @@ as tests of the map's number; the rest is in the map's own records:
   0x7c) puts the words in a box in the middle of the screen (0x46d8f0: broken at 300 pixels,
   lines 12 apart, round y 188) and the game stands still until a click. 17 units on 13 maps.
   The game also plays a spoken line, picked by map and by the words' first letters (0x424140);
-  not done.
+  not done. The box is built as under "The words before a map, and the game's boxes".
 
 **The order of the maps.** A campaign's twelve maps are not all played. A won map goes on to
 the next in the table (0x4657a0), but first the between-maps screen (0x45fec0) steps over maps
@@ -1152,6 +1152,59 @@ nobody, and every object still owned by 90 and up is deleted.
 Not read: the screen's own drawing (0x45c460) and the rest of its clicks (0x45ee10), the copies
 kept for playing a map again (0x7671e0 and after), and what the unit states 6 and 7 (+0x13a),
 which wipe a record, stand for.
+
+#### The words before a map, and the game's boxes (WARWIND2.EXE 0x476b40, 0x46da40, 0x46dca0, 0x472e60, 0x4747f0, 0x419b50, 0x44c780, read 2026-12-09)
+War Wind II has no briefing screen of its own. When a campaign map has been set up (0x476b40,
+after the leader and the kept units are in), a box with the mission's words is put up over the
+map, unless the game comes from a flag set at 0x4242a0 (taken to be a loaded game; assumed) or is
+a network game (0x4b3038 = 1). While it is up the step routine (0x46ccd0) draws the map and the
+box and returns before anything moves.
+
+**The box (0x46da40).** Font RES.001 876. The words are RES.000 string 1200 + level (the
+tutorials take theirs through a table at 0x4c6280; not done). With `lines` the number of lines
+they take at 300 pixels and top = 188 - 6 x lines:
+
+| what | where |
+|---|---|
+| the box | x 125, y top - 12; `lines` rows and 20 columns (maps 45 and 46: three rows fewer) |
+| the words | from x 150, y top + 12, lines 12 apart |
+| string 2019, the question | x 262, y top + 12 x lines + 30 |
+| strings 1028 and 1029, its answers | x 273 and x 313, y top + 12 x lines + 45 |
+
+The pointer (0x46dca0) is on the first answer from x 268 to 300 and on the second from 308 to
+340, in the 21 rows from the answers' y; the one pointed at is drawn again in font 877. A click
+(0x472e60) on the first takes the box away and the map begins; on the second the screen goes
+dark and the game goes to its state 1 (taken to be the main menu). The keys y and n (0x4747f0) do the same. Nothing
+else is answered.
+
+The 48 texts take 14 to 34 lines here. By this arithmetic the box of 30 lines and more starts
+above the screen's top (maps 23 and 46), and map 23's 34 lines put the answers at y 437 with the
+box ending below the screen; how the game shows that one was not seen. Ours: the top is kept at
+the screen's top, and map 23's two gaps are 18 and 30 instead of 30 and 45.
+
+**Breaking words into lines (0x44c780).** A line takes words while their widths, with one
+space's width between them, stay within the given width, and ends at the space before the word
+that no longer fits; spaces after the break are skipped. A byte 1 ends the line where it stands,
+so two of them leave an empty line (the briefings: objective, restrictions and story are parted
+so). A glyph's width is its frame's width less the font's spacing value plus the frame's word at
++14 (0x44c6a0). A single word wider than the line is not provided for.
+
+**Boxes (0x419b50: kit, x, y, rows, columns).** Built of 16 x 16 pieces, RES.005 entry 75 (32
+frames), columns + 2 pieces wide and rows + 2 high:
+
+| row | left | between | right |
+|---|---|---|---|
+| top | 0, 1 | one of 4-7 | 2, 3 |
+| first | 8 | inside | 11 |
+| between | one of 12-15 | inside | one of 20-23 |
+| last | 16 | inside | 19 |
+| bottom | 24, 25 | one of 28-31 | 26, 27 |
+
+Inside is one of 9, 10, 17, 18. With one row only the last row's sides are used. "One of" is
+rand() & 3 at every drawing; the engine lets the place decide, so a box stands still. The same
+routine makes the box for a unit's words (x 125, lines + 1 rows), the question after a won map
+(x 145, lines + 3 rows) and others (at 10, 28; at 201, 200; at 110, 100; and through another
+kit at 0x4d3f80) whose screens were not read.
 
 #### Things to carry (map class 7; WARWIND2.EXE 0x4326c0, 0x432a70, 0x425940, 0x40c9f0, read 2026-12-09)
 

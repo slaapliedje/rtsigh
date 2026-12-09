@@ -348,7 +348,14 @@ leader dies and won when its goal record holds, tested once a second here (the g
   or the keys 1 and 2. After "Defeat" the same map again. A campaign that is over ends the
   program for now. Assumed: map 10 always goes on to 11 (the game's other way, to 12, hangs
   on a flag that was not read), and map 44's first place always ends the campaign.
-- Not there: maps 18, 24, 26, 28 and 33's own cases, the briefing screen, the films.
+- **The mission's words.** Every campaign map that is not a loaded game begins standing
+  still under a box with its words (objective, restrictions, story) and the question whether
+  to start; after the choosing screen where there is one. Yes or the key y starts the map; No
+  or the key n leaves the mission (the game goes to its main menu). Ours: Enter for yes and
+  Escape for no; the box kept on the screen for the two longest texts (formats.md, "The words
+  before a map, and the game's boxes"). Not there: reading them again during the map (not
+  looked for in the game's code); the short objective stays in the bottom bar.
+- Not there: maps 18, 24, 26, 28 and 33's own cases, the films, the tutorials' words.
 
 ## What a map allows
 From WARWIND2.EXE's code (formats.md, "What a map lets a side make"): a map names the unit and
@@ -379,7 +386,7 @@ From WARWIND2.EXE's code (formats.md, "From map to map: leaders and kept units")
   choose: two or more possible leaders, or a map that takes units while some are kept or may
   be. A map started by itself begins with nothing kept. Played again after a defeat, the map
   asks again with the same units.
-- **Ours:** the screen (a plain box; the game's own is not read). The game has the player pick
+- **Ours:** the screen (our own layout in a box of the game's pieces; the game's own is not read). The game has the player pick
   the leader before each such map; here the one who led last is marked and may be changed. A
   right click on a place swaps it with the unit shown. Units are put on the places in the
   order of the eight places, not into numbered mission places.

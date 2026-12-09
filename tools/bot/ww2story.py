@@ -94,6 +94,8 @@ def main():
                 g.send("wait 10"); g.send("report")
                 if g.s.get("scr") == "carry":           # who comes along: nobody (ww2carry.py is the test of that screen)
                     g.send("key return"); g.send("report")
+                if g.s.get("scr") == "briefing":        # the next map's words: Yes
+                    g.begin()
                 if g.s.get("scr") == "play" and level() != 39:
                     break
             check(g.s.get("scr") == "play" and level() == to, "answer %d leads to map %d (%s, map %d)" % (answer, to, g.s.get("scr"), level()))

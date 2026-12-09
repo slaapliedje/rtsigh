@@ -10,6 +10,7 @@
 #include "world.h"
 #include "sim.h"
 #include "../src/res.h"
+#include "../src/d3gr.h"
 
 #define UI2_VIEW    ((Rect){ 8, 26, 488, 457 })     /* the map between the left strip, the top bar, the panel and the bottom bar */
 #define UI2_MINIMAP ((Rect){ 500, 325, 628, 453 })  /* inside the panel's lowest box */
@@ -32,6 +33,7 @@ typedef struct {
 typedef struct {
 	int side, player;                  /* 1-4: S.U.N., Overlords, Marines, Descendants */
 	Res text; int textOk;              /* RES.000: names */
+	Res art; D3gr boxKit; int boxOk;   /* RES.005 entry 75: the 32 pieces boxes are built of */
 	struct { int open, unit, x, y, step, n; uint8_t cmd[U2_COMMANDS]; } bar;   /* the row of commands beside a unit */
 	int build;                         /* the unit whose build list fills the panel's middle, -1 none */
 	int list[52], listOk;              /* the build lists (ww2exe.h) */
@@ -44,10 +46,16 @@ void ui2Free(Ui2 *u);
 void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out);
 /* What a unit has to say (0x46d8f0): its words in a box in the middle of the map, 300 pixels
  * wide. ui2Ask: the question a won map ends in (0x45b320), RES.000 string 1728 + q, and its two
- * answers under it; at[k]: where answer k + 1 is clicked. The boxes are plain ones: the game
- * builds its from 16-pixel pieces (RES.005 entry 75), not done. */
+ * answers under it; at[k]: where answer k + 1 is clicked. The boxes are built as the game builds
+ * them (0x419b50), of the 16-pixel pieces of RES.005 entry 75; where the game takes one of four
+ * like pieces by chance at every drawing, the place decides here, so a box stands still. */
 void ui2Note(Ui2 *u, World *w, Surface *out, const char *text);
 void ui2Ask(Ui2 *u, World *w, Surface *out, int q, Rect at[2]);
+/* Before a campaign map begins (0x46da40): the mission's words (RES.000 string 1200 + level) in
+ * such a box over the standing map, "Start Game?" under them and Yes and No, the one pointed at
+ * (mx, my) in the other colour. at[0], at[1]: where Yes and No are clicked. Returns the number of
+ * lines the words take. */
+int  ui2Brief(Ui2 *u, World *w, Surface *out, int level, int mx, int my, Rect at[2]);
 /* A line of words in the bottom bar. */
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text);
 /* Between two campaign maps: who leads and which kept units come along. The screen is ours (the

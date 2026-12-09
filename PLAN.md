@@ -346,14 +346,19 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       rules-ww2.md "From map to map"): each of the side's leaders keeps its trainings
       and things, where a map names no leader one of the side's is picked, up to eight
       units are kept and as many as the next map takes (a byte of the map) come in on
-      its hero places. The choosing screen is a plain one of ours.
+      its hero places. The choosing screen is ours.
       `SWEEP_CARRY=1 build/sweep2` walks all four campaigns map to map and checks the
       leaders' and units' trainings, things and places; `make bot-ww2-carry` keeps,
       chooses and picks a leader through the screen over maps 1 to 4.
+      The words before a map: War Wind II has no briefing screen, it holds the new map
+      still under a box with the mission's text and "Start Game?" (0x46da40). Done as the
+      game does it: the text broken as the game breaks it (0x44c780), the box built of the
+      game's 16-pixel pieces (0x419b50; now also round a unit's words, the question after
+      a won map and our choosing screen), Yes, No and the keys y and n.
+      `make bot-ww2-brief` checks all 48 maps and answers through the screen.
       Not there: map 9's goal, the cases of maps 18, 24, 26, 28 and 33, the flag that
-      leads from map 10 to 12, the briefing screen,
-      the films, the game's own screen between maps, the game's box
-      pieces and spoken lines for what units say.
+      leads from map 10 to 12, the films, the game's own screen between maps, the
+      tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

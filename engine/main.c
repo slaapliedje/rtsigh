@@ -85,6 +85,7 @@ typedef struct {
 	int note2;                         /* 1 + the unit whose words are on the screen (the game stands still), 0 none */
 	int ask2; Rect askAt[2];           /* 1 + the question the won map ends in, and where its answers are clicked */
 	int carry2;                        /* this map was reached by winning the one before: who leads and who comes along is asked (again when it is played again) */
+	int brief2, briefLines2; Rect briefAt[2];   /* War Wind II: the mission's words and "Start Game?" are up over the standing map (0x476b40 puts them up at every start that is not a load) */
 	int carryUp; Ui2CarryAt carryAt;   /* that screen is up (the game stands still), and where its parts are clicked */
 	int ended;                         /* the end screen is up: GAME_WON or GAME_LOST, 0 = playing */
 	int newPalette;                    /* the palette changed: the platform must be told */
@@ -1213,7 +1214,7 @@ static int loadGame(Game *g, const char *path, char *err, int errlen)
 	if (saveReadState(path, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
 		snprintf(err, (size_t)errlen, "%s does not fit this map", path); return -1;
 	}
-	g->briefing = 0; g->askUnits = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->carry2 = info.carry2; g->carryUp = 0; g->newPalette = 1;
+	g->briefing = 0; g->askUnits = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->carry2 = info.carry2; g->carryUp = 0; g->brief2 = 0; g->newPalette = 1;
 	g->view.x = info.viewX; g->view.y = info.viewY; viewScroll(&g->view, &g->world, 0, 0);
 	fogUpdate(&g->fog, &g->sim); applySight(g);
 	snprintf(g->ui.msg, sizeof g->ui.msg, "Game loaded."); g->ui.msgTicks = UI_MSG_TICKS;
@@ -1417,6 +1418,19 @@ static void step(Game *g, Input *in)
 		in->ntyped = 0;
 		return;
 	}
+	if (g->brief2) {                                    /* War Wind II: "Start Game?" (0x46dca0, 0x472e60; the keys y and n 0x4747f0; Enter and Escape are ours) */
+		int k, pick = 0;
+		if (in->quit) { g->quit = 1; return; }
+		for (k = 0; k < in->ntyped; k++) pick = in->typed[k] == 'y' || in->typed[k] == 'Y' || in->typed[k] == '\r' ? 1 : in->typed[k] == 'n' || in->typed[k] == 'N' ? 2 : pick;
+		if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; pick = 1; }
+		if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; pick = 2; }
+		in->ntyped = 0;
+		if (pressed & 1) for (k = 0; k < 2; k++)
+			if (in->pmx >= g->briefAt[k].x0 && in->pmx < g->briefAt[k].x1 && in->pmy >= g->briefAt[k].y0 && in->pmy < g->briefAt[k].y1) pick = k + 1;
+		if (pick == 1) g->brief2 = 0;                   /* Yes: the map begins */
+		else if (pick == 2) g->quit = 1;                /* No: out of the mission (the game: back to its menu) */
+		return;
+	}
 	if (g->ended && g->ask2) {                          /* War Wind II: the question a won map ends in, answered by a click or 1 and 2 */
 		int k, pick = 0;
 		if (in->key[KEY_ESCAPE] || in->quit) { g->quit = 1; return; }
@@ -1559,7 +1573,7 @@ static void step(Game *g, Input *in)
 		for (p = 0; p < 9; p++) g->sim.hitChance[p] = (uint8_t)optionsHitChance(&g->opt, p == PLAYER);
 		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
 		if (g->paused) g->speedAcc = 0;
-		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->carryUp) {
+		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->carryUp && !g->brief2) {
 			g->speedAcc -= 4;
 			aiStep(&g->ai, &g->sim);
 			simStep(&g->sim);
@@ -1710,6 +1724,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		if (g->note2 && g->note2 <= g->sim.nUnit && g->sim.unit[g->note2 - 1].note) ui2Note(&g->ui2, &g->world, s, g->world.note[g->sim.unit[g->note2 - 1].note - 1]);
 		if (g->ask2) ui2Ask(&g->ui2, &g->world, s, g->ask2 - 1, g->askAt);
 		if (g->carryUp) ui2Carry(&g->ui2, &g->world, s, &g->hall, carryLimit(g), &g->carryAt);
+		else if (g->brief2) g->briefLines2 = ui2Brief(&g->ui2, &g->world, s, g->level2, in ? in->mx : -1, in ? in->my : -1, g->briefAt);
 		if (g->ended) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, g->ended == GAME_WON ? 1017u : 1018u, words, sizeof words)); }   /* the game's "Victory" and "Defeat" */
 		else if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
 		else if (g->paused) ui2Line(&g->ui2, &g->world, s, "Paused");
@@ -1822,7 +1837,7 @@ static void botReportGame(Game *g)
 {
 	const View *v = &g->view;
 	int i, n, sel = 0, first = -1;
-	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? (g->askUnits ? "briefing:ask" : "briefing") : g->carryUp ? "carry" : g->note2 ? "note" : g->ask2 ? "ask" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
+	const char *scr = g->hallState >= 0 ? (g->hallState ? "hall:choose" : "hall:add") : g->briefing ? (g->askUnits ? "briefing:ask" : "briefing") : g->carryUp ? "carry" : g->brief2 ? "briefing" : g->note2 ? "note" : g->ask2 ? "ask" : g->ended ? (g->ended == GAME_WON ? "won" : "lost") :
 	                  g->ui.helpOn ? "help" : g->gmenu ? "gamemenu" : g->ui.opt.open ? "options" : "play";
 	for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { sel++; if (first < 0) first = i; }
 	printf("@S f=%lu scr=%s map=%s slot=%d me=%d tick=%u res=%ld inf=%ld view=%d,%d sel=%d", bot->frame, scr, g->map, g->slot, PLAYER, g->sim.tick,
@@ -1842,6 +1857,9 @@ static void botReportGame(Game *g)
 		for (k = 0; k < HALL_SLOTS; k++) printf("%s%d:%d:%d:%d", k ? ";" : "", h->used[k] ? h->hero[k].type : -1, h->used[k] && h->chosen[k], MID(a->slot[k]));
 #undef MID
 	}
+	if (g->brief2 && !g->carryUp)                           /* War Wind II's "Start Game?": the lines of words, then where Yes and No are clicked */
+		printf(" words=%d yes=%d:%d no=%d:%d", g->briefLines2, (g->briefAt[0].x0 + g->briefAt[0].x1) / 2, (g->briefAt[0].y0 + g->briefAt[0].y1) / 2,
+		       (g->briefAt[1].x0 + g->briefAt[1].x1) / 2, (g->briefAt[1].y0 + g->briefAt[1].y1) / 2);
 	if (g->hallState >= 0) {                                /* the Hall: slots in use and chosen, the unit shown and its name (spaces as _) */
 		int k, used = 0, chosen = 0;
 		for (k = 0; k < HALL_SLOTS; k++) { used += g->hall.used[k]; chosen += g->hall.used[k] && g->hall.chosen[k]; }
@@ -2000,7 +2018,7 @@ static int startMap(Game *g, char *err, int errlen)
 	Scenario sc;
 	const char *dir = g->dir, *map = g->map;
 	g->level2 = 0;
-	g->note2 = 0; g->ask2 = 0; g->nextLevel2 = 0; g->carryUp = 0;
+	g->note2 = 0; g->ask2 = 0; g->nextLevel2 = 0; g->carryUp = 0; g->brief2 = 0;
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
@@ -2088,6 +2106,7 @@ static int startMap(Game *g, char *err, int errlen)
 				hallLeaders2(&g->hall, &g->sim, PLAYER, side);
 				simLeaderStart2(&g->sim, PLAYER, side, g->hall.leadType);
 				simLeadersBack2(&g->sim, PLAYER, side, g->hall.lead, g->hall.leadHas);
+				g->brief2 = 1;                              /* and the mission's words come up first */
 			}
 			victoryCampaign2(&g->victory, &g->sim, L, g->world.markX, g->world.markY, ok ? goal[L - 1] : NULL, ok && a >= 0 ? alt[a] : NULL);
 			simMission2(&g->sim, L);
@@ -2335,7 +2354,7 @@ int main(int argc, char **argv)
 			g.ui.hint = CMD_MOVE;
 			if (row >= 0) command(&g, row);
 		}
-		if (!briefShot) g.briefing = 0;
+		if (!briefShot) g.briefing = g.brief2 = 0;
 		if (helpShot >= 0) { g.briefing = 0; uiHelpOpen(&g.ui, &g.world); if (helpShot > 0) { uiHelpStep(&g.ui, &g.world, helpShot - 1405); } }
 		if (gmenuShot >= 0) { g.briefing = 0; g.gmenu = 1; g.gask = gmenuShot; }
 		if (gmenuShot == 1) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL, 0); }   /* 1: the options panel */

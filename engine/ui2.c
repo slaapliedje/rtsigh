@@ -29,6 +29,11 @@
 #define STR_NO_SUPPLIES  956
 #define STR_NO_BUTANIUM  957
 #define STR_BUSY         958
+#define BOX_KIT    75u                 /* RES.005: a box's pieces, 16 x 16 */
+#define STR_BRIEF    1200              /* + level: the mission's words */
+#define STR_START    2019              /* "Start Game?", and its two answers */
+#define STR_YES      1028
+#define STR_NO       1029
 
 /* Frames of the kit (each has its own place): */
 enum { F_TOP = 0, F_PANEL = 1, F_BOTTOM = 2, F_SUPPLIES = 3, F_INFLUENCE = 6, F_UNIT = 16, F_MANA = 17, F_BURNS = 18, F_EATS = 19,
@@ -48,12 +53,23 @@ int ui2Init(Ui2 *u, const char *dir, const Sim *s, int player)
 	for (i = 2; i <= 4; i++) if (n[i] > n[u->side]) u->side = i;
 	snprintf(path, sizeof path, "%s/DATA/RES.000", dir);
 	u->textOk = !resOpen(&u->text, path);
+	snprintf(path, sizeof path, "%s/DATA/RES.005", dir);
+	if (!resOpen(&u->art, path)) {
+		uint32_t sz; const uint8_t *e = resEntry(&u->art, BOX_KIT, &sz);
+		u->boxOk = e && sz >= 4 && !memcmp(e, "D3GR", 4) && !d3grParse(&u->boxKit, e, sz) && u->boxKit.count >= 32;
+		if (!u->boxOk) resClose(&u->art);
+	}
 	u->build = -1;
 	u->listOk = !ww2ExeFind(dir, path, sizeof path) && !ww2ExeBuildList(path, u->list);
 	return 0;
 }
 
-void ui2Free(Ui2 *u) { if (u->textOk) resClose(&u->text); u->textOk = 0; }
+void ui2Free(Ui2 *u)
+{
+	if (u->textOk) resClose(&u->text);
+	if (u->boxOk) { d3grFree(&u->boxKit); resClose(&u->art); }
+	u->textOk = u->boxOk = 0;
+}
 
 static const D3grFrame *frameOf(World *w, unsigned set, int f)
 {
@@ -389,43 +405,85 @@ void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out)
 	else if (selB >= 0 && selB < w->nThing && w->thing[selB].kind == THING_BUILDING) { buildingPanel(u, w, s, selB, out); buildingList(u, w, s, selB, out); }
 }
 
-/* Words broken into lines of at most `width` pixels, 12 apart; out NULL: only counted. */
+/* Words broken into lines of at most `width` pixels, 12 apart, as the game breaks them
+ * (0x44c780): at the last space that still fits, and at every byte 1 (two of them leave a line
+ * empty). out NULL: only counted. A word wider than a line gets a line to itself, which is ours:
+ * the game's code has no such word and would go wrong on one. */
 static int wrapped(const D3gr *font, Surface *out, int x, int y, int width, const char *text)
 {
-	char line[128]; int n = 0, lines = 0;
+	char word[160]; int lines = 0, space;
+	if (!text) return 0;
+	space = uiGlyphsWidth(font, " ");
 	while (*text) {
-		const char *e = text; int len;
-		while (*e && *e != ' ') e++;
-		len = (int)(e - text);
-		if (n + len + 1 < (int)sizeof line) {
-			char try[128];
-			snprintf(try, sizeof try, "%.*s%s%.*s", n, line, n ? " " : "", len, text);
-			if (!n || uiGlyphsWidth(font, try) <= width) { memcpy(line, try, strlen(try) + 1); n = (int)strlen(line); text = *e ? e + 1 : e; continue; }
+		const char *p = text, *end; int w = 0, lead = 0;
+		for (;;) {
+			const char *e = p; int n;
+			while (*e && *e != ' ' && *e != 1) e++;
+			n = (int)(e - p); if (n > (int)sizeof word - 1) n = (int)sizeof word - 1;
+			memcpy(word, p, (size_t)n); word[n] = 0;
+			if (w + lead + uiGlyphsWidth(font, word) > width && p > text) { end = p - 1; break; }
+			w += lead + uiGlyphsWidth(font, word);
+			if (*e != ' ') { end = e; break; }
+			p = e + 1; lead = space;
 		}
-		line[n] = 0;
-		if (out) uiGlyphs(font, out, x, y + 12 * lines, line);
-		lines++; n = 0;
-		if (len + 1 >= (int)sizeof line) text = *e ? e + 1 : e;   /* a word too long for anything: dropped */
+		if (out && end > text) {
+			char line[200]; int n = (int)(end - text);
+			if (n > (int)sizeof line - 1) n = (int)sizeof line - 1;
+			memcpy(line, text, (size_t)n); line[n] = 0;
+			uiGlyphs(font, out, x, y + 12 * lines, line);
+		}
+		lines++;
+		if (!*end) break;
+		text = end + 1;
+		if (*end == ' ') while (*text == ' ') text++;
 	}
-	if (n) { line[n] = 0; if (out) uiGlyphs(font, out, x, y + 12 * lines, line); lines++; }
 	return lines;
 }
 
-static void box(Surface *out, int x0, int y0, int x1, int y1)
+/* A box as the game builds it (0x419b50): cols + 2 pieces wide and rows + 2 high, from x, y. Of
+ * the kit's 32 pieces 0-3 and 4-7 are the top's ends and middles, 8 and 11 the sides of the first
+ * row, 12-15 and 20-23 those of the rows between, 16 and 19 those of the last row, 24-27 and
+ * 28-31 the bottom's ends and middles, and 9, 10, 17, 18 the inside. Without the kit: a plain one. */
+static void box(const Ui2 *u, Surface *out, int x, int y, int rows, int cols)
 {
+	static const uint8_t inside[4] = { 9, 10, 17, 18 };
 	Rect all = { 0, 0, out->w, out->h };
-	gfxFillClip(out, all, (Rect){ x0, y0, x1, y1 }, 0);
-	gfxRect(out, all, x0, y0, x1 - 1, y1 - 1, 15); gfxRect(out, all, x0 + 2, y0 + 2, x1 - 3, y1 - 3, 8);
+	int r, c;
+	if (rows < 1) rows = 1;
+	if (cols < 1) cols = 1;
+	if (!u->boxOk) {
+		int x1 = x + (cols + 2) * 16, y1 = y + (rows + 2) * 16;
+		gfxFillClip(out, all, (Rect){ x, y, x1, y1 }, 0);
+		gfxRect(out, all, x, y, x1 - 1, y1 - 1, 15); gfxRect(out, all, x + 2, y + 2, x1 - 3, y1 - 3, 8);
+		return;
+	}
+#define ANY(c, r) ((int)((((unsigned)(c) * 7u + (unsigned)(r) * 13u) ^ ((unsigned)(c) * (unsigned)(r))) & 3u))   /* the game: one of four by chance */
+#define PIECE(f, c, r) do { const D3grFrame *fr = &u->boxKit.frame[f]; if (fr->pixels) gfxBlit(out, all, fr, x + (c) * 16 + fr->x, y + (r) * 16 + fr->y, 0); } while (0)
+	for (r = 0; r < rows + 2; r++) {
+		int top = r == 0, bottom = r == rows + 1;
+		if (top || bottom) {
+			int f = top ? 0 : 24;
+			PIECE(f, 0, r); PIECE(f + 1, 1, r);
+			for (c = 2; c < cols; c++) PIECE(f + 4 + ANY(c, r), c, r);
+			PIECE(f + 2, cols, r); PIECE(f + 3, cols + 1, r);
+		} else {
+			int last = r == rows, first = r == 1 && !last;
+			PIECE(last ? 16 : first ? 8 : 12 + ANY(0, r), 0, r);
+			for (c = 1; c <= cols; c++) PIECE(inside[ANY(c, r)], c, r);
+			PIECE(last ? 19 : first ? 11 : 20 + ANY(1, r), cols + 1, r);
+		}
+	}
+#undef PIECE
+#undef ANY
 }
 
 void ui2Note(Ui2 *u, World *w, Surface *out, const char *text)
 {
 	const D3gr *g = worldSet(w, 0, FONT);
 	int lines, y0;
-	(void)u;
 	if (!g || !text) return;
 	lines = wrapped(g, NULL, 0, 0, 300, text); y0 = 188 - lines * 6;
-	box(out, 125, y0 - 12, 477, y0 - 12 + (lines + 3) * 16);
+	box(u, out, 125, y0 - 12, lines + 1, 20);
 	wrapped(g, out, 150, y0 + 12, 300, text);
 }
 
@@ -437,13 +495,37 @@ void ui2Ask(Ui2 *u, World *w, Surface *out, int q, Rect at[2])
 	if (!g) return;
 	ui2Text(u, 1728u + (unsigned)q, words, sizeof words);
 	lines = wrapped(g, NULL, 0, 0, 300, words); y0 = 188 - lines * 6;
-	box(out, 145, y0 - 12, 497, y0 - 12 + (lines + 6) * 16);
+	box(u, out, 145, y0 - 12, lines + 3, 20);
 	wrapped(g, out, 170, y0 + 12, 300, words);
 	for (k = 0; k < 2; k++) {                               /* the answers: 0x23 and 0x37 under the question, clicked from x 155 to 480 */
 		int y = y0 + lines * 12 + (k ? 0x37 : 0x23);
 		uiGlyphs(g, out, 170, y, ui2Text(u, 1729u + (unsigned)q + (unsigned)k, words, sizeof words));
 		at[k] = (Rect){ 155, y - 4, 481, y + 12 };
 	}
+}
+
+int ui2Brief(Ui2 *u, World *w, Surface *out, int level, int mx, int my, Rect at[2])
+{
+	const D3gr *g = worldSet(w, 0, FONT), *lit = worldSet(w, 0, FONT_FULL);
+	static char words[2048]; char b[64];
+	int lines, y0, y, k, ask = 0x1e, answers = 0x2d;       /* under the words: "Start Game?" and its answers */
+	at[0] = at[1] = (Rect){ 0, 0, 0, 0 };
+	if (!g || level < 1) return 0;
+	name(u, STR_BRIEF + (unsigned)level, words, sizeof words);
+	lines = wrapped(g, NULL, 0, 0, 300, words); y0 = 188 - lines * 6;
+	if (y0 < 12) y0 = 12;                                   /* ours: the game's place for 30 lines and more (maps 23 and 46) starts above the screen */
+	if (y0 + lines * 12 + answers > 444) { ask = 0x12; answers = 0x1e; }   /* ours: map 23's 34 lines leave no room for the game's gaps */
+	box(u, out, 125, y0 - 12, level == 45 || level == 46 ? lines - 3 : lines, 20);   /* those two: three rows less */
+	wrapped(g, out, 150, y0 + 12, 300, words);
+	y = y0 + lines * 12;
+	uiGlyphs(g, out, 262, y + ask, name(u, STR_START, b, sizeof b));
+	at[0] = (Rect){ 268, y + answers, 301, y + answers + 21 };   /* 0x46dca0: Yes from x 268 to 300, No from 308 to 340, 21 high */
+	at[1] = (Rect){ 308, y + answers, 341, y + answers + 21 };
+	for (k = 0; k < 2; k++) {
+		int over = mx >= at[k].x0 && mx < at[k].x1 && my >= at[k].y0 && my < at[k].y1;
+		uiGlyphs(over && lit ? lit : g, out, k ? 313 : 273, y + answers, name(u, k ? STR_NO : STR_YES, b, sizeof b));
+	}
+	return lines;
 }
 
 void ui2Carry(Ui2 *u, World *w, Surface *out, const struct Hall *h, int limit, Ui2CarryAt *at)
@@ -454,7 +536,7 @@ void ui2Carry(Ui2 *u, World *w, Surface *out, const struct Hall *h, int limit, U
 	memset(at, 0, sizeof *at);
 	if (!g) return;
 	for (k = 0; k < HALL_SLOTS; k++) { used += h->used[k]; chosen += h->used[k] && h->chosen[k]; }
-	box(out, 40, 30, 600, 450);
+	box(u, out, 40, 30, 24, 33);                           /* 560 x 416 */
 	uiGlyphs(g, out, 60, 44, "Before the next mission");
 	uiGlyphs(g, out, 60, 70, h->nLead > 1 ? "Who leads (click one):" : "Who leads:");
 	for (k = 0; k < h->nLead && k < 4; k++) {
