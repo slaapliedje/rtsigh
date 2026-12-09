@@ -3,7 +3,8 @@
  * summary line per entry. Entries that carry their own palette use it; the rest use the palette
  * at PALENTRY of PALRES. Colour 0 is written transparent except in full pictures (it is the transparent colour).
  * Colours are the 6-bit palette values times 4, as the game shows them (63 -> 252).
- * OUTDIR "-" prints the summary only. With no ENTRY list, every D3GR entry is dumped. */
+ * OUTDIR "-" prints the summary only. With no ENTRY list, every D3GR entry is dumped.
+ * With D3GR_LIST set in the environment, each frame's place and size is printed too. */
 #include "../src/res.h"
 #include "../src/d3gr.h"
 #include "png.h"
@@ -30,6 +31,7 @@ static int dumpEntry(const Res *r, uint32_t i, const uint8_t *defpal, const char
 	if (g.count) printf(" max %ux%u first x,y %d,%d", cw, ch, g.frame[0].x, g.frame[0].y);
 	if (g.kind & D3GR_HOTSPOT && g.count) printf(" hotspot %u,%u", g.frame[0].hotx, g.frame[0].hoty);
 	printf("\n");
+	if (getenv("D3GR_LIST")) for (k = 0; k < g.count; k++) printf("      frame %3u: at %4d,%4d  %3u x %3u\n", k, g.frame[k].x, g.frame[k].y, g.frame[k].w, g.frame[k].h);
 	if (!strcmp(outdir, "-") || !g.count) { d3grFree(&g); return 0; }
 	pal = g.palette ? g.palette : defpal;
 	opaque = (g.kind & D3GR_PALETTE) != 0;              /* full pictures */

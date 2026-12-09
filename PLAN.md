@@ -280,7 +280,14 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       buildings. The sweep researches and trains on all 89 maps. Not there: spell
       levels, the magic skills, cybernetics and the other researches that change units
       rather than open them, the map's list of forbidden types.
-      Next: the interface (side panel, orders on screen), computer players, the campaigns.
+      The play screen is the game's own (engine/ui2.c, formats.md "War Wind II's play
+      screen"): the side's frame, the top bar's resources, butanium and supplies, the
+      leader with name, picture, health and influence, the minimap in its box, and the
+      selected unit's or building's plate with its numbers. 640 x 480 only so far.
+      Not there: orders in the panel (the four behaviour buttons are drawn but do
+      nothing), a unit's carried things and state pictures, the songs, the help button.
+      Next: orders on screen (the panel's buttons and lists), computer players, the
+      campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

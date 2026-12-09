@@ -92,7 +92,10 @@ void uiMessageString(Ui *ui, int index);
 void uiMessageText(Ui *ui, const char *text);
 void uiMessageNumbers(Ui *ui, int index, int a, int b);   /* our own words (the engine's additions) */
 void uiLine(Ui *ui, World *w, Surface *out, const char *text);
-void uiTextAt(Ui *ui, World *w, Surface *out, int x, int y, const char *text);   /* a line of text in the hint line's place */
+void uiTextAt(Ui *ui, World *w, Surface *out, int x, int y, const char *text);
+/* Words in any of the games' fonts: x is the pen's place; the width they take. */
+void uiGlyphs(const D3gr *font, Surface *out, int x, int y, const char *str);
+int  uiGlyphsWidth(const D3gr *font, const char *str);   /* a line of text in the hint line's place */
 #define UI_MSG_TICKS (5 * SIM_HZ)      /* how long it stays (seen: at least 4 s; assumed 5) */
 /* The command of the icon at screen (x, y) on the open bar, or -1. */
 /* Ctrl + right click (the help): the open bar keeps only the commands every selected unit of the

@@ -948,6 +948,68 @@ state, with pointer-like values in it; not decoded.
 features and objects (env WW2_CLASS=n draws one class, WW2_ANCHOR="x,y" moves the anchor, for
 fitting against screenshots).
 
+## War Wind II's play screen
+
+Read from WARWIND2.EXE (0x466460 the frame and the top, 0x466dd0 the selected thing, 0x44c6d0
+words in a box) and from the pictures; not yet compared with the running game. The game's
+resource numbers are 0x8000 + archive in the high word and the entry in the low: 0x8001037e is
+RES.001 entry 894, 0x800000f7 string 247 of RES.000.
+
+**The kit.** RES.001 entries 895-898 (894 + side: S.U.N., Overlords, Marines, Descendants) are 62
+frames each, every frame stored with its place on the 640 x 480 screen
+(`D3GR_LIST=1 build/d3grdump ... 895` lists them):
+
+| frame | place, size | what |
+|---|---|---|
+| 0 | 0,0 640 x 26 | the top bar |
+| 1 | 478,0 162 x 457 | the side panel (from x 488 below the top bar) |
+| 2 | 0,457 640 x 23 | the bottom bar: one line of words at 13,465 |
+| 3 | 379,3 | the supplies box, drawn with "Use Food" |
+| 4 | 5,5 | drawn over the help button when a flag is set (taken as: lit) |
+| 5 | 497,29 | a button at the panel's top left, lit |
+| 6 | 605,67 | the influence marker; drawn (influence x 41 / 5000) pixels higher |
+| 7-14 | 492-514, 56-72 | four small buttons, plain and lit: the leader's songs |
+| 16 | 506,96 116 x 87 | the selected thing's plate: name box, picture box, bar |
+| 17 | 537,184 | the mana bar's box |
+| 18, 19 | 507,123 and 507,158 | butanium and supplies used, a number in each |
+| 20 | 597,121 | a round slot for the unit's state pictures (entry 893) |
+| 21, 22, 23 | 517,197 552,196 588,196 | armour, magic skill, attack: a number in each |
+| 24-31 | 505-595, 223 28 x 28 | four buttons, plain and pressed: how the unit behaves |
+| 32 | 508,254 | a carry slot; the next ones 46 pixels to the right |
+| 36 | 506,96 116 x 22 | a name plate alone (a building's lines) |
+| 40 | 500,92 128 x 229 | a plain plate over the whole middle |
+| 41 | 602,23 | a ring round the influence marker at 5000 |
+| 42, 43 | 0,26 and 632,26 8 x 431 | the map's left edge; its right edge with the panel hidden |
+| 44-60 | 512,224 | small pictures for the slots |
+| 61 | 28 x 28 | the plate under a list's button (research: column at 506, from 119, 28 apart) |
+
+So the map shows between x 8 and 488, y 26 and 457 (480 x 431, 20 squares by 18). The panel's
+boxes, measured on frame 1: the leader's name 507-620 x 4-22, picture 538-588 x 26-76, health
+538-588 x 81-87, the influence column 605-617 x 28-79, the minimap 499-627 x 324-452.
+
+**The top.** Resources in the middle of a box 98 wide at 37,7; butanium at 208,7; with Use Food,
+supplies at 379,7. Font RES.001 876; butanium and supplies are written in 877 (another colour)
+when the stock is not below its limit. A glyph's step is its x offset plus its width, as in
+War Wind. The leader (the player's record +0x45c): picture entry 742 + unit type at 539,27, name
+(the unit's own, else string 247 + type) in a box 108 wide at 506,7, health a bar at 540,83, 4
+high and up to 48 long (hit points x 48 / full, rounded, at least 1), colour 0x4d.
+
+**A selected unit.** Plate 16; name in a box 115 wide at 506,101; picture 742 + type at 539,120;
+health bar at 540,176; if its type has mana, frame 17 and a bar at 540,187 in colour 0x0f.
+Another player's unit shows only its side: string 459 + side and picture 904 + side. Numbers,
+each in the middle of a small box: butanium used at 507,125 and supplies used at 507,161 (23
+wide); armour at 517,202; the magic skill at 552,203 when it has one; attack at 588,203. The
+attack number is, for the close and the far attack, half of (lowest + highest roll) x rolls;
+the mean of the two where a type has both, half of the one otherwise; then what the unit's
+state and its player's songs add (0x4260d0, not in the engine).
+
+**A selected building.** The same plate; name string 613 + type at 509,101; picture entry 697 +
+type at 539,120; health bar at 540,176. For the player's own the research list follows (see
+Research), and with Use Food off three or four lines about its supplies on frame 36.
+
+Not read yet: the orders' buttons and lists (0x468410 on, 0x469340), the minimap's drawing, the
+skills page of a unit (frames 54 on), the hidden panel.
+
 ## WW.EXE data tables (War Wind 1)
 WW.EXE (GOG build, md5 6c76007334d1bbd37f759cc796a8a8f7) keeps the unit and building stats as plain
 tables in its data section (DGROUP, file offset 0x91000 = address 0x4b0000). They were found by

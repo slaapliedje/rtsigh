@@ -38,6 +38,7 @@
 #include <strings.h>
 #include "minimap.h"
 #include "ui.h"
+#include "ui2.h"
 #include "scenario.h"
 #include "ai.h"
 #include "victory.h"
@@ -75,6 +76,7 @@ typedef struct { uint8_t seen, mirror; uint16_t frame; int32_t x, y; } Ghost;   
 
 typedef struct {
 	World world; View view; Sim sim; Fog fog; Minimap minimap; Ui ui; Ai ai; Victory victory; int quit;
+	Ui2 ui2; int two;                  /* War Wind II: its own play screen (ui2.h) */
 	int ended;                         /* the end screen is up: GAME_WON or GAME_LOST, 0 = playing */
 	int newPalette;                    /* the palette changed: the platform must be told */
 	uint8_t endPalette[768];
@@ -418,9 +420,14 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 			u->selected = 1; clickSound(g, (int)(u - g->sim.unit), -1); return;
 		}
 		if (add) return;
-		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < 24) {
+		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < (g->two ? 40 : 24)) {
 			const Thing *b = &g->world.thing[t];
-			if (g->fog.explored[(b->y / WORLD_SQ) * g->fog.gw + b->x / WORLD_SQ]) { g->selB = t; clickSound(g, -1, t); }
+			int ex = g->fog.explored[(b->y / WORLD_SQ) * g->fog.gw + b->x / WORLD_SQ];
+			if (g->two) {                                   /* War Wind II: a seen square of it was clicked (its corner square may never have been seen) */
+				int cx = (g->view.x + x1 - g->view.screen.x0) / WORLD_SQ, cy = (g->view.y + y1 - g->view.screen.y0) / WORLD_SQ;
+				ex = cx >= 0 && cy >= 0 && cx < g->fog.gw && cy < g->world.gh && g->fog.explored[cy * g->fog.gw + cx];
+			}
+			if (ex) { g->selB = t; clickSound(g, -1, t); }
 		}
 		return;
 	}
@@ -702,11 +709,13 @@ static int groupMove(Game *g, int sx, int sy, int anchor)
 	return 1;
 }
 
+static int inView(const Game *g, int x, int y) { return x >= g->view.screen.x0 && y >= g->view.screen.y0 && x < g->view.screen.x1 && y < g->view.screen.y1; }
+
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
 	if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) answerSound(g);   /* a point on the minimap */
-	else if (x >= g->view.screen.x1 || y >= g->view.screen.y1) return;    /* elsewhere on the interface */
+	else if (!inView(g, x, y)) return;                                    /* elsewhere on the interface */
 	else {
 		answerSound(g);                                                                /* on another side's unit: attack it */
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
@@ -735,6 +744,7 @@ static void orderAt(Game *g, int x, int y)
 				if (g->sim.unit[i].selected && simOrderBoard(&g->sim, PLAYER, i, (int)(v - g->sim.unit)) == 0) any = 1;
 			if (any) return;
 		}
+		if (v && v->selected && g->two) return;                           /* War Wind II: its orders are in the side panel (to come) */
 		if (v && v->selected) {                                           /* own selected unit: its bar */
 			Thing *th = &g->world.thing[v->thing];
 			uiBarOpen(&g->ui, &g->sim, (int)(v - g->sim.unit), g->view.screen.x0 - g->view.x + th->x,
@@ -1319,7 +1329,7 @@ static void step(Game *g, Input *in)
 		if (cmd >= 0) { fx(g, 145); command(g, cmd); pressed &= ~1u; }   /* a button's click (WW.EXE 0x41ebcf) */
 		else g->ui.bar.open = 0;
 	}
-	if ((pressed & 1) && g->placing >= 0 && in->pmx < g->view.screen.x1 && in->pmy < g->view.screen.y1) {
+	if ((pressed & 1) && g->placing >= 0 && inView(g, in->pmx, in->pmy)) {
 		int sx, sy;
 		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) &&
 		    (g->placing >= PLACE_VEHICLE ? simOrderVehicle(&g->sim, PLAYER, g->builder, g->placing - PLACE_VEHICLE, sx, sy) :
@@ -1341,7 +1351,7 @@ static void step(Game *g, Input *in)
 	if (pressed & 1) {
 		int mx, my;
 		if (minimapToMap(&g->minimap, &g->world, in->pmx - ox, in->pmy, &mx, &my)) g->mapDrag = 1;
-		else if (in->pmx < g->view.screen.x1 && in->pmy < g->view.screen.y1) { g->dragging = 1; g->dx0 = in->pmx; g->dy0 = in->pmy; }
+		else if (inView(g, in->pmx, in->pmy)) { g->dragging = 1; g->dx0 = in->pmx; g->dy0 = in->pmy; }
 	}
 	if (g->mapDrag) {
 		int mx, my, x = (in->buttons & 1 ? in->mx : in->rmx) - ox, y = in->buttons & 1 ? in->my : in->rmy;
@@ -1355,6 +1365,8 @@ static void step(Game *g, Input *in)
 	if ((released & 1) && g->dragging) {
 		int x = in->rmx < g->view.screen.x1 ? in->rmx : g->view.screen.x1 - 1;
 		int y = in->rmy < g->view.screen.y1 ? in->rmy : g->view.screen.y1 - 1;
+		if (x < g->view.screen.x0) x = g->view.screen.x0;
+		if (y < g->view.screen.y0) y = g->view.screen.y0;
 		g->dragging = 0; selectAt(g, g->dx0, g->dy0, x, y, in->key[KEY_SHIFT]);
 	}
 	g->ctrl = in->key[KEY_CTRL]; g->alt = in->key[KEY_ALT]; g->space = in->key[KEY_SPACE];
@@ -1483,12 +1495,13 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	{                                                   /* the sidebar shows the first selected unit */
 		int sel = -1;
 		for (i = 0; i < g->sim.nUnit && sel < 0; i++) if (g->sim.unit[i].selected) sel = i;
-		uiDraw(&g->ui, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, g->sim.resources[PLAYER], panel);
+		if (g->two) ui2Draw(&g->ui2, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, panel);
+		else uiDraw(&g->ui, &g->world, &g->sim, sel, sel < 0 ? g->selB : -1, g->sim.resources[PLAYER], panel);
 	}
 	lap(3);
 	minimapDraw(&g->minimap, &g->world, &g->sim, &g->fog, &g->view, panel);
 	lap(7);
-	uiListDraw(&g->ui, &g->world, &g->sim, panel);
+	if (!g->two) uiListDraw(&g->ui, &g->world, &g->sim, panel);
 	if (panel != s) chromeToScreen(g, s);
 	lap(8);
 	if (g->selB >= 0) {                                 /* the selected building: a box round its picture (seen) */
@@ -1512,16 +1525,23 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 			gfxFillClip(s, g->view.screen, bar, g->fog.black);
 		}
 	}
-	if (in && g->placing >= 0 && in->mx < g->view.screen.x1 && in->my < g->view.screen.y1) {   /* the outline */
+	if (in && g->placing >= 0 && inView(g, in->mx, in->my)) {   /* the outline */
 		int sx, sy, ok = placeAt(g, in->mx, in->my, &sx, &sy), bw = 1, bh = 1;
 		int x0 = g->view.screen.x0 - g->view.x + sx * WORLD_SQ, y0 = g->view.screen.y0 - g->view.y + sy * WORLD_SQ;
 		if (g->placing < PLACE_PIECE) { bw = g->sim.bstats[g->placing].w; bh = g->sim.bstats[g->placing].h; }
 		else if (g->placing == PLACE_PIECE + PIECE_BRIDGE) bw = bh = 2;
 		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
+	if (g->two) {                                       /* War Wind II: one line of words, in the bottom bar */
+		char line[64];
+		if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
+		else if (g->paused) ui2Line(&g->ui2, &g->world, s, "Paused");
+		else if (g->ui.msgTicks) ui2Line(&g->ui2, &g->world, s, g->ui.msg);
+	} else {
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (g->paused) uiTextAt(&g->ui, &g->world, s, g->view.screen.x0 + 8, g->view.screen.y0 + 6, "Paused");
 	if (g->saying) { char line[64]; snprintf(line, sizeof line, "%s_", g->say); uiLine(&g->ui, &g->world, s, line); }
+	}
 	if (g->gmenu || g->ui.opt.open) {                  /* the panels over the game, in its middle: drawn as on 640 x 480 */
 		int cx = (s->w - SCREEN_W) / 2, cy = (s->h - SCREEN_H) / 2;
 		Surface mid = *s; Input t;
@@ -1755,16 +1775,18 @@ static int startMap(Game *g, char *err, int errlen)
 	if (simInit(&g->sim, &g->world, exe[0] ? exe : NULL)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
-	g->view.screen = (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
-	if (g->view.screen.x1 > g->world.pw) g->view.screen.x1 = g->world.pw;   /* never more than the map */
-	if (g->view.screen.y1 > g->world.ph) g->view.screen.y1 = g->world.ph;
+	g->two = g->world.game == 2;
+	g->view.screen = g->two ? UI2_VIEW : (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
+	if (g->view.screen.x1 - g->view.screen.x0 > g->world.pw) g->view.screen.x1 = g->view.screen.x0 + g->world.pw;   /* never more than the map */
+	if (g->view.screen.y1 - g->view.screen.y0 > g->world.ph) g->view.screen.y1 = g->view.screen.y0 + g->world.ph;
 	g->pending = -1; g->placing = -1; g->dragging = 0; g->mapDrag = 0; g->selB = -1;
 	g->okColour = nearestColour(g->world.palette, 0, 152, 0);
 	g->badColour = nearestColour(g->world.palette, 248, 0, 0);
 	if (!g->fogForced) g->fogMode = g->opt.v[OPT_SMOOTHFOG] ? FOG_SMOOTH : FOG_CLASSIC;
 	if (fogInit(&g->fog, &g->world, PLAYER, g->fogMode) ||
 	    uiInit(&g->ui, dir, &g->world, &g->sim, PLAYER) ||
-	    minimapInit(&g->minimap, &g->world, UI_MINIMAP) ||
+	    (g->two && ui2Init(&g->ui2, dir, &g->sim, PLAYER)) ||
+	    minimapInit(&g->minimap, &g->world, g->two ? UI2_MINIMAP : UI_MINIMAP) ||
 	    !(g->ghost = calloc((size_t)g->sim.capUnit, sizeof *g->ghost)) || !(g->realSet = calloc((size_t)g->sim.capUnit, sizeof *g->realSet))) {
 		snprintf(err, (size_t)errlen, "out of memory"); return -1;
 	}
@@ -1816,7 +1838,7 @@ static void endMap(Game *g)
 	if (bot) auditFree(&botAudit);                     /* another map: other units */
 	if (!g->mapOn) return;                              /* nothing loaded, or already freed */
 	g->mapOn = 0;
-	g->view.dark = g->view.darkGround = g->view.shade = NULL; aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
+	g->view.dark = g->view.darkGround = g->view.shade = NULL; aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); if (g->two) { ui2Free(&g->ui2); g->two = 0; } free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
 	simFree(&g->sim); worldFree(&g->world);
 }
 
@@ -1928,6 +1950,7 @@ int main(int argc, char **argv)
 	/* the play screen's size: --size, else the setting; shots and bots keep the original's unless told */
 	g.W = sizeW ? sizeW : shot || bot ? SCREEN_W : g.opt.v[OPT_WIDTH];
 	g.H = sizeW ? sizeH : shot || bot ? SCREEN_H : g.opt.v[OPT_HEIGHT];
+	if (worldIsWW2(dir)) { g.W = SCREEN_W; g.H = SCREEN_H; }   /* War Wind II: its play screen is drawn at the original's size only, so far */
 	if (g.W < SCREEN_W) g.W = SCREEN_W;
 	if (g.H < SCREEN_H) g.H = SCREEN_H;
 	if (g.W > optionsMax(OPT_WIDTH)) g.W = optionsMax(OPT_WIDTH);

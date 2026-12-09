@@ -557,6 +557,8 @@ int uiCommandKey(Ui *ui, const Sim *s, int u, char key)
 void uiMessageText(Ui *ui, const char *t) { snprintf(ui->msg, sizeof ui->msg, "%s", t); ui->msgTicks = UI_MSG_TICKS; }
 void uiLine(Ui *ui, World *w, Surface *out, const char *t) { text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, t); }
 
+void uiGlyphs(const D3gr *font, Surface *out, int x, int y, const char *str) { text(font, out, x, y, str); }
+int uiGlyphsWidth(const D3gr *font, const char *str) { return textWidth(font, str); }
 void uiTextAt(Ui *ui, World *w, Surface *out, int x, int y, const char *t) { text(worldSet(w, 0, FONT + 4 * ui->race), out, x, y, t); }
 
 /* ---- the help ---- */
