@@ -27,7 +27,7 @@ static int unitEntry(unsigned type) { return type < WW1_UNIT_TYPES ? unitEntries
 
 const D3gr *worldUnitSet(World *w, unsigned type)
 {
-	int e = unitEntry(type);
+	int e = w->game == 2 ? (int)(WORLD_WW2_UNITSETS + type) : unitEntry(type);
 	return e >= 0 ? worldSet(w, 0, (unsigned)e) : NULL;
 }
 
@@ -152,6 +152,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	const D3gr *base[MAXSETS], *edge[MAXSETS]; int nBase = 0, nEdge = 0, x, y;
 	Warmap m; const D3gr *pal;
 	memset(w, 0, sizeof *w);
+	w->game = 1;
 	loadUnitEntries(dir);
 	snprintf(path, sizeof path, "%s/Data/RES.001", dir);
 	if (resOpen(&w->res[0], path)) return fail(err, errlen, "cannot open %s", path);
@@ -272,6 +273,11 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	return 0;
 }
 
+int worldLoad(World *w, const char *dir, const char *map, char *err, int errlen)
+{
+	return worldIsWW2(dir) ? worldLoadWW2(w, dir, map, err, errlen) : worldLoadWW1(w, dir, map, err, errlen);
+}
+
 void worldIndexBuildings(World *w)
 {
 	int i;
@@ -314,6 +320,8 @@ void worldFree(World *w)
 		if (w->res[a].data) resClose(&w->res[a]);
 	}
 	if (w->mapArchive.data) resClose(&w->mapArchive);
+	for (a = 0; a < w->nCut; a++) { free((void *)w->cut[a].pixels); free(w->cut[a].runs); }
+	free(w->cut);
 	free(w->mapFile); free(w->cell); free(w->thing); free(w->building); free(w->blocked); free(w->ground); free(w->plant); free(w->order);
 	memset(w, 0, sizeof *w);
 }

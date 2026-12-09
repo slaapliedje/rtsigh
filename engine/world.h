@@ -28,6 +28,7 @@ typedef struct {
 	uint8_t hidden;                    /* not drawn and not clickable (out of the player's sight) */
 	uint8_t faint;                     /* drawn see-through (a Hidden unit the player has not found) */
 	uint8_t unseen;                    /* not drawn, for the player's eyes only (an enemy's land mine); the simulation never reads it */
+	int16_t ox, oy;                    /* drawn this far right and down of where a sprite of its square is (War Wind II's ground pieces and plants) */
 } Thing;
 
 typedef struct {
@@ -50,6 +51,8 @@ typedef struct {
 	uint8_t *mapFile;                  /* when the map came from a file of its own */
 	Res mapArchive;                    /* when it came from a level archive */
 	char title[64];
+	int game;                          /* 1 War Wind, 2 War Wind II */
+	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
 	int markX, markY;                  /* the mission's designated location (block 8), squares; -1 none */
 } World;
 
@@ -57,6 +60,16 @@ typedef struct {
  * NETWORK/LEVEL50.LVL, or an archive and entry such as SCENARIO/LEVELS.DAT:0. 0 on success,
  * else err holds a message. */
 int  worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errlen);
+/* The same from a War Wind II folder (DATA/ and WARWIND2.EXE): map is NETWORK/BADLANDS.LVL or
+ * SCENARIO/LEVELS/LEVELS.DAT:12. Units and buildings keep the map's type numbers. */
+int  worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errlen);
+int  worldIsWW2(const char *dir);      /* the folder is War Wind II's */
+/* Whichever game the folder is. */
+int  worldLoad(World *w, const char *dir, const char *map, char *err, int errlen);
+/* War Wind II things of kind THING_FEATURE, by type: a building's roof, a ground piece (wall,
+ * pipe, dirt), and what is not understood yet (map classes 4 and 5). */
+enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203 };
+#define WORLD_WW2_UNITSETS 7           /* RES.001: unit type t is entry 7 + t */
 void worldFree(World *w);
 const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game, 1 editor */
 /* Scenario games only (WW.EXE, as a map loads in a network game): each unit and building of

@@ -1,0 +1,231 @@
+/* Fill a World from War Wind II's own files (docs/formats.md, "War Wind II levels"). The drawing
+ * rules are the ones checked against the running game on Badlands; tools/map2render.c follows the
+ * same rules for PNG output.
+ *
+ * What differs from War Wind 1's maps: the terrain cells are 96 x 96 pictures with their own
+ * transitions (cut here into the engine's 48-pixel cells), every object names its own sprite,
+ * and plants, rocks and creeks are a frame number on the square. Units, vehicles and buildings
+ * keep the map's type numbers: units and vehicles share one list (0-104, sprite RES.001 7 + type,
+ * a recoloured copy every 104 entries), buildings have their own (0-44, sprite 423 + type, a copy
+ * every 45). */
+#include "world.h"
+#include "../src/warmap2.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CELL2 96                       /* a War Wind II terrain cell, pixels */
+#define FEATURE_DX 4                   /* square features stand this far left and up of their square */
+#define FEATURE_DY 9
+
+static int fail(char *err, int n, const char *msg, const char *arg)
+{
+	snprintf(err, (size_t)n, msg, arg);
+	return -1;
+}
+
+/* The game's data folder under dir: DATA in the GOG copy; other spellings for copies made by hand. */
+static int openData(const char *dir, const char *name, Res *r, char *path, size_t n)
+{
+	static const char *const sub[] = { "DATA", "Data", "data" };
+	int i;
+	for (i = 0; i < 3; i++) {
+		snprintf(path, n, "%s/%s/%s", dir, sub[i], name);
+		if (!resOpen(r, path)) return 0;
+	}
+	return -1;
+}
+
+int worldIsWW2(const char *dir)
+{
+	static const char *const exe[] = { "WARWIND2.EXE", "warwind2.exe", "WarWind2.exe" };
+	char path[1024]; int i; FILE *f;
+	for (i = 0; i < 3; i++) {
+		snprintf(path, sizeof path, "%s/%s", dir, exe[i]);
+		if ((f = fopen(path, "rb"))) { fclose(f); return 1; }
+	}
+	return 0;
+}
+
+static Thing *addThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame)
+{
+	Thing *t;
+	if (!set || !set->count || frame >= set->count || w->nThing >= w->capThing) return NULL;
+	t = &w->thing[w->nThing++];
+	t->x = x * WORLD_SQ; t->y = y * WORLD_SQ;
+	t->set = set; t->frame = (uint16_t)frame;
+	t->kind = (uint8_t)kind; t->type = (uint8_t)(type < 255 ? type : 255); t->owner = (uint8_t)owner;
+	return t;
+}
+
+/* The four 48 x 48 quarters of a 96 x 96 terrain picture, as frames of their own. */
+static int cutCell(World *w, const D3grFrame *f, D3grFrame *out)
+{
+	int q, x, y;
+	for (q = 0; q < 4; q++) {
+		uint8_t *px = calloc(WORLD_TILE * WORLD_TILE, 1);
+		int qx = (q & 1) * WORLD_TILE, qy = (q >> 1) * WORLD_TILE;
+		if (!px) return -1;
+		for (y = 0; y < WORLD_TILE; y++)
+			for (x = 0; x < WORLD_TILE; x++) {
+				int fx = qx + x - f->x, fy = qy + y - f->y;
+				if (f->pixels && fx >= 0 && fy >= 0 && fx < f->w && fy < f->h) px[y * WORLD_TILE + x] = f->pixels[fy * f->w + fx];
+			}
+		memset(&out[q], 0, sizeof out[q]);
+		out[q].w = out[q].h = WORLD_TILE; out[q].pixels = px;
+	}
+	(void)w;
+	return 0;
+}
+
+static int byDepth(const Thing *p, const Thing *q)
+{
+	if (p->y != q->y) return p->y < q->y ? -1 : 1;
+	return p->x < q->x ? -1 : p->x > q->x;
+}
+
+/* By depth, those of one square in the order they were added (ground, plant, object, roof): a
+ * merge sort of our own, as in the War Wind 1 loader, so that every C library gives one order. */
+static int sortThings(Thing *t, int n)
+{
+	Thing *tmp, *a = t, *b, *x;
+	int w, i;
+	if (n < 2) return 0;
+	if (!(tmp = malloc(sizeof *tmp * (size_t)n))) return -1;
+	b = tmp;
+	for (w = 1; w < n; w *= 2) {
+		for (i = 0; i < n; i += 2 * w) {
+			int l = i, m = i + w < n ? i + w : n, r = i + 2 * w < n ? i + 2 * w : n, j = m, k = i;
+			while (l < m && j < r) b[k++] = byDepth(&a[j], &a[l]) < 0 ? a[j++] : a[l++];
+			while (l < m) b[k++] = a[l++];
+			while (j < r) b[k++] = a[j++];
+		}
+		x = a; a = b; b = x;
+	}
+	if (a != t) memcpy(t, a, sizeof *t * (size_t)n);
+	free(tmp);
+	return 0;
+}
+
+int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errlen)
+{
+	char path[1024]; const char *colon; const uint8_t *md; uint32_t msize, pos; int i, x, y, nobj = 0;
+	Warmap2 m; Warmap2Object o; const D3gr *pal, *tiles[3];
+	int *cutOf[3] = { NULL, NULL, NULL };                 /* per tile set and frame: its first quarter in w->cut, -1 not cut yet */
+	uint8_t *slotClass = NULL; unsigned maxSlot = 0;
+	memset(w, 0, sizeof *w);
+	w->game = 2;
+	if (openData(dir, "RES.001", &w->res[0], path, sizeof path)) return fail(err, errlen, "cannot open RES.001 under %s", dir);
+	if (openData(dir, "RES.008", &w->res[1], path, sizeof path)) return fail(err, errlen, "cannot open RES.008 under %s", dir);
+	if (!(pal = worldSet(w, 0, 0)) || !pal->palette) return fail(err, errlen, "%s", "RES.001 entry 0 is not a palette");
+	for (i = 0; i < 768; i++) w->palette[i] = (uint8_t)(pal->palette[i] << 2);
+
+	colon = strrchr(map, ':');
+	if (colon && colon[1] >= '0' && colon[1] <= '9') {
+		char name[512];
+		snprintf(name, sizeof name, "%.*s", (int)(colon - map), map);
+		if (openData(dir, name, &w->mapArchive, path, sizeof path)) return fail(err, errlen, "cannot open %s", name);
+		if (!(md = resEntry(&w->mapArchive, (uint32_t)atoi(colon + 1), &msize))) return fail(err, errlen, "no map %s", map);
+	} else {
+		static const char *const sub[] = { "DATA", "Data", "data" };
+		FILE *f = NULL;
+		for (i = 0; i < 3 && !f; i++) { snprintf(path, sizeof path, "%s/%s/%s", dir, sub[i], map); f = fopen(path, "rb"); }
+		if (!f) return fail(err, errlen, "cannot open %s", map);
+		fseek(f, 0, SEEK_END); msize = (uint32_t)ftell(f); fseek(f, 0, SEEK_SET);
+		w->mapFile = malloc(msize ? msize : 1);
+		if (!w->mapFile || fread(w->mapFile, 1, msize, f) != msize) { fclose(f); return fail(err, errlen, "cannot read %s", path); }
+		fclose(f);
+		md = w->mapFile;
+	}
+	if (warmap2Parse(&m, md, msize)) return fail(err, errlen, "%s is not a War Wind II map", map);
+	snprintf(w->title, sizeof w->title, "%.63s", m.title[0] ? m.title : map);
+	w->markX = w->markY = -1;
+
+	/* terrain: each 96 x 96 cell as four of the engine's cells */
+	for (i = 0; i < 3; i++) {
+		if (!(tiles[i] = worldSet(w, 1, 3 * m.climate + (unsigned)i))) return fail(err, errlen, "%s", "RES.008 lacks a terrain set");
+		if (!(cutOf[i] = malloc(sizeof *cutOf[i] * tiles[i]->count))) return fail(err, errlen, "%s", "out of memory");
+		for (x = 0; x < tiles[i]->count; x++) cutOf[i][x] = -1;
+		w->nCut += 4 * tiles[i]->count;
+	}
+	w->cut = calloc((size_t)w->nCut, sizeof *w->cut);
+	w->cw = 2 * WARMAP2_W; w->ch = 2 * WARMAP2_H;
+	w->pw = w->cw * WORLD_TILE; w->ph = w->ch * WORLD_TILE;
+	w->cell = calloc((size_t)w->cw * w->ch, sizeof *w->cell);
+	if (!w->cut || !w->cell) return fail(err, errlen, "%s", "out of memory");
+	w->nCut = 0;
+	for (y = 0; y < WARMAP2_H; y++)
+		for (x = 0; x < WARMAP2_W; x++) {
+			unsigned frame, set; int q;
+			warmap2Cell(&m, x, y, &frame, &set);
+			if (set > 2 || frame >= tiles[set]->count) continue;
+			if (cutOf[set][frame] < 0) {
+				if (cutCell(w, &tiles[set]->frame[frame], &w->cut[w->nCut])) return fail(err, errlen, "%s", "out of memory");
+				cutOf[set][frame] = w->nCut; w->nCut += 4;
+			}
+			for (q = 0; q < 4; q++) w->cell[(2 * y + (q >> 1)) * w->cw + 2 * x + (q & 1)].base = &w->cut[cutOf[set][frame] + q];
+		}
+	for (i = 0; i < 3; i++) free(cutOf[i]);
+
+	w->gw = WARMAP2_GW; w->gh = WARMAP2_GH;
+	w->blocked = calloc((size_t)w->gw * w->gh, 1);
+	w->ground = calloc((size_t)w->gw * w->gh, 1);
+	w->plant = malloc(sizeof *w->plant * (size_t)w->gw * w->gh);
+	if (!w->blocked || !w->ground || !w->plant) return fail(err, errlen, "%s", "out of memory");
+	for (i = 0; i < w->gw * w->gh; i++) w->plant[i] = -1;
+
+	for (pos = 0; warmap2NextObject(&m, &pos, &o); ) { nobj++; if (o.slot > maxSlot) maxSlot = o.slot; }
+	w->capThing = 2 * nobj + WARMAP2_GW * WARMAP2_GH + WORLD_SPARE;
+	w->thing = calloc((size_t)w->capThing, sizeof *w->thing);
+	w->building = calloc((size_t)w->capThing, sizeof *w->building);
+	slotClass = calloc((size_t)maxSlot + 1, 1);
+	if (!w->thing || !w->building || !slotClass) { free(slotClass); return fail(err, errlen, "%s", "out of memory"); }
+
+	/* plants, rocks and creek pieces: a frame of the climate's feature set on the square */
+	{
+		const D3gr *feat = worldSet(w, 1, WARMAP2_FEATURES + m.climate);
+		for (y = 0; y < WARMAP2_GH && feat; y++)
+			for (x = 0; x < WARMAP2_GW; x++) {
+				unsigned f = warmap2SquareFeature(&m, x, y);
+				Thing *t;
+				if (f == WARMAP2_NOFEATURE || !(t = addThing(w, x, y, THING_PLANT, 255, 0, feat, f))) continue;
+				t->ox = WORLD_ANCHOR_X - FEATURE_DX; t->oy = WORLD_ANCHOR_Y - FEATURE_DY;
+			}
+	}
+	for (pos = 0; warmap2NextObject(&m, &pos, &o); ) {
+		const D3gr *set = worldSet(w, o.archive == 8, o.entry);
+		Thing *t;
+		if (o.slot <= maxSlot) slotClass[o.slot] = (uint8_t)o.cls;
+		if (o.archive != 1 && o.archive != 8) continue;
+		switch (o.cls) {
+		case 1: case 2:                                     /* units and vehicles: one list of types */
+			addThing(w, (int)o.x, (int)o.y, THING_UNIT, o.type, o.owner, set, o.frame);
+			break;
+		case 3:
+			/* frames 0-2 are the base (ruined, damaged, whole), 3-4 the roof over it (ruined, whole):
+			 * the map names the base, the game adds the roof */
+			if (!addThing(w, (int)o.x, (int)o.y, THING_BUILDING, o.type, o.owner, set, o.frame)) break;
+			if (o.frame == 2 && set->count > 4 && set->frame[4].pixels) addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_ROOF, o.owner, set, 4);
+			break;
+		case 6:                                             /* walls, pipes, dirt: 24-pixel pieces drawn where they are */
+			if ((t = addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_GROUND, o.owner, set, o.frame))) { t->ox = WORLD_ANCHOR_X; t->oy = WORLD_ANCHOR_Y; }
+			break;
+		case 7: break;                                      /* markers: the game draws nothing */
+		default:                                            /* classes 4 and 5: not understood yet, shown as the map draws them */
+			addThing(w, (int)o.x, (int)o.y, THING_FEATURE, WORLD_WW2_OTHER, o.owner, set, o.frame);
+			break;
+		}
+	}
+	/* a square under a building is the building's: the map names the object standing on each */
+	for (i = 0; i < w->gw * w->gh; i++) {
+		unsigned slot = (unsigned)(m.squares[6 * i] | m.squares[6 * i + 1] << 8);
+		if (slot && slot <= maxSlot && slotClass[slot] == 3) w->blocked[i] = 1;
+	}
+	free(slotClass);
+	if (sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");
+	worldIndexBuildings(w);
+	if (!(w->order = malloc(sizeof *w->order * (size_t)w->capThing))) return fail(err, errlen, "%s", "out of memory");
+	for (i = 0; i < w->nThing; i++) w->order[i] = i;
+	{ static unsigned made = 0x40000000u; w->made = ++made; }
+	return 0;
+}

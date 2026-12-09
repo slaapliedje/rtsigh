@@ -1735,9 +1735,10 @@ static int startMap(Game *g, char *err, int errlen)
 	Scenario sc;
 	const char *dir = g->dir, *map = g->map;
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
-	if (worldLoadWW1(&g->world, dir, map, err, (size_t)errlen)) return -1;
+	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
-	if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
+	if (g->world.game == 2) { thePlayer = 1; g->noAi = 1; }   /* War Wind II: the map as it is, no rules yet (simInit without a table), so no computer players */
+	else if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
 		found = g->tag[0] ? scenarioRead(dir, g->tag, &sc) : scenarioFind(dir, map, &sc);
 		if (found && g->setup)                            /* the setup screen's choices over the scenario's */
 			for (i = 1; i <= 8; i++) { sc.race[i] = g->srace[i]; sc.type[i] = g->who[i] == MENU_WHO_CLOSED ? 0 : g->who[i] == MENU_WHO_YOU ? 1 : 2; }
@@ -1749,7 +1750,7 @@ static int startMap(Game *g, char *err, int errlen)
 		worldRaceSwap(&g->world, exe, found ? sc.race : NULL);
 		for (i = 1; i <= 8 && found; i++) if (!sc.type[i]) worldDropPlayer(&g->world, exe, i);   /* a closed slot's side is not on the map (WW.EXE, seen) */
 	} else thePlayer = 1;
-	if (simInit(&g->sim, &g->world, exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
+	if (simInit(&g->sim, &g->world, g->world.game == 2 ? NULL : exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
 	g->view.screen = (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
@@ -1910,7 +1911,9 @@ int main(int argc, char **argv)
 	if (a + 1 < argc) map = argv[a + 1];
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
-	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+	if (worldIsWW2(dir)) {                              /* War Wind II: maps only so far, its menus and rules are to come */
+		if (fromMenu) { fprintf(stderr, "rtsigh: War Wind II: name a map (NETWORK/BADLANDS.LVL, SCENARIO/LEVELS/LEVELS.DAT:0); its menus are not in yet\n"); return 1; }
+	} else if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
 	menu.opt = &g.opt; g.menu = &menu;
 	menu.lockStep = bot != NULL;
 	if (!shot) {                                       /* shots use the defaults and save nothing */

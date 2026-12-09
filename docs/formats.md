@@ -603,6 +603,22 @@ fog (82 % of the unfogged view equal; the rest is fog edges). Drawing rules foun
   215...: entries 11-14 and 219-222 are the same sets), so the entry also chooses the player
   colour. "One of Each" uses the first copy, Badlands the second.
 
+Over all 89 maps (31 network, 58 in LEVELS.DAT), counted 2026-12-08:
+
+- Units (class 1) and vehicles (class 2) share one list of types, 0-104 (93 of them used on the
+  maps; the vehicles are 25, 26, 43, 44, 58-60, 78-81 and 103). Type t names RES.001 entry 7 + t,
+  or the same 104 or 208 entries on (111 + t, 215 + t; a few 312 on): the recoloured copies.
+- Buildings (class 3) have types 0-44: RES.001 entry 423 + t, or 45, 90 or 135 on (468, 513, 558).
+- Owners seen: 0-4, 9, 10, 11, and 90-97 on units and vehicles (War Wind 1 used 90 + k for the
+  Hall of Heroes' places; not checked here). No map has more than four players.
+- Class 4 is always type 0 (517 objects), class 5 type 0 (44 objects, owners 1, 3 and 4), class 6
+  types 16-32 (six of them), class 7 types 0-28.
+
+The engine loads these maps (engine/world_ww2.c): each 96-pixel terrain picture is cut into four
+of its 48-pixel cells, a square under a building is blocked (the square block names the object
+on it), and nothing else about the ground is known yet: which plants, rocks and creek pieces
+stop a unit, where there is water, what the walls of class 6 are.
+
 ### War Wind II campaigns
 Four campaigns of 12 missions each, in LEVELS.DAT order:
 

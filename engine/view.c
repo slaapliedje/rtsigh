@@ -237,7 +237,7 @@ void viewDraw(const View *v, const World *w, Surface *s)
 		if (t->hidden || t->unseen || t->kind == THING_GONE) continue;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
 		f = &t->set->frame[t->frame];
-		viewBlit(v, s, f, t->mirror ? ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w) : ox + t->x + f->x - WORLD_ANCHOR_X, oy + t->y + f->y - WORLD_ANCHOR_Y, t->mirror, t->faint);
+		viewBlit(v, s, f, t->mirror ? ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w) : ox + t->x + t->ox + f->x - WORLD_ANCHOR_X, oy + t->y + t->oy + f->y - WORLD_ANCHOR_Y, t->mirror, t->faint);
 	}
 }
 
@@ -245,7 +245,7 @@ Rect viewThingRect(const View *v, const World *w, int i)
 {
 	const Thing *t = &w->thing[i];
 	const D3grFrame *f = &t->set->frame[t->frame];
-	int x = v->screen.x0 - v->x + t->x + f->x - WORLD_ANCHOR_X, y = v->screen.y0 - v->y + t->y + f->y - WORLD_ANCHOR_Y;
+	int x = v->screen.x0 - v->x + t->x + t->ox + f->x - WORLD_ANCHOR_X, y = v->screen.y0 - v->y + t->y + t->oy + f->y - WORLD_ANCHOR_Y;
 	if (t->mirror) x = v->screen.x0 - v->x + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w);
 	return (Rect){ x, y, x + f->w, y + f->h };
 }

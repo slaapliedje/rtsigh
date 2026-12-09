@@ -204,6 +204,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       vehicles, retreating, difficulty levels, the campaign missions' own setups.
 - [ ] WW1 campaigns (all four races) playable start to finish.
 - [ ] WW2 differences (new races, units, rules), WW2 campaigns playable.
+      Begun (2026-12-08): the engine opens a War Wind II folder when a map is named
+      (`rtsigh DIR NETWORK/BADLANDS.LVL`, `SCENARIO/LEVELS/LEVELS.DAT:12`) and shows it: terrain,
+      plants, ground pieces, buildings with their roofs, units and vehicles, the minimap. All 89
+      maps load and run under the memory checker. No rules yet: every unit has placeholder
+      numbers, no computer players, the side panel is empty (War Wind 1's art is not there).
+      Next: the tables in WARWIND2.EXE (units, buildings), what blocks the ground, the units'
+      frames, then the interface and the rules that differ.
 - [ ] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

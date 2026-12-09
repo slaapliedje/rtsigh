@@ -98,7 +98,7 @@ void sceneThings(const View *v, const World *w)
 		if (t->hidden || t->unseen || t->kind == THING_GONE) continue;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
 		f = &t->set->frame[t->frame];
-		sceneAdd(v, f, t->mirror ? ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w) : ox + t->x + f->x - WORLD_ANCHOR_X, oy + t->y + f->y - WORLD_ANCHOR_Y, t->mirror, t->faint);
+		sceneAdd(v, f, t->mirror ? ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w) : ox + t->x + t->ox + f->x - WORLD_ANCHOR_X, oy + t->y + t->oy + f->y - WORLD_ANCHOR_Y, t->mirror, t->faint);
 	}
 }
 
