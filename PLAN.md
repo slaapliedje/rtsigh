@@ -236,9 +236,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Not done in it: units of 2 x 2 squares (they hold one), flyers on a level of their own,
       blast, flame, freeze and shotgun attacks (all hit one target), reaction time, the
       difficulty's hit chance, songs, hunger and fuel, stealth.
-      Next: the walls of class 6, trees as the resource, who its leaders and workers are, its
-      buildings (what each trains, from the table) and the three goods; then the interface,
-      computer players, the campaigns.
+      Bridges are walkable and defensive walls solid; the building table says what each
+      building is made into and which units it trains (read, not used yet).
+      Next: trees as the resource, who its leaders and workers are, hiring and training by the
+      tables, the three goods; then the interface, computer players, the campaigns.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

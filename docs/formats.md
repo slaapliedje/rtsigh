@@ -693,10 +693,21 @@ building or a machine, and raised by several side and status flags not identifie
 | +20 | u16 height in squares |
 | +24 | int32 width in squares |
 | +32, +36 | int32 price, butanium |
-| the rest | not understood (+48 5-10, +68 on: bit masks and unit types 0-76, likely what it trains) |
+| +74, +76 | u16 bit masks: +74 one bit each for 16 of the buildings (towers, Dish, Antenna, Uplink, Barracks ...), +76 several bits on the schools and workshops; meaning not known |
+| +78 | int32: the building type it is made into (House of Justice: Sanctuary; Stronghold: Citadel; Headquarters: Base; College: Campus; Temple: Greater Temple; Academy: Arcanery; Garage: Bio-Wing; School of Growth: Corral), 0 none. +0 and +4 of the upgraded building are what it needs besides |
+| +82, +86, +90 | int32: up to three unit types it trains (School of Growth: Defender, Ranger; Barracks: Grunt, Frogman; Arcanery: Exterminator, Alchemist, Psionic ...), 0 none |
+| the rest | not understood (+48 5-10, +68 and +70 flags: 256 and 2048 on the eight town centres, +104 a number on the workshops) |
 
 The sizes agree with the squares a building's number is written on in the maps (all of the
 footprint but, where someone is inside, the door square). Armour is not in the fields found.
+
+**Ground pieces and bridges.** A square's first number is the object covering it, so a piece
+covering more than one square is named on each. Class 4 (type 0, 100 hit points) and class 5
+(type 0, 200) are the bridge and the control bridge: each piece covers 2 x 2 squares, four in
+five lie on water. Class 6 by type: 29 the defensive wall (75 hit points), 30 the offensive
+wall (50), 31 and 32 the two roads (30; units stand on them), 16 and 18 not known (no hit
+points, no unit ever on them). The engine makes a bridge's squares land, a defensive wall's
+blocked.
 
 **The ground** (read from the game's code, 2026-12-08: the function at 0x47c6e0 answers what
 a square is). In memory the game keeps the terrain cells (frame, set) and the squares as the map

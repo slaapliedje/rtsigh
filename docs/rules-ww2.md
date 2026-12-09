@@ -254,9 +254,8 @@ supplies.
 | Kennel | 350 | 2 | 7000 |
 | MASH Facility | 450 | 2 | 5000 |
 | Uplink | 300 | 2 | 4000 |
-| Walls1. Defensive Walls/Barriers - | 75 | 3 |  |
-| Bridges and Control BridgesThese structures allow troop movement over terrain features such as rivers without the aid of amphibious or airborne vehicles. Bridges and Control bridges are capable of being destroyed. Therefore they become objects of dispute as factions battle for control of territory.1. Bridge  | 100 | 1 |  |
-| Mines, Alarms, and Bombs1. Trip MinesA unit must have a Construction skill level of 3 to build a Trip Mine. These are fixed, hidden explosive devices that will cause great damage to any unit that passes over them. Costs 500 Resources and 1 Butanium to build.2. Activated MinesA unit must have a Construction skill level of 2 to build an Activated Mine. These mines are fixed and hidden like Trip Mines. However, Activated Mines require that the unit who placed the mine also remain nearby to detonate it on command. Costs 250 Resources to build.3. Security Alarms | 50 | 1 | 500 |
+
+Walls, bridges, mines, alarms and bombs: see Constructed objects above.
 
 ## Open
 - Training and build times; resource harvest rates; how fast influence rises by itself.

@@ -68,6 +68,8 @@ int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES])
 		b->need[0] = i32(r); b->need[1] = i32(r + 4); b->kind = i32(r + 8); b->hp = i32(r + 12);
 		b->doorX = u16(r + 16); b->doorY = u16(r + 18); b->h = u16(r + 20); b->w = i32(r + 24);
 		b->price = i32(r + 32); b->butanium = i32(r + 36);
+		b->upgrade = i32(r + 78); b->trains[0] = i32(r + 82); b->trains[1] = i32(r + 86); b->trains[2] = i32(r + 90);
+		if (b->upgrade < 0 || b->upgrade >= WW2_BUILDING_TYPES || b->trains[0] < 0 || b->trains[0] >= WW2_UNIT_TYPES || b->trains[1] < 0 || b->trains[1] >= WW2_UNIT_TYPES || b->trains[2] < 0 || b->trains[2] >= WW2_UNIT_TYPES) return -2;
 		if (b->hp < 50 || b->hp > 5000 || b->w < 1 || b->w > 12 || b->h < 1 || b->h > 12 || b->kind < 0 || b->kind > 2 || b->price < 0 || b->price > 20000) return -2;
 	}
 	return 0;

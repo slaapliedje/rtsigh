@@ -113,7 +113,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	char path[1024]; const char *colon; const uint8_t *md; uint32_t msize, pos; int i, x, y, nobj = 0;
 	Warmap2 m; Warmap2Object o; const D3gr *pal, *tiles[3];
 	int *cutOf[3] = { NULL, NULL, NULL };                 /* per tile set and frame: its first quarter in w->cut, -1 not cut yet */
-	uint8_t *slotClass = NULL; unsigned maxSlot = 0;
+	uint8_t *slotClass = NULL, *slotType = NULL; unsigned maxSlot = 0;
 	memset(w, 0, sizeof *w);
 	w->game = 2;
 	if (openData(dir, "RES.001", &w->res[0], path, sizeof path)) return fail(err, errlen, "cannot open RES.001 under %s", dir);
@@ -179,8 +179,8 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	w->capThing = 2 * nobj + WARMAP2_GW * WARMAP2_GH + WORLD_SPARE;
 	w->thing = calloc((size_t)w->capThing, sizeof *w->thing);
 	w->building = calloc((size_t)w->capThing, sizeof *w->building);
-	slotClass = calloc((size_t)maxSlot + 1, 1);
-	if (!w->thing || !w->building || !slotClass) { free(slotClass); return fail(err, errlen, "%s", "out of memory"); }
+	slotClass = calloc((size_t)maxSlot + 1, 1); slotType = calloc((size_t)maxSlot + 1, 1);
+	if (!w->thing || !w->building || !slotClass || !slotType) { free(slotClass); free(slotType); return fail(err, errlen, "%s", "out of memory"); }
 
 	/* plants, rocks and creek pieces: a frame of the climate's feature set on the square */
 	{
@@ -196,7 +196,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	for (pos = 0; warmap2NextObject(&m, &pos, &o); ) {
 		const D3gr *set = worldSet(w, o.archive == 8, o.entry);
 		Thing *t;
-		if (o.slot <= maxSlot) slotClass[o.slot] = (uint8_t)o.cls;
+		if (o.slot <= maxSlot) { slotClass[o.slot] = (uint8_t)o.cls; slotType[o.slot] = (uint8_t)(o.type < 255 ? o.type : 255); }
 		if (o.archive != 1 && o.archive != 8) continue;
 		switch (o.cls) {
 		case 1: case 2:                                     /* units and vehicles: one list of types */
@@ -235,9 +235,11 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	/* a square under a building is the building's: the map names the object standing on each */
 	for (i = 0; i < w->gw * w->gh; i++) {
 		unsigned slot = (unsigned)(m.squares[6 * i] | m.squares[6 * i + 1] << 8);
-		if (slot && slot <= maxSlot && slotClass[slot] == 3) w->blocked[i] = 1;
+		if (!slot || slot > maxSlot) continue;
+		if (slotClass[slot] == 3 || (slotClass[slot] == 6 && slotType[slot] == WW2_WALL)) w->blocked[i] = 1;
+		else if (slotClass[slot] == 4 || slotClass[slot] == 5) { w->blocked[i] = 0; w->ground[i] &= (uint8_t)~GROUND_WATER; }   /* a bridge piece covers 2 x 2 squares: land to walk on (boats do not pass under: assumed, as in War Wind) */
 	}
-	free(slotClass);
+	free(slotClass); free(slotType);
 	if (sortThings(w->thing, w->nThing)) return fail(err, errlen, "%s", "out of memory");
 	/* Who starts aboard what: a vehicle's record names up to four units inside it (u32 at +190,
 	 * +194, +198, +202) and a mount's its rider (+492, type 24 only). Such a unit has bit 0x20 of

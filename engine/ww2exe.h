@@ -41,6 +41,8 @@ typedef struct {
 	int doorX, doorY;                      /* the door's square inside the footprint (kind 0) */
 	int w, h;                              /* footprint, squares */
 	int price, butanium;
+	int upgrade;                           /* the building type it is made into (House of Justice: Sanctuary), 0 none */
+	int trains[3];                         /* unit types it trains, 0 none */
 } Ww2Building;
 
 #define WW2_TILE_FRAMES 39                 /* the most a terrain set has */
