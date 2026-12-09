@@ -14,13 +14,13 @@ SDL_LIBS   += $(shell pkg-config --libs alsa)
 else
 MIDI_SRC   := platform/midi_none.c
 endif
-ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
+ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
              src/warmap.c src/warmap2.c src/d3gr.c src/res.c tools/png.c
 ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
 
 all: $(B)/rtsigh $(TOOLS)
 
-SIM_SRC = engine/script.c engine/sim.c engine/ai.c engine/victory.c engine/hall.c engine/save.c engine/fog.c engine/scenario.c engine/ww1exe.c engine/ww2exe.c engine/world_ww1.c engine/world_ww2.c src/warmap.c src/warmap2.c src/d3gr.c src/res.c
+SIM_SRC = engine/script.c engine/sim.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/fog.c engine/scenario.c engine/ww1exe.c engine/ww2exe.c engine/world_ww1.c engine/world_ww2.c src/warmap.c src/warmap2.c src/d3gr.c src/res.c
 $(B)/simtest: tests/simtest.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/simtest.c $(SIM_SRC)
 
@@ -71,6 +71,9 @@ $(B)/sweep2: tests/sweep2.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h
 # make sweep2 WW2="..." [MINUTES=3]: every War Wind II map, every side's fighters at the nearest enemy
 sweep2: $(B)/sweep2
 	$(B)/sweep2 "$(WW2)" $(or $(MINUTES),3)
+# make sweep2-ai WW2="..." [MINUTES=20]: the same maps with the computer playing every side (engine/ai2.c)
+sweep2-ai: $(B)/sweep2
+	SWEEP_AI=1 $(B)/sweep2 "$(WW2)" $(or $(MINUTES),20)
 
 # make sweep WW="..." [MINUTES=10]: every campaign mission and scenario, the computer on every side
 sweep: $(B)/sweep
@@ -129,7 +132,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: sweep2 v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: sweep2 sweep2-ai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

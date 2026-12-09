@@ -257,6 +257,26 @@ supplies.
 
 Walls, bridges, mines, alarms and bombs: see Constructed objects above.
 
+## Computer players
+
+Ours, not the game's (its own are not read). The map's header marks each player slot closed,
+human, computer or either (formats.md); one person plays slot 1 and the computer takes the
+others. A computer player works by the same orders and rules as a person:
+
+- its workers cut the nearest trees and bring the loads home; its Workbots go to butanium;
+- whoever of its units can hire walks to the nearest townsperson within reach of home, while
+  the supplies count has room; hiring comes before buildings while it has fewer than five workers;
+- one building at a time: the town centre, a farm, more farms when the count is nearly full,
+  the buildings that train, then the rest of its side's, each where the game allows it;
+- a builder goes to extended training when a building asks for more Building skill;
+- workers beyond five, and anyone else free, are trained into what its buildings teach, the
+  trainings in turn; until it has six fighters that comes before more of the town;
+- with 5000 to spare it researches (influence at 5000) or makes a building greater;
+- fighters at home go for any enemy within 12 squares of it; from the fifth minute (the second
+  where the map gives the player the Aggressive stance) six free fighters (four) go as a wave
+  at the nearest enemy unit or building they can walk to, on to whatever is near them after,
+  and home when nothing is; not more than a wave a minute.
+
 ## Open
 - Training and build times; resource harvest rates; how fast influence rises by itself.
 - Speed and rate-of-fire levels as numbers (squares per second, seconds per attack).

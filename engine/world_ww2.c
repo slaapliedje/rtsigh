@@ -241,6 +241,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		if (f >= WW2_BUTANIUM0 && f <= WW2_BUTANIUM1) w->ground[i] |= GROUND_BUTANIUM;
 	}
 	for (i = 0; i < 8; i++) {
+		w->slotStance[i + 1] = m.stance[i]; w->slotProduction[i + 1] = m.production[i]; w->slotType[i + 1] = m.type[i];
 		w->startResources[i + 1] = m.resources[i] <= 1000000 ? (long)m.resources[i] : 0;
 		w->startButanium[i + 1] = m.butanium[i] <= 1000000 ? (long)m.butanium[i] : 0;
 		w->startInfluence[i + 1] = m.influence[i] <= 1000000 ? (long)m.influence[i] : 0;

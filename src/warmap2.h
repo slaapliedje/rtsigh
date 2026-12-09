@@ -21,6 +21,7 @@ typedef struct {
 	uint32_t gameType, victory;
 	uint32_t resources[8];         /* +0x1a2: what each player slot starts with (the second of four arrays of 8 at +0x182) */
 	uint32_t butanium[8], influence[8], supplies[8];   /* +0x182, +0x1c2, +0x1e2: the other three, as the game's own reader names them (WARWIND2.EXE 0x47e720) */
+	uint8_t stance[8], production[8], type[8];   /* +0x15a, +0x16a, +0x17a (each after a block header of 8 bytes): a player slot's stance (0 defensive, 1 reactive, 2 evasive, 3 aggressive: what its units start with, 0x427630), production and type (0 closed, 1 human, 2 computer, 3 either) */
 	unsigned climate;
 	const uint8_t *cells;          /* 1024 x 8 bytes */
 	const uint8_t *squares;        /* 16384 x 6 bytes */

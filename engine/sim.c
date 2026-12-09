@@ -1525,7 +1525,7 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 /* The Slinck Weed bites what comes beside it and does not follow [seen, 2026-12-07: an Initiate
  * beside one died in about 6 s; a Cavalier that rode off 20 squares was not followed]. The
  * Snipethorn (a plant too) and the Countenance (speed 0 in the table) are taken to be the same. */
-static int rooted(const Sim *s, const Unit *u) { return rules2 ? (s->stats[u->type].flags & 0x80000) != 0 : s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10 || u->type == 11); }   /* War Wind II: the flag its three plants carry (assumed to say so) */
+static int rooted(const Sim *s, const Unit *u) { return rules2 ? u->type < 12 && (s->stats[u->type].flags & 0x80000) != 0 : s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10 || u->type == 11); }   /* War Wind II: its three plant creatures (5, 7, 11; assumed). The flag alone is every plant: the Eaggra carry it too, and they walk */
 
 static int wanders(const Sim *s, const Unit *u) { return !rules2 && s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1); }
 
@@ -2408,7 +2408,7 @@ static void supplies2(Sim *s)
 			if (v < 0) s->influence[p] = 0;
 		}
 	if (s->tick % TICKS2(16) == 0)                          /* 0x46cc10: influence comes back by itself, 5 a second */
-		for (p = 1; p <= 8; p++) if (s->influence[p] < INFLUENCE_MAX) s->influence[p] += 5;
+		for (p = 1; p <= 8; p++) if (s->influence[p] < INFLUENCE_MAX) s->influence[p] = s->influence[p] + 5 < INFLUENCE_MAX ? s->influence[p] + 5 : INFLUENCE_MAX;
 }
 
 /* The Workbot (type 83, order 0xf1): it goes to butanium of frames 252-254 (0x408cc0) and works

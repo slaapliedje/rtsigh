@@ -47,4 +47,5 @@ typedef struct {
 int  aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *production, const int *stance);
 void aiFree(Ai *ai);
 void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
+void ai2Step(Ai *ai, Sim *s);          /* War Wind II's players (ai2.c); aiStep calls it */
 #endif

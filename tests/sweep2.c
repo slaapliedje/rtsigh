@@ -1,8 +1,9 @@
 #define _POSIX_C_SOURCE 200809L
 /* sweep2 WARWIND2_DIR [MINUTES] [MAP...]: loads every War Wind II map (the 58 of
  * SCENARIO/LEVELS/LEVELS.DAT and those in DATA/NETWORK), or the maps named, and lets every side's
- * fighters go for the nearest enemy for MINUTES of game time (default 3): there are no computer
- * players for War Wind II yet, so this is only a fight everywhere at once. Meanwhile each side's
+ * fighters go for the nearest enemy for MINUTES of game time (default 3): there is no computer
+ * player in it, so this is only a fight everywhere at once (with SWEEP_AI set the computer
+ * players of engine/ai2.c play every side instead, and the line counts what they did). Meanwhile each side's
  * workers cut the nearest trees and bring the loads home, whoever has the Persuasion skill hires
  * the townspeople near it, and every ten seconds each side tries one training and one building
  * (the first of its side's it may build and has none of, at the nearest place that takes it). Each step it checks
@@ -12,6 +13,7 @@
  * 1 if any map failed. Uses your own War Wind II data. */
 #include "../engine/sim.h"
 #include "../engine/ww2exe.h"
+#include "../engine/ai.h"
 #include "check.h"
 #include <dirent.h>
 #include <signal.h>
@@ -62,9 +64,10 @@ static int nearButanium(const Sim *s, const Unit *u, int *ox, int *oy)
 
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
-	static World w; static Sim s;
+	static World w; static Sim s; static Ai ai; int useAi = getenv("SWEEP_AI") != NULL;
+	static uint8_t waiting[SIM_MAXSITES];
 	static int sx[4096], sy[4096]; static uint32_t moved[4096]; static uint8_t owner0[4096], type0[4096];
-	long most[9], cut = 0, wasB[9], wasS[9], limB[9] = { 0 }, limS[9] = { 0 }, gotB = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p, researched = 0, extended = 0, bots = 0, atWork = 0, dry = 0, hungry = 0;
+	long most[9], cut = 0, wasB[9], wasS[9], wasR[9], wasLim[9] = { 0 }, limB[9] = { 0 }, limS[9] = { 0 }, gotB = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p, researched = 0, extended = 0, bots = 0, atWork = 0, dry = 0, hungry = 0;
 	char err[256], exe[1024];
 	int i, j, start = 0, left = 0, stuck = 0;
 	uint32_t t, steps = (uint32_t)minutes * 60 * SIM_HZ;
@@ -74,6 +77,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (simInit(&s, &w, exe)) { printf("%-34s simulation would not start\n", map); return 1; }
 	if (getenv("SWEEP_SEED")) s.rng += (uint32_t)atoi(getenv("SWEEP_SEED")) * 2654435761u;
 	if (getenv("SWEEP_FOOD")) s.food = 1;                   /* the game's "Use Food": supplies as a stock */
+	if (useAi && aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-34s out of memory\n", map); return 1; }
 	if (s.capUnit > 4096) { printf("%-34s too many units for the sweep\n", map); return 1; }
 	for (i = 0; i < s.capUnit; i++) { sx[i] = sy[i] = -1; moved[i] = 0; }
 	for (i = 0; i < s.nUnit; i++) { start += simAlive(&s.unit[i]); owner0[i] = s.unit[i].owner; type0[i] = s.unit[i].type; }
@@ -92,7 +96,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (!w.buildingArt || !set || set->count < 3) { printf("%-34s no picture for building type %d (entry %d)\n", map, i, w.buildingArt + i); return 1; }
 	}
 	for (t = 0; t < steps; t++) {
-		if (t % SIM_HZ == 0)
+		if (useAi) aiStep(&ai, &s);
+		if (!useAi && t % SIM_HZ == 0)
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i]; int best = -1, bd = 0;
 				int x, y;
@@ -125,7 +130,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				}
 				if (best >= 0) simUnitAttack(&s, i, best);
 			}
-		if (t % (10 * SIM_HZ) == 5 * SIM_HZ)                    /* one training a side: the first unit and command that go through */
+		if (!useAi && t % (10 * SIM_HZ) == 5 * SIM_HZ)                    /* one training a side: the first unit and command that go through */
 			for (p = 1; p <= 8; p++) {
 				int done = 0; unsigned k;
 				for (i = 0; i < s.nUnit && !done; i++) {
@@ -134,7 +139,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 						if (simTrainsInto2(&s, s.unit[i].type, trainings[k])) done = !simOrderTrain(&s, p, i, trainings[k]);
 				}
 			}
-		if (t % (10 * SIM_HZ) == 2 * SIM_HZ)                    /* one building a side */
+		if (!useAi && t % (10 * SIM_HZ) == 2 * SIM_HZ)                    /* one building a side */
 			for (p = 1; p <= 8; p++) {
 				int done = 0, type;
 				for (i = 0; i < s.nUnit && !done; i++) {
@@ -157,7 +162,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 					}
 				}
 			}
-		if (t % (10 * SIM_HZ) == 7 * SIM_HZ)                    /* and one building made into the greater one */
+		if (!useAi && t % (10 * SIM_HZ) == 7 * SIM_HZ)                    /* and one building made into the greater one */
 			for (p = 1; p <= 8; p++)
 				for (i = 0; i < w.nThing; i++)
 					if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == p && !simOrderGreater2(&s, p, i)) {
@@ -165,7 +170,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 						if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: player %d makes a building into type %d\n", map, t / (double)SIM_HZ, p, w.thing[i].type);
 						break;
 					}
-		if (t % (10 * SIM_HZ) == 8 * SIM_HZ)                    /* one research a side, in the first building that may do one */
+		if (!useAi && t % (10 * SIM_HZ) == 8 * SIM_HZ)                    /* one research a side, in the first building that may do one */
 			for (p = 1; p <= 8; p++) {
 				int bit, done = 0;
 				for (i = 0; i < w.nThing && !done; i++)
@@ -176,7 +181,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 								if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: player %d researches %d in building type %d\n", map, t / (double)SIM_HZ, p, bit, w.thing[i].type);
 							}
 			}
-		if (t % (10 * SIM_HZ) == 9 * SIM_HZ)                    /* and one extended training: a builder first, then anyone it would teach */
+		if (!useAi && t % (10 * SIM_HZ) == 9 * SIM_HZ)                    /* and one extended training: a builder first, then anyone it would teach */
 			for (p = 1; p <= 8; p++) {
 				int pass, done = 0;
 				for (pass = 0; pass < 2 && !done; pass++)
@@ -187,7 +192,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 						if (!simOrderExtend2(&s, p, i)) { done = 1; if (getenv("SWEEP_TRACE")) printf("%-34s   %.0f s: player %d sends unit %d (type %d, building skill %d) for extended training\n", map, t / (double)SIM_HZ, p, i, u->type, simSkill2(&s, u, 2)); }
 					}
 			}
-		for (p = 1; p <= 8; p++) { wasB[p] = s.butanium[p]; wasS[p] = s.supplies[p]; }
+		for (p = 1; p <= 8; p++) { wasB[p] = s.butanium[p]; wasS[p] = s.supplies[p]; wasR[p] = s.resources[p]; }
+		for (i = 0; i < SIM_MAXSITES; i++) waiting[i] = s.site[i].state == SITE_WAITING;
 		if (s.tick % (1200 * SIM_HZ / 16) == 0 || s.tick % (720 * SIM_HZ / 16) == 0) for (p = 1; p <= 8; p++) { limB[p] = simButaniumLimit2(&s, p); limS[p] = simSuppliesLimit2(&s, p); }
 		simStep(&s);
 		for (p = 1; p <= 8; p++) {                              /* neither stock below nothing, and neither grows past what the stores hold */
@@ -197,9 +203,13 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			}
 			if (s.butanium[p] > wasB[p]) gotB += s.butanium[p] - wasB[p];
 		}
+		for (i = 0; i < SIM_MAXSITES; i++)                      /* a site given up (its builder has no way there) pays its price back, whatever the stores hold */
+			if (waiting[i] && s.site[i].state == SITE_FREE && s.site[i].owner >= 1 && s.site[i].owner <= 8 && s.resources[s.site[i].owner] > most[s.site[i].owner]) most[s.site[i].owner] = s.resources[s.site[i].owner];
 		for (p = 1; p <= 8; p++) {
 			long lim = simStoreLimit(&s, p);
-			if (s.resources[p] < 0 || s.resources[p] > (most[p] > lim ? most[p] : lim)) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim); return 1; }
+			if (lim < wasLim[p] && wasR[p] > most[p]) most[p] = wasR[p];   /* a store fell: what it held then it keeps (what the game does with it is not known) */
+			wasLim[p] = lim;
+			if (s.resources[p] < 0 || s.resources[p] > (most[p] > lim ? most[p] : lim)) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld; it had %ld a step before, and since the start never less than %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim, wasR[p], most[p]); return 1; }
 			if (s.resources[p] < most[p]) most[p] = s.resources[p] > lim ? s.resources[p] : lim;   /* above the limit only what it started with, and only downwards */
 		}
 		if (check(&s, t + 1)) { printf("%-34s broken after %.1f s (above)\n", map, (t + 1) / (double)SIM_HZ); return 1; }
@@ -231,6 +241,19 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			if (u->state == UNIT_ALIVE && u->trained && simSkill2(&s, u, k) > s.stats[u->type].skill[k] && simSkill2(&s, u, k) > s.skillMax[s.stats[u->type].side5][k]) { printf("%-34s unit %d (type %d) has skill %d at %d\n", map, i, u->type, k, simSkill2(&s, u, k)); return 1; }
 	}
 	for (i = 0; i < s.nUnit; i++) if (s.unit[i].state == UNIT_ALIVE && s.unit[i].type == 83 && s.unit[i].owner >= 1 && s.unit[i].owner <= 8) { bots++; atWork += s.unit[i].job == JOB_BUTANIUM && s.unit[i].jobt; }
+	if (useAi) {
+		int n = 0, b = 0, h = 0, tr = 0, r = 0, g = 0, e = 0, wv = 0;
+		if (getenv("SWEEP_TRACE")) for (p = 1; p <= 8; p++) {   /* each player's buildings: type at square */
+			if (!ai.on[p]) continue;
+			printf("%-34s   player %d (side %d):", map, p, ai.race[p] + 1);
+			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == p) printf(" %d@%d,%d", w.thing[i].type, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
+			printf("; %d builds, %d hires, %d trainings, %d waves\n", ai.builds[p], ai.hires[p], ai.trains[p], ai.waves[p]);
+		}
+		for (p = 1; p <= 8; p++) { n += ai.on[p]; b += ai.builds[p]; h += ai.hires[p]; tr += ai.trains[p]; r += ai.researches[p]; g += ai.upgrades[p]; e += ai.learns[p]; wv += ai.waves[p]; }
+		printf("%-34s %-22.22s %d computer players: %2d buildings ordered, %2d hire orders (%d hired), %2d trainings (%d trained), %d researches, %d made greater, %d extended trainings, %2d waves; %6ld cut, %4u hits, %3u fell, %d of %d units left; %d stood a minute\n",
+		       map, w.title, n, b, h, hired, tr, trained, r, g, e, wv, cut, (unsigned)s.hits, (unsigned)s.deaths, left, start, stuck);
+		return 0;
+	}
 	printf("%-34s %-22.22s %4d units, %4d after %d min; %5u hits %5u misses %4u fell; %6ld cut, %2d hired, %2d trained, %d of %d built, %d made greater, %d researched, %d extended; butanium +%ld, %d of %d Workbots at work, %d dry %d hungry; %d stood a minute\n", map, w.title, start, left, minutes, (unsigned)s.hits, (unsigned)s.misses, (unsigned)s.deaths, cut, hired, trained, built, ordered, greater, researched, extended, gotB, atWork, bots, dry, hungry, stuck);
 	return 0;
 }

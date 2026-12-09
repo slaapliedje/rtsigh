@@ -554,8 +554,8 @@ SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutoria
 | 0x04a | description, 256 bytes |
 | 0x14a | u32 game type: 0 Build Your Forces, 1 Battle Royal, 2 Team Up, 3 Computer Opponent, 4 Rabbit (the game's "Show Me" list; matches the descriptions) |
 | 0x14e | u32 victory condition (values 0-2 seen) |
-| 0x152 | three blocks of 8 bytes, one per player slot (header 1, 8): probably alliances, races, slot types (Melee Mountain: 0s; 0 1 2 3; 3 3 3 3) |
-| 0x182 | four arrays of 8 x u32 without headers, one number a player slot, in the order the game's own reader and writer take them (0x47e720; its error messages name them): butanium (0x182), resources (0x1a2: 10 000-12 000 on most multiplayer maps, 1000 on Badlands, 0 to 25 000 in the campaign maps), influence (0x1c2, 0-5000) and supplies (0x1e2). Before them: stance, production and type, 8 bytes each from 0x152, and 24 bytes not read |
+| 0x152 | three blocks, each a header (u32 1, u32 8) and a byte a player slot, as the game's reader names them (0x47e720): stance (bytes at 0x15a), production (0x16a) and type (0x17a). Type: 0 closed, 1 human, 2 computer, 3 either (all 0 on 47 of the 58 campaign maps). Stance is what the player's units start with and what a unit it hires is told (0x427630, 0x42f830): 0 Defensive, 1 Reactive, 2 Evasive, 3 Aggressive, the four buttons of a unit's plate; 0 on nearly every map. Production: 0 on all but two maps (0-3, as War Wind's balanced, warriors, stealth, magic) |
+| 0x182 | four arrays of 8 x u32 without headers, one number a player slot, in the order the game's own reader and writer take them (0x47e720; its error messages name them): butanium (0x182), resources (0x1a2: 10 000-12 000 on most multiplayer maps, 1000 on Badlands, 0 to 25 000 in the campaign maps), influence (0x1c2, 0-5000) and supplies (0x1e2). |
 | 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
 | 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
 | then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3), below |
@@ -657,7 +657,7 @@ next one's first two). By int32 index:
 | 30 | kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob blast, 4 and 7 missile blast, 6 mental jolt, 8 flame, 10 freeze ray, 11 laser, 13 none |
 | 31-42 | skills, -1 without: 31 animal handling, 32 bomb planting, 33 building, 34 construction, 35 destruction, 36 detection, 38 magic, 39 persuasion, 40 stealth (37, 41, 42 not understood) |
 | 43 | squares a side: 1 or 2 (a 2 covers 2 x 2 squares from the one its record names) |
-| 45 | flags: 0x20000 a humanoid (harder to hit), 0x40000 a machine (the Destruction skill multiplies damage to it), 0x80000 on the three plants (Grabby Briar, Slink Weed, Snipethorn), 0x10000000 on the creatures and a few more; the rest not understood |
+| 45 | flags: 0x20000 a humanoid (harder to hit), 0x40000 a machine (the Destruction skill multiplies damage to it), 0x80000 a plant (Grabby Briar, Slink Weed, Snipethorn, and the Eaggra: Prime Maker, Engineer, Ranger, Druid and the Eaggra townspeople), 0x10000000 on the creatures and a few more; the rest not understood |
 
 Checked against the help's unit pages (docs/rules-ww2.md): hit points, mana, damage and shots,
 range, sight, armour, carry, price and the skills agree for every unit looked at. A unit "with

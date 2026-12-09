@@ -18,7 +18,8 @@ int aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *producti
 	memset(count, 0, sizeof count);
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
-		if (u->owner >= 1 && u->owner <= 8 && u->type >= 12 && u->type < 52) count[u->owner][(u->type - 12) / 10]++;
+		if (s->world->game == 2) { if (u->owner >= 1 && u->owner <= 8 && simSide2(u->type)) count[u->owner][simSide2(u->type) - 1]++; }   /* War Wind II: its side, 0-3 */
+		else if (u->owner >= 1 && u->owner <= 8 && u->type >= 12 && u->type < 52) count[u->owner][(u->type - 12) / 10]++;
 	}
 	for (p = 1; p <= 8; p++) {
 		int r, best = -1;
@@ -675,6 +676,7 @@ static void fight(Ai *ai, Sim *s, int p, int hx, int hy)
 void aiStep(Ai *ai, Sim *s)
 {
 	int p;
+	if (s->world->game == 2) { ai2Step(ai, s); return; }
 	for (p = 1; p <= 8; p++) {
 		int hx, hy, at, reserve, wantAdv = 0;
 		if (!ai->on[p] || (s->tick + (uint32_t)p * 3) % THINK) continue;   /* players think in turn */

@@ -1136,7 +1136,7 @@ static void endScreen(Game *g, int state)
 	}
 	g->endStat[0] = g->sim.resources[PLAYER]; g->endStat[1] = g->sim.clan[PLAYER]; g->endStat[2] = left;
 	g->endStat[3] = g->sim.lost[PLAYER]; g->endStat[4] = g->sim.built[PLAYER]; g->endStat[5] = g->sim.killed[PLAYER];
-	if (uiEndOpen(&g->ui, state == GAME_WON, g->endPalette)) memcpy(g->endPalette, g->world.palette, sizeof g->endPalette);
+	if (g->two || uiEndOpen(&g->ui, state == GAME_WON, g->endPalette)) memcpy(g->endPalette, g->world.palette, sizeof g->endPalette);
 	g->ended = state; g->newPalette = 1;
 	g->ui.bar.open = 0; g->placing = -1; g->pending = -1; g->dragging = 0;
 }
@@ -1541,7 +1541,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		return s;
 	}
 	if (g->ui.helpOn) { uiHelpDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
-	if (g->ended) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }
+	if (g->ended && !g->two) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }   /* War Wind II has no end screen yet: the game stands still with the word on the bottom line */
 	if (g->big.px) {
 		s = &g->big; panel = &g->panel;
 		if (g->view.screen.x1 < g->W - SIDE_W || g->view.screen.y1 < g->H - BAR_H)   /* a map smaller than the view: black beside it */
@@ -1613,7 +1613,8 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	}
 	if (g->two) {                                       /* War Wind II: one line of words, in the bottom bar */
 		char line[64];
-		if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
+		if (g->ended) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, g->ended == GAME_WON ? 1017u : 1018u, words, sizeof words)); }   /* the game's "Victory" and "Defeat" */
+		else if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
 		else if (g->paused) ui2Line(&g->ui2, &g->world, s, "Paused");
 		else if (g->ui.msgTicks) ui2Line(&g->ui2, &g->world, s, g->ui.msg);
 		else {                                          /* what the pointer is on, else the order that waits for its click */
@@ -1843,13 +1844,13 @@ static void botAfterFrame(Game *g, const Menu *m, const Surface *screen)
 /* Loads g->map and sets everything up for playing it; 0 on success. */
 static int startMap(Game *g, char *err, int errlen)
 {
-	char exe[1024]; int i, found = 0;
+	char exe[1024]; int i, found = 0, said = 0;
 	Scenario sc;
 	const char *dir = g->dir, *map = g->map;
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
-	if (g->world.game == 2) { thePlayer = 1; g->noAi = 1; }   /* War Wind II: the map as it is, no rules yet (simInit without a table), so no computer players */
+	if (g->world.game == 2) thePlayer = 1;              /* War Wind II: the player is slot 1; its computer players are ai2.c's */
 	else if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
 		found = g->tag[0] ? scenarioRead(dir, g->tag, &sc) : scenarioFind(dir, map, &sc);
 		if (found && g->setup)                            /* the setup screen's choices over the scenario's */
@@ -1890,7 +1891,14 @@ static int startMap(Game *g, char *err, int errlen)
 		 * other player with units, active), unless --no-ai */
 		g->sim.human = PLAYER;
 		if (found) for (i = 1; i <= 8; i++) { if (i != PLAYER && sc.type[i] == 1) sc.type[i] = 2; g->sim.ally[i] = (uint8_t)(sc.alliance[i] & ~(1u << (i - 1))); }   /* one person at the machine: the other human slots are the computer's */
-		if (aiInit(&g->ai, &g->sim, g->noAi ? -1 : PLAYER, found ? sc.type : NULL, found ? sc.production : NULL, found ? sc.stance : NULL)) {
+		if (g->two) {                                       /* War Wind II: the map's header says who plays what; where it says nothing (most campaign maps) every other player with units is the computer's */
+			for (i = 1; i <= 8; i++) {
+				sc.type[i] = g->world.slotType[i] == 1 && i != PLAYER ? 2 : g->world.slotType[i];
+				sc.production[i] = g->world.slotProduction[i]; sc.stance[i] = g->world.slotStance[i];
+				if (g->world.slotType[i]) said = 1;
+			}
+		}
+		if (aiInit(&g->ai, &g->sim, g->noAi ? -1 : PLAYER, found || said ? sc.type : NULL, found || said ? sc.production : NULL, found || said ? sc.stance : NULL)) {
 			snprintf(err, (size_t)errlen, "out of memory"); return -1;
 		}
 		if (g->noAi) memset(g->ai.on, 0, sizeof g->ai.on);
