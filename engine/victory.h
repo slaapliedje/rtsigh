@@ -42,6 +42,7 @@ typedef struct {
 	int level2;                        /* War Wind II: the map, 1-48 (LEVELS.DAT slot + 1) */
 	uint8_t goal2[VICTORY_GOAL2], alt2[VICTORY_GOAL2];   /* its record (ww2ExeCampaign) and the second way to win it */
 	uint8_t found2, hasAlt2, playable2;                  /* playable2 0: a goal the engine cannot check yet */
+	uint8_t end2;                      /* how it was won: 1 by the second record (maps 5, 42), or at map 44's first place */
 	uint8_t side2[9];                  /* each player's side at the start, 1-4: its leader's (0 none) */
 	int markX, markY;                  /* the designated location, -1 none */
 	uint16_t side[9];                  /* bit p-1 set: player p is on this one's side (its own bit too) */
@@ -71,10 +72,15 @@ void victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY, c
  *         type, i16 class and i16 type of an object to bring them to, how many, 1 = to the end marker instead, reach in squares
  *   +257  3 bytes: sides whose players (2-4) may have no building left (255 none)
  *   +260  1: no creature may be left      +261  not 255: nothing of player 10's may be left (all rescued)
- *   +262  the ending some levels have (not used)
- * The human loses when its leader dies. */
+ *   +262  the map's own number on maps 5, 42 and 44, whose two ways to win lead to different maps
+ * The human loses when its leader dies, or a unit that has to live (Unit.must). */
 void victoryCampaign2(Victory *v, const Sim *s, int level, int markX, int markY, const uint8_t *goal, const uint8_t *alt);
 /* Once a second or so; returns the state. */
+/* War Wind II: the map that follows a won one (WARWIND2.EXE 0x45fec0, 0x4657a0, 0x45f013): 1-48,
+ * or 0 when the campaign is over. Some maps end in a question with two answers: with choice 0
+ * the result is -1 and *ask the number of the question (RES.000 string 1728 + *ask, its answers
+ * the two strings after it); call again with choice 1 or 2. */
+int  victoryNext2(const Victory *v, const Sim *s, int choice, int *ask);
 void victoryWin(Victory *v, const Sim *s);   /* ends the game won (the original's campaign cheat) */
 int  victoryStep(Victory *v, const Sim *s, int human);
 #endif

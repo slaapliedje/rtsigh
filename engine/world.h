@@ -13,6 +13,8 @@
 #define WORLD_ANCHOR_Y 88              /* point at the top-left of its square (measured in-game) */
 #define WORLD_MIRROR_X 31              /* mirrored frame: x = square + 31 - (frame.x - 147 + w); measured, 30 seen once */
 
+#define WORLD_NOTES 16
+#define WORLD_NOTE_LEN 80
 typedef struct { const D3grFrame *base, *edge; } WorldCell;
 
 enum { GROUND_FOREST = 1, GROUND_ROCKROAD = 2, GROUND_PAVED = 4, GROUND_WATER = 8, GROUND_CRYSTAL = 16, GROUND_OFFWALL = 32, GROUND_MINE = 64, GROUND_BUTANIUM = 128 };   /* MINE: an armed land mine */
@@ -29,6 +31,8 @@ typedef struct {
 	uint8_t faint;                     /* drawn see-through (a Hidden unit the player has not found) */
 	uint8_t unseen;                    /* not drawn, for the player's eyes only (an enemy's land mine); the simulation never reads it */
 	uint8_t stance;                    /* War Wind II: a unit's stance as the map has it (sim.h, STANCE2_); read once, at the start */
+	uint8_t must;                      /* War Wind II: the mission is lost when this unit dies */
+	uint8_t note;                      /* War Wind II: 1 + its place in World.note (what it has to say), 0 none */
 	int16_t ox, oy;                    /* drawn this far right and down of where a sprite of its square is (War Wind II's ground pieces and plants) */
 } Thing;
 
@@ -57,6 +61,7 @@ typedef struct {
 	long startButanium[9], startInfluence[9], startSupplies[9];
 	uint8_t slotStance[9], slotProduction[9], slotType[9];   /* War Wind II: the header's three bytes a player (warmap2.h); slotType all 0 on most campaign maps */
 	uint16_t buildingArt;              /* War Wind II: the RES.001 entry of building type 0's picture on this terrain; + the type */
+	char note[WORLD_NOTES][WORLD_NOTE_LEN + 1]; int nNote;   /* War Wind II: what units of the map have to say (Thing.note) */
 	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, or the unit that starts with the item, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
 	int markX, markY;                  /* the mission's designated location (block 8; War Wind II: the end marker), squares; -1 none */

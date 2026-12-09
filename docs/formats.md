@@ -971,15 +971,87 @@ by map number - 1, the four second ones at 0x4b3a90, the tutorials' ten at 0x4b3
 | 257 | 3 | sides whose players may have no building left: byte k is for player k + 2 (255: that player is not asked) |
 | 260 | 1 | not 0: no creature (unit type under 12) may be left |
 | 261 | 1 | not 255: nothing of player 10's may be left: all rescued or dead |
-| 262 | 1 | a number for the levels with two endings (not used here) |
+| 262 | 1 | on maps 5, 42 and 44 the map's own number: these are won in two ways that lead to different maps (see "The order of the maps") |
 
 An enemy unit is a being of players 1-8 other than the person. Some maps have more in the code
 itself: on 9 a leader has to be made peaceful, 23 is in two parts, 28 and 46 end on one
-vehicle or unit changing hands, 15 also wants one building type gone from the map.
+vehicle or unit changing hands, 15 also wants one building type gone from the map (see "What
+the code does for single maps").
 
 Player 10's are the ones to rescue (0x40c9f0, every step): a unit or vehicle of player 10 with
 one of the person's units on a square next to it, or a building of player 10 with one in the box
 from one square before its corner to two past its far sides, becomes the person's.
+
+#### What the code does for single maps (WARWIND2.EXE 0x422a80, 0x45fec0, 0x4657a0, 0x45f013, 0x46ccd0, 0x46cc40, 0x44f000, 0x44fb30, 0x46d8f0, 0x487e60, read 2026-12-09)
+
+War Wind II's missions have no script files. What is special about a map is in the game's code,
+as tests of the map's number; the rest is in the map's own records:
+
+- **Who has to live.** Bit 30 of a unit's or vehicle's second flag word (+338 of its record):
+  when it dies the mission is lost (0x44f000), whoever owns it. 23 such on 12 of the maps (a
+  vehicle on 4, the ones to rescue on 6, 8 and 39, the leader to make peaceful on 9, ...).
+- **What a unit has to say.** Up to 80 letters at +406 of its record. A selected unit that has
+  some is offered command 25, Talk to (0x487e60, bit 25), whoever owns it; the command (message
+  0x7c) puts the words in a box in the middle of the screen (0x46d8f0: broken at 300 pixels,
+  lines 12 apart, round y 188) and the game stands still until a click. 17 units on 13 maps.
+  The game also plays a spoken line, picked by map and by the words' first letters (0x424140);
+  not done.
+
+**The order of the maps.** A campaign's twelve maps are not all played. A won map goes on to
+the next in the table (0x4657a0), but first the between-maps screen (0x45fec0) steps over maps
+by the number of the one just won, and seven maps end in a question with two answers (RES.000
+string 1728 + 3 k the question, the next two the answers; 0x45b320 draws it, the answers 35
+and 55 pixels under the question, clicked between x 155 and 480; 0x45f013 takes the click):
+
+| won | then |
+|---|---|
+| 5 | 6 if won by its second record (the leader at its place), 7 if by its first |
+| 6, 7 | 8 |
+| 8 | question 0: first answer 10, second 9 |
+| 9 | 11 |
+| 10 | 12 if the person's flag 0x400 is set, else 11. The flag comes from 0x4194d0 (to do with thing 21 on this map); not read |
+| 11, 12 | the campaign is over |
+| 19 | question 1: first 21, second 20; without a question 20 if player 3's unit of type 66 has died |
+| 20 | question 2: first 22, second 23 |
+| 21 | 24 |
+| 22, 23, 24 | over |
+| 27 | question 4: first 28, second 29; without a question 29 if the type 91 of player 10 has died |
+| 28, 29 | 30 |
+| 30 | question 5: first 32, second 31, asked only if a unit of type 0 or 2 has killed a being on the map; else 31 |
+| 31, 32 | 33 |
+| 34 | question 6: first 35, second 36 |
+| 35, 36 | over |
+| 39 | question 3: first 41, second 40 |
+| 40 | 42 if the unit of type 102 there has been talked to (it is of a type that is not seen until found), else 43 |
+| 41 | 43 |
+| 42 | 44 if won by its second record (the leader at its place), 45 if by its first |
+| 43 | 45 |
+| 44 | over if won at its first place (x 108-111, y 4-7, where the code tests two more numbers that were not read), else 46 |
+| 48 | over |
+
+Every other map goes on to the next one. "Over" is the campaign's last film and the menu.
+
+**Single maps.**
+- All maps: nobody's units of type 10 are made reactive at the start (0x422a80).
+- 9: won only once player 2's unit of type 31 carries bit 0x10 in the word at +76 of its
+  record (0x40cca0); what sets the bit was not read.
+- 18: when player 2's leader dies, all of player 2's units are given order 5 with a number
+  0-7 (0x44f000); the order was not read.
+- 23: in two parts (0x46ccd0). The first ends when players 2 and 3 have no units left, or
+  when the person orders one of their units to attack an Obblinox of their own (0x44fb30);
+  then every unit and vehicle of the person's that is an Obblinox (types 35, 36, 39, 40 by
+  0x44e7d0) becomes player 2's, aggressive (0x46cc40), and from then on the goal is tested.
+- 24 and 28: at the start every unit and vehicle of player 2 is made aggressive and given
+  order 0x2f with 1 (24) or 0 (28); the order was not read.
+- 26 and 33: tests where a unit gets into a vehicle (0x434030): on 33 the mission is lost
+  when a unit that is not the person's gets into the vehicle of type 103; 26 was not read.
+- 10 and 40: the flags in "The order of the maps".
+
+The mission's set-up call (0x47bbc0: player, kind, a number, attacks or not) gives each
+computer player one of the routines at 0x4c6d10 by its kind: 0 only moves its units (0x498390),
+1 is nobody's creatures (0x4989b0), 3 and up build as well (0x4983d0); only with the last
+argument 1 does it send its units at the person (0x4460d0). On six maps (14, 18, 21, 26, 33,
+40) player 4 has kind 3 without attacks; what the kinds build was not read.
 
 #### Things to carry (map class 7; WARWIND2.EXE 0x4326c0, 0x432a70, 0x425940, 0x40c9f0, read 2026-12-09)
 

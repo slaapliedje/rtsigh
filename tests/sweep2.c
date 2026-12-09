@@ -134,6 +134,19 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		s.human = 1;
 		simLeaderStart2(&s, 1, (level - 1) / 12 + 1);
 		victoryCampaign2(&v, &s, level, w.markX, w.markY, goal[level - 1], a >= 0 ? alt[a] : NULL);
+		simMission2(&s, level);
+		{                                                   /* what units have to say: words there, and only map 40's type 102 counts as talked to */
+			int k, said = 0;
+			for (k = 0; k < s.nUnit; k++) {
+				const Unit *u = &s.unit[k];
+				if (!u->note) continue;
+				if (u->note > w.nNote || !w.note[u->note - 1][0] || strlen(w.note[u->note - 1]) > WORLD_NOTE_LEN) { printf("%-34s unit %d has note %d of %d\n", map, k, u->note, w.nNote); return 1; }
+				simNoteRead2(&s, k); said++;
+				if (((s.ev2 & EV2_READ) != 0) != (level == 40 && u->type == 102)) { printf("%-34s talking to unit %d (type %d) gives events %d\n", map, k, u->type, s.ev2); return 1; }
+				s.ev2 = 0;
+			}
+			if (said) printf("%-34s level %2d: %d unit(s) have something to say\n", map, level, said);
+		}
 		if (!v.leader[1]) { printf("%-34s level %d: player 1 has no leader\n", map, level); return 1; }
 		if (victoryStep(&v, &s, 1) != GAME_ON) { printf("%-34s level %d is %s before anything moves\n", map, level, v.state == GAME_WON ? "won" : "lost"); return 1; }
 	}
@@ -336,6 +349,32 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		printf("%-34s level %2d: %s", map, level, v.state == GAME_ON ? "open" : v.state == GAME_WON ? "WON" : "lost");
 		if (v.state != GAME_ON) printf(" after %u s", (unsigned)(v.endTick / SIM_HZ));
 		printf("%s; end marker %d,%d; player 1 has %d units, %d wait to be rescued\n", v.playable2 ? "" : " (cannot be won yet)", w.markX, w.markY, own, held);
+		if (level == 23 && v.state == GAME_ON) {            /* its two parts: with players 2 and 3 taken off the map the person's Obblinox change sides */
+			int turn = 0, left = 0, k;
+			if (s.phase2) { printf("%-34s level 23 is in its second part by itself\n", map); return 1; }
+			for (i = 0; i < s.nUnit; i++) {
+				Unit *u = &s.unit[i];
+				if (u->owner == 1 && simAlive(u) && (u->type == 35 || u->type == 36 || u->type == 39 || u->type == 40)) turn++;
+				if ((u->owner == 2 || u->owner == 3) && u->state != UNIT_DEAD) { u->state = UNIT_DEAD; u->hp = 0; w.thing[u->thing].hidden = 1; }   /* the test's own hand */
+			}
+			for (k = 0; k < 2 * SIM_HZ; k++) { simStep(&s); if (k % SIM_HZ == 0) victoryStep(&v, &s, 1); }
+			for (i = 0; i < s.nUnit; i++) {
+				const Unit *u = &s.unit[i];
+				if (u->owner == 1 && simAlive(u) && (u->type == 35 || u->type == 36 || u->type == 39 || u->type == 40)) left++;
+				if (u->owner == 2 && u->state != UNIT_DEAD) turn--;      /* alive or just now dying: they are fought at once */
+			}
+			printf("%-34s level 23: second part %d; %d Obblinox of the person's left, %d more or fewer of player 2's than went over; game %s\n", map, s.phase2, left, -turn, v.state == GAME_ON ? "on" : v.state == GAME_WON ? "won" : "lost");
+			if (!s.phase2 || left || turn || v.state != GAME_ON) return 1;
+		}
+		if (v.state == GAME_ON) {                           /* one that has to live: with it dead the mission is lost */
+			int must = 0;
+			for (i = 0; i < s.nUnit; i++) must += s.unit[i].must && simAlive(&s.unit[i]);
+			if (must) {
+				s.ev2 |= EV2_MUST;
+				if (victoryStep(&v, &s, 1) != GAME_LOST) { printf("%-34s level %d is not lost with one that has to live dead\n", map, level); return 1; }
+				printf("%-34s level %2d: %d unit(s) have to live\n", map, level, must);
+			}
+		}
 	}
 	for (i = 0; i < s.nUnit; i++) {
 		const Unit *u = &s.unit[i]; int k;
@@ -363,6 +402,36 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 
 static int byName(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
 
+/* The campaigns' order (victoryNext2): whatever happened on a map and whatever is answered, the
+ * map that follows is a later one of the same campaign, or the campaign is over; every question
+ * is one of the game's seven. Prints what can be reached from each campaign's first map. */
+static int orderCheck(void)
+{
+	static Victory v; static Sim s;
+	int c, L, bad = 0;
+	for (c = 0; c < 4; c++) {
+		uint8_t seen[49] = { 0 }; int n = 0;
+		seen[c * 12 + 1] = 1;
+		for (L = c * 12 + 1; L <= c * 12 + 12; L++) {
+			int e, end, pick;
+			if (!seen[L]) continue;
+			n++;
+			for (e = 0; e < 32; e++) for (end = 0; end < 2; end++) for (pick = 0; pick < 3; pick++) {
+				int ask = -1, to;
+				memset(&v, 0, sizeof v); v.level2 = L; v.end2 = (uint8_t)end; s.ev2 = (uint16_t)e;
+				to = victoryNext2(&v, &s, pick, &ask);
+				if (to == -1 && !pick && ask >= 0 && ask <= 18 && ask % 3 == 0) continue;
+				if (to == 0 || (to > L && to <= c * 12 + 12)) { if (to) seen[to] = 1; continue; }
+				printf("order: after level %d (events %d, ending %d, answer %d) comes %d (question %d)\n", L, e, end, pick, to, ask); bad = 1;
+			}
+		}
+		printf("order: campaign %d reaches %d of its 12 maps; not:", c + 1, n);
+		for (L = c * 12 + 1; L <= c * 12 + 12; L++) if (!seen[L]) printf(" %d", L);
+		printf("\n");
+	}
+	return bad;
+}
+
 int main(int argc, char **argv)
 {
 	static char names[MAXMAPS][64];
@@ -383,6 +452,7 @@ int main(int argc, char **argv)
 		qsort(names[first], (size_t)(n - first), sizeof names[0], byName);
 	}
 	if (jobs < 1) jobs = 1;
+	if (getenv("SWEEP_GOALS") && orderCheck()) failed++;
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (i = 0; i < n; i++) pid[i] = 0;
 	while (next < n || running) {

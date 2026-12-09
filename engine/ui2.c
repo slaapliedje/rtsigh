@@ -277,7 +277,9 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	const Unit *v; const UnitStats *st; unsigned m = 0;
 	if (unit < 0 || unit >= s->nUnit) return 0;
 	v = &s->unit[unit]; st = &s->stats[v->type];
-	if (v->owner != player || v->state != UNIT_ALIVE) return 0;
+	if (v->state != UNIT_ALIVE) return 0;
+	if (v->note) m |= 1u << U2_TALK;                        /* it has something to say, whoever's it is (0x487e60, bit 25) */
+	if (v->owner != player) return m;
 	if (st->speed) m |= 1u << U2_MOVE | 1u << U2_GROUP;
 	if (st->kind != 13) m |= 1u << U2_ATTACK;
 	if (v->job != JOB_NONE || v->npath || v->target) m |= 1u << U2_STOP;
@@ -384,6 +386,63 @@ void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out)
 	if (u->build >= 0) buildList(u, w, s, u->build, out);    /* in place of the unit's plate (0x469340) */
 	else if (sel >= 0 && sel < s->nUnit && s->unit[sel].state == UNIT_ALIVE) unitPanel(u, w, s, &s->unit[sel], out);
 	else if (selB >= 0 && selB < w->nThing && w->thing[selB].kind == THING_BUILDING) { buildingPanel(u, w, s, selB, out); buildingList(u, w, s, selB, out); }
+}
+
+/* Words broken into lines of at most `width` pixels, 12 apart; out NULL: only counted. */
+static int wrapped(const D3gr *font, Surface *out, int x, int y, int width, const char *text)
+{
+	char line[128]; int n = 0, lines = 0;
+	while (*text) {
+		const char *e = text; int len;
+		while (*e && *e != ' ') e++;
+		len = (int)(e - text);
+		if (n + len + 1 < (int)sizeof line) {
+			char try[128];
+			snprintf(try, sizeof try, "%.*s%s%.*s", n, line, n ? " " : "", len, text);
+			if (!n || uiGlyphsWidth(font, try) <= width) { memcpy(line, try, strlen(try) + 1); n = (int)strlen(line); text = *e ? e + 1 : e; continue; }
+		}
+		line[n] = 0;
+		if (out) uiGlyphs(font, out, x, y + 12 * lines, line);
+		lines++; n = 0;
+		if (len + 1 >= (int)sizeof line) text = *e ? e + 1 : e;   /* a word too long for anything: dropped */
+	}
+	if (n) { line[n] = 0; if (out) uiGlyphs(font, out, x, y + 12 * lines, line); lines++; }
+	return lines;
+}
+
+static void box(Surface *out, int x0, int y0, int x1, int y1)
+{
+	Rect all = { 0, 0, out->w, out->h };
+	gfxFillClip(out, all, (Rect){ x0, y0, x1, y1 }, 0);
+	gfxRect(out, all, x0, y0, x1 - 1, y1 - 1, 15); gfxRect(out, all, x0 + 2, y0 + 2, x1 - 3, y1 - 3, 8);
+}
+
+void ui2Note(Ui2 *u, World *w, Surface *out, const char *text)
+{
+	const D3gr *g = worldSet(w, 0, FONT);
+	int lines, y0;
+	(void)u;
+	if (!g || !text) return;
+	lines = wrapped(g, NULL, 0, 0, 300, text); y0 = 188 - lines * 6;
+	box(out, 125, y0 - 12, 477, y0 - 12 + (lines + 3) * 16);
+	wrapped(g, out, 150, y0 + 12, 300, text);
+}
+
+void ui2Ask(Ui2 *u, World *w, Surface *out, int q, Rect at[2])
+{
+	const D3gr *g = worldSet(w, 0, FONT);
+	char words[600]; int lines, y0, k;
+	at[0] = at[1] = (Rect){ 0, 0, 0, 0 };
+	if (!g) return;
+	ui2Text(u, 1728u + (unsigned)q, words, sizeof words);
+	lines = wrapped(g, NULL, 0, 0, 300, words); y0 = 188 - lines * 6;
+	box(out, 145, y0 - 12, 497, y0 - 12 + (lines + 6) * 16);
+	wrapped(g, out, 170, y0 + 12, 300, words);
+	for (k = 0; k < 2; k++) {                               /* the answers: 0x23 and 0x37 under the question, clicked from x 155 to 480 */
+		int y = y0 + lines * 12 + (k ? 0x37 : 0x23);
+		uiGlyphs(g, out, 170, y, ui2Text(u, 1729u + (unsigned)q + (unsigned)k, words, sizeof words));
+		at[k] = (Rect){ 155, y - 4, 481, y + 12 };
+	}
 }
 
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text)

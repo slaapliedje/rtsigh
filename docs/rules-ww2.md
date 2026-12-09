@@ -324,8 +324,16 @@ leader dies and won when its goal record holds, tested once a second here (the g
   brought to a place, players left without buildings, no creature left, everybody rescued.
 - Things to bring count where they lie in the place, or in the hands of a unit standing there,
   or of a passenger of a vehicle standing there.
-- Not checked yet, so these two missions can only be lost: map 9 (a leader made peaceful) and
-  map 23 (two parts).
+- Not checked yet, so this mission can only be lost: map 9 (a leader made peaceful).
+- Lost as well when a unit or vehicle that has to live dies (the map marks them), whoever
+  owns it.
+- Map 23 has two parts: once players 2 and 3 have no units left, the person's Obblinox go
+  over to player 2 and fight; only then is the goal tested. Not there: the other way into
+  the second part, ordering an attack on one's own Obblinox.
+- Talk to: a selected unit that has something to say (17 on the campaign maps, most of them
+  not the person's) offers the command in its row, opened with the right button; its words
+  stand in a box and the game stands still until a click or a key. The box is a plain one and
+  the spoken line is not played.
 - Not modelled: an enemy whose stance makes it harmless does not count as left in the game;
   here every enemy unit of the race or side counts.
 - Rescue: player 10's units, vehicles and buildings go over to the person when one of their
@@ -335,8 +343,12 @@ leader dies and won when its goal record holds, tested once a second here (the g
   maps, where the game brings the leader of the map before).
 - Only the players the game's set-up makes whole computer players build and attack; the
   others' units act by their stances (see "Stances").
-- After "Victory" a click brings the campaign's next map in the file's order, after "Defeat"
-  the same map again. The game's branches, briefing screen and films are not there.
+- After "Victory" a click brings the map the game goes on to (formats.md, "The order of the
+  maps"); on seven maps the question with its two answers comes first, answered by a click
+  or the keys 1 and 2. After "Defeat" the same map again. A campaign that is over ends the
+  program for now. Assumed: map 10 always goes on to 11 (the game's other way, to 12, hangs
+  on a flag that was not read), and map 44's first place always ends the campaign.
+- Not there: maps 18, 24, 26, 28 and 33's own cases, the briefing screen, the films.
 
 ## Open
 - Training and build times; resource harvest rates; how fast influence rises by itself.

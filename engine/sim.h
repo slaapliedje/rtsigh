@@ -154,6 +154,7 @@ typedef struct {
 	uint8_t sflags;                    /* a mission script's behaviour bits: SF_PASSIVE, SF_AGGRESSIVE, SF_HUNT */
 	uint8_t stance;                    /* War Wind II: STANCE2_ */
 	uint8_t autoT;                     /* War Wind II: its target is its own choice, not an order (a unit holding its ground lets such a one go) */
+	uint8_t must, note;                /* War Wind II: its death loses the mission; 1 + its place in World.note, 0 none */
 	uint8_t squad;                     /* 1 + its squad (a mission script's), 0 none */
 	uint16_t hitBy;                    /* 1 + the unit that last hurt it, 0 none */
 	int16_t homeX, homeY;              /* a wandering creature's first square (set with wanderAt) */
@@ -281,6 +282,7 @@ typedef struct {
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint8_t *detect;                   /* 9 x gw x gh: per player, the highest stealth level found on each square (remade every step) */
+	uint8_t mission2, phase2; uint16_t ev2;   /* War Wind II: the campaign map 1-48 (0 none), map 23's part, EV2_ bits */
 	uint32_t tick;
 	uint32_t rng;                      /* the game's own random numbers: same seed, same game */
 	uint32_t waits, detours, stops, swaps;   /* counts, for tests */
@@ -375,6 +377,13 @@ int  simItemAt(const Sim *s, int sx, int sy);
 int  simItemKind2(const Sim *s, int thing);
 /* War Wind II: the stance for every selected unit and vehicle of `owner` (0x436130 and the three after it); for one unit. */
 void simOrderStance2(Sim *s, int owner, int stance);
+/* War Wind II's campaign missions have no scripts; the game's code has cases for some maps
+ * (docs/formats.md, "What the game's code does for single maps"). simMission2 says which map,
+ * 1-48, is played. Sim.ev2 keeps what happened that the mission's end asks about; Sim.phase2 is
+ * 1 in the second part of map 23. simNoteRead2: the person has read what the unit has to say. */
+enum { EV2_MUST = 1, EV2_T66 = 2, EV2_T91 = 4, EV2_BONCA = 8, EV2_READ = 16 };
+void simMission2(Sim *s, int level);
+void simNoteRead2(Sim *s, int unit);
 void simUnitStance2(Sim *s, int unit, int stance);
 int  simFreeSlots(const Sim *s, const Unit *u);
 int  simOrderTake(Sim *s, int owner, int unit, int thing);

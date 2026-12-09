@@ -378,7 +378,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
 		u->hp = s->stats[u->type].hp;
-		if (w->game == 2) u->stance = th->stance & 3;
+		if (w->game == 2) { u->stance = th->stance & 3; u->must = th->must; u->note = th->note; }
 		newMage(s, u);
 		u->x = th->x << 8; u->y = th->y << 8;
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
@@ -1288,6 +1288,12 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 			}
 	}
 	event(s, SIM_EV_DEATH, (int)(v - s->unit), v->x, v->y);
+	if (rules2) {                                       /* what a mission's end asks about (0x44f000, 0x44fb30) */
+		if (v->must) s->ev2 |= EV2_MUST;
+		if (v->type == 66 && v->owner == 3) s->ev2 |= EV2_T66;
+		if (v->type == 91 && v->owner == 10) s->ev2 |= EV2_T91;
+		if (u && (u->type == 0 || u->type == 2) && s->stats[v->type].cls == 1) s->ev2 |= EV2_BONCA;
+	}
 	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
 	release(s, v);
 	s->deaths++;
@@ -4520,6 +4526,32 @@ static void rescue2(Sim *s)
 	}
 }
 
+/* War Wind II, map 23 (0x46ccd0, 0x46cc40): once players 2 and 3 have nobody left, the human's
+ * Obblinox (types 35, 36, 39 and 40: 0x44e7d0) go over to player 2, aggressive, and the second
+ * part begins; only then is the goal tested. Not there: the other way into it, ordering one of
+ * the human's units to attack an Obblinox of its own. */
+static void turn23(Sim *s)
+{
+	int i;
+	if (s->human < 1 || s->human > 8 || s->tick % 16) return;
+	for (i = 0; i < s->nUnit; i++) if ((s->unit[i].owner == 2 || s->unit[i].owner == 3) && simAlive(&s->unit[i])) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != s->human || !simAlive(u) || (u->type != 35 && u->type != 36 && u->type != 39 && u->type != 40)) continue;
+		u->owner = 2; s->world->thing[u->thing].owner = 2;
+		u->stance = STANCE2_AGGRESSIVE; u->autoT = 0; u->selected = 0;
+		u->target = 0; u->targetB = 0; u->npath = 0; u->job = JOB_NONE;
+	}
+	s->phase2 = 1;
+}
+
+void simMission2(Sim *s, int level) { s->mission2 = (uint8_t)(level >= 1 && level <= 48 ? level : 0); s->phase2 = 0; s->ev2 = 0; }
+
+void simNoteRead2(Sim *s, int unit)
+{
+	if (unit >= 0 && unit < s->nUnit && s->mission2 == 40 && s->unit[unit].type == 102) s->ev2 |= EV2_READ;   /* 0x46d8f0 */
+}
+
 /* ---- Mission scripts (WW.EXE's per-mission setup: docs/formats.md) ---- */
 
 static int sideOf(const Sim *s, ScriptVal v) { return v.t == SV_HUMAN ? s->human : v.t == SV_INT ? v.v : -1; }
@@ -5121,6 +5153,7 @@ void simStep(Sim *s)
 	wander(s);
 	scriptUnits(s);
 	if (rules2) stances2(s);
+	if (rules2 && s->mission2 == 23 && !s->phase2) turn23(s);
 	if (!s->creaturesListed) listCreatures(s);
 	meteors(s);
 	if (rules2) { supplies2(s); labs2(s); }

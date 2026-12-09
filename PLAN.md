@@ -315,10 +315,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       The game's goal records, the lose rule (the leader), the rescue of player 10's,
       the leader at the start marker and which players are whole computer players are
       read from WARWIND2.EXE; the objective's first line shows at the start, and a
-      click after "Victory" brings the next map. 46 of the 48 have a goal the engine
-      checks; the other two (a leader to pacify, a mission in two parts) only lost.
+      click after "Victory" brings the next map. 47 of the 48 have a goal the engine
+      checks; the other (a leader to pacify) can only be lost.
       `SWEEP_GOALS=1 build/sweep2` loads every mission with its goals and checks none
-      is won or lost by itself in five minutes; `make bot-ww2-mission` plays mission 1
+      is won by itself in five minutes (two, maps 3 and 20, are lost in that time with
+      nobody at the controls, now that units fight by their stances); `make bot-ww2-mission` plays mission 1
       through the screen to "Victory" and on into mission 2.
       Things to carry (formats.md "Things to carry", rules-ww2.md): the 29 kinds lie on
       the maps, a unit of the person's takes one by walking onto it, holds up to its
@@ -328,9 +329,17 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       allows it; `make bot-ww2-items` does it through the screen.
       Not there: using any of them (kits, potions, bombs, armour, rations, teleport,
       tools, mines, alarm).
-      Not there: the missions' own scripts (many special cases in the code), the
-      game's order where a campaign branches, what a map lets each side build, the
-      briefing screen, the films, the leader and resources carried from map to map.
+      The game's cases for single maps (formats.md "What the code does for single
+      maps"; there are no mission scripts): the order of the maps with its seven
+      questions, units that have to live, what units have to say (Talk to), map 23's
+      two parts. `SWEEP_GOALS=1 build/sweep2` also checks the order (every map leads
+      to a later one of its campaign or ends it; all but map 12 are reached), what is
+      said, the ones that have to live and map 23's turn; `make bot-ww2-story` talks
+      to a unit and answers a question through the screen.
+      Not there: map 9's goal, the cases of maps 18, 24, 26, 28 and 33, the flag that
+      leads from map 10 to 12, what a map lets each side build, the briefing screen,
+      the films, the leader and resources carried from map to map, the game's box
+      pieces and spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

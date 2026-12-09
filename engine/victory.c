@@ -196,7 +196,7 @@ void victoryCampaign2(Victory *v, const Sim *s, int level, int markX, int markY,
 	if (!goal) return;
 	memcpy(v->goal2, goal, VICTORY_GOAL2); v->found2 = v->playable2 = 1;
 	if (alt) { memcpy(v->alt2, alt, VICTORY_GOAL2); v->hasAlt2 = 1; }
-	if (level == 9 || level == 23) v->playable2 = 0;    /* a leader to pacify; a mission in two parts */
+	if (level == 9) v->playable2 = 0;                   /* a leader to pacify (0x40cca0: a flag of that unit the engine has not) */
 }
 
 /* The box the game looks through round cx, cy for a reach of r: cx - r + 1 .. cx + r (0x4012c0). */
@@ -298,10 +298,56 @@ static int step2(Victory *v, const Sim *s, int human)
 {
 	int i, units = 0;
 	for (i = 0; i < s->nUnit; i++) units += s->unit[i].owner == human && simAlive(&s->unit[i]);
-	if (!units || (v->leader[human] && leaderUnit2(s, human) < 0)) v->state = GAME_LOST;
-	else if (v->found2 && v->playable2 && (goal2Met(v, s, human, v->goal2) || (v->hasAlt2 && goal2Met(v, s, human, v->alt2)))) v->state = GAME_WON;
+	if (!units || (v->leader[human] && leaderUnit2(s, human) < 0) || (s->ev2 & EV2_MUST)) v->state = GAME_LOST;   /* 0x44f000: one that has to live is dead */
+	else if (v->found2 && v->playable2 && !(v->level2 == 23 && !s->phase2)) {   /* map 23 is tested in its second part only (0x46ccd0) */
+		if (goal2Met(v, s, human, v->goal2)) v->state = GAME_WON;
+		else if (v->hasAlt2 && goal2Met(v, s, human, v->alt2)) { v->state = GAME_WON; v->end2 = 1; }
+		if (v->state == GAME_WON && v->level2 == 44) {  /* its first place ends the campaign (0x4012c0; the game asks two more numbers there, not read) */
+			int l = leaderUnit2(s, human);
+			v->end2 = l >= 0 && s->unit[l].sx >= 108 && s->unit[l].sx <= 111 && s->unit[l].sy >= 4 && s->unit[l].sy <= 7;
+		}
+	}
 	if (v->state != GAME_ON) v->endTick = s->tick;
 	return v->state;
+}
+
+/* The order of a campaign's twelve maps is not the order they are played in: each is won on
+ * to the next in the file, less what the game's code skips (0x45fec0) and what the person
+ * answers (0x45f013). */
+int victoryNext2(const Victory *v, const Sim *s, int choice, int *ask)
+{
+	int L = v->level2, q = -1, a = 0, b = 0;            /* a question, and where its two answers lead */
+	if (ask) *ask = -1;
+	switch (L) {
+	case 5:  return v->end2 ? 6 : 7;                    /* the leader at its place: 6; the building brought: 7 */
+	case 6:  return 8;
+	case 8:  q = 0; a = 10; b = 9; break;
+	case 9:  return 11;
+	case 10: return 11;                                 /* 12 with a flag that using thing 21 sets (0x4194d0), not in the engine */
+	case 11: case 12: return 0;
+	case 19: if (s->ev2 & EV2_T66) return 20; q = 3; a = 21; b = 20; break;   /* asked while player 3's type 66 lives */
+	case 20: q = 6; a = 22; b = 23; break;
+	case 21: return 24;
+	case 22: case 23: case 24: return 0;
+	case 27: if (s->ev2 & EV2_T91) return 29; q = 12; a = 28; b = 29; break;  /* asked while the type 91 to rescue lives */
+	case 28: return 30;
+	case 30: if (!(s->ev2 & EV2_BONCA)) return 31; q = 15; a = 32; b = 31; break;   /* asked when a creature of type 0 or 2 has killed somebody */
+	case 31: return 33;
+	case 34: q = 18; a = 35; b = 36; break;
+	case 35: case 36: return 0;
+	case 39: q = 9; a = 41; b = 40; break;
+	case 40: return s->ev2 & EV2_READ ? 42 : 43;        /* 42 when the type 102 there has been talked to */
+	case 41: return 43;
+	case 42: return v->end2 ? 44 : 45;                  /* the leader at its place: 44; the buildings gone: 45 */
+	case 43: return 45;
+	case 44: return v->end2 ? 0 : 46;
+	case 48: return 0;
+	default: return L >= 1 && L < 48 ? L + 1 : 0;
+	}
+	if (choice == 1) return a;
+	if (choice == 2) return b;
+	if (ask) *ask = q;
+	return -1;
 }
 
 void victoryWin(Victory *v, const Sim *s)

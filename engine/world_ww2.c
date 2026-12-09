@@ -200,7 +200,16 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 		if (o.archive != 1 && o.archive != 8) continue;
 		switch (o.cls) {
 		case 1: case 2:                                     /* units and vehicles: one list of types */
-			if ((t = addThing(w, (int)o.x, (int)o.y, THING_UNIT, o.type, o.owner, set, o.frame))) t->stance = o.rec[496] & 3;   /* its stance (16 bits at +496) */
+			if ((t = addThing(w, (int)o.x, (int)o.y, THING_UNIT, o.type, o.owner, set, o.frame))) {
+				t->stance = o.rec[496] & 3;                 /* its stance (16 bits at +496) */
+				t->must = o.rec[341] >> 6 & 1;              /* bit 30 of the second flag word (+338): it has to live (0x44f000) */
+				if (o.rec[406] && w->nNote < WORLD_NOTES) { /* what it has to say: up to 80 letters at +406 (0x46d8f0) */
+					int n = 0;
+					while (n < WORLD_NOTE_LEN && o.rec[406 + n]) { w->note[w->nNote][n] = (char)o.rec[406 + n]; n++; }
+					w->note[w->nNote][n] = 0;
+					t->note = (uint8_t)++w->nNote;
+				}
+			}
 			break;
 		case 3:
 			/* frames 0-2 are the base (ruined, damaged, whole), 3-4 the roof over it (ruined, whole):
