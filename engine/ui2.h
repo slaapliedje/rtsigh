@@ -17,9 +17,9 @@
 
 /* A unit's commands, by the game's numbers (0x487e60): RES.000 string 102 + n names one and
  * RES.001 entry 696 frame n is its picture. The engine has these of the 28. */
-enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_STORE = 5, U2_DROP = 6, U2_PERSUADE = 15, U2_GROUP = 17, U2_TALK = 25, U2_COMMANDS = 28 };
+enum { U2_MOVE = 0, U2_ATTACK = 1, U2_STOP = 2, U2_BUILD = 3, U2_HARVEST = 4, U2_STORE = 5, U2_DROP = 6, U2_CAST = 11, U2_PERSUADE = 15, U2_GROUP = 17, U2_TALK = 25, U2_COMMANDS = 28 };
 /* A button in the panel's middle: what a builder may put up, or what a building does. */
-enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER, U2B_STANCE, U2B_ITEM, U2B_LAY, U2B_MAKE };   /* MAKE: a machine the builder makes (value: its unit type); LAY: a thing the builder lays on the ground (value: LAY2_) */     /* STANCE: one of a unit's four (value: STANCE2_); ITEM: a thing the shown unit holds (value: its place) */
+enum { U2B_BUILD = 1, U2B_RESEARCH, U2B_TRAIN, U2B_EXTEND, U2B_GREATER, U2B_STANCE, U2B_ITEM, U2B_LAY, U2B_MAKE, U2B_SPELL };   /* SPELL: a spell of the caster's list (value: its number, SPELL2_) */   /* MAKE: a machine the builder makes (value: its unit type); LAY: a thing the builder lays on the ground (value: LAY2_) */     /* STANCE: one of a unit's four (value: STANCE2_); ITEM: a thing the shown unit holds (value: its place) */
 typedef struct {
 	uint8_t kind;                      /* U2B_ */
 	int16_t value;                     /* a building type, a research's bit, the unit type trained into */
@@ -29,6 +29,7 @@ typedef struct {
 	int16_t x, y;                      /* its 28 x 28 plate */
 } Ui2Button;
 #define UI2_BUTTONS 24
+#define UI2_NOT_YET 30000              /* a button's `no` for what the engine does not do yet (the words are ours) */
 
 typedef struct {
 	int side, player;                  /* 1-4: S.U.N., Overlords, Marines, Descendants */
@@ -36,6 +37,7 @@ typedef struct {
 	Res art; D3gr boxKit; int boxOk;   /* RES.005 entry 75: the 32 pieces boxes are built of */
 	struct { int open, unit, x, y, step, n; uint8_t cmd[U2_COMMANDS]; } bar;   /* the row of commands beside a unit */
 	int build;                         /* the unit whose build list fills the panel's middle, -1 none */
+	int spells;                        /* the unit whose spell list does, -1 none */
 	int shown;                         /* the unit the panel shows (whose held things the U2B_ITEM buttons are), -1 none */
 	int list[52], listOk;              /* the build lists (ww2exe.h) */
 	Ui2Button button[UI2_BUTTONS]; int nButton;   /* what the panel offers now: set by ui2Draw */

@@ -62,7 +62,7 @@ int ui2Init(Ui2 *u, const char *dir, const Sim *s, int player)
 		u->boxOk = e && sz >= 4 && !memcmp(e, "D3GR", 4) && !d3grParse(&u->boxKit, e, sz) && u->boxKit.count >= 32;
 		if (!u->boxOk) resClose(&u->art);
 	}
-	u->build = -1;
+	u->build = -1; u->spells = -1;
 	u->listOk = !ww2ExeFind(dir, path, sizeof path) && !ww2ExeBuildList(path, u->list);
 	return 0;
 }
@@ -261,6 +261,22 @@ static void buildList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
 	}
 }
 
+/* A caster's list (0x46a820): the spells of its kind up to its level, four to a row from 505,96
+ * like the build list, pictures RES.001 entry 692 by the spell's number, names RES.000 string
+ * 12 + it. One it has not the mana for is crossed, and so is one the engine does not do. */
+#define SPELL_ART  692u
+#define STR_SPELL  12
+static void spellList(Ui2 *u, World *w, const Sim *s, int unit, Surface *out)
+{
+	uint8_t list[SIM_SPELLS2];
+	int n = simSpells2(s, &s->unit[unit], list), k, shown = 0;
+	for (k = 0; k < n; k++) {
+		int r = simMayCast2(s, unit, list[k]);
+		shown += button(u, w, out, U2B_SPELL, list[k], r == 0 ? 0 : r == SIM_NEED_MANA ? 1004 : r == SIM_SPELL_NOT ? UI2_NOT_YET : 1051,
+		                SPELL_ART, list[k], STR_SPELL + list[k], 505 + 30 * (shown % 4), 96 + 32 * (shown / 4));
+	}
+}
+
 /* A building's list (0x468410): its researches down the left from 506,119, 28 apart; what it
  * trains in the middle from 550,188; on the right extended training at the town centres, and at
  * 594,287 making it the greater building. The game's grants (cybernetics, an animal's or a
@@ -278,6 +294,11 @@ static void buildingList(Ui2 *u, World *w, const Sim *s, int thing, Surface *out
 	for (k = n = 0; k < SIM_RESEARCH2; k++) {
 		if (!(b->offers >> k & 1) || (s->discovered[p] >> k & 1)) continue;
 		n += button(u, w, out, U2B_RESEARCH, k, why(simMayResearch2(s, p, thing, k)), TO_DO, 18 + k, STR_TO_DO + 18 + k, 506, 119 + 28 * n);
+	}
+	for (k = SIM_RESEARCH2; k < SIM_RESEARCH2_ALL; k++) {   /* the next spell level: its picture and name are the level's (frame 38 + it) */
+		int lvl = simSpellResearch2(s, p, k);
+		if (!(b->offers >> k & 1) || !lvl) continue;
+		n += button(u, w, out, U2B_RESEARCH, k, why(simMayResearch2(s, p, thing, k)), TO_DO, 38 + lvl, STR_TO_DO + 38 + lvl, 506, 119 + 28 * n);
 	}
 	for (k = n = 0; k < 3; k++) {
 		int to = b->trains[k], no;
@@ -323,6 +344,7 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (simSkill2(s, v, 2) > 0 || simSkill2(s, v, 3) > 0) m |= 1u << U2_BUILD;
 	if (simSkill2(s, v, 2) >= 0 || simSkill2(s, v, 3) >= 0 || v->type == 83) m |= 1u << U2_HARVEST;
 	if (simHirePrice2(s, unit) >= 0) m |= 1u << U2_PERSUADE;
+	if (v->mana > 0 && simSpellLevel2(s, v) > 0 && !(v->fx2 & FX2_SOOTHED)) m |= 1u << U2_CAST;   /* 0x487e60, bit 11 */
 	if (v->loads || simCashable(s, v)) m |= 1u << U2_STORE;  /* it carries something a store takes */
 	if (v->item[0] || v->item[1] || v->item[2] || v->item[3]) m |= 1u << U2_DROP;   /* a thing in hand (loads of resources are not things here) */
 	return m;
@@ -340,7 +362,7 @@ void ui2BarOpen(Ui2 *u, const Sim *s, int unit, Rect view, int viewX, int viewY)
 		if (!s->unit[i].selected || i == unit || !(o = ui2Commands(s, i, u->player))) continue;
 		many = 1; stop |= o & 1u << U2_STOP; m = (m & o) | (m & 1u << U2_STOP);
 	}
-	if (many) m &= ~(1u << U2_BUILD);
+	if (many) m &= ~(1u << U2_BUILD | 1u << U2_CAST);      /* the game lists what a group of one kind shares; here one caster at a time */
 	m |= stop;
 	u->bar.n = 0;
 	for (i = 0; i < U2_COMMANDS; i++) if (m >> i & 1) u->bar.cmd[u->bar.n++] = (uint8_t)i;
@@ -419,8 +441,10 @@ void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out)
 	if (s->food) number(w, out, s->supplies[p] < simSuppliesLimit2(s, p) ? FONT : FONT_FULL, 379, 7, 98, s->supplies[p]);
 	u->nButton = 0; u->shown = -1;
 	if (u->build >= 0 && (u->build != sel || s->unit[sel].state != UNIT_ALIVE || s->unit[sel].owner != p)) u->build = -1;   /* its builder is no longer the one selected */
+	if (u->spells >= 0 && (u->spells != sel || s->unit[sel].state != UNIT_ALIVE || s->unit[sel].owner != p || simSpellLevel2(s, &s->unit[sel]) < 1)) u->spells = -1;
 	if (u->bar.open && (u->bar.unit >= s->nUnit || !s->unit[u->bar.unit].selected || s->unit[u->bar.unit].state != UNIT_ALIVE)) u->bar.open = 0;
 	if (u->build >= 0) buildList(u, w, s, u->build, out);    /* in place of the unit's plate (0x469340) */
+	else if (u->spells >= 0) spellList(u, w, s, u->spells, out);
 	else if (sel >= 0 && sel < s->nUnit && s->unit[sel].state == UNIT_ALIVE) unitPanel(u, w, s, &s->unit[sel], out);
 	else if (selB >= 0 && selB < w->nThing && w->thing[selB].kind == THING_BUILDING) { buildingPanel(u, w, s, selB, out); buildingList(u, w, s, selB, out); }
 }

@@ -70,6 +70,9 @@ static void hurtBridge2(Sim *s, Unit *by, int k, int dmg);
 static int bush2(const World *w, int k);                   /* the help's number for a Security Alarm (the code read sets a new one's life to its maker's number: taken as a slip) */
 static int fused2(const Sim *s, int thing);
 static void use2(Sim *s, Unit *u);
+static void cast2(Sim *s, Unit *u);
+static void effects2(Sim *s, Unit *u);
+static int magicUp2(const Sim *s, const Unit *u);
 static void fuses2(Sim *s);
 static uint8_t vehicle2[256];
 #define RACE_BUILDINGS (rules2 ? 0 : 24)
@@ -91,6 +94,11 @@ static int loadStats2(Sim *s, const char *exe)
 	{ static Ww2Make mk[WW2_UNIT_TYPES]; int k; if ((r = ww2ExeMakes(exe, mk))) return r;
 	  for (k = 0; k < WW2_UNIT_TYPES; k++) { s->make2[k].price = (uint16_t)mk[k].price; s->make2[k].supplies = (uint8_t)mk[k].supplies; s->make2[k].butanium = (uint8_t)mk[k].butanium; } }
 	{ signed char mx[5][WW2_SKILLS]; int a, b2; if ((r = ww2ExeSkillMax(exe, mx))) return r; for (a = 0; a < 5; a++) for (b2 = 0; b2 < 10; b2++) s->skillMax[a][b2] = mx[a][b2]; }
+	{ static Ww2Spell sp[WW2_SPELLS]; signed char ar[WW2_SPELL_AREA][2]; int k;
+	  if ((r = ww2ExeSpells(exe, sp, s->spellN2, s->spellFirst2, ar))) return r;
+	  for (k = 0; k < WW2_SPELLS; k++) { s->spell2[k].level = (uint8_t)sp[k].level; s->spell2[k].self = (uint8_t)sp[k].self; s->spell2[k].range = (uint8_t)sp[k].range; s->spell2[k].mana = (uint16_t)sp[k].mana; s->spell2[k].time = (uint16_t)sp[k].time; }
+	  for (k = 0; k < WW2_SPELL_AREA; k++) { s->area2[k][0] = ar[k][0]; s->area2[k][1] = ar[k][1]; }
+	  for (k = 0; k < 9; k++) s->magic2[k][0] = s->magic2[k][1] = 1; }   /* the spell level a player starts with (assumed: the research list only shows a next level above 0) */
 	for (t = 0; t < WW2_UNIT_TYPES; t++) {
 		const Ww2Unit *w = &un[t];
 		UnitStats *u = &s->stats[t];
@@ -309,6 +317,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	int gx = u->nx >= 0 ? u->nx : u->sx, gy = u->nx >= 0 ? u->ny : u->sy;     /* the square it walks into */
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (rules2) {
+		if (u->fx2 & FX2_SPIRIT) level++;                   /* Great Earth Spirit (0x425a50) */
 		/* WARWIND2.EXE 0x432a70: the type's speed number, changed by the ground under the unit for
 		 * the three kinds of mover that walk or drive (exactly 1 normal, 2 roadster, 4 off-road):
 		 * in the trees normal -2, off-road +1; in the bush normal -1, roadster -2; in the open
@@ -336,6 +345,29 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 static uint32_t rnd(Sim *s, uint32_t n);
 #define BRIDGE_HP 50                     /* a bridge piece (WW.EXE) */
 static void dropAll(Sim *s, Unit *u);
+static int canStand(const World *w, const Unit *u, int x, int y);
+static int riderOut2(Sim *s, const Unit *v, Unit *p)       /* War Wind II: off a lost vehicle; 0 when there is no square for it */
+{
+	World *w = s->world; int r, cx, cy, x = -1, y = -1, best = 1 << 30;
+	int vi = (int)(v - s->unit) + 1;
+	p->swims = 0;
+	for (r = 0; r <= 2 && x < 0; r++)
+		for (cy = v->sy - r; cy <= v->sy + r; cy++)
+			for (cx = v->sx - r; cx <= v->sx + r; cx++) {
+				int d, o;
+				if (cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || !canStand(w, p, cx, cy)) continue;
+				o = s->occ[cy * w->gw + cx];
+				if (o && o != vi) continue;                    /* the wreck's own squares are free now */
+				d = abs(cx - v->sx) + abs(cy - v->sy);
+				if (d < best) { best = d; x = cx; y = cy; }
+			}
+	if (x < 0) return 0;
+	p->sx = (int16_t)x; p->sy = (int16_t)y; p->nx = p->ny = -1; p->npath = 0; p->job = JOB_NONE; p->target = 0;
+	p->x = (x * WORLD_SQ) << 8; p->y = (y * WORLD_SQ) << 8;
+	s->occ[y * w->gw + x] = (uint16_t)((p - s->unit) + 1);
+	w->thing[p->thing].x = x * WORLD_SQ; w->thing[p->thing].y = y * WORLD_SQ; w->thing[p->thing].hidden = 0;
+	return 1;
+}
 static void newItem(Sim *s, int x, int y, int kind, int amt);
 static void pickUp(Sim *s, Unit *u);
 static int grantDiscovery(Sim *s, Unit *u);
@@ -1350,6 +1382,11 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 			if (v->cargo[j]) {
 				Unit *p = &s->unit[v->cargo[j] - 1];
 				v->cargo[j] = 0; p->aboard = 0; p->state = UNIT_ALIVE; p->sx = v->sx; p->sy = v->sy; p->nx = -1;
+				/* WARWIND2.EXE 0x44f000: what a dying unit holds, riders too, is put down on its
+				 * square where that is land, and is gone where it is not. Ours: one to a square
+				 * here, so a rider gets the free square nearest the wreck (within two), and one
+				 * that finds none is lost with it. */
+				if (rules2 && !(s->world->ground[v->sy * s->world->gw + v->sx] & GROUND_WATER) && riderOut2(s, v, p)) continue;
 				hurt(s, u, p, p->hp + 1);
 			}
 	}
@@ -2326,7 +2363,7 @@ void simLeadersBack2(Sim *s, int owner, int side, const SimHero *store, const ui
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (u->owner != owner || !simAlive(u) || u->type < first || u->type >= first + n || !has[u->type - first]) continue;
-		u->trained = store[u->type - first].trained;     /* its skills (the game: the twelve values at +0x102) */
+		u->trained = store[u->type - first].trained; u->magic = store[u->type - first].magic;   /* its skills (the game: the twelve values at +0x102) */
 		heroItems2(s, u, &store[u->type - first]);
 		u->hp = s->stats[u->type].hp;                    /* 0x425cb0: whole again */
 	}
@@ -2345,7 +2382,7 @@ int simLeaderPick2(Sim *s, int player, int side, int type, const SimHero *store,
 		becomes(s, u, type);
 		u->hp = s->stats[type].hp; u->stance = s->stats[type].stance;
 	}
-	if (has[type - first]) { u->trained = store[type - first].trained; heroItems2(s, u, &store[type - first]); }
+	if (has[type - first]) { u->trained = store[type - first].trained; u->magic = store[type - first].magic; heroItems2(s, u, &store[type - first]); }
 	return 0;
 }
 
@@ -2732,6 +2769,28 @@ static void workbot2(Sim *s, Unit *u)
  * ten numbers on the unit; as nothing else changes them here, the unit keeps how many trainings it
  * has had. Not kept: the two magic skills, which also wait for the player's spell level. Assumed:
  * a unit trained into another type starts from that type's skills. */
+/* The magic skill (7) is the unit's spell level (0x46a820). An extended training raises it by one
+ * while it is under the player's spell level for that kind of unit (Sim.magic2, raised by
+ * research) and under the table's top for it (0x425640). The other skill word, 6, is a set of
+ * bits on three leader types and is not kept. */
+int simSpellLevel2(const Sim *s, const Unit *u)
+{
+	int base;
+	if (!rules2 || !s->stats[u->type].mana) return 0;
+	base = s->stats[u->type].skill[7];
+	if (base < 0) return 0;
+	return base + u->magic > 6 ? 6 : base + u->magic;
+}
+
+static int magicUp2(const Sim *s, const Unit *u)
+{
+	const UnitStats *st = &s->stats[u->type];
+	int l;
+	if (!rules2 || !st->mana || st->skill[7] < 0 || !u->owner || u->owner > 8) return 0;
+	l = simSpellLevel2(s, u);
+	return l < s->magic2[u->owner][st->side5 == 0 || st->side5 == 3] && l < s->skillMax[st->side5][7];
+}
+
 static int skill2(const Sim *s, const Unit *u, int k)   /* its own, without what it holds */
 {
 	const UnitStats *st = &s->stats[u->type];
@@ -2758,7 +2817,7 @@ int simExtendGains2(const Sim *s, const Unit *u)
 	int k, n = 0;
 	if (!rules2) return 0;
 	for (k = 0; k < 10; k++) if (k != 6 && k != 7 && st->skill[k] >= 0 && skill2(s, u, k) < s->skillMax[st->side5][k]) n++;
-	return n;
+	return n + magicUp2(s, u);
 }
 
 static int townCentre2(const Sim *s, const Unit *u)       /* 0x494390, 0x492330: the nearest standing one of the unit's side */
@@ -2824,6 +2883,7 @@ static void extend2(Sim *s, Unit *u)
 		s->resources[u->owner] -= EXTEND2_PRICE;
 	}
 	if (++u->jobt < EXTEND2_STEPS && !s->quickWork) return;
+	if (magicUp2(s, u)) u->magic++;
 	if (u->trained < 20) u->trained++;
 	u->job = JOB_NONE; u->takeT = 0; u->jobt = 0;
 	event(s, SIM_EV_DONE, u->owner, u->x, u->y);
@@ -2869,12 +2929,26 @@ int simBuildingForbidden2(const Sim *s, int type)
 	return s->world->forbid2[side - 1][at[side - 1][k]] != 0;
 }
 
+/* The spell levels (0x466d60, 0x40cca0): bit 21-27 of a building's word says which of the
+ * player's two counters its research raises by one and where that building stops; it is listed
+ * while the counter is above 0 and under that. */
+static const struct { uint8_t which, top; } spellBit2[7] = { { 0, 6 }, { 0, 4 }, { 0, 6 }, { 1, 4 }, { 1, 6 }, { 0, 6 }, { 1, 4 } };
+
+int simSpellResearch2(const Sim *s, int owner, int bit)
+{
+	int c;
+	if (!rules2 || bit < SIM_RESEARCH2 || bit >= SIM_RESEARCH2_ALL || owner < 1 || owner > 8) return 0;
+	c = s->magic2[owner][spellBit2[bit - SIM_RESEARCH2].which];
+	return c > 0 && c < spellBit2[bit - SIM_RESEARCH2].top ? c + 1 : 0;
+}
+
 int simMayResearch2(const Sim *s, int owner, int thing, int bit)
 {
 	const World *w = s->world;
-	if (!rules2 || owner < 1 || owner > 8 || thing < 0 || thing >= w->nThing || bit < 0 || bit >= SIM_RESEARCH2) return -1;
+	if (!rules2 || owner < 1 || owner > 8 || thing < 0 || thing >= w->nThing || bit < 0 || bit >= SIM_RESEARCH2_ALL) return -1;
 	if (owner == s->human && bit < 16 && simForbidden2(s, s->researchUnit2[bit])) return -1;   /* the map does not have that unit */
-	if (w->thing[thing].owner != owner || !standing2(s, thing) || !(s->bstats[w->thing[thing].type].offers >> bit & 1) || (s->discovered[owner] >> bit & 1)) return -1;
+	if (w->thing[thing].owner != owner || !standing2(s, thing) || !(s->bstats[w->thing[thing].type].offers >> bit & 1)) return -1;
+	if (bit >= SIM_RESEARCH2 ? !simSpellResearch2(s, owner, bit) : (int)(s->discovered[owner] >> bit & 1)) return -1;
 	if ((bit == 17 || bit == 18) && !(s->discovered[owner] >> (bit - 1) & 1)) return SIM_NEED_RESEARCH - (bit - 1);
 	if (simResearching2(s, thing) >= 0) return SIM_CANNOT;
 	if (s->resources[owner] < RESEARCH2_PRICE) return SIM_NEED_RESOURCES;
@@ -2901,7 +2975,10 @@ static void labs2(Sim *s)
 		if (!s->lab[i].left) continue;
 		if (!standing2(s, s->lab[i].thing) || w->thing[s->lab[i].thing].owner != s->lab[i].owner) { s->lab[i].left = 0; continue; }   /* lost with the building */
 		if (--s->lab[i].left) continue;
-		s->discovered[s->lab[i].owner] |= 1u << s->lab[i].bit;
+		if (s->lab[i].bit >= SIM_RESEARCH2) {
+			uint8_t *c = &s->magic2[s->lab[i].owner][spellBit2[s->lab[i].bit - SIM_RESEARCH2].which];
+			if (*c < 6) ++*c;
+		} else s->discovered[s->lab[i].owner] |= 1u << s->lab[i].bit;
 		event(s, SIM_EV_DONE, s->lab[i].owner, w->thing[s->lab[i].thing].x, w->thing[s->lab[i].thing].y);
 	}
 }
@@ -3364,7 +3441,7 @@ static void becomes(Sim *s, Unit *u, int type)            /* trained: the same u
 	u->hp = (uint16_t)((long)u->hp * s->stats[type].hp / full);   /* keeps its share of hit points (assumed) */
 	if (!u->hp) u->hp = 1;
 	u->type = (uint8_t)type; t->type = (uint8_t)type;
-	u->trained = 0;                                       /* War Wind II: the new type's skills (assumed) */
+	u->trained = 0; u->magic = 0;                         /* War Wind II: the new type's skills (assumed) */
 	if (s->stats[type].mana && !u->mana && !u->spells) newMage(s, u);   /* a new mage (assumed: as if made) */
 	t->set = worldUnitSet(s->world, (unsigned)type);
 	u->animates = t->set && t->set->count >= 44;
@@ -3453,6 +3530,7 @@ int simOrderTreat(Sim *s, int owner, int ui)
 int simSight(const Sim *s, const Unit *u)
 {
 	if (u->effect == EFF_LANDVISION) return 12;           /* Land Vision: a fixed 12 (WW.EXE) */
+	if (u->fx2 & FX2_DARK) return 1;                      /* War Wind II's Darkened Mind (0x4259b0) */
 	return s->stats[u->type].sight + !!(u->bio & SIM_BIO_VISION) + (u->effect == EFF_QUEST ? 4 : 0);
 }
 
@@ -5028,7 +5106,7 @@ static void runTriggers(Sim *s)
  * an idle unit, a unit with bit 8 running from an enemy more than twice as strong as it
  * (0x446d30), leaders running under half their life, the computer's changes of stance. */
 static int canReach2(const Sim *s, const Unit *u, const Unit *v) { return squaresApart(u, v) <= reach(u, &s->stats[u->type]); }
-static int armed(const Sim *s, const Unit *u) { return s->stats[u->type].melee || s->stats[u->type].ranged; }
+static int armed(const Sim *s, const Unit *u) { return (s->stats[u->type].melee || s->stats[u->type].ranged) && !(u->fx2 & FX2_SOOTHED); }   /* a pacified unit fights nobody (0x450ed0, 0x432a70) */
 
 static void take2(Sim *s, Unit *u, const Unit *v)        /* a target of its own choosing */
 {
@@ -5367,7 +5445,7 @@ void simStep(Sim *s)
 		}
 		if (spellEffects(s, u)) { if (u->state != UNIT_ALIVE) continue; }
 		else {
-			if (u->cast) castStep(s, u);
+			if (u->cast) { if (rules2) cast2(s, u); else castStep(s, u); }
 			if (!u->afraidUntil) fight(s, u);
 		}
 		if (u->wayN && u->state == UNIT_ALIVE && (s->tick & 7) == 0) wayStep(s, u);
@@ -5376,7 +5454,9 @@ void simStep(Sim *s)
 			moveUnit(s, u);
 			if (u->sx != ox || u->sy != oy) { mineCheck(s, u); if (u->state == UNIT_ALIVE) pickUp(s, u); }   /* stepped onto a new square */
 		}
-		if (s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
+		if (rules2 ? s->tick % SIM_HZ == 0 && s->stats[u->type].cls == 1 && u->mana < s->stats[u->type].mana   /* 0x489ee0: one a second, beings only */
+		           : s->tick % MANA_EVERY == 0 && u->mana < s->stats[u->type].mana) u->mana++;
+		if (u->fx2 && u->state == UNIT_ALIVE) effects2(s, u);
 		if ((u->bio & SIM_BIO_RESILIENCE) && s->tick % REGEN_EVERY == 0 && u->hp < s->stats[u->type].hp) u->hp++;
 		t->x = u->x >> 8; t->y = u->y >> 8;
 		setFrame(s, u);
@@ -6097,6 +6177,281 @@ int simGiveItem2(Sim *s, int ui, int kind, int amt)
 	s->item[t] = (uint8_t)(kind + 1); s->itemAmt[t] = (uint16_t)amt;
 	u->item[j] = (uint16_t)(t + 1);
 	return j;
+}
+
+/* ---- War Wind II: spells and inventions (WARWIND2.EXE 0x489ce0, 0x48c740, 0x48c880, 0x48cd60,
+ * 0x48a340, 0x489ee0, 0x48a050, 0x46a820 and the 31 routines the table at 0x4c9658 names;
+ * docs/formats.md, "Spells and inventions") ----
+ * A being with mana and a magic skill has the spells of its kind (side5) up to that level. Mana
+ * comes back one a second. A spell done where the caster stands (Sim.spell2[].self) is done when
+ * it is ordered; for any other the caster comes within the spell's range of the square first, and
+ * there the spell may still come to nothing (no such target), which costs no mana. A unit takes a
+ * spell only while fewer than two are on it (0x48a010).
+ * Done here: Regrowth (a unit or a building at full life; the trees and the ground are not),
+ * Great Earth Spirit (20 life and one speed more for its time), Soothing Voice (for good it
+ * fights nobody; not a machine), Ground Harvest (5 butanium from a butanium square, while the
+ * stock has room), Naga Rom's Touch (one life a second for its time; not a machine), Wind Spirit
+ * (the caster is on the square with half its life), Darkened Mind (sight 1), Anti-Magic Force
+ * (round the square every being loses the spells on it, and its mana if its type is under 49),
+ * Brain Blast (20 life; the caster needs 11 of its own), Cerebral Stun (round the caster 5 life
+ * and no moving for its time), Will The Weak (the caster's mana up to 90, at least 20, is spent
+ * and is the chance in a hundred that the being is the caster's for 300 of the game's steps;
+ * then it is nobody's), the three brews and eight inventions (the thing into a free place) and
+ * Enchant (30 mana for each thing held: Supplies become Rations, Resources a Butanium Tank, a
+ * Butanium Tank a Defoliate Bomb; the doubled effect of an enchanted thing is not kept).
+ * Not done (simMayCast2 says SIM_SPELL_NOT): Pathfinder, The Eye, Nature Seeing, Earth Form,
+ * and the three that cost more mana than one caster has (Resurrection, Implore For Help, Worldly
+ * Sight: the game adds up the mana of several casters, which is not here). The Fog Device's
+ * routine does nothing in the game and its list leaves it out.
+ * Assumed: Brain Blast and Cerebral Stun take their life whatever the armour; Naga Rom's Touch
+ * lasts the table's time (the game starts another timer's number than the one its end stops);
+ * ending a Rage Potion's spell also ends the death that waits for the drinker. Ours: Will The
+ * Weak is not cast on a leader or on a unit of the caster's own, and Enchant not with empty
+ * hands. Not kept: half price for a player with the game's flag 0x80000000, and no spells for
+ * the hungry. */
+#define SECS2(n) ((uint32_t)(n) * SIM_HZ)
+
+int simSpells2(const Sim *s, const Unit *u, uint8_t out[SIM_SPELLS2])
+{
+	int row = s->stats[u->type].side5, lvl = simSpellLevel2(s, u), k, l, j, n = 0;
+	if (lvl < 1 || row > 4) return 0;
+	k = s->spellFirst2[row];
+	for (l = 0; l < lvl; l++)
+		for (j = 0; j < s->spellN2[row][l]; j++) {
+			if (k == SPELL2_FOG) k++;                       /* 0x46a820 steps over it */
+			if (k >= SIM_SPELLS2 || n >= SIM_SPELLS2) return n;
+			out[n++] = (uint8_t)k++;
+		}
+	return n;
+}
+
+static int heldAll2(const Unit *u) { int j, n = 0; for (j = 0; j < SIM_SLOTS; j++) if (u->item[j]) n++; return n; }
+
+int simSpellCost2(const Sim *s, const Unit *u, int spell)
+{
+	if (spell < 0 || spell >= SIM_SPELLS2) return 0;
+	if (spell == SPELL2_ENCHANT) return s->spell2[spell].mana * heldAll2(u);
+	if (spell == SPELL2_WILL) return u->mana > 90 ? 90 : u->mana < s->spell2[spell].mana ? s->spell2[spell].mana : u->mana;
+	return s->spell2[spell].mana;
+}
+
+static int makes2(int spell)                             /* the thing a brew or an invention makes (ITEM2_), -1 none */
+{
+	switch (spell) {
+	case SPELL2_POISON: return ITEM2_POISON; case SPELL2_RAGE: return ITEM2_RAGE; case SPELL2_OIL: return ITEM2_OIL;
+	case SPELL2_RATIONS: return ITEM2_RATIONS; case SPELL2_DEFOLIANT: return ITEM2_DEFOLIATE; case SPELL2_CRYO: return ITEM2_CRYO;
+	case SPELL2_TOOLS: return ITEM2_TOOLS; case SPELL2_CHEMICAL: return ITEM2_CHEMICAL; case SPELL2_MEDKIT: return ITEM2_MEDKIT;
+	case SPELL2_ARMOUR: return ITEM2_ARMOUR; case SPELL2_TELEPORT: return ITEM2_TELEPORT;
+	}
+	return -1;
+}
+
+int simMayCast2(const Sim *s, int ui, int spell)
+{
+	const Unit *u; uint8_t list[SIM_SPELLS2]; int n, k;
+	if (!rules2 || ui < 0 || ui >= s->nUnit || spell < 0 || spell >= SIM_SPELLS2) return SIM_CANNOT;
+	u = &s->unit[ui];
+	if (u->state != UNIT_ALIVE || u->stunUntil > s->tick || (u->fx2 & FX2_SOOTHED)) return SIM_CANNOT;
+	n = simSpells2(s, u, list);
+	for (k = 0; k < n && list[k] != spell; k++) ;
+	if (k == n) return SIM_CANNOT;
+	if (!(SPELL2_DONE >> spell & 1)) return SIM_SPELL_NOT;
+	if (spell == SPELL2_ENCHANT && !heldAll2(u)) return SIM_CANNOT;
+	if (u->mana < simSpellCost2(s, u, spell)) return SIM_NEED_MANA;
+	if (makes2(spell) >= 0 && simFreeSlots(s, u) <= 0) return SIM_CANNOT;
+	return 0;
+}
+
+static int fxCount2(const Unit *u) { int n = u->rage != 0, b; for (b = 0; b < 16; b++) n += u->fx2 >> b & 1; return n; }
+static void spendMana2(Unit *u, int cost) { u->mana = (uint8_t)(u->mana > cost ? u->mana - cost : 0); }
+
+static Unit *beingAt2(Sim *s, int x, int y)             /* 0x408610 asked for class 1: the being on the square */
+{
+	const World *w = s->world; int k;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || !(k = s->occ[y * w->gw + x])) return NULL;
+	return s->unit[k - 1].state == UNIT_ALIVE && s->stats[s->unit[k - 1].type].cls == 1 ? &s->unit[k - 1] : NULL;
+}
+
+static void fxEnd2(Sim *s, Unit *v)                      /* 0x48a050 told to end them all */
+{
+	if (v->fx2 & FX2_WILLED) giveUnit(s, v, 0);
+	if (v->fx2 & FX2_STUN) v->stunUntil = 0;
+	if (v->rage) { v->rage = 0; v->diesAt = 0; }
+	v->fx2 = 0; memset(v->fx2Until, 0, sizeof v->fx2Until);
+}
+
+static void effects2(Sim *s, Unit *u)                    /* every step for a unit with a spell on it */
+{
+	if ((u->fx2 & FX2_SPIRIT) && s->tick >= u->fx2Until[FX2T_SPIRIT]) u->fx2 &= (uint16_t)~FX2_SPIRIT;
+	if ((u->fx2 & FX2_DARK) && s->tick >= u->fx2Until[FX2T_DARK]) u->fx2 &= (uint16_t)~FX2_DARK;
+	if (u->fx2 & FX2_TOUCH) {
+		if (s->tick >= u->fx2Until[FX2T_TOUCH]) u->fx2 &= (uint16_t)~FX2_TOUCH;
+		else if (s->tick % SIM_HZ == 0 && u->hp < s->stats[u->type].hp) u->hp++;   /* 0x489ee0 */
+	}
+	if ((u->fx2 & FX2_STUN) && u->stunUntil <= s->tick) u->fx2 &= (uint16_t)~FX2_STUN;
+	if ((u->fx2 & FX2_WILLED) && s->tick >= u->fx2Until[FX2T_WILLED]) { u->fx2 &= (uint16_t)~FX2_WILLED; giveUnit(s, u, 0); }   /* 0x48a050: it is nobody's now */
+	if (u->fx2 & FX2_SOOTHED) {
+		u->target = 0; u->targetB = 0;
+		if (s->mission2 == 9 && u->type == 31 && u->owner == 2) s->ev2 |= EV2_PACIFIED;   /* 0x40cca0: the mission's goal waits for this */
+	}
+}
+
+static int spell2Do(Sim *s, Unit *u, int spell, int tx, int ty)   /* 1 cast and paid for, 0 it came to nothing */
+{
+	World *w = s->world;
+	int ui = (int)(u - s->unit), cost = simSpellCost2(s, u, spell), k, j, n = 0;
+	Unit *v = beingAt2(s, tx, ty);
+	if (tx < 0 || ty < 0 || tx >= w->gw || ty >= w->gh) return 0;
+	if ((k = makes2(spell)) >= 0) {                        /* 0x48bcf0 ... 0x48c660 */
+		if (simGiveItem2(s, ui, k, 0) < 0) return 0;
+		spendMana2(u, cost);
+		return 1;
+	}
+	switch (spell) {
+	case SPELL2_ENCHANT:                                   /* 0x48bf90 */
+		for (j = 0; j < SIM_SLOTS; j++) {
+			int t = u->item[j] - 1, kind;
+			if (t < 0) continue;
+			kind = s->item[t] - 1;
+			if (kind == ITEM2_TANK) kind = ITEM2_DEFOLIATE;
+			if (kind == ITEM2_SUPPLIES) kind = ITEM2_RATIONS;
+			if (kind == ITEM2_RESOURCES) kind = ITEM2_TANK;
+			if (kind != s->item[t] - 1) { s->item[t] = (uint8_t)(kind + 1); w->thing[t].frame = (uint16_t)kind; }
+			n++;
+		}
+		if (!n) return 0;
+		break;
+	case SPELL2_REGROWTH: {                                /* 0x48a740 */
+		int o = s->occ[ty * w->gw + tx];
+		if (o && s->unit[o - 1].state == UNIT_ALIVE) { s->unit[o - 1].hp = (uint16_t)s->stats[s->unit[o - 1].type].hp; break; }
+		for (k = 0; k < w->nThing; k++) {
+			const Thing *t = &w->thing[k];
+			if (t->kind != THING_BUILDING || !standing2(s, k) || tx < t->x / WORLD_SQ || ty < t->y / WORLD_SQ
+			    || tx >= t->x / WORLD_SQ + s->bstats[t->type].w || ty >= t->y / WORLD_SQ + s->bstats[t->type].h) continue;
+			s->bhp[k] = (uint16_t)s->bstats[t->type].hp;
+			break;
+		}
+		if (k == w->nThing) return 0;                       /* open ground: the game grows trees there (not here) */
+		break;
+	}
+	case SPELL2_SPIRIT:                                    /* 0x48abf0 */
+		if (!v || s->stats[v->type].burns || fxCount2(v) >= 2) return 0;
+		v->fx2 |= FX2_SPIRIT; v->fx2Until[FX2T_SPIRIT] = s->tick + SECS2(s->spell2[spell].time);
+		v->hp = (uint16_t)(v->hp + 20 < s->stats[v->type].hp ? v->hp + 20 : s->stats[v->type].hp);
+		break;
+	case SPELL2_SOOTHE:                                    /* 0x48ad00 */
+		if (!v || fxCount2(v) >= 2 || (s->stats[v->type].flags & 0x40000)) return 0;
+		v->fx2 |= FX2_SOOTHED; v->target = 0; v->targetB = 0;
+		break;
+	case SPELL2_HARVEST:                                   /* 0x48ada0 */
+		if (!(w->ground[ty * w->gw + tx] & GROUND_BUTANIUM)) return 0;
+		if (u->owner && u->owner <= 8 && s->butanium[u->owner] + 5 <= simButaniumLimit2(s, u->owner)) s->butanium[u->owner] += 5;
+		break;
+	case SPELL2_TOUCH:                                     /* 0x48ae40 */
+		if (!v || (s->stats[v->type].flags & 0x40000) || fxCount2(v) >= 2) return 0;
+		v->fx2 |= FX2_TOUCH; v->fx2Until[FX2T_TOUCH] = s->tick + SECS2(s->spell2[spell].time);
+		break;
+	case SPELL2_WIND: {                                    /* 0x48af10 */
+		int sq = ty * w->gw + tx;
+		if (u->in[2] || w->blocked[sq] || s->occ[sq] || (w->ground[sq] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;   /* as the Teleport Device lands */
+		u->hp = (uint16_t)(u->hp / 2 > 0 ? u->hp / 2 : 1);
+		release(s, u);
+		u->sx = (int16_t)tx; u->sy = (int16_t)ty; u->nx = u->ny = -1; u->npath = 0; u->wayN = 0;
+		u->x = (int32_t)tx * WORLD_SQ << 8; u->y = (int32_t)ty * WORLD_SQ << 8;
+		u->target = 0; u->targetB = 0; u->site = 0; u->job = JOB_NONE; u->takeT = 0;
+		s->occ[sq] = (uint16_t)(ui + 1);
+		break;
+	}
+	case SPELL2_DARK:                                      /* 0x48b330 */
+		if (!v || fxCount2(v) >= 2) return 0;
+		v->fx2 |= FX2_DARK; v->fx2Until[FX2T_DARK] = s->tick + SECS2(s->spell2[spell].time);
+		break;
+	case SPELL2_ANTIMAGIC:                                 /* 0x48b3e0 */
+		for (k = 0; k < SIM_AREA2; k++) {
+			Unit *o = beingAt2(s, tx + s->area2[k][0], ty + s->area2[k][1]);
+			if (!o) continue;
+			fxEnd2(s, o);
+			if (o->type < 49) o->mana = 0;
+			n++;
+		}
+		if (!n) return 0;
+		break;
+	case SPELL2_BLAST:                                     /* 0x48b4d0 */
+		if (!v || u->hp < 11) return 0;
+		hurt(s, u, v, 20);
+		if (v->state == UNIT_ALIVE && v->type == 1) v->stunUntil = s->tick + TICKS2(80);
+		break;
+	case SPELL2_STUN:                                      /* 0x48b920 */
+		for (k = 0; k < SIM_AREA2; k++) {
+			int x = u->sx + s->area2[k][0], y = u->sy + s->area2[k][1], o;
+			Unit *t;
+			if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || !(o = s->occ[y * w->gw + x]) || o == ui + 1) continue;
+			t = &s->unit[o - 1];
+			if (t->state != UNIT_ALIVE || (s->stats[t->type].flags & 0x200000) || t->stunUntil == s->tick + SECS2(s->spell2[spell].time)) continue;   /* the list names some squares twice */
+			hurt(s, u, t, 5);
+			n++;
+			if (t->state != UNIT_ALIVE) continue;
+			t->fx2 |= FX2_STUN; t->stunUntil = s->tick + SECS2(s->spell2[spell].time);
+		}
+		if (!n) return 0;
+		break;
+	case SPELL2_WILL:                                      /* 0x48ba40 */
+		if (!v || v->type == 0x65 || fxCount2(v) >= 2 || u->mana < s->spell2[spell].mana) return 0;
+		if (v->owner == u->owner || v->must || (s->stats[v->type].flags & 0x100000) || s->leaderUnit == (int)(v - s->unit) + 1) return 0;   /* ours */
+		if ((int)rnd(s, 100) <= cost) {
+			giveUnit(s, v, u->owner);
+			v->fx2 |= FX2_WILLED; v->fx2Until[FX2T_WILLED] = s->tick + (uint32_t)TICKS2(s->spell2[spell].time);
+		}
+		break;
+	default: return 0;
+	}
+	spendMana2(u, cost);
+	return 1;
+}
+
+void simHurtUnit(Sim *s, int unit, int dmg) { if (unit >= 0 && unit < s->nUnit && s->unit[unit].state == UNIT_ALIVE && dmg > 0) hurt(s, NULL, &s->unit[unit], dmg); }
+
+int simAddUnit(Sim *s, int type, int owner, int sx, int sy)
+{
+	const World *w = s->world;
+	if (type < 0 || type >= (int)(sizeof s->stats / sizeof s->stats[0]) || owner < 0 || owner > 8 || sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh || s->occ[sy * w->gw + sx] || w->blocked[sy * w->gw + sx]) return -1;
+	return addUnit(s, type, owner, sx, sy);
+}
+
+int simOrderCast2(Sim *s, int owner, int ui, int spell, int tx, int ty)
+{
+	int r = simMayCast2(s, ui, spell);
+	Unit *u;
+	if (r) return r;
+	u = &s->unit[ui];
+	if (u->owner != owner) return SIM_CANNOT;
+	if (s->spell2[spell].self) {
+		if (!spell2Do(s, u, spell, u->sx, u->sy)) return SIM_CANNOT;
+		event(s, SIM_EV_CAST2, spell, u->x, u->y);
+		return 0;
+	}
+	if (tx < 0 || ty < 0 || tx >= s->world->gw || ty >= s->world->gh) return SIM_CANNOT;
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->job = JOB_NONE; u->takeT = 0;
+	u->cast = (uint8_t)(spell + 1); u->castOn = 0; u->castX = (int16_t)tx; u->castY = (int16_t)ty; u->tries = 0;
+	return 0;
+}
+
+static void cast2(Sim *s, Unit *u)                       /* 0x48c880: on its way to the square castX, castY */
+{
+	int spell = u->cast - 1, tx = u->castX, ty = u->castY, ui = (int)(u - s->unit);
+	if (u->swing || u->nx >= 0) return;
+	if (simMayCast2(s, ui, spell)) { u->cast = 0; return; }
+	if (cheb(u->sx, u->sy, tx, ty) > s->spell2[spell].range) {
+		if (u->npath) return;
+		if (++u->tries > 8) { u->cast = 0; return; }     /* cannot get near */
+		moveOne(s, ui, tx, ty);
+		u->cast = (uint8_t)(spell + 1); u->castOn = 0; u->castX = (int16_t)tx; u->castY = (int16_t)ty;
+		return;
+	}
+	u->npath = 0; u->cast = 0;
+	faceTo(u, tx - u->sx, ty - u->sy);
+	if (spell2Do(s, u, spell, tx, ty)) event(s, SIM_EV_CAST2, spell, u->x, u->y);
+	else event(s, SIM_EV_NOCAST, ui, u->x, u->y);
 }
 
 /* ---- War Wind II: mines and alarms (WARWIND2.EXE 0x454260, 0x42fc60, 0x42f300, 0x42c740,
@@ -6923,7 +7278,7 @@ void simHeroOf(const Sim *s, int ui, SimHero *h)
 	h->type = u->type; h->spells = u->spells; h->bio = u->bio;
 	if (rules2) {                                       /* the whole record goes along (0x45b470, 0x45afe0): here its trainings, stance and things */
 		int n = 0, lead = simRank(u->type);
-		h->trained = u->trained; h->stance = u->stance;
+		h->trained = u->trained; h->magic = u->magic; h->stance = u->stance;
 		for (j = 0; j < SIM_SLOTS; j++) {
 			int k = u->item[j] ? s->item[u->item[j] - 1] : 0;
 			if (!k || (!lead && k - 1 >= ITEM2_QUEST && k - 1 <= 28)) continue;   /* kinds 19-28, the missions' own things, stay behind (0x459170); a leader keeps them */
@@ -6955,7 +7310,7 @@ int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int
 		if (!found || (ui = addUnit(s, h[k].type, owner, x, y)) < 0) continue;
 		u = &s->unit[ui];
 		u->mana = s->stats[u->type].mana;                    /* full hit points (addUnit) and mana */
-		if (rules2) { u->trained = h[k].trained; u->stance = h[k].stance; heroItems2(s, u, &h[k]); came++; continue; }   /* 0x459900 */
+		if (rules2) { u->trained = h[k].trained; u->magic = h[k].magic; u->stance = h[k].stance; heroItems2(s, u, &h[k]); came++; continue; }   /* 0x459900 */
 		u->spells = h[k].spells; u->bio = h[k].bio;
 		u->hall = (uint8_t)(slot ? slot[k] + 1 : k + 1);
 		if (u->hall <= 8) { memcpy(s->heroName[u->hall - 1], h[k].name, SIM_NAME); s->heroName[u->hall - 1][SIM_NAME - 1] = 0; }

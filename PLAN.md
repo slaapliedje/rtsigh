@@ -384,7 +384,17 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       game's 16-pixel pieces (0x419b50; now also round a unit's words, the question after
       a won map and our choosing screen), Yes, No and the keys y and n.
       `make bot-ww2-brief` checks all 48 maps and answers through the screen.
-      Not there: map 9's goal, the cases of maps 18, 24, 26, 28 and 33, the flag that
+      Spells and inventions (formats.md, rules-ww2.md "Spells and inventions"): the
+      game's spell table, who has which spell, the spell levels with their research
+      and extended training, mana by the second, Cast in the row and the list in the
+      panel; 22 of the 30 spells do what the game's routines do, the other eight are
+      listed crossed. Map 9's goal (pacify the Prime Minister) is checked with it,
+      and a lost vehicle's riders get out on land as in the game.
+      `SWEEP_SPELLS=1 build/sweep2` and `make bot-ww2-spells` check it. Not there:
+      Pathfinder, The Eye, Nature Seeing, Earth Form, Resurrection, Implore For Help,
+      Worldly Sight, casters joining for a spell, enchanted things' doubled effect,
+      the computer casting.
+      Not there: the cases of maps 18, 24, 26, 28 and 33, the flag that
       leads from map 10 to 12, the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

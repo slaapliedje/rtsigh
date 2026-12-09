@@ -61,7 +61,7 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
 #define SIM_NAME 40                    /* a unit's name with its end: 39 characters (WW.EXE) */
 /* A unit kept from mission to mission. War Wind: item[] are the kinds in its two places. War Wind
  * II: trained and stance as the unit's, item[] 1 + the kind (ITEM2_) of what it carries, 0 nothing. */
-typedef struct { uint8_t type, spells, bio, trained, stance, item[SIM_SLOTS]; uint16_t amt[SIM_SLOTS]; char name[SIM_NAME]; } SimHero;
+typedef struct { uint8_t type, spells, bio, trained, magic, stance, item[SIM_SLOTS]; uint16_t amt[SIM_SLOTS]; char name[SIM_NAME]; } SimHero;
 #define SIM_HERO_PLACES 11             /* map units of owner 90-100 mark where heroes come in */
 #define SIM_LOADS 2                    /* a worker carries two loads (help) */
 
@@ -92,6 +92,14 @@ typedef struct {
 	uint32_t work;                     /* steps worked */
 } Site;
 
+/* War Wind II: the spells on a unit, with the game's own bit numbers (object +0x48): Great Earth
+ * Spirit, Soothing Voice (never wears off), Naga Rom's Touch, Darkened Mind, Will The Weak.
+ * Cerebral Stun (its time is Unit.stunUntil). A Rage Potion is Unit.rage. FX2T_: their places in
+ * fx2Until. */
+enum { FX2_SPIRIT = 8, FX2_SOOTHED = 0x10, FX2_TOUCH = 0x20, FX2_DARK = 0x80, FX2_WILLED = 0x100, FX2_STUN = 0x200 };
+enum { FX2T_SPIRIT, FX2T_TOUCH, FX2T_DARK, FX2T_WILLED, FX2_TIMED };
+#define SIM_SPELLS2 31
+#define SIM_AREA2 73
 typedef struct {
 	int thing;                         /* its entry in World.thing (for drawing) */
 	uint8_t type, owner, selected;
@@ -173,6 +181,9 @@ typedef struct {
 	uint32_t diesAt;                   /* a summoned creature goes at this step, 0 never */
 	uint8_t illusion;                  /* Phantasm: its blows do nothing; Clairvoyance and Seer end it */
 	uint8_t rage;                      /* War Wind II: it has drunk a Rage Potion (and dies at diesAt) */
+	uint8_t magic;                     /* War Wind II: how far extended training has raised its magic skill */
+	uint16_t fx2;                      /* War Wind II: the spells on it, FX2_ bits (the game's own, object +0x48) */
+	uint32_t fx2Until[FX2_TIMED];      /* the step each timed one wears off (FX2T_) */
 } Unit;
 enum { EFF_NONE, EFF_SHIELD, EFF_BOIL, EFF_LANDVISION, EFF_GROUNDFRIEND, EFF_REGEN, EFF_QUEST };   /* WW.EXE's object +0x1b */
 
@@ -202,7 +213,7 @@ enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_H
         * building is done (a = the owner), an item picked up (a = the unit) or put down, a unit joins the player (a = the unit) */
        SIM_EV_ATTACK, SIM_EV_HURT, SIM_EV_DONE, SIM_EV_PICKUP, SIM_EV_DROP, SIM_EV_JOIN,
        SIM_EV_WORK, SIM_EV_FOUND, SIM_EV_NOWAY,
-       SIM_EV_USE, SIM_EV_BLAST, SIM_EV_ALARM };       /* War Wind II: a unit (a) has used a thing it held; a bomb of kind a (ITEM2_) has gone off */   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
+       SIM_EV_USE, SIM_EV_BLAST, SIM_EV_ALARM, SIM_EV_CAST2, SIM_EV_NOCAST };   /* CAST2: a War Wind II spell (a) has been cast; NOCAST: one (a) came to nothing where it was to be cast */       /* War Wind II: a unit (a) has used a thing it held; a bomb of kind a (ITEM2_) has gone off */   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
              /* a worker's stroke at a resource (a = the unit); a building begins to rise (a = the owner) */   /* DRONE: a = the drone's sound (RES.003) */          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
 enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING };   /* ABOARD: a passenger in a vehicle, off the map; FLYING: a drone in the air, over everything and not to be hurt (WW.EXE) */
@@ -267,6 +278,10 @@ typedef struct {
 	uint8_t food;                      /* War Wind II's "Use Food": 0 supplies only count who may be made (the game's default), 1 they are a stock that is eaten */
 	uint8_t hungry[9], dry[9];         /* War Wind II: out of supplies, out of butanium when they were last settled */
 	int8_t skillMax[5][10];            /* War Wind II: the highest extended training takes each skill, by side5 */
+	struct { uint8_t level, self, range; uint16_t mana, time; } spell2[SIM_SPELLS2];   /* War Wind II: the spells and inventions (ww2exe.h, Ww2Spell) */
+	uint8_t spellN2[5][6], spellFirst2[5];   /* by side5: how many spells each level adds, and the kind's first */
+	int8_t area2[SIM_AREA2][2];        /* the squares round a place the area spells reach, as offsets */
+	uint8_t magic2[9][2];              /* per player: the spell level reached by research, [0] for side5 1, 2 and 4, [1] for 0 and 3 */
 	struct { int32_t thing; uint16_t left; uint8_t bit, owner; } lab[SIM_LABS];   /* War Wind II: research under way in a building; left 0 = free */
 	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
 	int32_t leaderUnit;                /* War Wind II's campaign: the person's leader, a unit + 1 (simLeaderStart2); 0: whoever is of a leader's type */
@@ -394,7 +409,7 @@ void simOrderStance2(Sim *s, int owner, int stance);
  * (docs/formats.md, "What the game's code does for single maps"). simMission2 says which map,
  * 1-48, is played. Sim.ev2 keeps what happened that the mission's end asks about; Sim.phase2 is
  * 1 in the second part of map 23. simNoteRead2: the person has read what the unit has to say. */
-enum { EV2_MUST = 1, EV2_T66 = 2, EV2_T91 = 4, EV2_BONCA = 8, EV2_READ = 16 };
+enum { EV2_MUST = 1, EV2_T66 = 2, EV2_T91 = 4, EV2_BONCA = 8, EV2_READ = 16, EV2_PACIFIED = 32 };   /* PACIFIED: map 9's Prime Minister of player 2 has been under a Soothing Voice (0x40cca0) */
 void simMission2(Sim *s, int level);
 void simNoteRead2(Sim *s, int unit);
 void simUnitStance2(Sim *s, int unit, int stance);
@@ -415,6 +430,31 @@ int  simOrderUse2(Sim *s, int owner, int unit, int slot, int tx, int ty);
 int  simArmour2(const Sim *s, const Unit *u);
 int  simEats2(const Sim *s, const Unit *u);
 int  simGiveItem2(Sim *s, int unit, int kind, int amt);
+/* War Wind II: spells and inventions (sim.c, "spells and inventions"). The 31 are numbered as the
+ * game's table; SPELL2_DONE has a bit for each the engine does. simSpellLevel2: a unit's magic
+ * skill, 0 none. simSpells2: the spells its list shows, in the list's order; how many.
+ * simSpellCost2: the mana one would take now. simMayCast2: 0, SIM_NEED_MANA, SIM_SPELL_NOT (the
+ * engine does not do that one) or SIM_CANNOT (not its spell, stunned, pacified, no free place for
+ * what it makes). simOrderCast2: as simMayCast2; a spell with Sim.spell2[].self is done at once,
+ * any other when the unit has come within its range of the square (tx, ty), where it may still
+ * fail (SIM_EV_NOCAST). */
+enum { SPELL2_PATHFINDER, SPELL2_EYE, SPELL2_NATURE, SPELL2_EARTHFORM, SPELL2_REGROWTH, SPELL2_RESURRECT,
+       SPELL2_SPIRIT, SPELL2_SOOTHE, SPELL2_HARVEST, SPELL2_TOUCH, SPELL2_WIND, SPELL2_IMPLORE,
+       SPELL2_DARK, SPELL2_ANTIMAGIC, SPELL2_BLAST, SPELL2_STUN, SPELL2_WILL, SPELL2_WORLDLY,
+       SPELL2_POISON, SPELL2_RAGE, SPELL2_OIL, SPELL2_ENCHANT,
+       SPELL2_RATIONS, SPELL2_DEFOLIANT, SPELL2_FOG, SPELL2_CRYO, SPELL2_TOOLS, SPELL2_CHEMICAL, SPELL2_MEDKIT, SPELL2_ARMOUR, SPELL2_TELEPORT };
+#define SPELL2_DONE (1u << SPELL2_REGROWTH | 1u << SPELL2_SPIRIT | 1u << SPELL2_SOOTHE | 1u << SPELL2_HARVEST | 1u << SPELL2_TOUCH | 1u << SPELL2_WIND \
+	| 1u << SPELL2_DARK | 1u << SPELL2_ANTIMAGIC | 1u << SPELL2_BLAST | 1u << SPELL2_STUN | 1u << SPELL2_WILL \
+	| 1u << SPELL2_POISON | 1u << SPELL2_RAGE | 1u << SPELL2_OIL | 1u << SPELL2_ENCHANT \
+	| 1u << SPELL2_RATIONS | 1u << SPELL2_DEFOLIANT | 1u << SPELL2_CRYO | 1u << SPELL2_TOOLS | 1u << SPELL2_CHEMICAL | 1u << SPELL2_MEDKIT | 1u << SPELL2_ARMOUR | 1u << SPELL2_TELEPORT)
+#define SIM_SPELL_NOT (-702)
+int  simSpellLevel2(const Sim *s, const Unit *u);
+int  simSpells2(const Sim *s, const Unit *u, uint8_t out[SIM_SPELLS2]);
+int  simSpellCost2(const Sim *s, const Unit *u, int spell);
+int  simMayCast2(const Sim *s, int unit, int spell);
+int  simOrderCast2(Sim *s, int owner, int unit, int spell, int tx, int ty);
+void simHurtUnit(Sim *s, int unit, int dmg);       /* for tests: that much harm from nobody */
+int  simAddUnit(Sim *s, int type, int owner, int sx, int sy);   /* for tests: a new unit on a free square; its number, or -1 (Sim.unit may move) */
 
 /* War Wind II: what a builder lays on the ground (WARWIND2.EXE 0x454260 who may, 0x42fc60 and
  * 0x42f300 the order, 0x42c740 the thing appearing; docs/formats.md "Mines and alarms"). LAY2_ is
@@ -544,6 +584,11 @@ int  simOrderGreater2(Sim *s, int owner, int thing);
  * simOrderExtend2 sends it to the player's nearest town centre for one: 0, -1 or
  * SIM_NEED_RESOURCES. */
 #define SIM_RESEARCH2 21
+/* Bits 21-27 of a building's research word are not discoveries but the next spell level
+ * (0x466d60): which of the player's two counters (Sim.magic2) and how far that building takes it.
+ * simSpellResearch2: the level such a research would reach (2-6), 0 none. */
+#define SIM_RESEARCH2_ALL 28
+int  simSpellResearch2(const Sim *s, int owner, int bit);
 int  simMayResearch2(const Sim *s, int owner, int thing, int bit);
 int  simOrderResearch2(Sim *s, int owner, int thing, int bit);
 int  simResearching2(const Sim *s, int thing);          /* the bit, or -1 */

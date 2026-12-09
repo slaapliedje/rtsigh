@@ -295,6 +295,350 @@ static int setsCheck(Sim *s, const char *map, int cnt[8])
 	return itemsWhole(s, map) ? 2 : -1;
 }
 
+/* SWEEP_SPELLS: spells and inventions. On every map: the two tables agree (each kind's list
+ * holds, level by level, spells of that level, 6, 6, 6, 4 and 8 of them), and every unit's list
+ * is what its magic skill gives. Then, where a free 4 x 4 block of open land is near a being of
+ * player 1's, the map's own units are held still and a caster of each kind is put there with a
+ * friend, a foe, a nobody's unit and (where the types exist) a machine and a butanium burner, and
+ * every spell the engine does is cast and its rule checked: the mana it takes, what it does,
+ * when it comes to nothing (and then takes no mana), the two-spell limit, how it wears off. */
+#define SP_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
+#define SU(i) (&s->unit[i])
+static void spSteps(Sim *s, int n) { while (n-- > 0) simStep(s); }
+static int spCast(Sim *s, int c, int spell, int tx, int ty)   /* orders it and, for a spell on a place, lets the caster do it; the order's answer */
+{
+	int r = simOrderCast2(s, 1, c, spell, tx, ty), n = 0;
+	if (r) return r;
+	while (SU(c)->cast && n++ < 400) simStep(s);
+	return SU(c)->cast ? -9 : 0;
+}
+
+static int spellsCheck(Sim *s, const char *map, int cnt[SIM_SPELLS2 + 4])
+{
+	static const int want[5] = { 6, 6, 6, 4, 8 }, casterType[5] = { 23, 21, 42, 39, 73 };
+	static const int makes[][2] = { { SPELL2_POISON, ITEM2_POISON }, { SPELL2_RAGE, ITEM2_RAGE }, { SPELL2_OIL, ITEM2_OIL }, { SPELL2_RATIONS, ITEM2_RATIONS },
+		{ SPELL2_DEFOLIANT, ITEM2_DEFOLIATE }, { SPELL2_CRYO, ITEM2_CRYO }, { SPELL2_TOOLS, ITEM2_TOOLS }, { SPELL2_CHEMICAL, ITEM2_CHEMICAL },
+		{ SPELL2_MEDKIT, ITEM2_MEDKIT }, { SPELL2_ARMOUR, ITEM2_ARMOUR }, { SPELL2_TELEPORT, ITEM2_TELEPORT } };
+	World *w = s->world;
+	uint8_t list[SIM_SPELLS2];
+	static int hpAll[4096];
+	int row, l, j, k, i, n, n0 = s->nUnit, who, bx = -1, by = -1, C[5], F, E, W, M = -1, B = -1, X = -1, D = -1, type, mt = -1, bt = -1, xt = -1;
+	s->human = 1;
+	for (row = 0; row < 5; row++) {                          /* the two tables */
+		for (k = s->spellFirst2[row], n = 0, l = 0; l < 6; l++)
+			for (j = 0; j < s->spellN2[row][l]; j++, k++, n++) {
+				if (k == SPELL2_FOG) k++;
+				if (k >= SIM_SPELLS2 || s->spell2[k].level != l + 1) SP_FAIL("kind %d: its list has spell %d at level %d, the spell table says level %d", row, k, l + 1, k < SIM_SPELLS2 ? s->spell2[k].level : -1);
+			}
+		if (n != want[row]) SP_FAIL("kind %d has %d spells, wanted %d", row, n, want[row]);
+	}
+	for (i = 0; i < s->nUnit; i++) {                         /* every unit's list */
+		const Unit *u = SU(i); const UnitStats *st = &s->stats[u->type];
+		int lvl = simSpellLevel2(s, u), exp = 0;
+		if (u->state != UNIT_ALIVE) continue;
+		if ((lvl > 0) != (st->mana > 0 && st->skill[7] > 0)) SP_FAIL("unit %d (type %d): spell level %d with mana %d and magic skill %d", i, u->type, lvl, st->mana, st->skill[7]);
+		for (l = 0; l < lvl; l++) exp += s->spellN2[st->side5][l];
+		n = simSpells2(s, u, list);
+		if (n != exp) SP_FAIL("unit %d (type %d, level %d): %d spells listed, wanted %d", i, u->type, lvl, n, exp);
+		for (k = 0; k < n; k++) {
+			int r = simMayCast2(s, i, list[k]);
+			if (list[k] == SPELL2_FOG || s->spell2[list[k]].level > lvl) SP_FAIL("unit %d (type %d, level %d) is offered spell %d", i, u->type, lvl, list[k]);
+			if (r != 0 && r != SIM_NEED_MANA && r != SIM_SPELL_NOT && r != SIM_CANNOT) SP_FAIL("unit %d: may it cast %d: %d", i, list[k], r);
+			if ((r == SIM_SPELL_NOT) != !(SPELL2_DONE >> list[k] & 1) && u->stunUntil <= s->tick) SP_FAIL("unit %d: spell %d: answer %d", i, list[k], r);
+		}
+		for (k = 0; k < SIM_SPELLS2; k++) {
+			for (j = 0; j < n && list[j] != k; j++) ;
+			if (j == n && simMayCast2(s, i, k) != SIM_CANNOT) SP_FAIL("unit %d (type %d) may cast spell %d, which is not in its list", i, u->type, k);
+		}
+		cnt[SIM_SPELLS2] += lvl > 0;
+		if (lvl > 0 && u->owner == 1 && getenv("SWEEP_SPELLS_WHO")) printf("%-34s   player 1's unit %d: type %d, level %d, mana %d, at %d,%d\n", map, i, u->type, lvl, u->mana, u->sx, u->sy);
+	}
+	{                                                     /* the spell levels a building researches */
+		static const uint8_t rule[7][2] = { { 0, 6 }, { 0, 4 }, { 0, 6 }, { 1, 4 }, { 1, 6 }, { 0, 6 }, { 1, 4 } };
+		long res[9], inf[9]; uint8_t keep[9][2]; int done = 0, c;
+		memcpy(res, s->resources, sizeof res); memcpy(inf, s->influence, sizeof inf); memcpy(keep, s->magic2, sizeof keep);
+		for (i = 1; i <= 8; i++) if (s->magic2[i][0] != 1 || s->magic2[i][1] != 1) SP_FAIL("player %d starts at spell levels %d and %d", i, s->magic2[i][0], s->magic2[i][1]);
+		for (i = 0; i < w->nThing; i++) {
+			const Thing *t = &w->thing[i]; int p = t->owner;
+			if (t->kind != THING_BUILDING || p < 1 || p > 8 || t->type >= SIM_BUILDING_TYPES || s->bhp[i] != s->bstats[t->type].hp || simResearching2(s, i) >= 0) continue;
+			s->resources[p] = s->influence[p] = 100000;
+			if (p == 1 && (s->bstats[t->type].offers >> SIM_RESEARCH2) && getenv("SWEEP_SPELLS_WHO")) printf("%-34s   player 1's building %d: type %d at %d,%d researches spell levels\n", map, i, t->type, t->x / WORLD_SQ, t->y / WORLD_SQ);
+			for (k = SIM_RESEARCH2; k < SIM_RESEARCH2_ALL; k++) {
+				int which = rule[k - SIM_RESEARCH2][0], top = rule[k - SIM_RESEARCH2][1], offers = s->bstats[t->type].offers >> k & 1;
+				for (c = 0; c <= 6; c++) {
+					int lvl, r;
+					s->magic2[p][which] = (uint8_t)c; s->magic2[p][!which] = 3;
+					lvl = simSpellResearch2(s, p, k); r = simMayResearch2(s, p, i, k);
+					if (lvl != (c > 0 && c < top ? c + 1 : 0) || r != (offers && lvl ? 0 : -1)) SP_FAIL("building %d (type %d) and research %d at spell level %d: next level %d, answer %d (it %s)", i, t->type, k, c, lvl, r, offers ? "offers it" : "does not offer it");
+				}
+				s->magic2[p][0] = keep[p][0]; s->magic2[p][1] = keep[p][1];
+				if (offers && !done && simMayResearch2(s, p, i, k) == 0) {   /* one of them, by order */
+					long r0 = s->resources[p]; uint32_t d0 = s->discovered[p]; uint8_t quick = s->quickWork; int n2 = 0;
+					s->quickWork = 1;
+					if (simOrderResearch2(s, p, i, k) || s->resources[p] >= r0 || simResearching2(s, i) != k || simMayResearch2(s, p, i, k) != SIM_CANNOT) SP_FAIL("building %d: research %d would not start", i, k);
+					while (simResearching2(s, i) >= 0 && n2++ < 10) simStep(s);
+					s->quickWork = quick;
+					if (s->magic2[p][which] != keep[p][which] + 1 || s->magic2[p][!which] != keep[p][!which] || s->discovered[p] != d0) SP_FAIL("building %d: after research %d the spell levels are %d and %d, discoveries %x (were %x)", i, k, s->magic2[p][0], s->magic2[p][1], (unsigned)s->discovered[p], (unsigned)d0);
+					s->magic2[p][which] = keep[p][which];
+					done = 1; cnt[SIM_SPELLS2 + 1] += 100;
+				}
+			}
+			s->resources[p] = res[p]; s->influence[p] = inf[p];
+		}
+	}
+	for (who = 0; who < s->nUnit && bx < 0; who++) {         /* a free 4 x 4 block of open land near one of player 1's beings */
+		const Unit *u = SU(who); int r, x, y;
+		if (u->owner != 1 || u->state != UNIT_ALIVE || s->stats[u->type].cls != 1 || u->type < 12 || !s->stats[u->type].speed || u->in[2]) continue;
+		if (s->stats[u->type].burns || (s->stats[u->type].flags & 0x40000) || s->stats[u->type].mana) continue;   /* the friend, the foe and the nobody's are of its type: one every spell takes */
+		for (r = 2; r <= 14 && bx < 0; r++)
+			for (y = u->sy - r; y <= u->sy + r && bx < 0; y++)
+				for (x = u->sx - r; x <= u->sx + r && bx < 0; x++) {
+					int ok = x >= 0 && y >= 0 && x + 4 <= w->gw && y + 4 <= w->gh, dx, dy;
+					for (dy = 0; ok && dy < 4; dy++) for (dx = 0; ok && dx < 4; dx++) {
+						int q = (y + dy) * w->gw + x + dx;
+						ok = !w->blocked[q] && !s->occ[q] && !(w->ground[q] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL | GROUND_MINE));
+					}
+					if (ok) { bx = x; by = y; }
+				}
+		if (bx >= 0) break;
+	}
+	if (bx < 0) return 0;
+	type = SU(who)->type;
+	for (k = 12; k < 104; k++) {
+		const UnitStats *st = &s->stats[k];
+		if (st->cls != 1 || !st->hp || st->mana) continue;
+		if (mt < 0 && (st->flags & 0x40000)) mt = k;
+		if (bt < 0 && st->burns && !(st->flags & 0x40000)) bt = k;
+	}
+	for (k = 12; k < 104 && xt < 0; k++) if ((s->stats[k].cls == 1 || s->stats[k].cls == 2) && s->stats[k].hp > 5 && (s->stats[k].flags & 0x200000)) xt = k;   /* one the Cerebral Stun passes over */
+	for (i = 0; i < n0; i++) { SU(i)->stunUntil = 0xffffffffu; SU(i)->target = 0; SU(i)->targetB = 0; SU(i)->npath = 0; }   /* the map's own stand still */
+	F = simAddUnit(s, type, 1, bx, by); E = simAddUnit(s, type, 2, bx + 1, by); W = simAddUnit(s, type, 0, bx + 2, by);
+	if (mt >= 0) M = simAddUnit(s, mt, 2, bx + 3, by);
+	for (row = 0; row < 4; row++) C[row] = simAddUnit(s, casterType[row], 1, bx + row, by + 1);
+	C[4] = simAddUnit(s, casterType[4], 1, bx, by + 2);
+	if (bt >= 0) B = simAddUnit(s, bt, 1, bx + 1, by + 2);
+	if (xt >= 0) X = simAddUnit(s, xt, 2, bx + 2, by + 2);
+	if (by + 4 < w->gh && !(w->ground[(by + 4) * w->gw + bx + 2] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL | GROUND_MINE)))
+		D = simAddUnit(s, type, 2, bx + 2, by + 4);          /* three squares under the Psionic: a square the area list names twice */
+	if (F < 0 || E < 0 || W < 0 || C[0] < 0 || C[1] < 0 || C[2] < 0 || C[3] < 0 || C[4] < 0) return 0;
+	for (i = n0; i < s->nUnit; i++) { simUnitStance2(s, i, STANCE2_REACTIVE); SU(i)->hp = (uint16_t)s->stats[SU(i)->type].hp; }
+#define FULL(c) (SU(c)->mana = (uint8_t)s->stats[SU(c)->type].mana)
+#define CALM() do { int q_; for (q_ = n0; q_ < s->nUnit; q_++) { SU(q_)->target = 0; SU(q_)->targetB = 0; SU(q_)->npath = 0; SU(q_)->stunUntil = 0; SU(q_)->fx2 &= (uint16_t)~FX2_STUN; if (SU(q_)->state == UNIT_ALIVE) SU(q_)->hp = (uint16_t)s->stats[SU(q_)->type].hp; } } while (0)
+	/* lists by level, mana by the second */
+	for (row = 0; row < 5; row++) {
+		int base = simSpellLevel2(s, SU(C[row])), exp = 0;
+		for (l = 0; l < base; l++) exp += s->spellN2[row][l];
+		if (s->stats[casterType[row]].side5 != row || base < 1 || simSpells2(s, SU(C[row]), list) != exp) SP_FAIL("a new type %d: kind %d, level %d, %d spells (wanted kind %d, %d spells)", casterType[row], s->stats[casterType[row]].side5, base, simSpells2(s, SU(C[row]), list), row, exp);
+		{                                                   /* extended training raises it only under the player's spell level and the table's top */
+			int which = row == 0 || row == 3, g0, g1, top = s->skillMax[row][7];
+			s->magic2[1][which] = 1; g0 = simExtendGains2(s, SU(C[row]));
+			s->magic2[1][which] = 6; g1 = simExtendGains2(s, SU(C[row]));
+			if (g1 != g0 + (base < top) || (base >= 1 && g0 != simExtendGains2(s, SU(C[row])) - (base < top))) SP_FAIL("kind %d caster at level %d: an extended training raises %d skills at spell level 1 and %d at 6 (top %d)", row, base, g0, g1, top);
+			s->magic2[1][which] = 6; SU(C[row])->magic = (uint8_t)(top - base);
+			if (simSpellLevel2(s, SU(C[row])) != top || simExtendGains2(s, SU(C[row])) != g0) SP_FAIL("kind %d caster at the top for its kind (%d) still gains from training", row, top);
+			SU(C[row])->magic = 6;
+			if (simExtendGains2(s, SU(C[row])) != g0) SP_FAIL("kind %d caster at its top still gains from training", row);
+			s->magic2[1][which] = 1;
+		}
+		if (simSpellLevel2(s, SU(C[row])) != 6 || simSpells2(s, SU(C[row]), list) != want[row]) SP_FAIL("kind %d caster at level 6 lists %d spells", row, simSpells2(s, SU(C[row]), list));
+		SU(C[row])->mana = 0;
+		for (k = 0; k < want[row]; k++) {
+			int r = simMayCast2(s, C[row], list[k]), exp2 = !(SPELL2_DONE >> list[k] & 1) ? SIM_SPELL_NOT : list[k] == SPELL2_ENCHANT ? SIM_CANNOT : SIM_NEED_MANA;
+			if (r != exp2) SP_FAIL("kind %d caster without mana: spell %d answers %d, wanted %d", row, list[k], r, exp2);
+		}
+	}
+	{
+		int t0;
+		spSteps(s, 1); t0 = SU(C[0])->mana; spSteps(s, 3 * SIM_HZ);
+		if (SU(C[0])->mana != t0 + 3) SP_FAIL("mana after three seconds: %d, was %d", SU(C[0])->mana, t0);
+		SU(C[0])->mana = (uint8_t)s->stats[casterType[0]].mana; spSteps(s, SIM_HZ + 1);
+		if (SU(C[0])->mana != s->stats[casterType[0]].mana) SP_FAIL("mana went over the type's");
+	}
+	/* brews and inventions */
+	for (k = 0; k < (int)(sizeof makes / sizeof makes[0]); k++) {
+		int c = C[makes[k][0] < SPELL2_RATIONS ? 3 : 4], cost = s->spell2[makes[k][0]].mana, m0, got = 0;
+		while (SU(c)->item[0] || SU(c)->item[1] || SU(c)->item[2] || SU(c)->item[3]) if (simOrderDrop(s, 1, c)) break;
+		FULL(c); m0 = SU(c)->mana;
+		if (simSpellCost2(s, SU(c), makes[k][0]) != cost || simOrderCast2(s, 1, c, makes[k][0], -1, -1)) SP_FAIL("spell %d: could not be cast (cost %d)", makes[k][0], cost);
+		for (j = 0; j < SIM_SLOTS; j++) got += SU(c)->item[j] && simItemKind2(s, SU(c)->item[j] - 1) == makes[k][1];
+		if (got != 1 || SU(c)->mana != m0 - cost) SP_FAIL("spell %d: %d things of kind %d in hand, mana %d (was %d, cost %d)", makes[k][0], got, makes[k][1], SU(c)->mana, m0, cost);
+		while (simFreeSlots(s, SU(c)) > 0) if (simGiveItem2(s, c, ITEM2_CANISTER, 0) < 0) break;
+		FULL(c);
+		if (simMayCast2(s, c, makes[k][0]) != SIM_CANNOT || simOrderCast2(s, 1, c, makes[k][0], -1, -1) != SIM_CANNOT || SU(c)->mana != m0) SP_FAIL("spell %d was cast with full hands", makes[k][0]);
+		cnt[makes[k][0]]++;
+	}
+	{                                                     /* Enchant */
+		static const int in[3] = { ITEM2_SUPPLIES, ITEM2_RESOURCES, ITEM2_TANK }, out[3] = { ITEM2_RATIONS, ITEM2_TANK, ITEM2_DEFOLIATE };
+		int c = C[3], held = 0, m0, slot[3];
+		while (SU(c)->item[0] || SU(c)->item[1] || SU(c)->item[2] || SU(c)->item[3]) if (simOrderDrop(s, 1, c)) break;
+		FULL(c); m0 = SU(c)->mana;
+		if (simMayCast2(s, c, SPELL2_ENCHANT) != SIM_CANNOT) SP_FAIL("Enchant with empty hands");
+		for (k = 0; k < 3 && simFreeSlots(s, SU(c)) > 0; k++) if ((slot[k] = simGiveItem2(s, c, in[k], 0)) >= 0) held++;
+		if (!held || simSpellCost2(s, SU(c), SPELL2_ENCHANT) != 30 * held || simOrderCast2(s, 1, c, SPELL2_ENCHANT, -1, -1) || SU(c)->mana != m0 - 30 * held) SP_FAIL("Enchant with %d things: mana %d, was %d", held, SU(c)->mana, m0);
+		for (k = 0; k < held; k++) if (simItemKind2(s, SU(c)->item[slot[k]] - 1) != out[k]) SP_FAIL("Enchant: kind %d became %d, wanted %d", in[k], simItemKind2(s, SU(c)->item[slot[k]] - 1), out[k]);
+		while (SU(c)->item[0] || SU(c)->item[1] || SU(c)->item[2] || SU(c)->item[3]) if (simOrderDrop(s, 1, c)) break;
+		cnt[SPELL2_ENCHANT]++;
+	}
+	if (!itemsWhole(s, map)) return -1;
+	{                                                     /* Regrowth */
+		int c = C[0], max = s->stats[type].hp, m0;
+		FULL(c); m0 = SU(c)->mana; SU(F)->hp = 1;
+		if (spCast(s, c, SPELL2_REGROWTH, bx, by) || SU(F)->hp != max || SU(c)->mana != m0 - 100) SP_FAIL("Regrowth on a unit: life %d of %d, mana %d (was %d)", SU(F)->hp, max, SU(c)->mana, m0);
+		FULL(c); m0 = SU(c)->mana;
+		if (spCast(s, c, SPELL2_REGROWTH, bx + 3, by + 3) || SU(c)->mana != m0) SP_FAIL("Regrowth on open ground took mana (%d, was %d)", SU(c)->mana, m0);
+		for (i = 0; i < w->nThing; i++) {
+			const Thing *t = &w->thing[i];
+			if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES || s->bhp[i] != s->bstats[t->type].hp || s->bhp[i] < 2 || abs(t->x / WORLD_SQ - SU(c)->sx) > 8 || abs(t->y / WORLD_SQ - SU(c)->sy) > 8) continue;   /* one that is up (a rising one has less than its life) */
+			FULL(c); s->bhp[i] = 1;
+			if (spCast(s, c, SPELL2_REGROWTH, t->x / WORLD_SQ, t->y / WORLD_SQ) || s->bhp[i] != s->bstats[t->type].hp) SP_FAIL("Regrowth on building %d: life %d of %d", i, (int)s->bhp[i], s->bstats[t->type].hp);
+			cnt[SIM_SPELLS2 + 1]++;
+			break;
+		}
+		cnt[SPELL2_REGROWTH]++;
+	}
+	{                                                     /* Great Earth Spirit, Naga Rom's Touch, and no third spell */
+		int c = C[1], max = s->stats[type].hp, m0, sp0, hp0;
+		FULL(c); m0 = SU(c)->mana; sp0 = simSpeedPerTick(s, SU(F)); SU(F)->hp = (uint16_t)(max > 30 ? max - 30 : 1); hp0 = SU(F)->hp;
+		if (spCast(s, c, SPELL2_SPIRIT, bx, by) || !(SU(F)->fx2 & FX2_SPIRIT) || SU(F)->hp != (hp0 + 20 < max ? hp0 + 20 : max) || SU(c)->mana != m0 - 15 || simSpeedPerTick(s, SU(F)) != (sp0 < 630 ? sp0 + 105 : sp0))   /* one level faster, up to the top (the game's 7) */
+			SP_FAIL("Great Earth Spirit: bits %x, life %d (was %d of %d), mana %d (was %d), speed %d (was %d)", SU(F)->fx2, SU(F)->hp, hp0, max, SU(c)->mana, m0, simSpeedPerTick(s, SU(F)), sp0);
+		if (SU(F)->fx2Until[FX2T_SPIRIT] != s->tick + 120u * SIM_HZ && SU(F)->fx2Until[FX2T_SPIRIT] + 1 != s->tick + 120u * SIM_HZ) SP_FAIL("Great Earth Spirit lasts %u steps", (unsigned)(SU(F)->fx2Until[FX2T_SPIRIT] - s->tick));
+		if (B >= 0) { FULL(c); m0 = SU(c)->mana; if (spCast(s, c, SPELL2_SPIRIT, SU(B)->sx, SU(B)->sy) || SU(B)->fx2 || SU(c)->mana != m0) SP_FAIL("Great Earth Spirit on a butanium burner (type %d)", bt); cnt[SIM_SPELLS2 + 2]++; }
+		FULL(c); m0 = SU(c)->mana; SU(F)->hp = 1;
+		if (spCast(s, c, SPELL2_TOUCH, bx, by) || !(SU(F)->fx2 & FX2_TOUCH) || SU(c)->mana != m0 - 40) SP_FAIL("Naga Rom's Touch: bits %x, mana %d (was %d)", SU(F)->fx2, SU(c)->mana, m0);
+		hp0 = SU(F)->hp; spSteps(s, 3 * SIM_HZ);
+		if (SU(F)->hp != hp0 + 3 && max > 4) SP_FAIL("Naga Rom's Touch: life %d after three seconds, was %d", SU(F)->hp, hp0);
+		FULL(C[2]); m0 = SU(C[2])->mana;
+		if (spCast(s, C[2], SPELL2_DARK, bx, by) || (SU(F)->fx2 & FX2_DARK) || SU(C[2])->mana != m0) SP_FAIL("a third spell went onto a unit (bits %x)", SU(F)->fx2);
+		if (M >= 0) {
+			FULL(c); m0 = SU(c)->mana;
+			if (spCast(s, c, SPELL2_TOUCH, SU(M)->sx, SU(M)->sy) || spCast(s, c, SPELL2_SOOTHE, SU(M)->sx, SU(M)->sy) || SU(M)->fx2 || SU(c)->mana != m0) SP_FAIL("a machine (type %d) took a spell: bits %x", mt, SU(M)->fx2);
+			cnt[SIM_SPELLS2 + 3]++;
+		}
+		SU(F)->fx2Until[FX2T_SPIRIT] = SU(F)->fx2Until[FX2T_TOUCH] = s->tick + 1; spSteps(s, 3);
+		if (SU(F)->fx2 || simSpeedPerTick(s, SU(F)) != sp0) SP_FAIL("the spells did not wear off (bits %x, speed %d, was %d)", SU(F)->fx2, simSpeedPerTick(s, SU(F)), sp0);
+		hp0 = SU(F)->hp; spSteps(s, 2 * SIM_HZ);
+		if (SU(F)->hp != hp0) SP_FAIL("life still comes back after Naga Rom's Touch wore off");
+		cnt[SPELL2_SPIRIT]++; cnt[SPELL2_TOUCH]++;
+	}
+	{                                                     /* Soothing Voice */
+		int c = C[1], m0, hostile = simHostile(s, SU(E), SU(F));
+		CALM();
+		if (hostile) { simUnitAttack(s, E, F); if (!SU(E)->target) SP_FAIL("the foe would not take a target before it was soothed"); SU(E)->target = 0; }
+		FULL(c); m0 = SU(c)->mana;
+		if (spCast(s, c, SPELL2_SOOTHE, bx + 1, by) || !(SU(E)->fx2 & FX2_SOOTHED) || SU(c)->mana != m0 - 25) SP_FAIL("Soothing Voice: bits %x, mana %d (was %d)", SU(E)->fx2, SU(c)->mana, m0);
+		simUnitStance2(s, E, STANCE2_AGGRESSIVE); simUnitAttack(s, E, F); spSteps(s, 40);
+		if (SU(E)->target || SU(F)->hp != s->stats[type].hp) SP_FAIL("a soothed unit fights (target %d, the friend's life %d)", SU(E)->target, SU(F)->hp);
+		spSteps(s, 400);
+		if (!(SU(E)->fx2 & FX2_SOOTHED)) SP_FAIL("Soothing Voice wore off");
+		simUnitStance2(s, E, STANCE2_REACTIVE);
+		cnt[SPELL2_SOOTHE]++;
+	}
+	{                                                     /* Ground Harvest */
+		int c = C[1], m0, x, y, hx = -1, hy = -1; long lim = simButaniumLimit2(s, 1);
+		for (y = SU(c)->sy - 8; y <= SU(c)->sy + 8 && hx < 0; y++) for (x = SU(c)->sx - 8; x <= SU(c)->sx + 8 && hx < 0; x++)
+			if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && (w->ground[y * w->gw + x] & GROUND_BUTANIUM)) { hx = x; hy = y; }
+		FULL(c); m0 = SU(c)->mana; s->butanium[1] = 0;
+		if (spCast(s, c, SPELL2_HARVEST, bx + 3, by + 3) || SU(c)->mana != m0 || s->butanium[1]) SP_FAIL("Ground Harvest on plain ground: mana %d (was %d), butanium %ld", SU(c)->mana, m0, s->butanium[1]);
+		if (hx >= 0) {
+			if (spCast(s, c, SPELL2_HARVEST, hx, hy) || SU(c)->mana != m0 - 70 || s->butanium[1] != (lim >= 5 ? 5 : 0)) SP_FAIL("Ground Harvest at %d,%d: mana %d (was %d), butanium %ld (limit %ld)", hx, hy, SU(c)->mana, m0, s->butanium[1], lim);
+			if (lim >= 5) { FULL(c); s->butanium[1] = lim - 4; if (spCast(s, c, SPELL2_HARVEST, hx, hy) || s->butanium[1] != lim - 4) SP_FAIL("Ground Harvest filled the stock over its limit"); }
+			cnt[SPELL2_HARVEST]++;
+		}
+	}
+	{                                                     /* Wind Spirit */
+		int c = C[1], m0, hp0, x0, y0;
+		CALM(); FULL(c); m0 = SU(c)->mana; hp0 = SU(c)->hp; x0 = SU(c)->sx; y0 = SU(c)->sy;
+		if (spCast(s, c, SPELL2_WIND, bx, by) || SU(c)->sx != x0 || SU(c)->sy != y0 || SU(c)->mana != m0 || SU(c)->hp != hp0) SP_FAIL("Wind Spirit onto a square somebody holds");
+		if (spCast(s, c, SPELL2_WIND, bx + 3, by + 3) || SU(c)->sx != bx + 3 || SU(c)->sy != by + 3 || SU(c)->mana != m0 - 85 || SU(c)->hp != (hp0 / 2 > 0 ? hp0 / 2 : 1) || s->occ[(by + 3) * w->gw + bx + 3] != c + 1 || s->occ[y0 * w->gw + x0] == c + 1)
+			SP_FAIL("Wind Spirit: at %d,%d (wanted %d,%d), life %d (was %d), mana %d (was %d)", SU(c)->sx, SU(c)->sy, bx + 3, by + 3, SU(c)->hp, hp0, SU(c)->mana, m0);
+		cnt[SPELL2_WIND]++;
+	}
+	{                                                     /* Darkened Mind, Brain Blast */
+		int c = C[2], m0, s0 = simSight(s, SU(E)), max = s->stats[type].hp;
+		CALM(); FULL(c); m0 = SU(c)->mana;
+		if (spCast(s, c, SPELL2_DARK, bx + 1, by) || !(SU(E)->fx2 & FX2_DARK) || simSight(s, SU(E)) != 1 || SU(c)->mana != m0 - 15) SP_FAIL("Darkened Mind: bits %x, sight %d (was %d), mana %d (was %d)", SU(E)->fx2, simSight(s, SU(E)), s0, SU(c)->mana, m0);
+		SU(E)->fx2Until[FX2T_DARK] = s->tick + 1; spSteps(s, 3);
+		if ((SU(E)->fx2 & FX2_DARK) || simSight(s, SU(E)) != s0) SP_FAIL("Darkened Mind did not wear off");
+		FULL(c); m0 = SU(c)->mana; SU(c)->hp = 10;
+		if (spCast(s, c, SPELL2_BLAST, bx + 1, by) || SU(E)->hp != max || SU(c)->mana != m0) SP_FAIL("Brain Blast from a caster with 10 life");
+		SU(c)->hp = (uint16_t)s->stats[casterType[2]].hp;
+		if (max > 20 && (spCast(s, c, SPELL2_BLAST, bx + 1, by) || SU(E)->hp != max - 20 || SU(c)->mana != m0 - 20 || SU(E)->target)) SP_FAIL("Brain Blast: life %d of %d, mana %d (was %d), the soothed foe's target %d", SU(E)->hp, max, SU(c)->mana, m0, SU(E)->target);
+		if (spCast(s, c, SPELL2_BLAST, bx + 3, by + 2) || SU(c)->mana != m0 - (max > 20 ? 20 : 0)) SP_FAIL("Brain Blast at an empty square took mana");
+		cnt[SPELL2_DARK]++; cnt[SPELL2_BLAST]++;
+	}
+	{                                                     /* Will The Weak */
+		int c = C[2], m0, tries = 0;
+		CALM();
+		SU(c)->mana = 19;
+		if (simMayCast2(s, c, SPELL2_WILL) != SIM_NEED_MANA) SP_FAIL("Will The Weak with 19 mana");
+		SU(c)->mana = 60;
+		if (simSpellCost2(s, SU(c), SPELL2_WILL) != 60) SP_FAIL("Will The Weak with 60 mana costs %d", simSpellCost2(s, SU(c), SPELL2_WILL));
+		FULL(c); m0 = SU(c)->mana;
+		if (spCast(s, c, SPELL2_WILL, SU(C[1])->sx, SU(C[1])->sy) || SU(c)->mana != m0) SP_FAIL("Will The Weak on the caster's own");
+		while (SU(W)->owner != 1 && tries++ < 60) {
+			FULL(c); m0 = SU(c)->mana;
+			if (spCast(s, c, SPELL2_WILL, bx + 2, by) || SU(c)->mana != m0 - 90) SP_FAIL("Will The Weak: mana %d (was %d)", SU(c)->mana, m0);
+		}
+		if (SU(W)->owner != 1 || !(SU(W)->fx2 & FX2_WILLED) || w->thing[SU(W)->thing].owner != 1 || tries > 5) SP_FAIL("Will The Weak took after %d tries at 90 mana, nine in ten", tries);
+		if (SU(W)->fx2Until[FX2T_WILLED] > s->tick + 300u * SIM_HZ / 16 || SU(W)->fx2Until[FX2T_WILLED] + 2 < s->tick + 300u * SIM_HZ / 16) SP_FAIL("Will The Weak lasts %u steps", (unsigned)(SU(W)->fx2Until[FX2T_WILLED] - s->tick));
+		SU(W)->fx2Until[FX2T_WILLED] = s->tick + 1; spSteps(s, 3);
+		if (SU(W)->owner != 0 || SU(W)->fx2) SP_FAIL("the willed unit is player %d's afterwards (bits %x)", SU(W)->owner, SU(W)->fx2);
+		cnt[SPELL2_WILL]++;
+	}
+	{                                                     /* Anti-Magic Force */
+		int c = C[2], m0;
+		CALM(); FULL(c); m0 = SU(c)->mana;
+		SU(F)->fx2 |= FX2_SPIRIT | FX2_DARK; SU(F)->fx2Until[FX2T_SPIRIT] = SU(F)->fx2Until[FX2T_DARK] = s->tick + 5000; SU(F)->mana = 7;
+		SU(W)->rage = 1; SU(W)->diesAt = s->tick + 5000; FULL(C[0]);
+		if (spCast(s, c, SPELL2_ANTIMAGIC, bx, by)) SP_FAIL("Anti-Magic Force could not be cast");
+		if (SU(F)->fx2 || SU(E)->fx2 || SU(W)->rage || SU(W)->diesAt || SU(F)->mana != (type < 49 ? 0 : 7) || SU(C[0])->mana || SU(c)->mana) SP_FAIL("Anti-Magic Force: the friend's bits %x, the foe's %x, rage %d, mana %d, %d and %d", SU(F)->fx2, SU(E)->fx2, SU(W)->rage, SU(F)->mana, SU(C[0])->mana, SU(c)->mana);
+		(void)m0;
+		cnt[SPELL2_ANTIMAGIC]++;
+	}
+	{                                                     /* Cerebral Stun */
+		int c = C[2], m0, q = 0, far = 0; uint32_t t0;
+		CALM(); FULL(c); m0 = SU(c)->mana;
+		if (s->nUnit > 4096) return 0;
+		for (i = 0; i < s->nUnit; i++) hpAll[i] = SU(i)->hp;
+		t0 = s->tick;
+		if (simOrderCast2(s, 1, c, SPELL2_STUN, -1, -1) || SU(c)->mana != m0 - 60) SP_FAIL("Cerebral Stun: mana %d (was %d)", SU(c)->mana, m0);
+		for (i = 0; i < s->nUnit; i++) {                     /* everybody on the map: 5 life from those in the area and from nobody else */
+			const Unit *u = SU(i);
+			int near = 0, hit;
+			for (k = 0; k < SIM_AREA2; k++) if (SU(c)->sx + s->area2[k][0] == u->sx && SU(c)->sy + s->area2[k][1] == u->sy) near = 1;
+			hit = i != c && near && !(s->stats[u->type].flags & 0x200000);
+			if (u->state != UNIT_ALIVE) { if (!hit && hpAll[i] && u->state == UNIT_DYING) SP_FAIL("Cerebral Stun killed unit %d, which is not in its reach", i); continue; }
+			if (u->hp != hpAll[i] - (hit ? 5 : 0)) SP_FAIL("Cerebral Stun: unit %d (type %d, %s): life %d (was %d)", i, u->type, hit ? "in reach" : "not in reach", u->hp, hpAll[i]);
+			if (i >= n0 && ((u->stunUntil == t0 + 6u * SIM_HZ) != hit || !(u->fx2 & FX2_STUN) != !hit)) SP_FAIL("Cerebral Stun: unit %d (type %d, %s): held %d", i, u->type, hit ? "in reach" : "not in reach", u->stunUntil > t0);
+			q += hit; far += hit && (abs(u->sx - SU(c)->sx) > 2 || abs(u->sy - SU(c)->sy) > 2);
+		}
+		if (!q || simMayCast2(s, C[0], SPELL2_REGROWTH) != SIM_CANNOT) SP_FAIL("Cerebral Stun stunned %d; a stunned caster may cast", q);
+		spSteps(s, 6 * SIM_HZ + 2);
+		for (i = n0; i < s->nUnit; i++) if (SU(i)->state == UNIT_ALIVE && (SU(i)->fx2 & FX2_STUN)) SP_FAIL("Cerebral Stun did not wear off unit %d", i);
+		for (i = 0; i < n0; i++) { SU(i)->stunUntil = 0xffffffffu; SU(i)->fx2 &= (uint16_t)~FX2_STUN; }
+		cnt[SIM_SPELLS2 + 3] += 100 * (X >= 0) + 10000 * (D >= 0) + 1000000 * (far > 0);
+		cnt[SPELL2_STUN]++;
+	}
+	{                                                     /* a soothed caster casts nothing */
+		CALM(); FULL(C[1]); FULL(C[3]);
+		if (spCast(s, C[1], SPELL2_SOOTHE, SU(C[3])->sx, SU(C[3])->sy) || !(SU(C[3])->fx2 & FX2_SOOTHED) || simMayCast2(s, C[3], SPELL2_POISON) != SIM_CANNOT) SP_FAIL("a soothed caster may cast");
+	}
+	{                                                     /* the range: cast at one of the map's own some way off, the caster walks until it is within the spell's */
+		int c = C[1], m0, d0, d1, r;
+		CALM(); FULL(c); m0 = SU(c)->mana; d0 = abs(SU(c)->sx - SU(who)->sx) > abs(SU(c)->sy - SU(who)->sy) ? abs(SU(c)->sx - SU(who)->sx) : abs(SU(c)->sy - SU(who)->sy);
+		if (d0 > s->spell2[SPELL2_SPIRIT].range && SU(who)->state == UNIT_ALIVE && !SU(who)->fx2 && !SU(who)->rage) {
+			r = spCast(s, c, SPELL2_SPIRIT, SU(who)->sx, SU(who)->sy);
+			d1 = abs(SU(c)->sx - SU(who)->sx) > abs(SU(c)->sy - SU(who)->sy) ? abs(SU(c)->sx - SU(who)->sx) : abs(SU(c)->sy - SU(who)->sy);
+			if (r == 0 && (SU(who)->fx2 & FX2_SPIRIT)) {
+				if (d1 > s->spell2[SPELL2_SPIRIT].range || SU(c)->mana > m0 - 15 + 14) SP_FAIL("Great Earth Spirit from %d squares off was cast from %d (its range %d), mana %d (was %d)", d0, d1, s->spell2[SPELL2_SPIRIT].range, SU(c)->mana, m0);
+				cnt[SIM_SPELLS2 + 2] += 100;
+			} else if (SU(c)->mana < m0) SP_FAIL("Great Earth Spirit from %d squares off: not cast, and mana %d (was %d)", d0, SU(c)->mana, m0);
+		}
+	}
+	if (!itemsWhole(s, map)) return -1;
+	return 1;
+}
+
 /* SWEEP_MAKES: the machines a builder makes.
  * As the map starts, every being's answer for each of the 19 machines is worked out here again
  * from the unit table (its side, what the map forbids, the buildings its player has standing,
@@ -547,6 +891,7 @@ static int savedBack(const char *dir, const char *map, const char *exe, const Wo
 	remove(path);
 	if (i) { printf("%-34s its save could not be read back\n", map); return 1; }
 	if (w->nThing != w2.nThing) { printf("%-34s %d things saved, %d read back\n", map, w->nThing, w2.nThing); return 1; }
+	if (s->nUnit != s2.nUnit || memcmp(s->unit, s2.unit, (size_t)s->nUnit * sizeof *s->unit) || memcmp(s->magic2, s2.magic2, sizeof s->magic2) || s->ev2 != s2.ev2) { printf("%-34s the units or the spell levels read back from the save are not those saved\n", map); return 1; }
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *p = &w->thing[i], *q = &w2.thing[i];
 		if (p->x == q->x && p->y == q->y && p->kind == q->kind && p->type == q->type && p->frame == q->frame && p->ox == q->ox && p->oy == q->oy && p->owner == q->owner && s->bhp[i] == s2.bhp[i]) continue;
@@ -1085,14 +1430,15 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (check(&s, 0)) { printf("%-34s broken at the start (above)\n", map); return 1; }
 	if (getenv("SWEEP_STANCES")) {                          /* every unit given one stance, nobody ordered about, a minute: what the stance allows and no more */
 		int st = atoi(getenv("SWEEP_STANCES")) & 3, n = 0, took = 0, moved = 0, t2;
-		static int16_t at[65536][2]; static uint8_t had[65536];
+		static int16_t at[65536][2]; static uint8_t had[65536], rode[65536]; int riders = 0;
 		memset(had, 0, sizeof had);
-		for (i = 0; i < s.nUnit; i++) { simUnitStance2(&s, i, st); at[i][0] = s.unit[i].sx; at[i][1] = s.unit[i].sy; n += s.unit[i].type >= 12 && s.unit[i].state == UNIT_ALIVE; }
+		for (i = 0; i < s.nUnit; i++) { simUnitStance2(&s, i, st); at[i][0] = s.unit[i].sx; at[i][1] = s.unit[i].sy; rode[i] = 0; n += s.unit[i].type >= 12 && s.unit[i].state == UNIT_ALIVE; }
 		for (t2 = 0; t2 < 60 * SIM_HZ; t2++) {
 			simStep(&s);
 			if (check(&s, s.tick)) return 1;
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i];
+				if (u->state == UNIT_ABOARD) { rode[i] = 1; at[i][0] = u->sx; at[i][1] = u->sy; }   /* a rider is where its vehicle is */
 				if (u->type < 12 || u->state != UNIT_ALIVE) continue;
 				if (u->stance != st) { printf("%-34s unit %d (type %d) has stance %d, not %d\n", map, i, u->type, u->stance, st); return 1; }
 				if (u->target && !had[i]) { had[i] = 1; took++; }
@@ -1102,13 +1448,17 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				if (st == STANCE2_EVASIVE && u->target && !u->hitBy) {
 					printf("%-34s evasive: unit %d (type %d, player %d) at %d,%d has a target and was never hit\n", map, i, u->type, u->owner, u->sx, u->sy); return 1;
 				}
+				if (st == STANCE2_DEFENSIVE && rode[i] && (u->sx != at[i][0] || u->sy != at[i][1])) {   /* put down beside its lost vehicle (0x44f000): that is where it stays */
+					if (abs(u->sx - at[i][0]) > 2 || abs(u->sy - at[i][1]) > 2) { printf("%-34s defensive: the rider %d is %d,%d, its vehicle was lost at %d,%d\n", map, i, u->sx, u->sy, at[i][0], at[i][1]); return 1; }
+					at[i][0] = u->sx; at[i][1] = u->sy; rode[i] = 0; riders++;
+				}
 				if (st == STANCE2_DEFENSIVE && (u->sx != at[i][0] || u->sy != at[i][1])) {
 					printf("%-34s defensive: unit %d (type %d, player %d) left %d,%d for %d,%d\n", map, i, u->type, u->owner, at[i][0], at[i][1], u->sx, u->sy); return 1;
 				}
 			}
 		}
 		for (i = 0; i < s.nUnit; i++) moved += s.unit[i].type >= 12 && s.unit[i].state == UNIT_ALIVE && (s.unit[i].sx != at[i][0] || s.unit[i].sy != at[i][1]);
-		printf("%-34s stance %d: %3d units, %3d took a target, %3d moved, %4d hits\n", map, st, n, took, moved, (int)s.hits);
+		printf("%-34s stance %d: %3d units, %3d took a target, %3d moved, %4d hits, %d riders put down\n", map, st, n, took, moved, (int)s.hits, riders);
 		return 0;
 	}
 	if (getenv("SWEEP_ITEMS")) {                            /* the things to carry: counted, whole, and one picked up and put down */
@@ -1124,6 +1474,48 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (r < 0) return 1;
 		printf("%-34s on the map: %d trip mines, %d alarms; %s; laid by order: %d trip, %d remote, %d alarm, %d bomb\n", map, cnt[0], cnt[1], r == 2 ? "mines and an alarm tried, a Trip Mine walked onto" : r ? "mines and an alarm tried" : "no being of player 1's to try them", cnt[2], cnt[3], cnt[4], cnt[5]);
 		if (getenv("SWEEP_SETS_WHY") && r == 1) printf("%-34s   stopped early: no way to lay %d, never reached the mine %d\n", map, cnt[6], cnt[7]);
+		return 0;
+	}
+	if (getenv("SWEEP_SPELLS")) {                           /* spells and inventions */
+		int cnt[SIM_SPELLS2 + 4] = { 0 }, k, r = spellsCheck(&s, map, cnt);
+		if (r < 0) return 1;
+		printf("%-34s %3d casters; %s", map, cnt[SIM_SPELLS2], r ? "cast:" : "no room to cast");
+		for (k = 0; r && k < SIM_SPELLS2; k++) if (cnt[k]) printf(" %d", k);
+		if (r) printf("; building %d, burner %d, machine %d", cnt[SIM_SPELLS2 + 1] % 100, cnt[SIM_SPELLS2 + 2] % 100, cnt[SIM_SPELLS2 + 3] % 100);
+		if (r) printf("; stun: passed-over %d, twice-named %d, far %d", cnt[SIM_SPELLS2 + 3] / 100 % 100, cnt[SIM_SPELLS2 + 3] / 10000 % 100, cnt[SIM_SPELLS2 + 3] / 1000000);
+		printf("; walked to cast %d; researched %d\n", cnt[SIM_SPELLS2 + 2] / 100, cnt[SIM_SPELLS2 + 1] / 100);
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		if (strstr(map, "LEVELS.DAT:") && atoi(strrchr(map, ':') + 1) == 8) {   /* map 9: won only once player 2's Prime Minister has been under a Soothing Voice */
+			static unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], alt[4][WW2_GOAL_SIZE]; int lv[4][12], pm = -1, st[4], rode = 0;
+			if (ww2ExeCampaign(exe, lv, goal, alt)) { printf("%-34s no campaign tables in WARWIND2.EXE\n", map); return 1; }
+			s.human = 1; simLeaderStart2(&s, 1, 1, 0);
+			victoryCampaign2(&v, &s, 9, w.markX, w.markY, goal[8], NULL);
+			simMission2(&s, 9);
+			for (i = 0; i < s.nUnit; i++) { s.unit[i].stunUntil = 0; s.unit[i].fx2 = 0; if (s.unit[i].type == 31 && s.unit[i].owner == 2 && simAlive(&s.unit[i]) && pm < 0) pm = i; }
+			if (pm < 0) { printf("%-34s map 9 has no Prime Minister of player 2's\n", map); return 1; }
+			if (s.unit[pm].state == UNIT_ABOARD) {              /* he rides: with the vehicle lost on land he stands by the wreck, unhurt (0x44f000) */
+				int vi = s.unit[pm].aboard - 1, hp = s.unit[pm].hp, vx = s.unit[vi].sx, vy = s.unit[vi].sy;
+				const Unit *q;
+				if (s.unit[pm].fx2 || s.occ[vy * w.gw + vx] != vi + 1) { printf("%-34s map 9: the Prime Minister's vehicle %d is not on its square\n", map, vi); return 1; }
+				simHurtUnit(&s, vi, s.unit[vi].hp + 1);
+				q = &s.unit[pm];
+				if (s.unit[vi].state == UNIT_ALIVE || q->state != UNIT_ALIVE || q->aboard || q->hp != hp || abs(q->sx - vx) > 2 || abs(q->sy - vy) > 2 || s.occ[q->sy * w.gw + q->sx] != pm + 1 || w.thing[q->thing].hidden)
+					{ printf("%-34s map 9: with his vehicle lost the Prime Minister is in state %d at %d,%d (the wreck %d,%d) with life %d of %d\n", map, q->state, q->sx, q->sy, vx, vy, q->hp, hp); return 1; }
+				simStep(&s);
+				if (s.occ[q->sy * w.gw + q->sx] != pm + 1) { printf("%-34s map 9: the Prime Minister's square is not his a step later\n", map); return 1; }
+				rode = 1;
+			}
+			for (i = 0; i < s.nUnit; i++) {
+				Unit *u = &s.unit[i];
+				if (i != pm && u->owner != 1 && u->state != UNIT_DEAD) { u->state = UNIT_DEAD; u->hp = 0; w.thing[u->thing].hidden = 1; }   /* the test's own hand: nobody else is left */
+			}
+			simStep(&s); st[0] = victoryStep(&v, &s, 1);
+			s.unit[pm].fx2 |= FX2_SOOTHED; simStep(&s); st[1] = (s.ev2 & EV2_PACIFIED) != 0;
+			s.unit[pm].fx2 = 0; simStep(&s); st[2] = (s.ev2 & EV2_PACIFIED) != 0;
+			st[3] = victoryStep(&v, &s, 1);
+			printf("%-34s map 9: the Prime Minister %s; %s with everybody else gone; pacified %d, and %d after the spell is off; then %s\n", map, rode ? "got off his lost vehicle" : "was on foot", st[0] == GAME_ON ? "open" : st[0] == GAME_WON ? "WON" : "lost", st[1], st[2], st[3] == GAME_ON ? "open" : st[3] == GAME_WON ? "WON" : "lost");
+			if (st[0] != GAME_ON || !st[1] || !st[2] || st[3] != GAME_WON) return 1;
+		}
 		return 0;
 	}
 	if (getenv("SWEEP_MAKES")) {                            /* the machines a builder makes */

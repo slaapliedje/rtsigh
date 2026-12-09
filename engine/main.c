@@ -73,6 +73,7 @@ static int thePlayer = 1;
 #define PEND2_EXTEND   2001            /* on the unit that takes extended training, */
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
+#define PEND2_CAST     2050            /* + the spell (SPELL2_): on the square it is cast at (caster), */
 #define PEND2_TRAIN    2100            /* + the type: on the unit to train into it */
 #define PEND2_MAKE     2300            /* + the unit type: on the square a machine is to be made on (builder) */
 #define PLACE_PIECE 100                /* g->placing at or above: a wall or road piece, PLACE_PIECE + PIECE_ kind */
@@ -294,6 +295,11 @@ static void eventSounds(Game *g)
 		if (k == SIM_EV_ALARM && g->two) {                  /* one of the player's alarms has begun to ring: its name on the message line (ours, until the game's sound for it, 0x800200db, is played) */
 			int a = g->sim.ev[i].a; char buf[96];
 			if (a >= 0 && a < g->world.nThing && g->world.thing[a].owner == PLAYER) uiMessageText(&g->ui, ui2Text(&g->ui2, 236, buf, sizeof buf));
+			continue;
+		}
+		if (k == SIM_EV_NOCAST && g->two) {                 /* a spell of the player's came to nothing where it was to be cast (0x48c880) */
+			int a = g->sim.ev[i].a; char buf[96];
+			if (a >= 0 && a < g->sim.nUnit && g->sim.unit[a].owner == PLAYER) uiMessageText(&g->ui, ui2Text(&g->ui2, 1051, buf, sizeof buf));
 			continue;
 		}
 		if (k == SIM_EV_NOWAY) { uiMessageText(&g->ui, "No way to the building site: the plan is dropped."); continue; }   /* our own words */
@@ -745,6 +751,12 @@ static void report2(Game *g, int r)
 	if (k) uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)k, buf, sizeof buf));
 }
 
+static void reportCast2(Game *g, int r)             /* the game's two lines: not enough mana (1004), cannot cast (1051) */
+{
+	char buf[96];
+	if (r) uiMessageText(&g->ui, ui2Text(&g->ui2, r == SIM_NEED_MANA ? 1004u : 1051u, buf, sizeof buf));
+}
+
 static int butaniumAt(Game *g, int mx, int my)      /* War Wind II: the selected Workbots go to work at that butanium; 1 if any did */
 {
 	int i, n = 0;
@@ -1007,7 +1019,8 @@ static void command2(Game *g, int cmd)
 	g->ui2.bar.open = 0; g->pending = -1; g->ui.hint = -1; g->hint2 = -1;
 	if (unit < 0) return;
 	if (cmd == U2_STOP) { simOrderStop(&g->sim, PLAYER); return; }
-	if (cmd == U2_BUILD) { g->ui2.build = unit; return; }
+	if (cmd == U2_BUILD) { g->ui2.build = unit; g->ui2.spells = -1; return; }
+	if (cmd == U2_CAST) { g->ui2.spells = unit; g->ui2.build = -1; return; }   /* its list of spells in the panel (0x46a820) */
 	if (cmd == U2_TALK) { if (g->sim.unit[unit].note) { g->note2 = unit + 1; simNoteRead2(&g->sim, unit); } return; }   /* what it has to say (message 0x7c) */
 	if (cmd == U2_DROP || cmd == U2_STORE) {                 /* at once, for everybody selected */
 		int i;
@@ -1025,12 +1038,19 @@ static void command2(Game *g, int cmd)
 static void button2(Game *g, const Ui2Button *b)
 {
 	g->pending = -1; g->hint2 = -1;
+	if (b->no == UI2_NOT_YET) { uiMessageText(&g->ui, "This spell is not in the engine yet."); return; }   /* our own words */
 	if (b->no) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)b->no, buf, sizeof buf)); return; }
 	if (b->kind == U2B_STANCE) { simOrderStance2(&g->sim, PLAYER, b->value); return; }   /* for everybody selected */
 	if (b->kind == U2B_ITEM) {                              /* a held thing (0x4712f0): used at once, or it waits for a click on the map */
 		int how = simItemUse2(&g->sim, g->ui2.shown, b->value);
 		if (how == SIM_USE_NOW) simOrderUse2(&g->sim, PLAYER, g->ui2.shown, b->value, -1, -1);
 		else if (how) { g->caster = g->ui2.shown; g->useSlot = b->value; g->pending = PEND2_USE; g->hint2 = b->hint; }
+		return;
+	}
+	if (b->kind == U2B_SPELL) {                             /* 0x489ce0, 0x48c740: done where the caster stands, or it waits for a click on the map */
+		if (g->ui2.spells < 0) return;
+		if (g->sim.spell2[b->value].self) { reportCast2(g, simOrderCast2(&g->sim, PLAYER, g->ui2.spells, b->value, -1, -1)); g->ui2.spells = -1; }
+		else { g->caster = g->ui2.spells; g->pending = PEND2_CAST + b->value; g->hint2 = b->hint; }
 		return;
 	}
 	if (b->kind == U2B_LAY && g->ui2.build >= 0) { g->builder = g->ui2.build; g->pending = PEND2_LAY + b->value; g->hint2 = b->hint; }
@@ -1087,6 +1107,11 @@ static void pendingAt(Game *g, int x, int y)
 		if (g->pending >= PEND2_MAKE) {                     /* where the outline says no, the click does nothing and the order goes on waiting (0x46e0d5) */
 			if (!simMakeRoom2(&g->sim, g->pending - PEND2_MAKE, mx / WORLD_SQ, my / WORLD_SQ)) return;
 			report2(g, simOrderMake2(&g->sim, PLAYER, g->builder, g->pending - PEND2_MAKE, mx / WORLD_SQ, my / WORLD_SQ)); goto done;
+		}
+		if (g->pending >= PEND2_CAST && g->pending < PEND2_CAST + SIM_SPELLS2) {
+			reportCast2(g, simOrderCast2(&g->sim, PLAYER, g->caster, g->pending - PEND2_CAST, mx / WORLD_SQ, my / WORLD_SQ));
+			if (g->two) g->ui2.spells = -1;
+			goto done;
 		}
 		if (g->pending == PEND2_EXTEND) { if (v && v->owner == PLAYER) report2(g, simOrderExtend2(&g->sim, PLAYER, (int)(v - g->sim.unit))); goto done; }
 		if (g->pending >= PEND2_TRAIN) { if (v && v->owner == PLAYER) report2(g, simOrderTrain(&g->sim, PLAYER, (int)(v - g->sim.unit), g->pending - PEND2_TRAIN)); goto done; }
@@ -1568,7 +1593,7 @@ static void step(Game *g, Input *in)
 		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) &&
 		    (g->placing >= PLACE_VEHICLE ? simOrderVehicle(&g->sim, PLAYER, g->builder, g->placing - PLACE_VEHICLE, sx, sy) :
 		     g->placing >= PLACE_PIECE ? simOrderLay(&g->sim, PLAYER, g->builder, g->placing - PLACE_PIECE, sx, sy) : simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy)) == 0) {
-			g->placing = -1; g->ui.hint = -1; g->hint2 = -1; if (g->two) g->ui2.build = -1;
+			g->placing = -1; g->ui.hint = -1; g->hint2 = -1; if (g->two) g->ui2.build = g->ui2.spells = -1;
 		}
 		pressed &= ~1u;
 	}
@@ -1587,7 +1612,7 @@ static void step(Game *g, Input *in)
 	}
 	if ((pressed & 2) && g->two) {                     /* War Wind II: the right button puts the bar and the build list away */
 		if (g->ui2.bar.open && ui2BarAt(&g->ui2, in->pmx, in->pmy) < 0) g->ui2.bar.open = 0;
-		if (g->ui2.build >= 0 && g->pending < 0) { g->ui2.build = -1; pressed &= ~2u; }
+		if ((g->ui2.build >= 0 || g->ui2.spells >= 0) && g->pending < 0) { g->ui2.build = g->ui2.spells = -1; pressed &= ~2u; }
 	}
 	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; g->hint2 = -1; pressed &= ~2u; } }
 	if (pressed & 1) {
@@ -1647,9 +1672,9 @@ static void step(Game *g, Input *in)
 		loopSounds(g, !g->paused && !g->ended);
 	}
 	if (g->ui.msgTicks) g->ui.msgTicks--;
-	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0 || (g->two && (g->ui2.bar.open || g->ui2.build >= 0)))) {   /* Escape cancels first */
+	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0 || (g->two && (g->ui2.bar.open || g->ui2.build >= 0 || g->ui2.spells >= 0)))) {   /* Escape cancels first */
 		g->ui.bar.open = 0; g->pending = -1; g->placing = -1; g->ui.hint = -1; in->key[KEY_ESCAPE] = 0;
-		g->hint2 = -1; if (g->two) { g->ui2.bar.open = 0; g->ui2.build = -1; }
+		g->hint2 = -1; if (g->two) { g->ui2.bar.open = 0; g->ui2.build = g->ui2.spells = -1; }
 	}
 	if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; g->gmenu = 1; g->gask = 0; }   /* the game menu */
 	if (in->quit) g->quit = g->exitAll = 1;
@@ -2000,6 +2025,18 @@ static void botReportGame(Game *g)
 			if (!(t->kind == THING_BRIDGE || (t->kind == THING_WALL && t->type >= WW2_BARRICADE && t->type <= WW2_ROAD_YAVAUN))) continue;
 			if (abs(t->x / WORLD_SQ - g->sim.unit[f].sx) > 8 || abs(t->y / WORLD_SQ - g->sim.unit[f].sy) > 8) continue;
 			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, t->kind, t->type, t->owner, t->x / WORLD_SQ, t->y / WORLD_SQ, t->frame, g->sim.bhp[i]);
+		  } }
+		{ int q = 0;                                      /* the player's casters: unit:type:mana:level:sx:sy, and the players' spell levels */
+		  printf(" lvl=%d:%d cast=", g->sim.magic2[PLAYER][0], g->sim.magic2[PLAYER][1]);
+		  for (i = 0; i < g->sim.nUnit && q < 40; i++) {
+			const Unit *m = &g->sim.unit[i];
+			if (m->state != UNIT_ALIVE || m->owner != PLAYER || !g->sim.stats[m->type].mana) continue;
+			printf("%s%d:%d:%d:%d:%d:%d", q++ ? ";" : "", i, m->type, m->mana, simSpellLevel2(&g->sim, m), m->sx, m->sy);
+		  }
+		  printf(" fx=");                                  /* every unit with a spell on it: unit:owner:bits:life */
+		  for (i = q = 0; i < g->sim.nUnit && q < 40; i++) {
+			const Unit *m = &g->sim.unit[i];
+			if (m->state == UNIT_ALIVE && m->fx2) printf("%s%d:%d:%d:%d", q++ ? ";" : "", i, m->owner, m->fx2, m->hp);
 		  } }
 		{ int q = 0, f = firstSelected(g);               /* the machines a builder makes within 8 squares of the first selected unit: unit:type:owner:sx:sy:life:held */
 		  printf(" mach=");

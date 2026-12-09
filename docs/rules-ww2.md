@@ -438,6 +438,36 @@ From WARWIND2.EXE's code (formats.md, "The machines a builder makes"). In the en
   place, owner, 1 hit point, the exact gain a step, the half-made one left alone, a vehicle got
   into, the Bio-Droid); `make bot-ww2-makes` through the screen.
 
+## Spells and inventions
+From WARWIND2.EXE's code (formats.md, "Spells and inventions"). In the engine (engine/sim.c,
+`simSpells2`, `simMayCast2`, `simOrderCast2`, `spell2Do`, `effects2`):
+- A unit with mana and a magic skill has Cast in its row; the list in the panel is the spells
+  of its kind up to its level. Five kinds: two of the first side's (Druid; Shaman, Guru, Shadow
+  Dancer), the Tha'Roon's (Psionic, Minister), the Alchemists' brews and the Descendants'
+  inventions.
+- Mana comes back one a second. A spell short of mana is crossed; one the engine does not do
+  is crossed too and says so.
+- A brew or an invention is in the caster's hands at once, for mana only. Any other spell
+  waits for a click on the map; the caster walks into range and casts. With nothing there to
+  cast on, nothing is spent and the game's line says it cannot be cast.
+- Great Earth Spirit: 20 life and faster for two minutes. Naga Rom's Touch: one life a second
+  for five minutes. Regrowth: a unit or a building whole again. Ground Harvest: 5 butanium
+  from butanium ground. Wind Spirit: the caster there at once for half its life.
+- Soothing Voice: the unit fights nobody from then on. Darkened Mind: it sees one square for
+  a minute. Brain Blast: 20 life. Cerebral Stun: 5 life and six seconds held, everybody round
+  the caster. Will The Weak: up to nine chances in ten that the unit is the caster's for about
+  19 seconds, then nobody's. Anti-Magic Force: every spell off everybody round the square,
+  and the mana of the first two sides' units.
+- A unit carries two spells at most. Machines take neither Soothing Voice nor the Touch.
+- Spell levels: Temples, the Arcanery, the Base and the Academic Hall research the next
+  level; extended training then raises a caster's level by one, up to the player's.
+- A lost vehicle's riders get out next to the wreck on land (before this step they died with
+  it); over water they are lost.
+- Our own or assumed, and what is not there: formats.md lists them.
+- Checks: `SWEEP_SPELLS=1 build/sweep2` (every map: the tables, every unit's list, the
+  research, and with a caster of each kind put on the map every spell's effect, price,
+  refusals and end; map 9's flag and the rider); `make bot-ww2-spells` through the screen.
+
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
 leader dies and won when its goal record holds, tested once a second here (the game: every
@@ -447,7 +477,8 @@ leader dies and won when its goal record holds, tested once a second here (the g
   brought to a place, players left without buildings, no creature left, everybody rescued.
 - Things to bring count where they lie in the place, or in the hands of a unit standing there,
   or of a passenger of a vehicle standing there.
-- Not checked yet, so this mission can only be lost: map 9 (a leader made peaceful).
+- Map 9 is won only after player 2's Prime Minister has been under a Soothing Voice (and the
+  map's goal is met). He starts in a vehicle; he gets out when it is lost.
 - Lost as well when a unit or vehicle that has to live dies (the map marks them), whoever
   owns it.
 - Map 23 has two parts: once players 2 and 3 have no units left, the person's Obblinox go
@@ -525,6 +556,5 @@ From WARWIND2.EXE's code (formats.md, "From map to map: leaders and kept units")
 ## Open
 - Training and build times; resource harvest rates; how fast influence rises by itself.
 - Speed and rate-of-fire levels as numbers (squares per second, seconds per attack).
-- The spells (RES.000 from about 1515) and items: summarised in the help, not yet copied here.
 - Which buildings research and train what for each faction (the faction building pages).
 - Everything here is from the help; none of it is checked in-game yet.

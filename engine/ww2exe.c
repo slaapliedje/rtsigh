@@ -100,6 +100,30 @@ int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS])
 	return 0;
 }
 
+int ww2ExeSpells(const char *exe, Ww2Spell out[WW2_SPELLS], unsigned char spellN[5][6], unsigned char spellFirst[5], signed char area[WW2_SPELL_AREA][2])
+{
+	static uint8_t b[WW2_SPELLS * 36]; uint8_t r[5 * 76], a[WW2_SPELL_AREA * 4]; int k, j;
+	if (readAt(exe, 0x4c9658u, b, sizeof b) || readAt(exe, 0x4c6378u, r, sizeof r) || readAt(exe, 0x4b72a0u, a, sizeof a)) return -1;
+	for (k = 0; k < WW2_SPELLS; k++) {
+		const uint8_t *q = b + 36 * k;
+		out[k].level = i32(q + 4); out[k].self = i32(q + 8); out[k].mana = i32(q + 12); out[k].range = i32(q + 16); out[k].time = i32(q + 20);
+		if (out[k].level < 1 || out[k].level > 6 || (unsigned)out[k].self > 1 || out[k].mana < 1 || out[k].mana > 1000 || (unsigned)out[k].range > 20 || (unsigned)out[k].time > 600) return -2;
+	}
+	for (k = 0; k < 5; k++) {
+		int n = 0;
+		for (j = 0; j < 6; j++) { int v = i32(r + 76 * k + 4 * (12 + j)); if ((unsigned)v > 4) return -2; spellN[k][j] = (unsigned char)v; n += v; }
+		j = i32(r + 76 * k + 72);
+		if (j < 0 || j + n > WW2_SPELLS) return -2;
+		spellFirst[k] = (unsigned char)j;
+	}
+	for (k = 0; k < WW2_SPELL_AREA; k++) {
+		int x = (int16_t)(a[4 * k] | a[4 * k + 1] << 8), y = (int16_t)(a[4 * k + 2] | a[4 * k + 3] << 8);
+		if (x < -5 || x > 5 || y < -5 || y > 5) return -2;
+		area[k][0] = (signed char)x; area[k][1] = (signed char)y;
+	}
+	return 0;
+}
+
 int ww2ExeResearchUnit(const char *exe, unsigned char type[16])
 {
 	uint8_t b[16 * 4]; int k;

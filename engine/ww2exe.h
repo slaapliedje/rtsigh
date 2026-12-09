@@ -70,6 +70,16 @@ int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES]);
 int ww2ExeBuildingArt(const char *exe, unsigned art[4]);
 /* The highest each of the ten skills goes by extended training (0x4c6378), for the game's five kinds of unit (sim.c, side5). */
 int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS]);
+/* The spells and inventions (0x4c9658, 31 records of 36 bytes, in the order of RES.000 strings
+ * 12-42): level 1-6; self 1 done where the caster stands, 0 on a place it must come within range
+ * of; the mana, the range in squares and the time in seconds (Will The Weak's in the game's
+ * steps). spellN[kind][level - 1] and spellFirst[kind] (0x4c6378, words 12-18 of the five rows of
+ * ww2ExeSkillMax): how many spells each level adds for that kind of unit, and the kind's first.
+ * area (0x4b72a0): the 73 squares round a place that the area spells reach, as offsets. */
+#define WW2_SPELLS 31
+#define WW2_SPELL_AREA 73
+typedef struct { int level, self, mana, range, time; } Ww2Spell;
+int ww2ExeSpells(const char *exe, Ww2Spell out[WW2_SPELLS], unsigned char spellN[5][6], unsigned char spellFirst[5], signed char area[WW2_SPELL_AREA][2]);
 /* The unit type each of the first sixteen researches is for (0x4c6570): where a map forbids the
  * type, the research is not offered either. */
 int ww2ExeResearchUnit(const char *exe, unsigned char type[16]);

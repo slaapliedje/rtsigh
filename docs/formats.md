@@ -819,9 +819,9 @@ set. A busy building shows its list greyed. The second and third Cybernetics are
 the one before is known. For bits 0-15 the list also leaves out a research whose unit type is
 marked in a byte table at 0x8ee670 (taken as: types the map does not allow; not read further).
 
-Bits 21-27 of +74 are spell levels, not kept in the engine yet: research numbers 0x7d and 0x7e
-raise two counters in the player's record (+0x428 and +0x42c), the bit saying which counter and
-whether it stops at 4 or 6 in that building.
+Bits 21-27 of +74 are spell levels: research numbers 0x7d and 0x7e raise two counters in the
+player's record (+0x428 and +0x42c), the bit saying which counter and whether it stops at 4 or
+6 in that building ("Spells and inventions" below has the bits; the engine keeps them).
 
 Which building has what: 3 Drone; 4 Stealth Cannon; 6 Animal Training; 7 and 8 the Cybernetics;
 8 also Raging Spirit; 13 Colossus; 14 Cannon; 17 Cybernetics 1-2 and Vehicle Upgrades; 18 the
@@ -837,7 +837,8 @@ steps later every skill it has goes up by one, as far as a table at 0x4c6378 all
 19 words; the row is chosen by four of the type's flag bits, and all but a few leader types use
 the last). The limits there: animal handling 4, bomb planting 1, building 3, construction 3,
 destruction 6, detection 3, persuasion 3, stealth 4. The two magic skills (6 and 7) go up only
-while they are below the player's spell-level counter as well; the engine leaves them alone. A
+while they are below the player's spell-level counter as well; the engine keeps skill 7 this
+way (`Unit.magic`, "Spells and inventions" below) and leaves skill 6 alone. A
 skill the type does not have (-1) stays missing.
 
 The engine keeps the number of trainings on the unit and works the skill out from the type's
@@ -1033,8 +1034,11 @@ Every other map goes on to the next one. "Over" is the campaign's last film and 
 
 **Single maps.**
 - All maps: nobody's units of type 10 are made reactive at the start (0x422a80).
-- 9: won only once player 2's unit of type 31 carries bit 0x10 in the word at +76 of its
-  record (0x40cca0); what sets the bit was not read.
+- 9: the goal is not looked at (0x4012c0) until a flag is set, and the flag is set (0x40cca0,
+  every step, never cleared during the map) while player 2's unit of type 31 carries bit 0x10
+  in the state word at +0x48 of its record: the Soothing Voice's bit ("Spells and inventions"). On the
+  map that Prime Minister sits in a vehicle, where no spell finds him; he has to be got out
+  of it first (a lost vehicle's riders are put down, see there).
 - 18: when player 2's leader dies, all of player 2's units are given order 5 with a number
   0-7 (0x44f000); the order was not read.
 - 23: in two parts (0x46ccd0). The first ends when players 2 and 3 have no units left, or
@@ -1558,6 +1562,152 @@ builder may stand on the block when the order is given and steps off; the game's
 units per player is not kept. Not done: the computer's players making machines, repair of
 machines (the pointer's case 9), fliers' taking off (order 0xab), the Surv. Satellite.
 
+#### Spells and inventions (WARWIND2.EXE 0x489ce0, 0x48c740, 0x48c880, 0x48cd60, 0x48a340, 0x489ee0, 0x48a010, 0x48a050, 0x46a820, 0x487e60, 0x408610, 0x44f000, 0x40cca0, 0x4012c0 and the 31 routines named by the table at 0x4c9658; read 2026-12-09)
+
+**The spell table** is at 0x4c9658: 31 records of nine 32-bit numbers. Of them: 0 the order
+number the caster is given, 1 the level, 2 whether it is done where the caster stands (1) or
+on a square (0), 3 the mana, 4 the range in squares, 5 a time, 7 the routine. RES.000 strings
+12 + n name them, RES.001 entry 692 frame n is the picture.
+
+| n | spell | level | on a square | mana | range | time |
+|---|---|---|---|---|---|---|
+| 0 | Pathfinder | 1 | yes | 15 | 5 | 180 |
+| 1 | The Eye | 2 | no | 40 | 6 | 90 |
+| 2 | Nature Seeing | 3 | no | 50 | - | 25 |
+| 3 | Earth Form | 4 | no | 75 | - | 180 |
+| 4 | Regrowth | 5 | yes | 100 | 8 | - |
+| 5 | Resurrection | 6 | yes | 300 | 5 | - |
+| 6 | Great Earth Spirit | 1 | yes | 15 | 4 | 120 |
+| 7 | Soothing Voice | 2 | yes | 25 | 6 | - |
+| 8 | Ground Harvest | 3 | yes | 70 | 8 | - |
+| 9 | Naga Rom's Touch | 4 | yes | 40 | 3 | 300 |
+| 10 | Wind Spirit | 5 | yes | 85 | 6 | - |
+| 11 | Implore For Help | 6 | no | 600 | - | - |
+| 12 | Darkened Mind | 1 | yes | 15 | 8 | 60 |
+| 13 | Anti-Magic Force | 2 | yes | 40 | 8 | - |
+| 14 | Brain Blast | 3 | yes | 20 | 6 | - |
+| 15 | Cerebral Stun | 4 | no | 60 | - | 6 |
+| 16 | Will The Weak | 5 | yes | 20 | 1 | 300 (steps) |
+| 17 | Worldly Sight | 6 | no | 350 | - | 15 |
+| 18-21 | Poison Potion, Rage Potion, Oil Bomb, Enchant | 1-4 | no | 20, 15, 30, 30 | - | - |
+| 22-30 | Rations, Defoliant Bomb, Fog Device, Cryo Bomb, Work Tools, Chemical Bomb, Medical Kit, Shield Armor, Teleport Device | 1, 1, 2, 2, 3, 3, 4, 5, 6 | no | 50, 30, 60, 40, 100, 70, 70, 70, 100 | - | - |
+
+The times are seconds but for Will The Weak, whose 300 are steps of the game's 16 a second.
+
+**Who has which** (0x46a820, the list in the panel). A unit's spell level is its skill 7
+(record +0x11e). Its kind is the row the type's flags give in the table at 0x4c6378 (the one
+the skill limits are in): row 0 for flag 0x800000, 2 for 0x1000000, 3 for 0x2000000, 1 for
+0x400000, else 4. Words 12-17 of the row say how many spells each level adds and word 18 the
+first one: row 0 spells 0-5, row 1 6-11, row 2 12-17, row 3 18-21 (four levels), row 4 22-30
+with two at levels 1 and 3, stepping over the Fog Device (24), whose routine does nothing. The
+unit has the spells of levels 1 to its own. With several selected the list is that of the
+lowest level, and empty when they are not of one kind. The plates start at 505,96, 30 apart,
+a new row after four, over a backing picture (entry 0x37e + side, frame 0x3d).
+
+The types with mana (unit table field 18) and their kind and starting level: Shadow Dancer
+(13) 70 mana, row 1, level 1; Shaman (20) 100, row 1, 1; Guru (21) 125, row 1, 2; Druid (23)
+100, row 0, 2; Prime Minister (31) 70, row 2, 0; Alchemist (39) 100, row 3, 1; War Alchemist
+(40) 80, row 3, 1; Psionic (41) 100, row 2, 1; Minister (42) 125, row 2, 2; Techie (62) 100,
+row 4, 1; Professor (72) 70, row 4, 0; Inventor (73) 100, row 4, 2; types 97 and 98 (two
+leaders) 120 and 150, rows 0 and 1, levels 3 and 6.
+
+**Spell levels.** The player has two counters; the first is for rows 1, 2 and 4, the second
+for rows 0 and 3. Seven bits of a building's research word raise them:
+
+| bit | counter | up to | buildings |
+|---|---|---|---|
+| 21 | first | 6 | 23, 37 |
+| 22 | first | 4 | 7 |
+| 23 | first | 6 | 8 |
+| 24 | second | 4 | 7 |
+| 25 | second | 6 | 8 |
+| 26 | first | 6 | 16 |
+| 27 | second | 4 | 16 |
+
+Such a research is listed only while the counter is above 0 and under that top; its picture
+and name are those of research number 0x7d + the counter (frame 39 + counter of RES.001 693,
+string 82 + counter), and done it adds one. Extended training raises a unit's skill 7 by one
+while that is under the player's counter for its kind and under the row's limit (6, 6, 6, 4,
+6).
+
+**Casting.** The command (11) is in a unit's row when it has mana left, a spell level, is not
+under a Soothing Voice and its player is not hungry (0x487e60). A click on a spell tests the
+mana (string 1004 when short). A spell done on the spot runs at once; any other waits for a
+click on the map, the caster walks until it is within the spell's range and then the routine
+runs (0x48c880). A routine that finds nothing to do answers 0: the order ends, string 1051 is
+shown and no mana is taken. Mana is taken by 0x48a340, which shares the cost over a chain of
+casters linked for it; that is how the three spells that cost more than any caster holds are
+paid. A player flag (0x80000000) halves every cost. Mana comes back one a second for beings,
+up to the type's (0x489ee0). A unit takes a spell only while fewer than two of the timed
+effects are on it (0x48a010); 0x48a050 ends them all.
+
+The routines look for their target with 0x408610, which walks the square's objects for a
+being and passes over one that is inside a vehicle: a rider cannot be the target of a spell.
+
+**What they do**, as far as read:
+- Regrowth: the unit, vehicle or building on the square is at full life; on open ground trees
+  and ground grow back.
+- Resurrection: a dead being on the square stands up as the caster's with full life and mana.
+- Great Earth Spirit: a being that burns no butanium gets state bit 8 for the time, 20 life
+  (not past its full life) and one speed more (0x425a50).
+- Soothing Voice: a being that is not a machine (type flag 0x40000) gets bit 0x10, with no
+  timer. Its attack and cast commands are gone and it picks no target.
+- Ground Harvest: on a butanium square, 5 butanium while the stock has room for them.
+- Naga Rom's Touch: not a machine: bit 0x20, one life a second, 300 seconds.
+- Wind Spirit: the caster is on the square at once, with half its life (at least 1).
+- Darkened Mind: bit 0x80, sight 1 (0x4259b0), 60 seconds.
+- Anti-Magic Force: every being in the area round the square (below) loses all effects, and
+  its mana when its type is under 49. Nothing there: not cast.
+- Brain Blast: the caster needs 11 life; 20 damage; a Bonca Fledgling that lives is held 80
+  steps.
+- Cerebral Stun: every unit of class 1 or 2 in the area round the caster, but for the caster
+  and types with flag 0x200000: 5 damage and bit 0x200 for 6 seconds.
+- Will The Weak: not on type 101; the caster needs 20 mana; the cost is all its mana up to
+  90, and a roll of 0-99 not above the cost makes the being the caster's for 300 steps, after
+  which it is nobody's (owner 0).
+- Worldly Sight shows the whole map for 15 seconds, Nature Seeing the creatures for 25; The
+  Eye finds mines like the Detection skill; Implore For Help brings a unit. Pathfinder and
+  Earth Form were not established.
+- The brews and inventions put their thing into a free place of the caster's hands: item
+  types 2, 3, 5 (Poison, Rage, Oil) and 10, 7, 6, 13, 4, 1, 8, 12 (Rations, Defoliate, Cryo,
+  Work Tools, Chemical, Medical Kit, Shield Armor, Teleport Device). Enchant turns Supplies
+  into Rations, Resources into a Butanium Tank and a Butanium Tank into a Defoliate Bomb, marks
+  everything held as enchanted, and costs 30 mana a thing held.
+
+The area of the two area spells is a list of 73 offsets at 0x4b72a0 (pairs of 16-bit numbers):
+a disc of about four and a half squares, with a few squares named twice and one left out.
+
+**Code against the game's own hints.** The hints of the inventions name a price in resources;
+the routines read take mana only, and neither the click nor the order takes resources. Not
+checked against the running game (it is not running here).
+
+**A lost vehicle's riders** (0x44f000). When a unit dies, what its slots hold is put down on
+its square where the ground there is land (0x47c6e0 answers 1) and is gone otherwise. For a
+vehicle the slots are its riders, so on land they get out alive.
+
+**In the engine** (engine/sim.c "War Wind II: spells and inventions", engine/ww2exe.c
+`ww2ExeSpells`): the three tables are read from the EXE. Done: Regrowth for units and
+buildings, Great Earth Spirit, Soothing Voice, Ground Harvest, Naga Rom's Touch, Wind Spirit,
+Darkened Mind, Anti-Magic Force, Brain Blast, Cerebral Stun, Will The Weak, the three brews,
+Enchant's three changes and the eight inventions; the spell levels, their research and the
+extended training; mana by the second; map 9's flag; riders off a lost vehicle. The other
+spells are listed but crossed.
+- Assumed: a player's two counters start at 1 (a research is only listed above 0); the spell
+  level research costs what every research does; Brain Blast and Cerebral Stun take their life
+  whatever the armour; a unit on a square the area list names twice is hit once (the game
+  gathers the area's units into a list of at most 50 with 0x40dc20, which was not read); Naga
+  Rom's Touch lasts the table's 300 seconds (the routine starts a
+  timer with another number than the one its end stops); ending a Rage Potion by Anti-Magic
+  Force also ends the death that waits for the drinker.
+- Ours: Will The Weak is not cast on a leader, on a unit that has to live or on the caster's
+  own; Enchant is refused with empty hands; Wind Spirit lands where the Teleport Device may;
+  one caster's list at a time; a unit to a square, so a rider gets the free square nearest
+  the wreck within two, and dies with it when there is none.
+- Not there: Pathfinder, The Eye, Nature Seeing, Earth Form, Resurrection, Implore For Help,
+  Worldly Sight; casters joining for a spell; trees and ground grown back; the doubled effect
+  of an enchanted thing; the half price flag; no spells for the hungry; the computer casting;
+  the sounds.
+
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 
 Every unit and vehicle has one of four stances, a 16-bit number at +496 of its map record
@@ -1758,7 +1908,7 @@ building's researches, trainings, extended training and greater building. A righ
 unit that belongs to nobody hires it where a selected unit can (ours), and one on butanium
 sends the selected Workbots there. Of the things laid on the ground the list has the two mines,
 the alarm and the bomb. Not there: the other commands, the side's machines, roads, walls and
-bridges, the grants, the spell levels, the changed pointer (the bottom line names the order
+bridges, the grants, the changed pointer (the bottom line names the order
 that waits instead).
 
 

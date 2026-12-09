@@ -196,7 +196,6 @@ void victoryCampaign2(Victory *v, const Sim *s, int level, int markX, int markY,
 	if (!goal) return;
 	memcpy(v->goal2, goal, VICTORY_GOAL2); v->found2 = v->playable2 = 1;
 	if (alt) { memcpy(v->alt2, alt, VICTORY_GOAL2); v->hasAlt2 = 1; }
-	if (level == 9) v->playable2 = 0;                   /* a leader to pacify (0x40cca0: a flag of that unit the engine has not) */
 }
 
 /* The box the game looks through round cx, cy for a reach of r: cx - r + 1 .. cx + r (0x4012c0). */
@@ -300,7 +299,8 @@ static int step2(Victory *v, const Sim *s, int human)
 	for (i = 0; i < s->nUnit; i++) units += s->unit[i].owner == human && simAlive(&s->unit[i]);
 	if (!units || (v->leader[human] && leaderUnit2(s, human) < 0) || (s->ev2 & EV2_MUST)) v->state = GAME_LOST;   /* 0x44f000: one that has to live is dead */
 	else if (v->found2 && v->playable2 && !(v->level2 == 23 && !s->phase2)) {   /* map 23 is tested in its second part only (0x46ccd0) */
-		if (goal2Met(v, s, human, v->goal2)) v->state = GAME_WON;
+		if (v->level2 == 9 && !(s->ev2 & EV2_PACIFIED)) ;     /* 0x4012c0: map 9's goal is not looked at until player 2's Prime Minister has been pacified */
+		else if (goal2Met(v, s, human, v->goal2)) v->state = GAME_WON;
 		else if (v->hasAlt2 && goal2Met(v, s, human, v->alt2)) { v->state = GAME_WON; v->end2 = 1; }
 		if (v->state == GAME_WON && v->level2 == 44) {  /* its first place ends the campaign (0x4012c0; the game asks two more numbers there, not read) */
 			int l = leaderUnit2(s, human);
