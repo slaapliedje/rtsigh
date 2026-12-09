@@ -64,7 +64,7 @@ def main():
     g.send("click %d %d R" % (x, y)); g.send("wait 2"); g.send("report")
     bar = [[int(v) for v in b.split(":")] for b in g.s.get("bar", "").split(";") if b]
     talk = [b for b in bar if b[0] == TALK]
-    if check(len(talk) == 1 and len(bar) == 1, "the right button opens its commands: Talk to alone (%s)" % g.s.get("bar")):
+    if check(len(talk) == 1 and sorted(b[0] for b in bar) == [12, TALK], "the right button opens its commands: Hire, as for anybody of player 9's, and Talk to (%s)" % g.s.get("bar")):
         tick = g.s["tick"]
         g.send("click %d %d L" % (talk[0][1], talk[0][2])); g.send("wait 30"); g.send("report")
         check(g.s.get("scr") == "note" and g.s["tick"] == tick, "Talk to puts its words on the screen and the game stands still (%s, tick %s after %s)" % (g.s.get("scr"), g.s["tick"], tick))

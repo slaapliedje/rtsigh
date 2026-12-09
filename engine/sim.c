@@ -509,6 +509,13 @@ int simInit(Sim *s, World *w, const char *exe)
 			}
 		}
 	}
+	if (rules2) {                                       /* each player's side: the side most of its units and buildings are of */
+		int cntS[9][5], p, k;
+		memset(cntS, 0, sizeof cntS);
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner >= 1 && s->unit[i].owner <= 8) cntS[s->unit[i].owner][simSide2(s->unit[i].type)]++;
+		for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].owner >= 1 && w->thing[i].owner <= 8) cntS[w->thing[i].owner][simBuildingSide2(w->thing[i].type)]++;
+		for (p = 1; p <= 8; p++) { s->side2[p] = 0; for (k = 1; k <= 4; k++) if (cntS[p][k] > (s->side2[p] ? cntS[p][s->side2[p]] : 0)) s->side2[p] = (uint8_t)k; }
+	}
 	for (i = 0; i < s->nUnit; i++) {                      /* units placed on a vehicle's square start aboard it (Eaggra 2's barges) */
 		Unit *v = &s->unit[i]; int j;
 		if (!simIsVehicle(v->type) || w->game == 2) continue;
@@ -2331,6 +2338,7 @@ int simLeaderStart2(Sim *s, int player, int side, int type)
 	World *w = s->world;
 	int i, x = w->startX, y = w->startY, k, n, first = simLeaderFirst2(side, &n);
 	s->leaderUnit = 0;
+	if (player >= 1 && player <= 8 && side >= 1 && side <= 4) s->side2[player] = (uint8_t)side;
 	if (x < 0 || y < 0) {                               /* no marker: whoever is of a leader's type */
 		for (i = 0; i < s->nUnit; i++)
 			if (s->unit[i].owner == player && simAlive(&s->unit[i]) && simRank(s->unit[i].type) == 1) return i;
@@ -3005,16 +3013,75 @@ int simHirePrice2(const Sim *s, int hirer)
 	return (85 - 10 * p) * (s->influence[s->unit[hirer].owner <= 8 ? s->unit[hirer].owner : 0] >= INFLUENCE_MAX ? 10 : 15);
 }
 
-int simHiredType2(const Sim *s, int hirer, int type)
+static int hiredType2(int descendants, int type)
 {
 	static const uint8_t worker[10] = { 52, 16, 14, 33, 35, 53, 17, 15, 34, 36 };
-	int ht = hirer >= 0 && hirer < s->nUnit ? s->unit[hirer].type : 0;
 	if (type < 86 || type > 95) return type;
-	if (type == 86 || type == 91) return ht >= 66 && ht <= 85 ? (type == 86 ? 70 : 71) : worker[type - 86];
+	if (type == 86 || type == 91) return descendants ? (type == 86 ? 70 : 71) : worker[type - 86];
 	return worker[type - 86];
 }
 
+int simHiredType2(const Sim *s, int hirer, int type)
+{
+	int ht = hirer >= 0 && hirer < s->nUnit ? s->unit[hirer].type : 0;
+	return hiredType2(ht >= 66 && ht <= 85, type);
+}
+
 static int hireable2(const Unit *v) { return v->state == UNIT_ALIVE && (v->owner == 9 || v->owner == 11); }
+
+/* The end of every hiring (0x42f830): the unit is the player's, a townsperson the worker it
+ * becomes, and the player has 500 more influence, up to the limit. */
+static void hired2(Sim *s, int p, Unit *v, int type)
+{
+	v->owner = (uint8_t)p; s->world->thing[v->thing].owner = (uint8_t)p;
+	if (type != v->type) becomes(s, v, type);
+	if (p >= 1 && p <= 8) {
+		s->clan[p]++;
+		s->influence[p] = s->influence[p] + 500 > INFLUENCE_MAX ? INFLUENCE_MAX : s->influence[p] + 500;
+	}
+	event(s, SIM_EV_DONE, p, v->x, v->y);
+}
+
+/* Hire in the bar of a unit that is nobody's (0x487e60 bit 12, 0x488de0, order 0x71): owner 9, or
+ * owner 11 and of the player's side, or a Human where the player is the Descendants. No hirer
+ * walks anywhere: 1500 resources, 1000 with influence at its limit, and the type's butanium; with
+ * supplies only counted the player has to make more than it uses. Type 0 is never hired. The
+ * side of a townsperson is the game's (0x465460); the player's side (Sim.side2) is the one most
+ * of its units and buildings are of as the map starts, or the campaign's (the game keeps it in
+ * the player's record; where it comes from was not read). */
+static int sideOf2(int type)
+{
+	static const uint8_t town[10] = { 3, 1, 1, 2, 2, 3, 1, 1, 2, 2 };   /* 86-95 */
+	return type >= 86 && type <= 95 ? town[type - 86] : simSide2(type);
+}
+
+int simPlayerSide2(const Sim *s, int owner) { return rules2 && owner >= 1 && owner <= 8 ? s->side2[owner] : 0; }
+
+int simHireDirectPrice2(const Sim *s, int owner) { return owner >= 1 && owner <= 8 && s->influence[owner] >= INFLUENCE_MAX ? 1000 : 1500; }
+
+int simCanHireDirect2(const Sim *s, int owner, int target)
+{
+	const Unit *v; int side, mine;
+	if (!rules2 || owner < 1 || owner > 8 || target < 0 || target >= s->nUnit) return 0;
+	v = &s->unit[target];
+	if (!hireable2(v) || !v->type) return 0;
+	if (v->owner == 9) return 1;
+	side = sideOf2(v->type); mine = simPlayerSide2(s, owner);
+	return side == mine || (side == 3 && mine == 4);
+}
+
+int simHireDirect2(Sim *s, int owner, int target)
+{
+	Unit *v; int price;
+	if (!simCanHireDirect2(s, owner, target)) return SIM_CANNOT;
+	v = &s->unit[target]; price = simHireDirectPrice2(s, owner);
+	if (!s->food && simSuppliesMade2(s, owner) - simSuppliesUsed2(s, owner) < 1) return SIM_NEED_SUPPLIES;
+	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
+	if (s->butanium[owner] < s->stats[v->type].priceButanium) return SIM_NEED_BUTANIUM;
+	s->resources[owner] -= price; s->butanium[owner] -= s->stats[v->type].priceButanium;
+	hired2(s, owner, v, hiredType2(simPlayerSide2(s, owner) == 4, v->type));
+	return 0;
+}
 
 int simOrderHire2(Sim *s, int owner, int hirer, int target)
 {
@@ -3045,10 +3112,188 @@ static void hire2(Sim *s, Unit *u)
 	if (!s->food && simSuppliesMade2(s, u->owner) - simSuppliesUsed2(s, u->owner) < 1) return;
 	s->resources[u->owner] -= price; s->butanium[u->owner] -= s->stats[v->type].priceButanium;
 	type = simHiredType2(s, (int)(u - s->unit), v->type);
-	v->owner = u->owner; s->world->thing[v->thing].owner = u->owner;
-	if (type != v->type) becomes(s, v, type);
-	if (u->owner <= 8) s->clan[u->owner]++;
-	event(s, SIM_EV_DONE, u->owner, v->x, v->y);
+	hired2(s, u->owner, v, type);
+}
+
+/* ---- War Wind II: Repair, Take resources and Buy influence ----
+ * Read from WARWIND2.EXE (0x487e60 who is offered them, 0x488de0 the bar, 0x40b420 and 0x46e8e0
+ * what Repair may be given, 0x43c030 orders 0x22, 0x6e and 0x6f, 0x42fc60 and 0x431800 the work,
+ * 0x429780 its timer, 0x42c1c0 and 0x42c710 its length, 0x407570 who is being built).
+ *
+ * Repair is offered to a type that has either of the two builders' skills at all. What it may be
+ * given: a unit or vehicle on the square whose type is a machine (flag 0x40000) and of the
+ * repairer's side (or type 103 for a repairer of side 4), below its full life; or else the building there,
+ * below its full life and of the repairer's side. Whose it is is not asked. The repairer stands
+ * next to it and, every so many of the game's steps (a building's as when it was built, a
+ * machine's every step), pays 3 resources and adds 3 life, until it is whole or the 3 cannot be
+ * paid. A building at no life, a ruin, becomes the repairer's with the first 3.
+ * Assumed or ours: somebody standing inside a building does not keep it from being repaired; a
+ * machine's life stops at its full life (the game's last step can leave it up
+ * to 2 over); a site still going up is not repaired (the game: not while somebody builds it). */
+int simRepairs2(const Sim *s, int unit)
+{
+	const UnitStats *st;
+	if (!rules2 || unit < 0 || unit >= s->nUnit || s->unit[unit].state != UNIT_ALIVE) return 0;
+	st = &s->stats[s->unit[unit].type];
+	return st->skill[2] >= 0 || st->skill[3] >= 0;
+}
+
+static int buildingOn2(const Sim *s, int sx, int sy)
+{
+	const World *w = s->world; int i;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i]; int x0, y0;
+		if (t->kind != THING_BUILDING || t->type >= WW2_BUILDING_TYPES || t->hidden) continue;
+		x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
+		if (sx >= x0 && sy >= y0 && sx < x0 + s->bstats[t->type].w && sy < y0 + s->bstats[t->type].h) return i;
+	}
+	return -1;
+}
+
+static int rising2(const Sim *s, int k)
+{
+	int j;
+	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state != SITE_FREE && s->site[j].thing == k) return 1;
+	return 0;
+}
+
+static int mendsUnit2(const Sim *s, const Unit *u, const Unit *v)
+{
+	if (v == u || !simAlive(v) || v->state != UNIT_ALIVE || !(s->stats[v->type].flags & 0x40000) || v->hp >= s->stats[v->type].hp) return 0;
+	return sideOf2(v->type) == sideOf2(u->type) || (sideOf2(u->type) == 4 && v->type == 103);
+}
+
+static int mendsBuilding2(const Sim *s, const Unit *u, int k)
+{
+	const Thing *t = &s->world->thing[k];
+	if (t->kind != THING_BUILDING || t->type >= WW2_BUILDING_TYPES || t->hidden || s->bhp[k] >= s->bstats[t->type].hp || rising2(s, k)) return 0;
+	return simBuildingSide2(t->type) == sideOf2(u->type);
+}
+
+int simRepairAt2(const Sim *s, int unit, int sx, int sy, int *isUnit)
+{
+	const World *w = s->world; const Unit *u; int o, k;
+	if (!simRepairs2(s, unit) || sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh) return -1;
+	u = &s->unit[unit];
+	k = buildingOn2(s, sx, sy);
+	if ((o = s->occ[sy * w->gw + sx]) != 0 && (k < 0 || mendsUnit2(s, u, &s->unit[o - 1]))) {   /* who stands there comes first (0x408610, 0xb); ours: not somebody inside a building, unless it is to be repaired itself */
+		if (isUnit) *isUnit = 1;
+		return mendsUnit2(s, u, &s->unit[o - 1]) ? o - 1 : -1;
+	}
+	if (isUnit) *isUnit = 0;
+	return k >= 0 && mendsBuilding2(s, u, k) ? k : -1;
+}
+
+int simOrderRepair2(Sim *s, int owner, int unit, int sx, int sy)
+{
+	Unit *u; int isUnit = 0, k = simRepairAt2(s, unit, sx, sy, &isUnit);
+	if (k < 0 || s->unit[unit].owner != owner) return -1;
+	u = &s->unit[unit];
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->making = 0;
+	u->job = JOB_REPAIR; u->repairB = (uint16_t)(isUnit ? 0 : k + 1); u->takeT = (uint16_t)(isUnit ? k + 1 : 0);
+	u->jobt = 0; u->tries = 0; u->tgx = u->tgy = -1; u->repath = 0;
+	return 0;
+}
+
+#define REPAIR2_PRICE 3                /* 0x4c43b8: resources a step, */
+#define REPAIR2_LIFE  3                /* and the life it adds (0x429780) */
+static void repair2(Sim *s, Unit *u)
+{
+	int ui = (int)(u - s->unit), k = u->repairB - 1, per, g0, g1, cx, cy, p = u->owner;
+	Unit *v = u->takeT ? &s->unit[u->takeT - 1] : NULL;
+	if (k >= 0 ? !mendsBuilding2(s, u, k) : !v || !mendsUnit2(s, u, v)) { u->job = JOB_NONE; u->repairB = 0; u->takeT = 0; return; }
+	if (u->nx >= 0) return;
+	if (k >= 0) {
+		if (buildingDist(s, u, k, &cx, &cy) > 1) {           /* walk up to it */
+			if (u->npath) return;
+			if (++u->tries > 5) { u->job = JOB_NONE; u->repairB = 0; return; }
+			findPath(s, u, u->sx, u->sy, cx, cy, 1);
+			u->tgx = (int16_t)cx; u->tgy = (int16_t)cy;
+			return;
+		}
+		per = s->bstats[s->world->thing[k].type].per;
+	} else {
+		if (cheb(u->sx, u->sy, v->sx, v->sy) > 1) {
+			if (u->npath) return;
+			if (++u->tries > 8) { u->job = JOB_NONE; u->takeT = 0; return; }   /* cannot get to it */
+			moveOne(s, ui, v->sx, v->sy);
+			return;
+		}
+		cx = v->sx; cy = v->sy;
+		per = 8 / (s->stats[v->type].hp ? s->stats[v->type].hp : 1);   /* 0x42c710: half the table's first time over its life */
+	}
+	if (per < 1) per = 1;
+	u->npath = 0; u->tries = 0;
+	faceTo(u, cx - u->sx, cy - u->sy);
+	if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, ui, u->x, u->y); }
+	g0 = u->jobt * 16 / SIM_HZ; u->jobt++; g1 = u->jobt * 16 / SIM_HZ;   /* the game's steps */
+	for (; g0 < g1; g0++) {
+		if ((g0 + 1) % per) continue;
+		if (p < 1 || p > 8 || s->resources[p] < REPAIR2_PRICE) { u->job = JOB_NONE; u->repairB = 0; u->takeT = 0; return; }   /* it cannot be paid: the work stops */
+		s->resources[p] -= REPAIR2_PRICE;
+		if (k >= 0) {
+			Thing *t = &s->world->thing[k]; int full = s->bstats[t->type].hp;
+			if (!s->bhp[k]) t->owner = (uint8_t)p;            /* a ruin: the repairer's from now on */
+			s->bhp[k] = (uint16_t)(s->bhp[k] + REPAIR2_LIFE < full ? s->bhp[k] + REPAIR2_LIFE : full);
+			if (s->bhp[k] >= full) { u->job = JOB_NONE; u->repairB = 0; event(s, SIM_EV_DONE, p, t->x, t->y); return; }
+		} else {
+			int full = s->stats[v->type].hp;
+			v->hp = (uint16_t)(v->hp + REPAIR2_LIFE < full ? v->hp + REPAIR2_LIFE : full);
+			if (v->hp >= full) { u->job = JOB_NONE; u->takeT = 0; return; }
+		}
+	}
+}
+
+/* Take resources (bit 14, order 0x6f): offered to a unit standing on a square of a building that
+ * takes loads. It takes 100 to 999 resources out, or all the building's owner has if that is
+ * less, as a thing in a free hand. Assumed: the building stands, the unit has a hand free (the
+ * game makes the thing even with none) and the owner has something (a thing of nothing would be
+ * worth the default here). */
+static int storeUnder2(const Sim *s, const Unit *u)
+{
+	int k = buildingOn2(s, u->sx, u->sy);
+	return k >= 0 && s->bstats[s->world->thing[k].type].store && standing2(s, k) ? k : -1;
+}
+
+int simCanTake2(const Sim *s, int unit)
+{
+	const Unit *u; int k, o;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit];
+	if (u->state != UNIT_ALIVE || u->recruit || simFreeSlots(s, u) <= 0 || (k = storeUnder2(s, u)) < 0) return 0;
+	o = s->world->thing[k].owner;
+	return o >= 1 && o <= 8 && s->resources[o] > 0;
+}
+
+int simOrderTake2(Sim *s, int owner, int unit)
+{
+	Unit *u; int victim; long amt;
+	if (!simCanTake2(s, unit) || s->unit[unit].owner != owner) return SIM_CANNOT;
+	u = &s->unit[unit]; victim = s->world->thing[storeUnder2(s, u)].owner;
+	amt = 100 + (long)rnd(s, 900);
+	if (amt > s->resources[victim]) amt = s->resources[victim];
+	if (simGiveItem2(s, unit, ITEM2_RESOURCES, (int)amt) < 0) return SIM_CANNOT;
+	s->resources[victim] -= amt;
+	return 0;
+}
+
+/* Buy influence (bit 18, order 0x6e): the player's leader turns 2000 resources into 1000
+ * influence, as long as influence is below its limit of 5000. */
+int simCanBuyInfluence2(const Sim *s, int unit)
+{
+	const Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit];
+	return u->state == UNIT_ALIVE && u->owner >= 1 && u->owner <= 8 && simLeader2(s, u->owner) == unit;
+}
+
+int simOrderInfluence2(Sim *s, int owner, int unit)
+{
+	if (!simCanBuyInfluence2(s, unit) || s->unit[unit].owner != owner || s->influence[owner] >= INFLUENCE_MAX) return SIM_CANNOT;
+	if (s->resources[owner] < 2000) return SIM_NEED_RESOURCES;
+	s->influence[owner] = s->influence[owner] + 1000 > INFLUENCE_MAX ? INFLUENCE_MAX : s->influence[owner] + 1000;
+	s->resources[owner] -= 2000;
+	return 0;
 }
 
 /* Training (0x493c80 who may become what, 0x426870 what the player needs, orders 0x73 and 0x74):
@@ -3248,7 +3493,7 @@ int simOrderEnter(Sim *s, int owner, int sx, int sy)
 	for (i = 0; i < w->nThing && k < 0; i++) {
 		const Thing *t = &w->thing[i]; const BuildingStats *b;
 		int x0, y0;
-		if (t->owner != owner || !finished(s, i)) continue;
+		if (t->owner != owner || !(rules2 ? standing2(s, i) && (!s->bstats[t->type].kind || s->bstats[t->type].store) : finished(s, i))) continue;   /* War Wind II (assumed): the buildings with a door, and the stores */
 		b = &s->bstats[t->type]; x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
 		if (sx >= x0 && sy >= y0 && sx < x0 + b->w && sy < y0 + b->h) k = i;
 	}
@@ -5692,7 +5937,7 @@ void simStep(Sim *s)
 		Unit *u = &s->unit[i];
 		if (u->state != UNIT_ALIVE || !u->job) continue;
 		if (u->job == JOB_LEARN) learn(s, u);
-		else if (u->job == JOB_REPAIR) repair(s, u);
+		else if (u->job == JOB_REPAIR) { if (rules2) repair2(s, u); else repair(s, u); }
 		else if (u->job == JOB_LAY) { if (rules2) lay2(s, u); else lay(s, u); }
 		else if (u->job == JOB_VEHICLE) { if (rules2) make2(s, u); else makeVehicle(s, u); }
 		else if (u->job == JOB_UPGRADE || u->job == JOB_TREAT) bioWork(s, u);

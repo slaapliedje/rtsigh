@@ -847,7 +847,7 @@ into another type starts again from that type's skills.
 
 **Hiring** (0x42f830, order 0x72). A unit with the Persuasion skill (39) hires a unit that belongs
 to nobody (owner 9 or 11). It costs (85 - 10 x skill) x 15 resources, x 10 instead when the player's
-number at +0x404 is 5000 (probably influence at its limit), plus the butanium of the unit's type;
+number at +0x404 is 5000 (its influence at the limit; see "Buy influence"), plus the butanium of the unit's type;
 and where supplies are counted simply, the player has to make more than it uses. A townsperson
 becomes the worker of its race: 86 an Enlistee (52) or, for the Descendants, an Intern (70); 87 an
 Engineer (16); 88 a Farmer (14); 89 an Imperial Guard (33); 90 a Herdsman (35); 91-95, the ones
@@ -1641,8 +1641,9 @@ that is water. The builder stands within one square of the machine's square, out
 block, and is not paid for before it stands there. Ours or assumed: a machine does nothing
 itself while its builder is at work on it (no rule for that was found in the code read); the
 builder may stand on the block when the order is given and steps off; the game's count of made
-units per player is not kept. Not done: the computer's players making machines, repair of
-machines (the pointer's case 9), fliers' taking off (order 0xab), the Surv. Satellite.
+units per player is not kept. Not done: the computer's players making machines, fliers' taking
+off (order 0xab), the Surv. Satellite. (Repair of machines: "Repair, Take resources, Buy
+influence and Hire in the bar".)
 
 #### Spells and inventions (WARWIND2.EXE 0x489ce0, 0x48c740, 0x48c880, 0x48cd60, 0x48a340, 0x489ee0, 0x48a010, 0x48a050, 0x46a820, 0x487e60, 0x408610, 0x44f000, 0x40cca0, 0x4012c0 and the 31 routines named by the table at 0x4c9658; read 2026-12-09)
 
@@ -1789,6 +1790,101 @@ spells are listed but crossed.
   Worldly Sight; casters joining for a spell; trees and ground grown back; the doubled effect
   of an enchanted thing; the half price flag; no spells for the hungry; the computer casting;
   the sounds.
+
+#### Repair, Take resources, Buy influence and Hire in the bar (WARWIND2.EXE 0x488de0, 0x487e60, 0x40b420, 0x46e8e0, 0x43c030, 0x42fc60, 0x431800, 0x429780, 0x42c1c0, 0x42c710, 0x407570, 0x425cb0, 0x407860, 0x408610, 0x465460, 0x42f830, 0x478ed0, table 0x48956c, read 2026-12-09)
+
+**What a click on the bar does** (0x488de0, a jump table of 28 at 0x48956c). Some commands give
+their order at once to everybody selected, some change the pointer and keep an order waiting
+for the next click on the map, two open a list:
+
+| # | command | pointer mode | order |
+|---|---|---|---|
+| 0 | Move | 0xc | 0 |
+| 1 | Attack | 0xb | 1 |
+| 2 | Stop | | 0x69 at once |
+| 3 | Build | | (list) |
+| 4 | Harvest | 8 | 0xf1 or 0xb |
+| 5 | Store | | 0xc at once |
+| 6 | Drop | 6 | 0xe or 0x10 |
+| 7 | Fly | | 0xab at once |
+| 8 | Land | | 0xac at once |
+| 9 | Burrow | 0xc | 0xae |
+| 10 | Detonate | | (nothing here) |
+| 11 | Cast | | (list) |
+| 12 | Hire | | 0x71 at once |
+| 13 | Repair | 9 | 0x22 |
+| 14 | Take resources | | 0x6f at once |
+| 15 | Persuade | 0x1c | 0x72 |
+| 16 | Tame | 0x1e | 5 |
+| 17 | Group move | 0xc | 0x82 |
+| 18 | Buy influence | | 0x6e at once |
+| 19 | Unload | 6 | 0xe1 or 0x10 |
+| 20 | Mount | 0x1f | 0xe0 |
+| 21 | Pacify | 0x1d | 0xdf |
+| 22 | Explore | 7 | 0 |
+| 23 | Waypoint | | (a flag for the next clicks) |
+| 24 | Unmorph | | 0x69, then 0x64 |
+| 25 | Talk | | 0x7c |
+| 26 | Purchase | | 0x7d |
+| 27 | Berserk | | 0xe3 at once |
+
+**Repair** (13). Offered (0x487e60) to a unit type with either of the two builder skills
+(type table +0x84, +0x88). The click (0x40b420 case 0x22, the pointer's test 0x46e8e0 case 9)
+takes whatever unit or vehicle stands on the square first: it has to be a machine (the type's
+flag 0x40000), below its full life (0x425cb0), and of the repairer's side going by the two types
+(0x465460), or of type 103 when the repairer is of side 4. Otherwise it takes the building
+there: below its type's full life, of the repairer's side by type, and not one that somebody is
+still putting up (0x407570). Nobody asks who owns the target. The machine types are 26-29,
+43-46, 48, 58-60, 64, 78-85 and 103.
+
+The repairer walks up (state 0x22, target at +0xb6). With the target on the square in front
+(0x431800) it starts a timer; each time the timer runs out (0x429780) the target has to be
+within the nine squares round the repairer still and the player pays 3 resources (0x478ed0), or
+the work ends. Then the target gets 3 life. The time between two such steps is half the type's
+building time divided by its full life, at least one of the game's steps (0x42c1c0; for a
+machine half of 16 divided by its life, 0x42c710), so in practice one step. A building that
+stood at no life becomes the repairer's player's with its first 3 life. A building stops at its
+full life exactly; a machine stops once it is at or over it.
+
+**Take resources** (14). Offered to a unit that is not in the air and not held and stands on a
+square of a building whose type has the byte at +0x3d of the building table set: types 1, 2, 9,
+11, 12, 20, 22, 23, 32 and 33, the stores. The order (0x6f) picks an amount of 100 to 999 at
+random, limits it to what the building's owner has and takes it from that player, and puts a
+thing of the resources kind (0xe) worth that much into the unit's first free hand.
+
+**Buy influence** (18). Offered to the unit that is its player's leader (player record +0x45c).
+The order (0x6e) does nothing at 5000 influence or below 2000 resources; otherwise it takes
+2000 resources and adds 1000 influence, to 5000 at most. This is what shows that the player's
+number at +0x404 is its influence.
+
+**Hire** (12). Offered for a selected unit that belongs to player 9, or to player 11 when its
+side by type is the person's (townspeople 87, 88, 92, 93 count as side 1; 89, 90, 94, 95 as
+side 2; 86 and 91 as side 3), or is side 3 with the person of side 4. The order (0x71) ends in
+the same routine as Persuade (0x42f830, "Hiring" above) with a price of 1500 resources, 1000
+when the person's influence is 5000. That routine also adds 500 influence, to 5000 at most,
+for every unit hired either way, and never hires a unit of type 0.
+
+In the engine (engine/sim.c: `simRepairs2`, `simRepairAt2`, `simOrderRepair2`, `repair2`,
+`simCanTake2`, `simOrderTake2`, `simCanBuyInfluence2`, `simOrderInfluence2`,
+`simCanHireDirect2`, `simHireDirect2`, `hired2`; engine/ui2.c `ui2Commands`; engine/main.c
+`command2`): the four commands as above. Ours or assumed:
+- A player's side is the side most of its units and buildings are of when the map starts, or
+  the side of the leader the campaign gives it (the game keeps it at +0x108 of the player
+  record; what sets it was not read).
+- A unit inside a building does not keep the building from being repaired, unless that unit is
+  itself a machine to be repaired.
+- A machine is repaired to its full life exactly (the game can end up to 2 over), and the case
+  of 10 more full life that 0x425cb0 has for a flag is not there.
+- "Still being put up" is a building site in the engine's sense.
+- A unit gets onto a store's square by going into it: units are now let into their own
+  buildings that have a door and into their stores (the game's own rule for entering was not
+  read for this).
+- Take resources needs a free hand and an owner with resources; the game makes the thing even
+  with both hands full.
+- Not there: the game's sounds for these, a flag (0x100000) the game sets on what is being
+  repaired, repair of walls and bridges, computer players using any of the four, and the
+  commands Fly, Land, Burrow, Tame, Unload (for riders), Mount, Pacify, Explore, Waypoint,
+  Unmorph and Berserk.
 
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 
@@ -1984,8 +2080,9 @@ The same cross marks what the player cannot pay for, and everything while the bu
 (message 958). A click on a research or on the greater building orders it at once. A click on
 a training or a grant changes the pointer, and the next click on a unit gives it the order.
 
-In the engine (engine/ui2.c, main.c): the bar with Move, Attack, Stop, Build, Harvest, Persuade
-and Group move, by the pointer or the key; the build list with the side's buildings; a
+In the engine (engine/ui2.c, main.c): the bar with Move, Attack, Stop, Build, Harvest, Store,
+Drop, Cast, Hire, Repair, Take resources, Persuade, Group move and Buy influence, by the pointer
+or the key; the build list with the side's buildings; a
 building's researches, trainings, extended training and greater building. A right click on a
 unit that belongs to nobody hires it where a selected unit can (ours), and one on butanium
 sends the selected Workbots there. Of the things laid on the ground the list has the two mines,

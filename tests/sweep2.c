@@ -949,6 +949,378 @@ static int mayWant(const Sim *s, int ui, int type)
 	return 0;
 }
 
+/* SWEEP_CMDS: Repair, Take resources, Buy influence and Hire in the bar (sim.c, "Repair, Take
+ * resources and Buy influence"). First every answer the map gives as it starts is compared with
+ * the rule written out again here: who is offered Repair, what each repairer may repair, who may
+ * take resources, who may buy influence, whom player 1 may hire. Then, for each side that has a
+ * building, a repairer of a player nobody plays is put beside it: a whole building is refused,
+ * one 30 short is made whole for 30 resources with every 3 paid as it comes, with 4 resources
+ * the work stops after one step, a ruin is the repairer's after the first step; a machine put
+ * beside it is repaired the same way, a being is not, nor the repairer itself; a second repairer
+ * walks up from some squares off. A unit goes into a store and takes resources out twice and
+ * brings them back; every leader buys influence; player 1 hires whoever may join.
+ * cnt: 0 answers compared, 1 buildings made whole, 2 machines made whole, 3 ruins taken, 4 parts
+ * left out because something was hurt meanwhile, 5 takes, 6 leaders that bought, 7 hired in the
+ * bar (and 100 for a machine hired), 8 walked up and repaired, 9 sides with no room beside a building, 10 hired by persuasion,
+ * 11 stores gone into. */
+static int cmSide(int t)
+{
+	return t < 12 ? 0 : t < 31 ? 1 : t < 49 ? 2 : t < 66 ? 3 : t < 86 ? 4 :
+	       t == 87 || t == 88 || t == 92 || t == 93 ? 1 : t == 89 || t == 90 || t == 94 || t == 95 ? 2 : t == 86 || t == 91 ? 3 : 0;
+}
+static int cmBSide(int t) { return t < 10 ? 1 : t < 21 ? 2 : t < 31 ? 3 : t < 40 ? 4 : 0; }
+static int cmBuilding(const Sim *s, int k) { const Thing *t = &s->world->thing[k]; return t->kind == THING_BUILDING && t->type < WW2_BUILDING_TYPES && !t->hidden; }
+static int cmRising(const Sim *s, int k) { int j; for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state != SITE_FREE && s->site[j].thing == k) return 1; return 0; }
+static int cmOn(const Sim *s, int k, int x, int y)
+{
+	const Thing *t = &s->world->thing[k]; int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ;
+	return x >= x0 && y >= y0 && x < x0 + s->bstats[t->type].w && y < y0 + s->bstats[t->type].h;
+}
+static int cmDist(const Sim *s, const Unit *u, int k)       /* squares from the unit to the building's footprint */
+{
+	const Thing *t = &s->world->thing[k]; int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x1 = x0 + s->bstats[t->type].w - 1, y1 = y0 + s->bstats[t->type].h - 1;
+	int dx = u->sx < x0 ? x0 - u->sx : u->sx > x1 ? u->sx - x1 : 0, dy = u->sy < y0 ? y0 - u->sy : u->sy > y1 ? u->sy - y1 : 0;
+	return dx > dy ? dx : dy;
+}
+static int cmWantAt(const Sim *s, int r, int x, int y, int *isU)   /* the game's rule: what unit r repairs on the square, -1 nothing */
+{
+	const World *w = s->world; const Unit *u = &s->unit[r]; int o = s->occ[y * w->gw + x], k;
+	if (u->state != UNIT_ALIVE || (s->stats[u->type].skill[2] < 0 && s->stats[u->type].skill[3] < 0)) return -1;
+	for (k = 0; k < w->nThing; k++) if (cmBuilding(s, k) && cmOn(s, k, x, y)) break;
+	if (o) {                                                /* who stands there comes first, but for somebody inside a building who is not to be repaired */
+		const Unit *v = &s->unit[o - 1];
+		int mends = o - 1 != r && v->state == UNIT_ALIVE && (s->stats[v->type].flags & 0x40000) && v->hp < s->stats[v->type].hp &&
+		            (cmSide(v->type) == cmSide(u->type) || (cmSide(u->type) == 4 && v->type == 103));
+		*isU = 1;
+		if (mends) return o - 1;
+		if (k == w->nThing) return -1;
+	}
+	*isU = 0;
+	if (k == w->nThing || s->bhp[k] >= s->bstats[w->thing[k].type].hp || cmRising(s, k)) return -1;
+	return cmBSide(w->thing[k].type) == cmSide(u->type) ? k : -1;
+}
+static int cmRing(Sim *s, int k, int type, int owner, int far)   /* a new unit next to building k's footprint (far: that many squares off); -1 no room */
+{
+	const World *w = s->world; const Thing *t = &w->thing[k];
+	int x0 = t->x / WORLD_SQ - far, y0 = t->y / WORLD_SQ - far, x1 = t->x / WORLD_SQ + s->bstats[t->type].w - 1 + far, y1 = t->y / WORLD_SQ + s->bstats[t->type].h - 1 + far, x, y, i;
+	for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
+		int q;
+		if ((x != x0 && x != x1 && y != y0 && y != y1) || x < 0 || y < 0 || x >= w->gw || y >= w->gh) continue;
+		q = y * w->gw + x;
+		if (w->blocked[q] || s->occ[q] || (w->ground[q] & (GROUND_WATER | GROUND_FOREST))) continue;
+		if ((i = simAddUnit(s, type, owner, x, y)) >= 0) return i;
+	}
+	return -1;
+}
+/* One repair by unit r, of building k (or unit m when k < 0), watched step by step: every gain
+ * is 3 (the last one what was missing) and is paid 3 in the same step by player q, only with
+ * the repairer next to it, and the gains come as far apart as the type's time says. 0 it ran to its end, 1 something was hurt
+ * meanwhile (left out), -1 failed. *gained: the life added. */
+static int cmWatch(Sim *s, const char *map, int r, int k, int m, int q, int per, int secs, int full, int *gained)
+{
+	int T, lastGain = -1, hp0 = SU(r)->hp, walked = 0;
+	*gained = 0;
+	for (T = 0; T < secs * SIM_HZ && SU(r)->state == UNIT_ALIVE && SU(r)->job == JOB_REPAIR; T++) {
+		int h0 = k >= 0 ? s->bhp[k] : SU(m)->hp, h1, dl, dr; long r0 = s->resources[q];
+		simStep(s);
+		h1 = k >= 0 ? s->bhp[k] : SU(m)->hp; dl = h1 - h0; dr = (int)(r0 - s->resources[q]);
+		if (dl < 0 || SU(r)->hp < hp0 || SU(r)->state != UNIT_ALIVE || (k < 0 && SU(m)->state != UNIT_ALIVE)) return 1;
+		if (SU(r)->npath || SU(r)->nx >= 0) walked = 1;
+		if (dl != dr && !(dr == 3 && dl > 0 && h1 == full)) OR_FAIL("repair by unit %d: %d life for %d resources in one step", r, dl, dr);
+		if (!dl) continue;
+		if (dl != 3 && h1 != full) OR_FAIL("repair by unit %d: %d life in one step", r, dl);
+		if (h1 > full) OR_FAIL("repair by unit %d: %d life of %d", r, h1, full);
+		if (k >= 0 ? cmDist(s, SU(r), k) > 1 : abs(SU(r)->sx - SU(m)->sx) > 1 || abs(SU(r)->sy - SU(m)->sy) > 1) OR_FAIL("unit %d repairs from %d,%d what is not next to it", r, SU(r)->sx, SU(r)->sy);
+		if (lastGain >= 0) {
+			int gap = T - lastGain, want = per * SIM_HZ / 16;
+			if (gap < want || gap > want + 2) OR_FAIL("repair by unit %d: %d steps between two gains, the type's time says %d of the game's (%d-%d here)", r, gap, per, want, want + 2);
+		}
+		lastGain = T; *gained += dl;
+	}
+	if (SU(r)->job == JOB_REPAIR) OR_FAIL("unit %d still repairs after %d s (gained %d%s)", r, secs, *gained, walked ? ", walked" : "");
+	return 0;
+}
+static int cmdsCheck(Sim *s, const char *map, int cnt[12])
+{
+	World *w = s->world; int i, k, x, y, side, q = 0, p, ps, isU, isW, n0 = s->nUnit;
+	s->human = 1;
+	/* the answers as the map starts */
+	if (strstr(map, "LEVELS.DAT:") && atoi(strrchr(map, ':') + 1) < 48) {   /* a campaign map: player 1 is of the campaign's side, if it has anything */
+		int lv = atoi(strrchr(map, ':') + 1), has = 0;
+		for (i = 0; i < n0; i++) has |= SU(i)->owner == 1 && cmSide(SU(i)->type) && SU(i)->type < 86;
+		for (k = 0; k < w->nThing; k++) has |= cmBuilding(s, k) && w->thing[k].owner == 1 && cmBSide(w->thing[k].type);
+		if (has && simPlayerSide2(s, 1) != lv / 12 + 1) OR_FAIL("player 1 is of side %d on a map of campaign %d", simPlayerSide2(s, 1), lv / 12 + 1);
+		if (simPlayerSide2(s, 0) || simPlayerSide2(s, 9)) OR_FAIL("a player that is none has a side");
+	}
+	for (i = 0; i < n0; i++) {
+		const Unit *u = SU(i); const UnitStats *st = &s->stats[u->type]; int want, got, inStore = -1;
+		want = u->state == UNIT_ALIVE && (st->skill[2] >= 0 || st->skill[3] >= 0);
+		if (simRepairs2(s, i) != want) OR_FAIL("unit %d (type %d): offered Repair %d, not %d", i, u->type, simRepairs2(s, i), want);
+		if (want != (u->state == UNIT_ALIVE && (st->build >= 0 || st->construct >= 0))) OR_FAIL("type %d: skills %d, %d but builder's skills %d, %d", u->type, st->skill[2], st->skill[3], st->build, st->construct);
+		want = u->state == UNIT_ALIVE && u->owner >= 1 && u->owner <= 8 && simLeader2(s, u->owner) == i;
+		if (simCanBuyInfluence2(s, i) != want) OR_FAIL("unit %d (type %d, player %d): may buy influence %d, not %d", i, u->type, u->owner, simCanBuyInfluence2(s, i), want);
+		for (k = 0; k < w->nThing && inStore < 0; k++) if (cmBuilding(s, k) && cmOn(s, k, u->sx, u->sy)) inStore = k;
+		want = u->state == UNIT_ALIVE && !u->recruit && simFreeSlots(s, u) > 0 && inStore >= 0 && s->bstats[w->thing[inStore].type].store && s->bhp[inStore] && !cmRising(s, inStore) &&
+		       w->thing[inStore].owner >= 1 && w->thing[inStore].owner <= 8 && s->resources[w->thing[inStore].owner] > 0;
+		if (simCanTake2(s, i) != want) OR_FAIL("unit %d at %d,%d: may take resources %d, not %d", i, u->sx, u->sy, simCanTake2(s, i), want);
+		ps = simPlayerSide2(s, 1);
+		want = u->state == UNIT_ALIVE && u->type && (u->owner == 9 || (u->owner == 11 && (cmSide(u->type) == ps || (cmSide(u->type) == 3 && ps == 4))));
+		if ((got = simCanHireDirect2(s, 1, i)) != want) OR_FAIL("unit %d (type %d, owner %d): player 1 (side %d) may hire it %d, not %d", i, u->type, u->owner, ps, got, want);
+		if (simCanHireDirect2(s, 0, i) || simCanHireDirect2(s, 9, i)) OR_FAIL("unit %d may be hired by a player that is none", i);
+		cnt[0] += 4;
+	}
+	{
+		int rep[6], nr = 0;
+		for (i = 0; i < n0 && nr < 6; i++) if (simRepairs2(s, i) && SU(i)->owner >= 1 && SU(i)->owner <= 8) rep[nr++] = i;
+		for (i = 0; i < nr; i++) {
+			for (k = 0; k < w->nThing; k++) {
+				if (!cmBuilding(s, k)) continue;
+				x = w->thing[k].x / WORLD_SQ; y = w->thing[k].y / WORLD_SQ;
+				if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) continue;
+				if (simRepairAt2(s, rep[i], x, y, &isU) != cmWantAt(s, rep[i], x, y, &isW)) OR_FAIL("unit %d (type %d) at the building on %d,%d: repairs %d, the rule says %d", rep[i], SU(rep[i])->type, x, y, simRepairAt2(s, rep[i], x, y, &isU), cmWantAt(s, rep[i], x, y, &isW));
+				cnt[0]++;
+			}
+			for (k = 0; k < n0; k++) {
+				if (SU(k)->state != UNIT_ALIVE) continue;
+				if (simRepairAt2(s, rep[i], SU(k)->sx, SU(k)->sy, &isU) != cmWantAt(s, rep[i], SU(k)->sx, SU(k)->sy, &isW)) OR_FAIL("unit %d (type %d) at unit %d (type %d): repairs %d, the rule says %d", rep[i], SU(rep[i])->type, k, SU(k)->type, simRepairAt2(s, rep[i], SU(k)->sx, SU(k)->sy, &isU), cmWantAt(s, rep[i], SU(k)->sx, SU(k)->sy, &isW));
+				cnt[0]++;
+			}
+			if (simRepairAt2(s, rep[i], -1, 0, &isU) >= 0 || simRepairAt2(s, rep[i], 0, w->gh, &isU) >= 0) OR_FAIL("unit %d repairs off the map", rep[i]);
+		}
+	}
+	if (getenv("SWEEP_CMDS_WHO")) {                         /* what player 1 has for these commands as the map starts */
+		int nr = 0, nb = 0, ns = 0, nh = 0, r0 = -1, b0 = -1, h0 = -1;
+		for (i = 0; i < n0; i++) { if (SU(i)->owner == 1 && simRepairs2(s, i)) { if (!nr++) r0 = i; } if (simCanHireDirect2(s, 1, i)) { if (!nh++) h0 = i; } }
+		for (k = 0; k < w->nThing; k++) if (cmBuilding(s, k) && w->thing[k].owner == 1 && s->bhp[k]) { if (r0 >= 0 && cmBSide(w->thing[k].type) == cmSide(SU(r0)->type) && !nb++) b0 = k; if (s->bstats[w->thing[k].type].store) ns++; }
+		printf("%-34s who: player 1 (side %d) has %d repairers (first %d, type %d, at %d,%d), %d buildings of its side (first type %d at %d,%d), %d stores, leader %d; %d to hire (first %d, type %d, at %d,%d)\n", map, simPlayerSide2(s, 1), nr, r0, r0 >= 0 ? SU(r0)->type : -1,
+		       r0 >= 0 ? SU(r0)->sx : -1, r0 >= 0 ? SU(r0)->sy : -1, nb, b0 >= 0 ? (int)w->thing[b0].type : -1, b0 >= 0 ? w->thing[b0].x / WORLD_SQ : -1, b0 >= 0 ? w->thing[b0].y / WORLD_SQ : -1, ns, simLeader2(s, 1), nh, h0, h0 >= 0 ? SU(h0)->type : -1, h0 >= 0 ? SU(h0)->sx : -1, h0 >= 0 ? SU(h0)->sy : -1);
+	}
+	/* a player nobody plays pays for the repairs: nothing else touches what it has */
+	for (p = 8; p >= 2 && !q; p--) {
+		int used = 0;
+		for (i = 0; i < s->nUnit && !used; i++) used = SU(i)->owner == p && SU(i)->state != UNIT_DEAD;
+		for (k = 0; k < w->nThing && !used; k++) used = w->thing[k].owner == p && (w->thing[k].kind == THING_BUILDING || w->thing[k].kind == THING_WALL);
+		if (!used) q = p;
+	}
+	for (side = 1; side <= 4 && q; side++) {
+		int lo = side == 1 ? 12 : side == 2 ? 31 : side == 3 ? 49 : 66, hi = side == 1 ? 30 : side == 2 ? 48 : side == 3 ? 65 : 85;
+		int bt = -1, nt = -1, mt = -1, ot = -1, b = -1, r, r2, m, o, full, per, owner, g, res, t;
+		for (t = lo; t <= hi; t++) {
+			const UnitStats *st = &s->stats[t];
+			if (st->cls == 1 && st->speed && !(st->flags & 0x40000) && bt < 0 && (st->skill[2] >= 0 || st->skill[3] >= 0)) bt = t;
+			if (st->cls == 1 && st->speed && !(st->flags & 0x40000) && nt < 0 && st->skill[2] < 0 && st->skill[3] < 0) nt = t;
+			if ((st->flags & 0x40000) && mt < 0 && st->hp > 20 && !(st->move & (WW2_MOVE_FLY | WW2_MOVE_WATER))) mt = t;
+		}
+		for (t = 12; t <= 85 && ot < 0; t++) if ((t < lo || t > hi) && s->stats[t].cls == 1 && s->stats[t].speed && (s->stats[t].skill[2] >= 0 || s->stats[t].skill[3] >= 0)) ot = t;
+		if (bt < 0) OR_FAIL("side %d has no type that repairs", side);
+		for (k = 0; k < w->nThing && b < 0; k++) if (cmBuilding(s, k) && cmBSide(w->thing[k].type) == side && s->bhp[k] && !cmRising(s, k) && w->thing[k].owner >= 1 && w->thing[k].owner <= 8) b = k;
+		if (b < 0) continue;
+		if ((r = cmRing(s, b, bt, q, 1)) < 0) { cnt[9]++; continue; }
+		x = w->thing[b].x / WORLD_SQ; y = w->thing[b].y / WORLD_SQ; full = s->bstats[w->thing[b].type].hp; per = s->bstats[w->thing[b].type].per; owner = w->thing[b].owner;
+		if (per < 1) OR_FAIL("building type %d works every %d steps", w->thing[b].type, per);
+		/* whole: nothing to repair */
+		s->bhp[b] = (uint16_t)full; s->resources[q] = 1000;
+		if (simRepairAt2(s, r, x, y, &isU) >= 0 || simOrderRepair2(s, q, r, x, y) != -1 || SU(r)->job) OR_FAIL("unit %d repairs the whole building %d", r, b);
+		/* 30 short */
+		s->bhp[b] = (uint16_t)(full - 30);
+		if (simOrderRepair2(s, 1 + q % 8, r, x, y) != -1) OR_FAIL("unit %d of player %d took another player's order to repair", r, q);
+		for (g = 0; g < SIM_MAXSITES && s->site[g].state != SITE_FREE; g++) ;
+		if (g < SIM_MAXSITES) {                                  /* as if it were still going up: not to be repaired */
+			int th = s->site[g].thing;
+			s->site[g].state = SITE_RISING; s->site[g].thing = b;
+			if (simRepairAt2(s, r, x, y, &isU) >= 0 || simOrderRepair2(s, q, r, x, y) != -1) OR_FAIL("unit %d repairs building %d while it goes up", r, b);
+			s->site[g].state = SITE_FREE; s->site[g].thing = th;
+		}
+		if (ot >= 0 && (o = cmRing(s, b, ot, q, 1)) >= 0) {       /* a repairer of another side: not its building */
+			if (simRepairAt2(s, o, x, y, &isU) >= 0 || simOrderRepair2(s, q, o, x, y) != -1) OR_FAIL("unit %d of type %d repairs a building of side %d", o, ot, side);
+			orGone(s, o);
+		}
+		if (nt >= 0 && (o = cmRing(s, b, nt, q, 1)) >= 0) {       /* no builder's skill: not offered, not taken */
+			if (simRepairs2(s, o) || simOrderRepair2(s, q, o, x, y) != -1) OR_FAIL("unit %d of type %d, with no builder's skill, repairs", o, nt);
+			if ((SU(o)->hp = (uint16_t)(SU(o)->hp > 5 ? SU(o)->hp - 5 : 1)) && simRepairAt2(s, r, SU(o)->sx, SU(o)->sy, &isU) >= 0) OR_FAIL("unit %d repairs unit %d of type %d, which is no machine", r, o, nt);
+			orGone(s, o);
+		}
+		if (simRepairAt2(s, r, SU(r)->sx, SU(r)->sy, &isU) >= 0) OR_FAIL("unit %d repairs itself", r);
+		if (simOrderRepair2(s, q, r, x, y) || SU(r)->job != JOB_REPAIR) OR_FAIL("unit %d of type %d was not let repair building %d (type %d) 30 short", r, bt, b, w->thing[b].type);
+		if ((g = cmWatch(s, map, r, b, -1, q, per, 30, full, &res)) < 0) return -1;
+		if (g) { cnt[4]++; s->bhp[b] = (uint16_t)full; orGone(s, r); continue; }
+		if (s->bhp[b] != full || res != 30 || s->resources[q] != 970) OR_FAIL("building %d 30 short: now %d of %d, %d gained, player %d has %ld of 1000", b, s->bhp[b], full, res, q, (long)s->resources[q]);
+		if (w->thing[b].owner != owner) OR_FAIL("building %d changed hands (player %d to %d) by a repair", b, owner, w->thing[b].owner);
+		cnt[1]++;
+		/* 4 resources: one step and no more */
+		s->bhp[b] = (uint16_t)(full - 30); s->resources[q] = 4;
+		if (simOrderRepair2(s, q, r, x, y)) OR_FAIL("unit %d was not let repair building %d a second time", r, b);
+		if ((g = cmWatch(s, map, r, b, -1, q, per, 30, full, &res)) < 0) return -1;
+		if (!g && (s->bhp[b] != full - 27 || s->resources[q] != 1)) OR_FAIL("building %d with 4 resources to pay: now %d of %d, player %d has %ld", b, s->bhp[b], full, q, (long)s->resources[q]);
+		if (g) cnt[4]++;
+		/* a ruin: the repairer's with the first step */
+		s->bhp[b] = 0; w->thing[b].owner = 0; s->resources[q] = 9;
+		if (simRepairAt2(s, r, x, y, &isU) != b || isU || simOrderRepair2(s, q, r, x, y)) OR_FAIL("unit %d was not let repair the ruin %d", r, b);
+		if ((g = cmWatch(s, map, r, b, -1, q, per, 30, full, &res)) < 0) return -1;
+		if (!g && (s->bhp[b] != 9 || w->thing[b].owner != q || s->resources[q] != 0)) OR_FAIL("ruin %d with 9 resources: %d life, player %d's (the repairer's is %d), %ld left", b, s->bhp[b], w->thing[b].owner, q, (long)s->resources[q]);
+		if (g) cnt[4]++; else cnt[3]++;
+		w->thing[b].owner = (uint8_t)owner; s->bhp[b] = (uint16_t)full;
+		/* a machine beside the repairer */
+		if (mt >= 0 && (m = orBeside(s, mt, s->stats[mt].cls == 1 ? q : 0, SU(r)->sx, SU(r)->sy)) >= 0) {
+			int mfull = s->stats[mt].hp, mx = SU(m)->sx, my = SU(m)->sy;
+			SU(m)->stunUntil = s->tick + 40 * SIM_HZ;          /* it stays where it is */
+			s->resources[q] = 1000;
+			if (simRepairAt2(s, r, mx, my, &isU) >= 0) OR_FAIL("unit %d repairs the whole machine %d (type %d)", r, m, mt);
+			SU(m)->hp = (uint16_t)(mfull - 13);
+			if (simRepairAt2(s, r, mx, my, &isU) != m || !isU) OR_FAIL("unit %d of type %d: the machine %d of type %d 13 short is not to be repaired (%d)", r, bt, m, mt, simRepairAt2(s, r, mx, my, &isU));
+			if (ot >= 0 && (o = orBeside(s, ot, q, mx, my)) >= 0) {
+				if (simRepairAt2(s, o, mx, my, &isU) >= 0 && !(cmSide(ot) == 4 && mt == 103)) OR_FAIL("unit %d of type %d repairs a machine of side %d", o, ot, side);
+				orGone(s, o);
+			}
+			if (simOrderRepair2(s, q, r, mx, my) || SU(r)->job != JOB_REPAIR) OR_FAIL("unit %d was not let repair machine %d", r, m);
+			if ((g = cmWatch(s, map, r, -1, m, q, 8 / mfull > 1 ? 8 / mfull : 1, 30, mfull, &res)) < 0) return -1;
+			if (!g && (SU(m)->hp != mfull || res != 13 || s->resources[q] != 985)) OR_FAIL("machine %d (type %d) 13 short: now %d of %d, %d gained, %ld of 1000 left (15 to pay)", m, mt, SU(m)->hp, mfull, res, (long)s->resources[q]);
+			if (g) cnt[4]++; else cnt[2]++;
+			orGone(s, m);
+		}
+		if (s->stats[103].hp > 13 && (m = orBeside(s, 103, s->stats[103].cls == 1 ? q : 0, SU(r)->sx, SU(r)->sy)) >= 0) {   /* type 103, of no side: only side 4 repairs it */
+			SU(m)->hp = (uint16_t)(s->stats[103].hp - 13);
+			if ((simRepairAt2(s, r, SU(m)->sx, SU(m)->sy, &isU) == m) != (side == 4)) OR_FAIL("unit %d of side %d and a machine of type 103: %d", r, side, simRepairAt2(s, r, SU(m)->sx, SU(m)->sy, &isU));
+			orGone(s, m);
+		}
+		/* a second repairer walks up */
+		if ((r2 = cmRing(s, b, bt, q, 4)) >= 0) {
+			s->bhp[b] = (uint16_t)(full - 10); s->resources[q] = 1000;
+			if (simOrderRepair2(s, q, r2, x + s->bstats[w->thing[b].type].w - 1, y + s->bstats[w->thing[b].type].h - 1)) OR_FAIL("unit %d was not let repair building %d from afar (by its far corner)", r2, b);
+			if ((g = cmWatch(s, map, r2, b, -1, q, per, 40, full, &res)) < 0) return -1;
+			if (!g && res && (s->bhp[b] != full || res != 10 || s->resources[q] != 988)) OR_FAIL("building %d 10 short, repairer walking up: now %d of %d, %d gained, %ld of 1000 left (12 to pay)", b, s->bhp[b], full, res, (long)s->resources[q]);
+			if (g) cnt[4]++; else if (res) cnt[8]++;
+			s->bhp[b] = (uint16_t)full;
+			orGone(s, r2);
+		}
+		orGone(s, r);
+	}
+	/* Take resources: a new unit of a store's owner goes in */
+	for (k = 0; k < w->nThing; k++) {
+		int t, u, T, lim; long sum = 0, a;
+		if (!cmBuilding(s, k) || !s->bstats[w->thing[k].type].store || !s->bhp[k] || cmRising(s, k) || w->thing[k].owner < 1 || w->thing[k].owner > 8) continue;
+		p = w->thing[k].owner; side = cmBSide(w->thing[k].type);
+		for (t = 12; t <= 85; t++) if (cmSide(t) == side && s->stats[t].cls == 1 && s->stats[t].speed && s->stats[t].carry >= 2 && !(s->stats[t].flags & 0x40000)) break;
+		if (t > 85 || (u = cmRing(s, k, t, p, 1)) < 0) { if (getenv("SWEEP_CMDS_WHY")) printf("%-34s   store %d type %d: no unit type (%d) or no room\n", map, k, w->thing[k].type, t); continue; }
+		if (simCanTake2(s, u) || simOrderTake2(s, p, u) != SIM_CANNOT) OR_FAIL("unit %d outside the store %d takes resources", u, k);
+		if (!simUnitEnter(s, u, w->thing[k].x / WORLD_SQ, w->thing[k].y / WORLD_SQ)) OR_FAIL("unit %d of player %d is not let into its store %d (type %d)", u, p, k, w->thing[k].type);
+		for (T = 0; T < 20 * SIM_HZ && SU(u)->state == UNIT_ALIVE && (!cmOn(s, k, SU(u)->sx, SU(u)->sy) || SU(u)->nx >= 0); T++) simStep(s);
+		if (SU(u)->state != UNIT_ALIVE || !cmOn(s, k, SU(u)->sx, SU(u)->sy) || !s->bhp[k]) { if (getenv("SWEEP_CMDS_WHY")) printf("%-34s   store %d type %d at %d,%d: unit %d type %d ended at %d,%d state %d job %d\n", map, k, w->thing[k].type, w->thing[k].x / WORLD_SQ, w->thing[k].y / WORLD_SQ, u, t, SU(u)->sx, SU(u)->sy, SU(u)->state, SU(u)->job); orGone(s, u); continue; }
+		cnt[11]++;
+		s->resources[p] = 5000;
+		if (!simCanTake2(s, u)) OR_FAIL("unit %d inside the store %d of player %d may not take resources", u, k, p);
+		if (simOrderTake2(s, 1 + p % 8, u) != SIM_CANNOT) OR_FAIL("unit %d took resources by another player's order", u);
+		if (simOrderTake2(s, p, u)) OR_FAIL("unit %d inside the store %d was not let take resources", u, k);
+		a = 5000 - s->resources[p]; sum += a;
+		if (a < 100 || a > 999 || orHeld(s, SU(u), ITEM2_RESOURCES) != 1 || s->itemAmt[SU(u)->item[0] - 1] != a) OR_FAIL("unit %d took %ld from 5000 and holds %d things of resources (the first worth %d)", u, a, orHeld(s, SU(u), ITEM2_RESOURCES), SU(u)->item[0] ? s->itemAmt[SU(u)->item[0] - 1] : -1);
+		s->resources[p] = 50;
+		if (simOrderTake2(s, p, u) || s->resources[p] != 0 || orHeld(s, SU(u), ITEM2_RESOURCES) != 2) OR_FAIL("unit %d with 50 in the store: %ld left, %d things held", u, (long)s->resources[p], orHeld(s, SU(u), ITEM2_RESOURCES));
+		sum += 50;
+		if (simCanTake2(s, u) || simOrderTake2(s, p, u) != SIM_CANNOT) OR_FAIL("unit %d takes resources from a player that has none", u);
+		s->resources[p] = 5000;
+		if (s->stats[t].carry == 2 && (simCanTake2(s, u) || simOrderTake2(s, p, u) != SIM_CANNOT || s->resources[p] != 5000)) OR_FAIL("unit %d with both hands full takes resources", u);
+		cnt[5] += 2;
+		/* and back into the store with them */
+		s->resources[p] = 0; lim = simStoreLimit(s, p) >= sum;
+		simOrderReturn(s, p, u);
+		for (T = 0; T < 10 * SIM_HZ && SU(u)->state == UNIT_ALIVE && orHeld(s, SU(u), ITEM2_RESOURCES); T++) simStep(s);
+		if (SU(u)->state == UNIT_ALIVE && lim && !orHeld(s, SU(u), ITEM2_RESOURCES) && s->resources[p] < sum) OR_FAIL("unit %d brought back %ld and player %d has %ld", u, sum, p, (long)s->resources[p]);
+		orGone(s, u);
+		break;
+	}
+	/* Buy influence: every leader */
+	for (p = 1; p <= 8; p++) {
+		int l = simLeader2(s, p); long r0 = s->resources[p]; int32_t i0 = s->influence[p];
+		if (l < 0 || SU(l)->state != UNIT_ALIVE) continue;
+		s->resources[p] = 2500; s->influence[p] = 3500;
+		if (simOrderInfluence2(s, 1 + p % 8, l) != SIM_CANNOT) OR_FAIL("leader %d bought influence by another player's order", l);
+		if (simOrderInfluence2(s, p, l) || s->resources[p] != 500 || s->influence[p] != 4500) OR_FAIL("leader %d of player %d with 2500 and 3500: %ld resources, %d influence", l, p, (long)s->resources[p], (int)s->influence[p]);
+		if (simOrderInfluence2(s, p, l) != SIM_NEED_RESOURCES || s->resources[p] != 500 || s->influence[p] != 4500) OR_FAIL("leader %d bought influence with 500 resources", l);
+		s->resources[p] = 5000;
+		if (simOrderInfluence2(s, p, l) || s->resources[p] != 3000 || s->influence[p] != 5000) OR_FAIL("leader %d of player %d with 5000 and 4500: %ld resources, %d influence", l, p, (long)s->resources[p], (int)s->influence[p]);
+		if (simOrderInfluence2(s, p, l) != SIM_CANNOT || s->resources[p] != 3000) OR_FAIL("leader %d bought influence at the limit", l);
+		for (i = 0; i < s->nUnit; i++) if (i != l && SU(i)->owner == p && SU(i)->state == UNIT_ALIVE) break;
+		s->influence[p] = 0;
+		if (i < s->nUnit && simOrderInfluence2(s, p, i) != SIM_CANNOT) OR_FAIL("unit %d, not player %d's leader, bought influence", i, p);
+		s->resources[p] = r0; s->influence[p] = i0;
+		cnt[6]++;
+	}
+	/* Hire in the bar: player 1 takes whoever may join */
+	ps = simPlayerSide2(s, 1);
+	for (i = 0; i < n0 && ps; i++) {                            /* a machine that is nobody's costs its butanium too; a Bonca (type 0) is never hired */
+		int h, z, but = s->stats[27].priceButanium, short_ = !s->food && simSuppliesMade2(s, 1) - simSuppliesUsed2(s, 1) < 2;
+		if (SU(i)->owner != 1 || SU(i)->state != UNIT_ALIVE) continue;
+		if ((z = orBeside(s, 0, 0, SU(i)->sx, SU(i)->sy)) >= 0) {
+			SU(z)->owner = 9; w->thing[SU(z)->thing].owner = 9;    /* simAddUnit makes nobody's units as player 0's */
+			s->resources[1] = 30000; s->butanium[1] = 99;
+			if (simCanHireDirect2(s, 1, z) || simHireDirect2(s, 1, z) != SIM_CANNOT || SU(z)->owner != 9) OR_FAIL("a unit of type 0 that is nobody's was hired");
+			orGone(s, z);
+		}
+		if (but < 1) OR_FAIL("type 27 costs %d butanium", but);
+		if (!short_ && (h = orBeside(s, 27, 0, SU(i)->sx, SU(i)->sy)) >= 0) {
+			SU(h)->owner = 9; w->thing[SU(h)->thing].owner = 9;
+			s->resources[1] = 1500; s->influence[1] = 0; s->butanium[1] = but - 1;
+			if (!simCanHireDirect2(s, 1, h) || simHireDirect2(s, 1, h) != SIM_NEED_BUTANIUM || SU(h)->owner != 9 || s->resources[1] != 1500) OR_FAIL("a machine of type 27 that is nobody's, with %d butanium of %d: %d", but - 1, but, simHireDirect2(s, 1, h));
+			s->butanium[1] = but;
+			if (simHireDirect2(s, 1, h) || SU(h)->owner != 1 || SU(h)->type != 27 || s->butanium[1] != 0 || s->resources[1] != 0) OR_FAIL("a machine of type 27 hired with %d butanium: player %d's, type %d, %ld butanium and %ld resources left", but, SU(h)->owner, SU(h)->type, (long)s->butanium[1], (long)s->resources[1]);
+			orGone(s, h);
+			cnt[7] += 100;
+		}
+		break;
+	}
+	for (i = 0; i < n0 && ps; i++) {
+		static const uint8_t worker[10] = { 52, 16, 14, 33, 35, 53, 17, 15, 34, 36 };
+		Unit *u = SU(i); int type = u->type, want = type, price, clan = s->clan[1], r, but = s->stats[type].priceButanium, x0 = u->sx, y0 = u->sy;
+		if (!simCanHireDirect2(s, 1, i)) {
+			if ((u->owner == 9 || u->owner == 11 || u->owner == 0 || u->owner == 2) && simHireDirect2(s, 1, i) != SIM_CANNOT) OR_FAIL("unit %d (type %d, owner %d) was hired though it may not be", i, type, u->owner);
+			continue;
+		}
+		if (type >= 86 && type <= 95) want = (type == 86 || type == 91) && ps == 4 ? (type == 86 ? 70 : 71) : worker[type - 86];
+		s->influence[1] = cnt[7] % 100 & 1 ? INFLUENCE_MAX : 4800; price = cnt[7] % 100 & 1 ? 1000 : 1500;
+		if (simHireDirectPrice2(s, 1) != price) OR_FAIL("hiring in the bar costs %d with influence %d", simHireDirectPrice2(s, 1), (int)s->influence[1]);
+		s->resources[1] = price - 1; s->butanium[1] = 99;
+		if (!s->food && simSuppliesMade2(s, 1) - simSuppliesUsed2(s, 1) < 1) {
+			s->resources[1] = 30000;
+			if (simHireDirect2(s, 1, i) != SIM_NEED_SUPPLIES || u->owner == 1) OR_FAIL("unit %d was hired with no supplies to spare", i);
+			continue;
+		}
+		if (simHireDirect2(s, 1, i) != SIM_NEED_RESOURCES || u->owner == 1 || s->resources[1] != price - 1) OR_FAIL("unit %d was hired for %d, one short of %d", i, price - 1, price);
+		s->resources[1] = price;
+		if (but) { s->butanium[1] = but - 1; if (simHireDirect2(s, 1, i) != SIM_NEED_BUTANIUM || u->owner == 1) OR_FAIL("unit %d was hired with %d butanium of %d", i, but - 1, but); s->butanium[1] = 99; }
+		if ((r = simHireDirect2(s, 1, i))) OR_FAIL("unit %d (type %d, owner %d) was not hired for %d: %d", i, type, u->owner, price, r);
+		u = SU(i);
+		if (u->owner != 1 || w->thing[u->thing].owner != 1 || u->type != want || u->state != UNIT_ALIVE || u->sx != x0 || u->sy != y0) OR_FAIL("hired unit %d: player %d's, type %d (was %d, should be %d), state %d", i, u->owner, u->type, type, want, u->state);
+		if (s->resources[1] != 0 || s->butanium[1] != 99 - but || s->influence[1] != INFLUENCE_MAX || s->clan[1] != clan + 1) OR_FAIL("after hiring unit %d: %ld resources, %ld butanium of %d, influence %d, %ld units counted (were %d)", i, (long)s->resources[1], (long)s->butanium[1], 99 - but, (int)s->influence[1], (long)s->clan[1], clan);
+		if (simCanHireDirect2(s, 1, i) || simHireDirect2(s, 1, i) != SIM_CANNOT) OR_FAIL("unit %d can be hired twice", i);
+		cnt[7]++;
+		if (cnt[7] % 100 >= 4) break;
+	}
+	/* by persuasion: the same 500 influence when it joins */
+	if (ps) {
+		int lo = ps == 1 ? 12 : ps == 2 ? 31 : ps == 3 ? 49 : 66, hi = ps == 1 ? 30 : ps == 2 ? 48 : ps == 3 ? 65 : 85, t, h, T, tgt = -1;
+		for (t = lo; t <= hi; t++) if (s->stats[t].cls == 1 && s->stats[t].speed && s->stats[t].skill[8] >= 1) break;
+		for (i = 0; i < n0 && tgt < 0; i++) if (SU(i)->state == UNIT_ALIVE && (SU(i)->owner == 9 || SU(i)->owner == 11) && SU(i)->type) tgt = i;
+		if (t <= hi && tgt >= 0 && (h = orBeside(s, t, 1, SU(tgt)->sx, SU(tgt)->sy)) >= 0) {
+			int price;
+			s->resources[1] = 30000; s->butanium[1] = 99; s->influence[1] = 1000;
+			price = simHirePrice2(s, h);
+			if (price > 0 && !simOrderHire2(s, 1, h, tgt)) {
+				for (T = 0; T < 5 * SIM_HZ && SU(tgt)->owner != 1 && SU(h)->state == UNIT_ALIVE && SU(tgt)->state == UNIT_ALIVE; T++) {
+					int32_t i0 = s->influence[1]; long r0 = s->resources[1];
+					simStep(s);
+					if (SU(tgt)->owner == 1) {
+						if (s->influence[1] - i0 < 500 || s->influence[1] - i0 > 520) OR_FAIL("unit %d joined by persuasion: influence %d to %d", tgt, (int)i0, (int)s->influence[1]);
+						if (r0 - s->resources[1] != price) OR_FAIL("unit %d joined by persuasion for %ld, the price was %d", tgt, r0 - s->resources[1], price);
+						cnt[10]++;
+					}
+				}
+			}
+			orGone(s, h);
+		}
+	}
+	return 0;
+}
+
 static int makeKindWant(int type)
 {
 	static const uint8_t one[] = { 26, 27, 28, 29, 43, 45, 83, 85 }, block[] = { 44, 46, 58, 59, 78, 80, 81, 82 };
@@ -1800,6 +2172,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (cnt[10]) printf("; %d wander, %d got somewhere", cnt[10], cnt[11]);
 		printf("\n");
 		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		return 0;
+	}
+	if (getenv("SWEEP_CMDS")) {                             /* Repair, Take resources, Buy influence, Hire */
+		int cnt[12] = { 0 };
+		if (cmdsCheck(&s, map, cnt) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s answers %d; repaired: buildings %d, machines %d, ruins %d, walked up %d, no room %d, hurt meanwhile %d; stores gone into %d, takes %d; leaders bought %d; hired %d, a machine %d, by persuasion %d\n",
+		       map, cnt[0], cnt[1], cnt[2], cnt[3], cnt[8], cnt[9], cnt[4], cnt[11], cnt[5], cnt[6], cnt[7] % 100, cnt[7] / 100, cnt[10]);
 		return 0;
 	}
 	if (getenv("SWEEP_MAKES")) {                            /* the machines a builder makes */

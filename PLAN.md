@@ -400,6 +400,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       and the scatter on map 18. `SWEEP_ORDERS=1` and `=2 build/sweep2` and
       `make bot-ww2-trader` check it. Map 33's case cannot come up with the
       shipped map and is not there.
+      Four more of the bar's commands (formats.md, "Repair, Take resources, Buy
+      influence and Hire in the bar"): Repair for buildings and machines, Take
+      resources in a store, the leader's Buy influence, and Hire for a selected
+      unit that is nobody's; every hire adds 500 influence; units go into their
+      own buildings. `SWEEP_CMDS=1 build/sweep2` and `make bot-ww2-cmds` check
+      it. Not there: Fly, Land, Burrow, Tame, Mount, Pacify, Unload for riders,
+      Explore, Waypoint, Unmorph, Berserk; the computer using these four.
       Not there: the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

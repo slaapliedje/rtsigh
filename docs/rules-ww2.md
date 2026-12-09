@@ -468,6 +468,34 @@ From WARWIND2.EXE's code (formats.md, "Spells and inventions"). In the engine (e
   research, and with a caster of each kind put on the map every spell's effect, price,
   refusals and end; map 9's flag and the rider); `make bot-ww2-spells` through the screen.
 
+## Repair, Take resources, Buy influence, Hire
+From WARWIND2.EXE's code (formats.md, "Repair, Take resources, Buy influence and Hire in the
+bar"). In the engine (engine/sim.c, `simOrderRepair2`, `simOrderTake2`, `simOrderInfluence2`,
+`simHireDirect2`):
+- **Repair** is in the row of every unit that can build. It waits for a click on a building
+  or a machine (vehicles, turrets, Bio-Droids and the like) of the unit's own side that is
+  short of life; whose it is does not matter. The unit walks up and, standing next to it,
+  adds 3 life for 3 resources about sixteen times a second until it is whole or the player
+  cannot pay. A building at no life at all becomes the repairer's player's. A building that
+  is still going up is not repaired. Only a Descendants' unit repairs type 103.
+- **Take resources** is in the row of a unit standing in a store (town centres, storehouses
+  and the like) whose owner has resources: it takes 100 to 999 of them out as a thing in its
+  hands, which Store or a store of its own turns back into resources.
+- **Buy influence** is in the leader's row: 2000 resources for 1000 influence, up to the
+  limit of 5000.
+- **Hire** is in the row of a selected unit that belongs to nobody: anyone of player 9's, and
+  player 11's townspeople of the person's own side (the Humans' also for the Descendants). It
+  costs 1500 resources, 1000 at full influence, plus the type's butanium, and needs supplies
+  to spare where food is not used. A townsperson becomes its side's worker.
+- Every unit hired, this way or by Persuade, adds 500 influence.
+- A click with the other button on one of the player's own buildings that has a door, or on a
+  store, sends the selected units inside.
+- Our own or assumed, and what is not there: formats.md lists them.
+- Checks: `SWEEP_CMDS=1 build/sweep2` (every map: who is offered what; buildings, machines
+  and ruins repaired step by step with the price of every step; stores gone into and taken
+  from; every leader buying; everybody who may be hired, hired); `make bot-ww2-cmds` through
+  the screen.
+
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
 leader dies and won when its goal record holds, tested once a second here (the game: every

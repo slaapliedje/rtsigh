@@ -338,6 +338,7 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (v->state != UNIT_ALIVE) return 0;
 	if (v->note) m |= 1u << U2_TALK;                        /* it has something to say, whoever's it is (0x487e60, bit 25) */
 	if (v->sells) m |= 1u << U2_PURCHASE;                   /* a trader, whoever's it is (bit 26) */
+	if (simCanHireDirect2(s, player, unit)) m |= 1u << U2_HIRE;   /* nobody's, and it may join (bit 12) */
 	if (v->owner != player) return m;
 	if (st->speed) m |= 1u << U2_MOVE | 1u << U2_GROUP;
 	if (st->kind != 13) m |= 1u << U2_ATTACK;
@@ -345,6 +346,9 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (simSkill2(s, v, 2) > 0 || simSkill2(s, v, 3) > 0) m |= 1u << U2_BUILD;
 	if (simSkill2(s, v, 2) >= 0 || simSkill2(s, v, 3) >= 0 || v->type == 83) m |= 1u << U2_HARVEST;
 	if (simHirePrice2(s, unit) >= 0) m |= 1u << U2_PERSUADE;
+	if (simRepairs2(s, unit)) m |= 1u << U2_REPAIR;         /* a type with a builder's skill (bit 13) */
+	if (simCanTake2(s, unit)) m |= 1u << U2_TAKE;           /* inside a store (bit 14) */
+	if (simCanBuyInfluence2(s, unit)) m |= 1u << U2_INFLUENCE;   /* the leader (bit 18) */
 	if (v->mana > 0 && simSpellLevel2(s, v) > 0 && !(v->fx2 & FX2_SOOTHED)) m |= 1u << U2_CAST;   /* 0x487e60, bit 11 */
 	if (v->loads || simCashable(s, v)) m |= 1u << U2_STORE;  /* it carries something a store takes */
 	if (v->item[0] || v->item[1] || v->item[2] || v->item[3]) m |= 1u << U2_DROP;   /* a thing in hand (loads of resources are not things here) */

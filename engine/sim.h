@@ -288,6 +288,7 @@ typedef struct {
 	struct { int32_t thing; uint16_t left; uint8_t bit, owner; } lab[SIM_LABS];   /* War Wind II: research under way in a building; left 0 = free */
 	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
 	int32_t leaderUnit;                /* War Wind II's campaign: the person's leader, a unit + 1 (simLeaderStart2); 0: whoever is of a leader's type */
+	uint8_t side2[9];                  /* War Wind II: each player's side, 1-4, 0 none (the game: the player's record; here from what it has as the map starts, or simLeaderStart2) */
 	uint8_t ally[9];
 	uint8_t scripted[13];              /* a mission script runs the side: 1 with no plan of its own (modes 0-3), 2 with one */
 	int nTrig, nSquad;
@@ -618,6 +619,25 @@ int  simButaniumUsed2(const Sim *s, int owner);
 int  simButaniumLimit2(const Sim *s, int owner);
 int  simOrderButanium2(Sim *s, int owner, int unit, int sx, int sy);
 int  simOrderHire2(Sim *s, int owner, int hirer, int target);   /* walks to a neutral unit and hires it: 0, -1, SIM_NEED_RESOURCES */
+/* War Wind II's other bar commands (sim.c, "Repair, Take resources and Buy influence").
+ * Hire: a unit that is nobody's and may join `owner` is hired where it stands: 0, SIM_CANNOT,
+ * SIM_NEED_RESOURCES, SIM_NEED_SUPPLIES or SIM_NEED_BUTANIUM. simPlayerSide2: a player's side, 1-4, 0 none.
+ * Repair: simRepairs2: is the unit offered it; simRepairAt2: what it would repair on the square,
+ * a unit (*isUnit 1) or a building thing (0), -1 nothing; simOrderRepair2: 0 or -1. The work
+ * uses JOB_REPAIR with repairB (a building) or takeT (a unit).
+ * Take resources: for a unit inside a store, 0 or SIM_CANNOT. Buy influence: for a leader, 0,
+ * SIM_CANNOT (not the leader, or influence full) or SIM_NEED_RESOURCES. */
+int  simPlayerSide2(const Sim *s, int owner);
+int  simHireDirectPrice2(const Sim *s, int owner);
+int  simCanHireDirect2(const Sim *s, int owner, int target);
+int  simHireDirect2(Sim *s, int owner, int target);
+int  simRepairs2(const Sim *s, int unit);
+int  simRepairAt2(const Sim *s, int unit, int sx, int sy, int *isUnit);
+int  simOrderRepair2(Sim *s, int owner, int unit, int sx, int sy);
+int  simCanTake2(const Sim *s, int unit);
+int  simOrderTake2(Sim *s, int owner, int unit);
+int  simCanBuyInfluence2(const Sim *s, int unit);
+int  simOrderInfluence2(Sim *s, int owner, int unit);
 int  simTrainsInto2(const Sim *s, int type, int to);     /* what a unit of `type` becomes by the training `to`: to, to + 1, or 0 it cannot */
 /* War Wind II: what the map lets nobody make (World.forbid2; WARWIND2.EXE 0x419160, 0x4191c0).
  * A forbidden unit type is trained by nobody, the computer's players included (0x426bb0,

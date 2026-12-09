@@ -71,6 +71,7 @@ static int thePlayer = 1;
 
 #define PEND2_PERSUADE 2000            /* War Wind II's waiting orders in g->pending: a click on who is to be hired, */
 #define PEND2_EXTEND   2001            /* on the unit that takes extended training, */
+#define PEND2_REPAIR   2003            /* on what the selected units are to repair, */
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
 #define PEND2_CAST     2050            /* + the spell (SPELL2_): on the square it is cast at (caster), */
@@ -1012,8 +1013,9 @@ static void command(Game *g, int cmd)
 	g->ui.hint = g->pending;
 }
 
-/* War Wind II: a command from the bar or its key (ui2.h). Move, Attack, Group move, Harvest and
- * Persuade wait for a click; Build puts the builder's list in the panel. */
+/* War Wind II: a command from the bar or its key (ui2.h). Move, Attack, Group move, Harvest,
+ * Persuade and Repair wait for a click; Build puts the builder's list in the panel; Hire, Take
+ * resources and Buy influence are done at once. */
 static void command2(Game *g, int cmd)
 {
 	int unit = g->ui2.bar.open ? g->ui2.bar.unit : firstSelected(g);
@@ -1024,13 +1026,21 @@ static void command2(Game *g, int cmd)
 	if (cmd == U2_CAST) { g->ui2.spells = unit; g->ui2.build = -1; return; }   /* its list of spells in the panel (0x46a820) */
 	if (cmd == U2_PURCHASE) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; if (simShop2(&g->sim, unit, kd, pr)) g->shop2 = unit + 1; return; }   /* its list (message 0x7d, the game's state 10) */
 	if (cmd == U2_TALK) { if (g->sim.unit[unit].note) { g->note2 = unit + 1; simNoteRead2(&g->sim, unit); } return; }   /* what it has to say (message 0x7c) */
+	if (cmd == U2_INFLUENCE) { report2(g, simOrderInfluence2(&g->sim, PLAYER, unit)); return; }   /* the leader, at once (order 0x6e) */
+	if (cmd == U2_HIRE || cmd == U2_TAKE) {                  /* at once, for everybody selected (orders 0x71, 0x6f) */
+		int i, r = 0, any = 0;
+		for (i = 0; i < g->sim.nUnit; i++)
+			if (g->sim.unit[i].selected || i == unit) { int q = cmd == U2_HIRE ? simHireDirect2(&g->sim, PLAYER, i) : simOrderTake2(&g->sim, PLAYER, i); if (!q) any = 1; else if (!r || q != SIM_CANNOT) r = q; }
+		if (!any || r != SIM_CANNOT) report2(g, r);
+		return;
+	}
 	if (cmd == U2_DROP || cmd == U2_STORE) {                 /* at once, for everybody selected */
 		int i;
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { if (cmd == U2_DROP) simOrderDrop(&g->sim, PLAYER, i); else simOrderReturn(&g->sim, PLAYER, i); }
 		return;
 	}
 	g->caster = unit;
-	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : -1;
+	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : -1;
 	if (g->pending >= 0) g->hint2 = 102 + cmd;
 }
 
@@ -1100,6 +1110,11 @@ static void pendingAt(Game *g, int x, int y)
 		}
 		if (g->pending == CMD_GROUP) { groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, g->caster); goto done; }
 		if (g->pending == CMD_WORKLAND && g->two && butaniumAt(g, mx, my)) goto done;
+		if (g->pending == PEND2_REPAIR) {                   /* everybody selected that may (0x40b420, order 0x22); nothing to repair there: nothing happens */
+			int i;
+			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderRepair2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
+			goto done;
+		}
 		if (g->pending == PEND2_PERSUADE) { if (v && v != &g->sim.unit[g->caster]) report2(g, simOrderHire2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit))); goto done; }
 		if (g->pending == PEND2_USE) {
 			if (simOrderUse2(&g->sim, PLAYER, g->caster, g->useSlot, mx / WORLD_SQ, my / WORLD_SQ) == SIM_USE_HERE) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, 1727, buf, sizeof buf)); }   /* no bomb skill: the game's words for it */
@@ -2665,6 +2680,7 @@ int main(int argc, char **argv)
 					else if (!strcmp(bot->set, "but")) g.sim.butanium[PLAYER] = bot->setTo;
 					else if (!strcmp(bot->set, "unit")) { int f = firstSelected(&g); if (f < 0 || simAddUnit(&g.sim, g.sim.unit[f].type, PLAYER, (int)(bot->setTo & 255), (int)(bot->setTo >> 8)) < 0) snprintf(bot->error, sizeof bot->error, "unit %ld", bot->setTo); }   /* another of the first selected unit's type on the square x + 256 * y: for places only a long way round leads to */
 					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
+					else if (!strcmp(bot->set, "hurt")) { int k; for (k = 0; k < g.world.nThing; k++) if (g.world.thing[k].kind == THING_BUILDING && g.world.thing[k].owner == PLAYER && g.sim.bhp[k] > bot->setTo) g.sim.bhp[k] = (uint16_t)(g.sim.bhp[k] - bot->setTo); }   /* every building of the player's loses that much life, none its last */
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
 					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);
 				}
