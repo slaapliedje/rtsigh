@@ -1320,6 +1320,298 @@ static int cmdsCheck(Sim *s, const char *map, int cnt[12])
 	}
 	return 0;
 }
+#define FL_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
+static int flFree(const Sim *s, int x, int y)
+{
+	const World *w = s->world; int q;
+	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+	q = y * w->gw + x;
+	return !w->blocked[q] && !s->occ[q] && !(w->ground[q] & (GROUND_WATER | GROUND_FOREST | GROUND_MINE | GROUND_CRYSTAL | GROUND_BUTANIUM | GROUND_OFFWALL));
+}
+/* SWEEP_ANIMALS: Pacify, Tame, Mount and getting off (sim.c, "Pacify, Tame and Mount"). On every
+ * map: who is offered which, that every mounted Cavalier of the map has its Cavalier in it, and
+ * up to two of them get off and on again. Where a player is free and there is open ground: whom a
+ * creature picks and whom it leaves alone, a creature pacified, a Bonca tamed (and the tamer's
+ * count), a Bonca mounted, ridden, got off and killed under its rider, and what a Bonca, an
+ * Elder Bonca and an Ionic Brakus leave. Every step: each tamer's count is its living animals,
+ * each mount has one Cavalier in it. */
+#define AN_FAIL FL_FAIL
+static int anLook(const Sim *s, const char *map)
+{
+	int i, j;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = SU(i); int n = 0;
+		if (u->state == UNIT_DEAD) continue;
+		for (j = 0; j < s->nUnit; j++) if (SU(j)->tamer == i + 1) { n++; if (!SU(j)->owner || (SU(j)->state != UNIT_ALIVE && SU(j)->state != UNIT_ABOARD)) AN_FAIL("unit %d (type %d, owner %d, state %d) counts as tamed by %d", j, SU(j)->type, SU(j)->owner, SU(j)->state, i); }
+		if (n != u->tamed) AN_FAIL("unit %d (type %d) has tamed %d by its count, %d live that it tamed", i, u->type, u->tamed, n);
+		if (u->tamed && u->tamed > simSkill2(s, u, 0) - 2) AN_FAIL("unit %d (type %d, Animal handling %d) has tamed %d", i, u->type, simSkill2(s, u, 0), u->tamed);
+		if (u->state != UNIT_ALIVE) continue;
+		if (u->type == WW2_MOUNT) {
+			const Unit *r = u->cargo[0] ? SU(u->cargo[0] - 1) : NULL;
+			if (simPassengers(u) != 1 || !r || r->type != 19 || r->state != UNIT_ABOARD || r->aboard != i + 1) AN_FAIL("mount %d: %d in it (type %d, state %d)", i, simPassengers(u), r ? r->type : -1, r ? r->state : -1);
+			if (r->owner != u->owner) AN_FAIL("mount %d is player %d's, its rider player %d's", i, u->owner, r->owner);
+		}
+		else if (!simIsVehicle(u->type) && simPassengers(u)) AN_FAIL("unit %d (type %d) has somebody in it", i, u->type);
+		if ((u->job == JOB_PACIFY || u->job == JOB_MOUNT) && !u->takeT) AN_FAIL("unit %d: job %d at nobody", i, u->job);
+		if (u->tame && simSkill2(s, u, 0) < 3) AN_FAIL("unit %d (type %d, Animal handling %d) is taming", i, u->type, simSkill2(s, u, 0));
+	}
+	return 0;
+}
+static int anStep(Sim *s, const char *map, int n) { while (n-- > 0) { simStep(s); if (anLook(s, map)) return -1; } return 0; }
+static int anNew(Sim *s, int type, int owner, int x, int y, int stance)
+{
+	int i = simAddUnit(s, type, owner, x, y);
+	if (i >= 0 && stance >= 0) simUnitStance2(s, i, stance);
+	return i;
+}
+static int anItems(const Sim *s, int kind, int x, int y, int lo, int hi)   /* things of a kind within 3 squares worth lo..hi */
+{
+	const World *w = s->world; int cx, cy, n = 0, t;
+	for (cy = y - 3; cy <= y + 3; cy++) for (cx = x - 3; cx <= x + 3; cx++)
+		if (cx >= 0 && cy >= 0 && cx < w->gw && cy < w->gh && (t = simItemAt(s, cx, cy)) >= 0 && simItemKind2(s, t) == kind && s->itemAmt[t] >= lo && s->itemAmt[t] <= hi) n++;
+	return n;
+}
+static int animalsCheck(Sim *s, const char *map, int cnt[16])
+{
+	World *w = s->world; int i, j, k, x, y, q = 0, p, t, T, n0 = s->nUnit, gx = -1, gy = -1, done;
+	int H1 = -1, H2 = -1, H3 = -1, N = -1, h, c, n, b, cv, hp0, hp1, agg = 0, want;
+	if (anLook(s, map)) return -1;
+	for (i = 0; i < n0; i++) {
+		const Unit *u = SU(i); int sk, other = u->owner == 1 ? 2 : 1, tg = i ? 0 : 1;
+		if (u->state != UNIT_ALIVE) continue;
+		sk = simSkill2(s, u, 0);
+		if (simCanPacify2(s, i) != (sk > 1)) AN_FAIL("unit %d (type %d, Animal handling %d): offered Pacify %d", i, u->type, sk, simCanPacify2(s, i));
+		if (simCanTame2(s, i) != (sk > 2 && u->tamed < sk - 2)) AN_FAIL("unit %d (type %d, Animal handling %d, tamed %d): offered Tame %d", i, u->type, sk, u->tamed, simCanTame2(s, i));
+		if (simCanMount2(s, i) != (u->type == 19)) AN_FAIL("unit %d (type %d): offered Mount %d", i, u->type, simCanMount2(s, i));
+		if (u->type == WW2_MOUNT && !simCanUnload2(s, i)) AN_FAIL("mount %d is not offered Unload", i);
+		if (u->type == WW2_MOUNT && u->wasOwner) AN_FAIL("mount %d of the map was player %d's Bonca", i, u->wasOwner);
+		if (u->tamed || u->tamer || u->tame) AN_FAIL("unit %d starts with taming (%d %d %d)", i, u->tamed, u->tamer, u->tame);
+		if (tg < n0 && (simOrderPacify2(s, other, i, tg) != -1 || simOrderTame2(s, other, i, tg) != -1 || simOrderMount2(s, other, i, tg) != -1)) AN_FAIL("unit %d takes another player's order", i);
+		if (simOrderPacify2(s, u->owner, i, i) != -1 || simOrderTame2(s, u->owner, i, i) != -1 || simOrderMount2(s, u->owner, i, i) != -1 || simOrderPacify2(s, u->owner, i, -1) != -1 || simOrderMount2(s, u->owner, i, s->nUnit) != -1) AN_FAIL("unit %d takes an order at itself or at nobody", i);
+		cnt[0] += 5; cnt[1] += u->type == WW2_MOUNT;
+	}
+	for (i = 0, done = 0; i < n0 && done < 2; i++) {        /* the map's own mounts: off, and on again */
+		Unit *u = SU(i); int r, o, hp;
+		if (u->state != UNIT_ALIVE || u->type != WW2_MOUNT || !u->owner || u->nx >= 0) continue;
+		r = u->cargo[0] - 1; o = u->owner; hp = u->hp; done++;
+		if (simOrderUnload2(s, o, i, u->sx, u->sy) != 0) AN_FAIL("mount %d: its player's Unload is not taken", i);
+		for (T = 0; T < 10 * SIM_HZ && SU(r)->state == UNIT_ABOARD && u->state == UNIT_ALIVE; T++) if (anStep(s, map, 1)) return -1;
+		if (u->state != UNIT_ALIVE || SU(r)->state == UNIT_DYING || SU(r)->state == UNIT_DEAD) { cnt[2] += 100; continue; }   /* killed meanwhile */
+		if (SU(r)->state == UNIT_ABOARD) { cnt[2] += 10000; continue; }   /* no room */
+		want = (int)((long)hp * s->stats[0].hp / s->stats[WW2_MOUNT].hp); if (!want) want = 1;
+		if (u->type != 0 || u->owner != 0 || simPassengers(u) || w->thing[u->thing].type != 0 || w->thing[u->thing].owner != 0) AN_FAIL("mount %d after its rider got off: type %d, player %d's, %d in it", i, u->type, u->owner, simPassengers(u));
+		if (u->hp > want || u->hp < want - 40) AN_FAIL("mount %d had %d life, as a Bonca %d (%d by its share)", i, hp, u->hp, want);
+		if (abs(SU(r)->sx - u->sx) > 1 || abs(SU(r)->sy - u->sy) > 1 || SU(r)->owner != o || w->thing[SU(r)->thing].hidden) AN_FAIL("rider %d got off at %d,%d, its Bonca is at %d,%d", r, SU(r)->sx, SU(r)->sy, u->sx, u->sy);
+		if (simCanUnload2(s, i) || orHeld(s, u, -1)) AN_FAIL("Bonca %d is offered Unload or holds something", i);
+		cnt[2]++;
+		if (simOrderMount2(s, o, r, i) != 0) AN_FAIL("rider %d: Mount on its Bonca is not taken", r);
+		for (T = 0; T < 20 * SIM_HZ && SU(r)->state == UNIT_ALIVE && u->state == UNIT_ALIVE && u->type == 0; T++) if (anStep(s, map, 1)) return -1;
+		if (u->state == UNIT_ALIVE && u->type == WW2_MOUNT) {
+			if (u->owner != o || SU(r)->state != UNIT_ABOARD || u->wasOwner) AN_FAIL("mount %d again: player %d's, rider state %d, was %d's", i, u->owner, SU(r)->state, u->wasOwner);
+			cnt[3]++;
+		}
+	}
+	for (t = 12; t <= 85; t++) {
+		const UnitStats *st = &s->stats[t]; int sk = st->skill[0];
+		if (st->cls != 1 || !st->speed || (st->move & WW2_MOVE_FLY) || (st->flags & 0x40000) || t == 19 || t == WW2_MOUNT) continue;
+		if (sk == 1 && H1 < 0) H1 = t;
+		if (sk == 2 && H2 < 0) H2 = t;
+		if (sk == 3 && H3 < 0) H3 = t;
+		if (sk < 1 && N < 0 && st->kind == 9 && st->melee && st->move == WW2_MOVE_NORMAL) N = t;
+	}
+	if (H1 < 0 || H2 < 0 || H3 < 0 || N < 0) AN_FAIL("no types for the test (%d %d %d %d)", H1, H2, H3, N);
+	for (p = 8; p >= 2 && !q; p--) {                        /* a player nobody plays */
+		int used = 0;
+		for (i = 0; i < s->nUnit && !used; i++) used = SU(i)->owner == p && SU(i)->state != UNIT_DEAD;
+		for (k = 0; k < w->nThing && !used; k++) used = w->thing[k].owner == p && (w->thing[k].kind == THING_BUILDING || w->thing[k].kind == THING_WALL);
+		if (!used) q = p;
+	}
+	if (!q) { cnt[4] = 1; return 0; }
+	s->human = q;                                           /* the test's player is the person: creatures pick only a person's units by themselves */
+	for (y = 5; y < w->gh - 5 && gx < 0; y++) for (x = 6; x < w->gw - 6 && gx < 0; x++) {   /* open ground, eleven by nine, with nothing and nobody near */
+		int ok = 1, dx, dy;
+		for (dy = -4; dy <= 4 && ok; dy++) for (dx = -5; dx <= 5 && ok; dx++) ok = flFree(s, x + dx, y + dy) && simItemAt(s, x + dx, y + dy) < 0;
+		for (i = 0; i < s->nUnit && ok; i++) {
+			int m = SU(i)->owner ? 12 : 6;                    /* the players' units, who come for the person's, farther off than the creatures, who stand */
+			if (SU(i)->state != UNIT_DEAD && abs(SU(i)->sx - x) <= 5 + m && abs(SU(i)->sy - y) <= 4 + m) ok = 0;
+		}
+		if (ok) { gx = x; gy = y; }
+	}
+	if (gx < 0) { cnt[4] = 2; return 0; }
+
+	/* whom a creature picks: one without the skill beside it, then one with Animal handling 1 */
+	c = anNew(s, 0, 0, gx + 2, gy, -1); n = anNew(s, N, q, gx + 3, gy, STANCE2_REACTIVE);
+	if (c < 0 || n < 0) AN_FAIL("no room for the test's units");
+	for (T = 0; T < 3 * SIM_HZ; T++) { if (anStep(s, map, 1)) return -1; if (SU(c)->target == n + 1) agg = 1; }
+	orGone(s, n); orGone(s, c);
+	if (anStep(s, map, 2)) return -1;
+	c = anNew(s, 0, 0, gx + 2, gy, -1); h = anNew(s, H1, q, gx + 3, gy, STANCE2_REACTIVE);
+	if (simCanPacify2(s, h) || simOrderPacify2(s, q, h, c) != -1 || simOrderTame2(s, q, h, c) != -1 || simOrderMount2(s, q, h, c) != -1) AN_FAIL("type %d (Animal handling 1) may pacify, tame or mount", H1);
+	for (T = 0; T < 3 * SIM_HZ; T++) { if (anStep(s, map, 1)) return -1; if (SU(c)->target == h + 1) AN_FAIL("a Bonca picks a unit of type %d, which has Animal handling", H1); }
+	if (!agg) AN_FAIL("a Bonca does not pick a unit of type %d beside it, which has no Animal handling", N);
+	cnt[5] += agg;
+	orGone(s, h); orGone(s, c);
+	if (anStep(s, map, 2)) return -1;
+
+	/* Pacify */
+	c = anNew(s, 0, 0, gx + 2, gy, -1); h = anNew(s, H2, q, gx - 1, gy, STANCE2_REACTIVE);   /* three squares off: too far to do it from there */
+	if (c < 0 || h < 0) AN_FAIL("no room for the test's units");
+	for (j = 0; j < s->nUnit; j++)                          /* only at a being */
+		if (SU(j)->state == UNIT_ALIVE && s->stats[SU(j)->type].cls != 1) { if (simOrderPacify2(s, q, h, j) != -1) AN_FAIL("Pacify at unit %d of type %d, which is no being, is taken", j, SU(j)->type); cnt[14]++; break; }
+	b = anNew(s, 0, 0, gx + 2, gy + 3, -1);                 /* one that dies while the pacifier is on its way */
+	if (b < 0 || simOrderPacify2(s, q, h, b) != 0) AN_FAIL("Pacify is not taken");
+	if (anStep(s, map, 3)) return -1;
+	simHurtUnit(s, b, 30000);
+	if (anStep(s, map, SIM_HZ)) return -1;
+	if (SU(h)->job) AN_FAIL("the pacifier goes on (job %d) after its creature died", SU(h)->job);
+	simUnitMove(s, h, gx - 1, gy);
+	for (T = 0; T < 10 * SIM_HZ && !(SU(h)->sx == gx - 1 && SU(h)->sy == gy && SU(h)->nx < 0 && !SU(h)->npath); T++) if (anStep(s, map, 1)) return -1;
+	if (simCanTame2(s, h) || simOrderTame2(s, q, h, c) != -1) AN_FAIL("type %d (Animal handling 2) may tame", H2);
+	if (SU(c)->stance == STANCE2_EVASIVE) AN_FAIL("a new Bonca is evasive");
+	if (simOrderPacify2(s, q, h, c) != 0 || SU(h)->job != JOB_PACIFY) AN_FAIL("Pacify is not taken (type %d)", H2);
+	for (T = 0; T < 30 * SIM_HZ && SU(c)->stance != STANCE2_EVASIVE; T++) {
+		if (SU(h)->job != JOB_PACIFY) AN_FAIL("the pacifier gave up after %d steps (Bonca at %d,%d, it at %d,%d)", T, SU(c)->sx, SU(c)->sy, SU(h)->sx, SU(h)->sy);
+		if (anStep(s, map, 1)) return -1;
+	}
+	if (SU(c)->stance != STANCE2_EVASIVE) AN_FAIL("a Bonca is not pacified in 30 seconds");
+	if (abs(SU(h)->sx - SU(c)->sx) > 1 || abs(SU(h)->sy - SU(c)->sy) > 1 || SU(h)->nx >= 0) AN_FAIL("pacified from %d,%d, the Bonca at %d,%d", SU(h)->sx, SU(h)->sy, SU(c)->sx, SU(c)->sy);
+	if (SU(h)->job || SU(c)->target || SU(c)->owner || SU(c)->type != 0) AN_FAIL("after Pacify: job %d, the Bonca's target %d, owner %d", SU(h)->job, SU(c)->target, SU(c)->owner);
+	orGone(s, h);
+	n = orBeside(s, N, q, SU(c)->sx, SU(c)->sy);
+	if (n < 0) AN_FAIL("no room beside the pacified Bonca");
+	simUnitStance2(s, n, STANCE2_REACTIVE);
+	for (T = 0; T < 3 * SIM_HZ; T++) { if (anStep(s, map, 1)) return -1; if (SU(c)->target) AN_FAIL("a pacified Bonca picks a target"); }
+	h = anNew(s, H2, q, gx - 3, gy + 2, STANCE2_REACTIVE);  /* at a being that is no creature: taken, and nothing comes of it */
+	if (h < 0 || simOrderPacify2(s, q, h, n) != 0) AN_FAIL("Pacify at a being of type %d is not taken", N);
+	for (T = 0; T < 30 * SIM_HZ && SU(h)->job == JOB_PACIFY; T++) if (anStep(s, map, 1)) return -1;
+	if (SU(h)->job || SU(n)->stance != STANCE2_REACTIVE) AN_FAIL("Pacify at a unit of type %d: job %d, its stance %d", N, SU(h)->job, SU(n)->stance);
+	cnt[6]++;
+	orGone(s, h); orGone(s, n); orGone(s, c);
+	if (anStep(s, map, 2)) return -1;
+
+	/* Tame */
+	h = anNew(s, H3, q, gx - 3, gy, STANCE2_REACTIVE); n = anNew(s, N, q, gx - 4, gy + 3, STANCE2_REACTIVE);
+	if (h < 0 || n < 0) AN_FAIL("no room for the test's units");
+	j = anNew(s, N, 1, gx + 4, gy - 3, STANCE2_REACTIVE);   /* another player's: not to be tamed */
+	if (j < 0 || simOrderTame2(s, q, h, j) != -1) AN_FAIL("Tame at another player's unit is taken");
+	orGone(s, j);
+	if (!simCanTame2(s, h) || simOrderTame2(s, q, h, n) != -1) AN_FAIL("type %d (Animal handling 3) may not tame, or may tame a player's unit", H3);
+	for (k = 0, done = 0; k < 8 && !done; k++) {
+		b = anNew(s, 0, 0, gx + 2, gy, -1);
+		if (b < 0) AN_FAIL("no room for a Bonca");
+		if (simOrderTame2(s, q, h, b) != 0 || SU(h)->tame != b + 1 || SU(h)->target != b + 1) AN_FAIL("Tame is not taken");
+		simUnitAttack(s, h, b);                              /* a plain attack after it is no taming */
+		if (SU(h)->tame || SU(h)->target != b + 1) AN_FAIL("after Tame, Attack at the same Bonca still tames (%d)", SU(h)->tame);
+		if (simOrderTame2(s, q, h, b) != 0) AN_FAIL("Tame is not taken again");
+		for (T = 0; T < 120 * SIM_HZ && SU(h)->target == b + 1 && SU(b)->state == UNIT_ALIVE && SU(h)->state == UNIT_ALIVE; T++) {
+			if (anStep(s, map, 1)) return -1;
+			if (SU(b)->owner && SU(b)->state == UNIT_ALIVE && !(SU(b)->owner == q && SU(b)->tamer == h + 1)) AN_FAIL("the Bonca is player %d's, tamed by %d", SU(b)->owner, SU(b)->tamer - 1);
+		}
+		if (SU(h)->state != UNIT_ALIVE) AN_FAIL("the tamer died");
+		if (SU(b)->state != UNIT_ALIVE) { cnt[8]++; if (SU(h)->tamed) AN_FAIL("the Bonca died and the tamer's count is %d", SU(h)->tamed); if (anStep(s, map, SIM_HZ)) return -1; continue; }
+		if (SU(b)->owner != q) AN_FAIL("the tamer stopped (target %d) and the Bonca is player %d's", SU(h)->target, SU(b)->owner);
+		if (SU(h)->tamed != 1 || SU(b)->tamer != h + 1 || SU(h)->tame || SU(h)->target || w->thing[SU(b)->thing].owner != q) AN_FAIL("tamed: count %d, tamer %d, still taming %d", SU(h)->tamed, SU(b)->tamer - 1, SU(h)->tame);
+		if (simCanTame2(s, h) || simOrderTame2(s, q, h, c = anNew(s, 0, 0, gx + 2, gy + 3, -1)) != -1) AN_FAIL("a tamer with Animal handling 3 and one animal may tame another");
+		orGone(s, c);
+		for (T = 0; T < 3 * SIM_HZ; T++) { if (anStep(s, map, 1)) return -1; if (SU(b)->target == h + 1 || SU(h)->target == b + 1) AN_FAIL("tamer and tamed fight on"); }
+		cv = orBeside(s, 19, q, SU(b)->sx, SU(b)->sy);       /* a Cavalier takes the tamed Bonca and gives it back: the player's all along, and still the tamer's */
+		if (cv < 0 || simOrderMount2(s, q, cv, b) != 0) AN_FAIL("Mount on a tamed Bonca is not taken");
+		for (T = 0; T < 20 * SIM_HZ && SU(cv)->state == UNIT_ALIVE; T++) if (anStep(s, map, 1)) return -1;
+		if (SU(cv)->state != UNIT_ABOARD || SU(b)->type != WW2_MOUNT || SU(b)->owner != q || SU(b)->wasOwner != q || SU(b)->tamer != h + 1 || SU(h)->tamed != 1) AN_FAIL("the tamed Bonca mounted: rider state %d, type %d, player %d's, was %d's, tamer %d", SU(cv)->state, SU(b)->type, SU(b)->owner, SU(b)->wasOwner, SU(b)->tamer - 1);
+		if (simOrderUnload2(s, q, b, SU(b)->sx, SU(b)->sy) != 0) AN_FAIL("Unload of the tamed mount is not taken");
+		for (T = 0; T < 10 * SIM_HZ && SU(cv)->state == UNIT_ABOARD; T++) if (anStep(s, map, 1)) return -1;
+		if (SU(cv)->state != UNIT_ALIVE || SU(b)->type != 0 || SU(b)->owner != q || w->thing[SU(b)->thing].owner != q || SU(b)->wasOwner || SU(b)->tamer != h + 1 || SU(h)->tamed != 1) AN_FAIL("the tamed Bonca after its rider got off: type %d, player %d's, tamer %d, count %d", SU(b)->type, SU(b)->owner, SU(b)->tamer - 1, SU(h)->tamed);
+		orGone(s, cv);
+		if (simOrderPacify2(s, q, h, b) != 0) AN_FAIL("Pacify at one's own animal is not taken");
+		simOrderStop(s, q);
+		simHurtUnit(s, b, 30000);
+		if (anStep(s, map, 2)) return -1;
+		if (SU(h)->tamed || !simCanTame2(s, h)) AN_FAIL("the tamed Bonca died and the tamer's count is %d", SU(h)->tamed);
+		done = 1; cnt[7]++;
+	}
+	if (!done) AN_FAIL("no Bonca tamed in eight tries (%d died of the blows)", cnt[8]);
+	orGone(s, h); orGone(s, n);
+	if (anStep(s, map, SIM_HZ * 2)) return -1;
+
+	/* Mount, ride, get off, mount again and lose the mount */
+	for (y = gy - 4; y <= gy + 4; y++) for (x = gx - 5; x <= gx + 5; x++) if ((t = simItemAt(s, x, y)) >= 0 && simItemKind2(s, t) == ITEM2_TOOLS) AN_FAIL("Work Tools lie on the test's ground");
+	cv = anNew(s, 19, q, gx - 3, gy, STANCE2_REACTIVE); n = anNew(s, N, q, gx - 4, gy + 3, STANCE2_REACTIVE); b = anNew(s, 0, 0, gx + 2, gy, -1);
+	if (cv < 0 || n < 0 || b < 0) AN_FAIL("no room for the test's units");
+	if (simGiveItem2(s, cv, ITEM2_TOOLS, 1) < 0) AN_FAIL("the Cavalier takes no Work Tools");
+	simHurtUnit(s, b, 30);
+	hp0 = SU(b)->hp;
+	if (simOrderMount2(s, q, cv, n) != -1 || simOrderMount2(s, q, n, b) != -1) AN_FAIL("Mount on a unit of type %d, or by one, is taken", N);
+	for (k = 0; k < 2; k++) {
+		if (simOrderMount2(s, q, cv, b) != 0 || SU(cv)->job != JOB_MOUNT) AN_FAIL("Mount is not taken");
+		for (T = 0; T < 30 * SIM_HZ && SU(cv)->state == UNIT_ALIVE; T++) {
+			if (SU(cv)->job != JOB_MOUNT) AN_FAIL("the Cavalier gave up after %d steps", T);
+			if (SU(b)->type != 0) AN_FAIL("the Bonca is of type %d before its rider is in it", SU(b)->type);
+			x = SU(cv)->nx >= 0 ? SU(cv)->nx : SU(cv)->sx; y = SU(cv)->nx >= 0 ? SU(cv)->ny : SU(cv)->sy;   /* where it stands once this step is done */
+			if (anStep(s, map, 1)) return -1;
+		}
+		if (SU(cv)->state != UNIT_ABOARD) AN_FAIL("no mount in 30 seconds");
+		if (abs(x - SU(b)->sx) > 1 || abs(y - SU(b)->sy) > 1) AN_FAIL("mounted from %d,%d, the Bonca at %d,%d", x, y, SU(b)->sx, SU(b)->sy);
+		want = (int)((long)hp0 * s->stats[WW2_MOUNT].hp / s->stats[0].hp); if (!want) want = 1;
+		if (SU(b)->type != WW2_MOUNT || SU(b)->owner != q || SU(b)->wasOwner != 0 || SU(b)->hp != want || w->thing[SU(b)->thing].owner != q || w->thing[SU(b)->thing].type != WW2_MOUNT || !w->thing[SU(cv)->thing].hidden)
+			AN_FAIL("mounted: type %d, player %d's, was %d's, life %d (want %d)", SU(b)->type, SU(b)->owner, SU(b)->wasOwner, SU(b)->hp, want);
+		if (!k && (orHeld(s, SU(b), ITEM2_TOOLS) + orHeld(s, SU(cv), ITEM2_TOOLS) != 1 || orHeld(s, SU(b), ITEM2_TOOLS) != (s->stats[WW2_MOUNT].carry > 0))) AN_FAIL("the rider's Work Tools: %d on the mount, %d on the rider (the mount carries %d)", orHeld(s, SU(b), ITEM2_TOOLS), orHeld(s, SU(cv), ITEM2_TOOLS), s->stats[WW2_MOUNT].carry);
+		if (!simCanUnload2(s, b) || simCanMount2(s, b) || simOrderUnload2(s, q == 2 ? 3 : 2, b, SU(b)->sx, SU(b)->sy) != -1) AN_FAIL("the mount's orders");
+		cnt[10]++;
+		if (k) { if (orHeld(s, SU(b), -1) || orHeld(s, SU(cv), -1) || anItems(s, ITEM2_TOOLS, gx, gy + 2, 0, 65535) != 1) AN_FAIL("mounted again: the Work Tools are not where they were put down"); break; }
+		simUnitMove(s, b, gx, gy + 2);
+		for (T = 0; T < 20 * SIM_HZ && !(SU(b)->sx == gx && SU(b)->sy == gy + 2 && SU(b)->nx < 0); T++) if (anStep(s, map, 1)) return -1;
+		if (SU(b)->sx != gx || SU(b)->sy != gy + 2) AN_FAIL("the mount does not get to %d,%d (at %d,%d)", gx, gy + 2, SU(b)->sx, SU(b)->sy);
+		simHurtUnit(s, b, 20);
+		hp1 = SU(b)->hp;
+		if (simOrderUnload2(s, q, b, gx, gy + 2) != 0) AN_FAIL("Unload of a mount is not taken");
+		for (T = 0; T < 10 * SIM_HZ && SU(cv)->state == UNIT_ABOARD; T++) if (anStep(s, map, 1)) return -1;
+		want = (int)((long)hp1 * s->stats[0].hp / s->stats[WW2_MOUNT].hp); if (!want) want = 1;
+		if (SU(cv)->state != UNIT_ALIVE || abs(SU(cv)->sx - gx) > 1 || abs(SU(cv)->sy - (gy + 2)) > 1 || SU(cv)->facing != 3 || SU(cv)->owner != q || w->thing[SU(cv)->thing].hidden) AN_FAIL("the rider off: state %d at %d,%d facing %d", SU(cv)->state, SU(cv)->sx, SU(cv)->sy, SU(cv)->facing);
+		if (SU(b)->type != 0 || SU(b)->owner != 0 || SU(b)->hp != want || simPassengers(SU(b)) || simCanUnload2(s, b) || orHeld(s, SU(b), -1) || w->thing[SU(b)->thing].owner != 0 || SU(b)->state != UNIT_ALIVE) AN_FAIL("the Bonca after: type %d, player %d's, life %d (want %d), holds %d", SU(b)->type, SU(b)->owner, SU(b)->hp, want, orHeld(s, SU(b), -1));
+		if (orHeld(s, SU(cv), ITEM2_TOOLS) + anItems(s, ITEM2_TOOLS, gx, gy + 2, 0, 65535) != 1 || (s->stats[WW2_MOUNT].carry > 0 && orHeld(s, SU(cv), ITEM2_TOOLS))) AN_FAIL("the Work Tools after getting off: %d on the rider, %d on the ground", orHeld(s, SU(cv), ITEM2_TOOLS), anItems(s, ITEM2_TOOLS, gx, gy + 2, 0, 65535));
+		cnt[11]++;
+		hp0 = SU(b)->hp;
+	}
+	x = SU(b)->sx; y = SU(b)->sy;
+	t = anItems(s, ITEM2_SUPPLIES, x, y, 0, 65535) + anItems(s, ITEM2_RESOURCES, x, y, 0, 65535);
+	simHurtUnit(s, b, 30000);                               /* the mount is killed: its rider is on foot */
+	if (anStep(s, map, 2)) return -1;
+	if (SU(b)->state == UNIT_ALIVE || SU(cv)->state != UNIT_ALIVE || abs(SU(cv)->sx - x) > 2 || abs(SU(cv)->sy - y) > 2 || SU(cv)->aboard || w->thing[SU(cv)->thing].hidden) AN_FAIL("the mount killed: its state %d, the rider's %d at %d,%d (mount at %d,%d)", SU(b)->state, SU(cv)->state, SU(cv)->sx, SU(cv)->sy, x, y);
+	if (anItems(s, ITEM2_SUPPLIES, x, y, 0, 65535) + anItems(s, ITEM2_RESOURCES, x, y, 0, 65535) != t) AN_FAIL("a killed mount leaves Supplies or Resources");
+	cnt[12]++;
+	orGone(s, cv); orGone(s, n);
+	if (anStep(s, map, SIM_HZ * 2)) return -1;
+
+	/* another player's Bonca: the rider's while it is ridden, and that player's again after */
+	cv = anNew(s, 19, q, gx - 3, gy + 3, STANCE2_REACTIVE);
+	b = cv >= 0 ? orBeside(s, 0, 1, gx - 3, gy + 3) : -1;
+	if (cv < 0 || b < 0 || simOrderMount2(s, q, cv, b) != 0) AN_FAIL("Mount on another player's Bonca is not taken");
+	for (T = 0; T < 20 * SIM_HZ && SU(cv)->state == UNIT_ALIVE && SU(b)->state == UNIT_ALIVE; T++) if (anStep(s, map, 1)) return -1;
+	if (SU(cv)->state != UNIT_ABOARD || SU(b)->owner != q || SU(b)->wasOwner != 1 || w->thing[SU(b)->thing].owner != q) AN_FAIL("player 1's Bonca mounted: rider state %d, player %d's, was %d's", SU(cv)->state, SU(b)->owner, SU(b)->wasOwner);
+	if (simOrderUnload2(s, q, b, SU(b)->sx, SU(b)->sy) != 0) AN_FAIL("Unload is not taken");
+	for (T = 0; T < 10 * SIM_HZ && SU(cv)->state == UNIT_ABOARD; T++) if (anStep(s, map, 1)) return -1;
+	if (SU(cv)->state != UNIT_ALIVE || SU(b)->type != 0 || SU(b)->owner != 1 || w->thing[SU(b)->thing].owner != 1 || SU(b)->wasOwner) AN_FAIL("player 1's Bonca after: type %d, player %d's", SU(b)->type, SU(b)->owner);
+	cnt[15]++;
+	orGone(s, cv); orGone(s, b);
+	if (anStep(s, map, 2)) return -1;
+
+	/* what they leave */
+	for (k = 0; k < 3; k++) {
+		static const uint8_t type[3] = { 0, 2, 10 };
+		int kind = k == 2 ? ITEM2_RESOURCES : ITEM2_SUPPLIES, lo = k == 2 ? 600 : 400, hi = k == 2 ? 999 : 599, had, all;
+		b = anNew(s, type[k], 0, gx - 2 + 2 * k, gy - 2, -1);
+		if (b < 0) AN_FAIL("no room for a creature of type %d", type[k]);
+		x = SU(b)->sx; y = SU(b)->sy;
+		had = anItems(s, kind, x, y, lo, hi); all = anItems(s, kind, x, y, 0, 65535);
+		simHurtUnit(s, b, 30000);
+		if (anStep(s, map, 2)) return -1;
+		want = k == 2 || s->food;
+		if (anItems(s, kind, x, y, lo, hi) - had != want || anItems(s, kind, x, y, 0, 65535) - all != want) AN_FAIL("a dead creature of type %d (Use Food %d) leaves %d things of kind %d worth %d-%d, %d of any worth", type[k], s->food, anItems(s, kind, x, y, lo, hi) - had, kind, lo, hi, anItems(s, kind, x, y, 0, 65535) - all);
+		cnt[13] += want;
+	}
+	return 0;
+}
+
 /* SWEEP_FLY: Fly, Land and Unload (sim.c, "Fly, Land and Unload"). As the map starts every unit
  * is in the air exactly when it is a flier the map has there, and is offered Fly, Land and Unload
  * by the rule. Through everything that follows each unit is watched every step: nothing that
@@ -1338,14 +1630,6 @@ static int cmdsCheck(Sim *s, const char *map, int cnt[12])
  * is in reach, lands where it is though told to go while it comes down, and is on the ground
  * once it is in a vehicle; a satellite never lands. The saved game is read back with a Viper
  * half way up. */
-#define FL_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
-static int flFree(const Sim *s, int x, int y)
-{
-	const World *w = s->world; int q;
-	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
-	q = y * w->gw + x;
-	return !w->blocked[q] && !s->occ[q] && !(w->ground[q] & (GROUND_WATER | GROUND_FOREST | GROUND_MINE | GROUND_CRYSTAL | GROUND_BUTANIUM | GROUND_OFFWALL));
-}
 static int flLook(const Sim *s, const char *map, int i)   /* the picture, said again here (0x49bad0, 0x428670) */
 {
 	const Unit *u = &s->unit[i]; const Thing *t = &s->world->thing[u->thing];
@@ -1426,7 +1710,7 @@ static int flyCheck(Sim *s, const char *map, int cnt[16])
 		if (simCanFly2(s, i) != (fl && !u->air)) FL_FAIL("unit %d (type %d, in the air %d): offered Fly %d", i, u->type, u->air, simCanFly2(s, i));
 		if (simCanLand2(s, i) && (!u->air || u->type == 84 || u->type == 85)) FL_FAIL("unit %d (type %d, in the air %d): offered Land", i, u->type, u->air);
 		if (simGrounded2(s, i) != (only && !u->air)) FL_FAIL("unit %d (type %d): grounded %d", i, u->type, simGrounded2(s, i));
-		if (simCanUnload2(s, i) != (simIsVehicle(u->type) && simPassengers(u) > 0)) FL_FAIL("unit %d (type %d, %d aboard): offered Unload %d", i, u->type, simPassengers(u), simCanUnload2(s, i));
+		if (simCanUnload2(s, i) != ((simIsVehicle(u->type) || u->type == WW2_MOUNT) && simPassengers(u) > 0)) FL_FAIL("unit %d (type %d, %d aboard): offered Unload %d", i, u->type, simPassengers(u), simCanUnload2(s, i));
 		if (simOrderFly2(s, u->owner == 1 ? 2 : 1, i) != -1 || simOrderLand2(s, u->owner == 1 ? 2 : 1, i) != -1 || simOrderUnload2(s, u->owner == 1 ? 2 : 1, i, u->sx, u->sy) != -1) FL_FAIL("unit %d takes another player's order", i);
 		cnt[0] += 4; cnt[1] += fl; cnt[2] += u->air;
 	}
@@ -2653,6 +2937,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (cnt[10]) printf("; %d wander, %d got somewhere", cnt[10], cnt[11]);
 		printf("\n");
 		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		return 0;
+	}
+	if (getenv("SWEEP_ANIMALS")) {                          /* Pacify, Tame, Mount */
+		int cnt[16] = { 0 };
+		if (animalsCheck(&s, map, cnt) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s answers %d, mounts on the map %d: off %d (killed %d, no room %d), on again %d;%s%s a Bonca picked the unskilled %d, pacified %d, tamed %d (Boncas killed first %d, never %d), mounted %d, got off %d, mount killed %d, another player's Bonca ridden %d, leavings %d, no-being refused %d\n",
+		       map, cnt[0], cnt[1], cnt[2] % 100, cnt[2] / 100 % 100, cnt[2] / 10000, cnt[3], cnt[4] == 1 ? " no free player;" : "", cnt[4] == 2 ? " no open ground;" : "", cnt[5], cnt[6], cnt[7], cnt[8], cnt[9], cnt[10], cnt[11], cnt[12], cnt[15], cnt[13], cnt[14]);
 		return 0;
 	}
 	if (getenv("SWEEP_FLY")) {                              /* Fly, Land, Unload */

@@ -37,7 +37,7 @@ typedef struct {
 } UnitStats;
 
 enum { PIECE_MINE, PIECE_SOLIDWALL, PIECE_OFFWALL, PIECE_ROCKROAD, PIECE_PAVEDROAD, PIECE_BRIDGE, PIECES };
-enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND, JOB_USE, JOB_UNLOAD };   /* UNLOAD: a War Wind II vehicle on its way to where its riders get out */
+enum { JOB_NONE, JOB_MINE, JOB_HOME, JOB_TRAIN, JOB_RESEARCH, JOB_LEARN, JOB_REPAIR, JOB_LAY, JOB_TAKE, JOB_BOARD, JOB_VEHICLE, JOB_UPGRADE, JOB_TREAT, JOB_HIRE, JOB_BUTANIUM, JOB_EXTEND, JOB_USE, JOB_UNLOAD, JOB_PACIFY, JOB_MOUNT };   /* UNLOAD: a War Wind II vehicle on its way to where its riders get out; PACIFY, MOUNT: on its way to the animal (takeT) */
 /* War Wind II's things to carry (map class 7): Sim.item holds 1 + the kind, their names are
  * RES.000 218 + kind and their pictures RES.001 entry 846, frame kind. 19-28 are the missions' own. */
 enum { ITEM2_CANISTER = 0, ITEM2_MEDKIT = 1, ITEM2_POISON = 2, ITEM2_RAGE = 3, ITEM2_CHEMICAL = 4, ITEM2_OIL = 5, ITEM2_CRYO = 6, ITEM2_DEFOLIATE = 7,
@@ -171,6 +171,10 @@ typedef struct {
 	uint8_t air;                       /* War Wind II: in the air (Fly and Land; the map's flag 0x200000) */
 	int8_t lift;                       /* War Wind II: taking off (1 and up) or landing (below 0), in steps; 0 neither */
 	uint8_t wish2;                     /* War Wind II: ordered between two squares: 1 take off, 2 land, once it is on its square */
+	uint16_t tame;                     /* War Wind II: 1 + the unit its attack is to tame (order 5); it counts while that is its target */
+	uint16_t tamer;                    /* War Wind II: 1 + the unit that tamed this animal */
+	uint8_t tamed;                     /* War Wind II: how many animals it has tamed that live */
+	uint8_t wasOwner;                  /* War Wind II, a mount (type 24): whose the Bonca was, and is again when the rider gets off */
 	uint8_t sells;                     /* War Wind II: it is a trader (simShop2) */
 	uint8_t route, routeAt, roam;      /* War Wind II, single maps: 1 + the route it is sent along (ROUTE2_LEFT: it has left the map at its end) and how many of its squares it has been given; 1 + the direction 0-7 it wanders in */
 	uint8_t squad;                     /* 1 + its squad (a mission script's), 0 none */
@@ -659,6 +663,21 @@ int  simOrderFly2(Sim *s, int owner, int unit);
 int  simCanLand2(const Sim *s, int unit);
 int  simOrderLand2(Sim *s, int owner, int unit);
 int  simCanUnload2(const Sim *s, int unit);
+/* War Wind II: Pacify, Tame and Mount (docs/formats.md, "Tame, Pacify and Mount").
+ * Pacify: a unit with Animal handling above 1 goes up to a being; one of the creature types
+ * (below 12) stops what it does and is evasive from then on. Tame: with the skill above 2 and
+ * fewer tamed than the skill less 2, an attack on a being that is nobody's; at every blow the
+ * animal is the tamer's player's with (skill x 2 - 2) x 15 in a hundred, and the blow lands all
+ * the same. Mount: a Cavalier (19) goes up to a Bonca (type 0), whoever's: the Bonca becomes the
+ * mounted Cavalier (24) of the rider's player with the rider in it and the rider's things; Unload
+ * (simOrderUnload2) puts the rider down again, the things on the ground, and the Bonca is its
+ * old owner's. The orders give -1 when they cannot be given. */
+int  simCanPacify2(const Sim *s, int unit);
+int  simOrderPacify2(Sim *s, int owner, int unit, int target);
+int  simCanTame2(const Sim *s, int unit);
+int  simOrderTame2(Sim *s, int owner, int unit, int target);
+int  simCanMount2(const Sim *s, int unit);
+int  simOrderMount2(Sim *s, int owner, int unit, int target);
 int  simOrderUnload2(Sim *s, int owner, int vehicle, int sx, int sy);
 int  simTrainsInto2(const Sim *s, int type, int to);     /* what a unit of `type` becomes by the training `to`: to, to + 1, or 0 it cannot */
 /* War Wind II: what the map lets nobody make (World.forbid2; WARWIND2.EXE 0x419160, 0x4191c0).

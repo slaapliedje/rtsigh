@@ -532,6 +532,36 @@ fliers"). In the engine (engine/sim.c, `simOrderFly2`, `simOrderLand2`, `simOrde
   Troop, a Bio-Droid and a satellite through every rule above); `make bot-ww2-fly` through
   the screen.
 
+## Tame, Pacify, Mount
+
+Read from the game's code (formats.md, "Tame, Pacify and Mount"). All three go by the Animal
+handling skill.
+
+- **Level 1 and up:** creatures do not go for the unit by themselves.
+- **Pacify** (level 2 and up) waits for a click on a being. The unit walks up; a creature
+  stops what it is doing and is evasive from then on. On anybody else nothing happens.
+- **Tame** (level 3 and up, while the unit has fewer tamed animals than its level less 2)
+  waits for a click on a being that is nobody's and is an attack. At every blow the animal
+  becomes the player's with a chance of 60 in 100 at level 3 (90 at 4), and the blow lands all
+  the same, so a weak animal can die first. When the animal dies or is taken away, the unit
+  may tame another.
+- **Mount** is in the Cavalier's row and waits for a click on a Bonca, whoever's. The Cavalier
+  walks up and the two are one unit, the mounted Cavalier, of the Cavalier's player: the
+  Bonca's share of life carries over, and what the Cavalier held is the mount's.
+- **Unload** on a mounted Cavalier puts the Cavalier down beside it. The Bonca is its old
+  owner's again (nobody's, for a wild one) and what the mount held lies on the ground.
+- **A mount that is killed** leaves its Cavalier on foot (from the game's help; not found in
+  its code).
+- **Leavings:** with Use Food a dead Bonca or Elder Bonca leaves Supplies worth 400-599; a
+  dead Ionic Brakus always leaves Resources worth 600-999.
+- **In the air:** a target in the air is 20 in 100 harder to hit.
+- Our own or assumed, and what is not there: formats.md lists them (above all: how a Rook is
+  made was not found, and computer players use none of this).
+- Checks: `SWEEP_ANIMALS=1 build/sweep2` (every map: who is offered what, the map's own
+  mounted Cavaliers off and on again; on open ground a creature and whom it picks, Pacify,
+  Tame with the tamer's count, Mount, the ride, getting off, a mount killed, the leavings);
+  `make bot-ww2-animals` through the screen.
+
 ## Campaign missions
 From WARWIND2.EXE's code (formats.md, "What a mission asks for"): a mission is lost when the
 leader dies and won when its goal record holds, tested once a second here (the game: every

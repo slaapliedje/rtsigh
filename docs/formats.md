@@ -1950,10 +1950,8 @@ squares the owner's own things hold, up to 50 of them. It stops at the first rid
 no place. With the last one out the vehicle is nobody's (owner 0), its supplies and butanium
 come off the player's counts, and the in-the-air flag is cleared.
 
-**Read and not in the engine.** Mount (order 0xe0): the Cavalier next to a Bonca (type 0) is
-taken off the map, the Bonca becomes type 24 and the rider's player's, and remembers its old
-owner and its rider; 0xe1 puts the rider down again and turns it back. Burrow (0xae, 0xad,
-0xaf): the Burrower goes under, travels, and comes up where there is room.
+**Read and not in the engine.** Burrow (0xae, 0xad, 0xaf): the Burrower goes under, travels,
+and comes up where there is room. (Mount and getting off are in the next section.)
 
 In the engine (engine/sim.c: `setFrame`, `setMover2`, `fly2`, `airFight2`, `simCanFly2`,
 `simOrderFly2`, `simCanLand2`, `simOrderLand2`, `simCanUnload2`, `simOrderUnload2`,
@@ -1986,8 +1984,95 @@ target in the air, as above. Ours or assumed:
   still picture.
 - Not there: two levels of squares and drawing fliers above everything; the line of sight that
   an airborne unit always has; flag 0x4000; a flier set upon taking off unless its stance makes
-  it fight back; Mount, Burrow, Tame and Pacify; computer players giving any of the three
+  it fight back; Burrow; computer players giving any of the three
   orders; the sounds.
+
+#### Tame, Pacify and Mount (WARWIND2.EXE 0x487e60, 0x472760, 0x40b420, 0x43c030, 0x42fc60, 0x42dd30, 0x42e0f0, 0x453f40, 0x4264e0, 0x4293a0, 0x49c070, 0x450ed0, 0x44f000, 0x4252f0, 0x4518d0, read 2026-12-09)
+
+All three hang on skill 0, Animal handling (unit record +0x102, the first of the ten). Types
+that have it in the table: Cavalier, Druid, both Herdsmen and Elder Mates 1; Techie, T. Safien
+and Zoo Keeper 2; Zoologist and Wenda of Ohio 3. No type has 4; the roll below allows for it.
+
+**Who is offered what (0x487e60).** Pacify (bar picture 21, bit 0x200000): the skill above 1.
+Tame (16, bit 0x10000): the skill above 2 and the unit's count of tamed animals (+0x1fe) below
+the skill less 2, so one animal at 3. Mount (20, bit 0x100000): type 19, the Cavalier, with
+no test of the skill (the help speaks of level 2). Unload (bit 0x80000): also type 24, the
+mounted Cavalier. The bar's click (0x472760) puts the pointer into modes 0x1d, 0x1e and 0x1f;
+the hints are RES.000 118 (Tame) and 122 (Mount).
+
+**The click (0x40b420).** Pacify needs a being (class 1) on the square, or the order is
+dropped; Mount needs that being to be type 0, a Bonca, whoever's it is; Tame takes its target
+the way Attack does (orders 1, 3 and 5 share the code). The order routine (0x43c030) has no
+case of its own for 0xdf (Pacify), 5 (Tame) or 0xe0 (Mount): the unit gets the order as its
+state, the being as its target, and walks up.
+
+**Pacify (0x42fc60, case 0xdf).** With the handler's skill above 1 and the target a being of
+a creature type (below 12): the target stops and lets go of its own target (0x453f40), its
+stance becomes 3 (evasive), and a counter at +0x10 is set to 5 (it flashes). The handler stops
+either way.
+
+**Tame (order 5; 0x42e0f0, the blow at 0x42dd30).** Order 5 runs as an attack. At each blow:
+no target, a target that is no being, or one that has an owner, and the tamer just stops.
+Otherwise a number 1-100 (0x4252f0) is rolled against (skill x 2 - 2) x 15, which is 60 at
+skill 3 and 90 at 4 (the help says 70 %). A roll that is not above it: the animal stops, is
+the tamer's player's (its flags become 0x200), the tamer's count goes up and the animal's
++0x1fe names the tamer. The blow of the tamer's own attack is then struck in either case; a
+tamed animal flashes and the tamer stops, an untamed one is attacked again (and rolled for
+again at the next blow). The count goes down when a tamed creature (type below 12, or 0x65)
+dies (0x44f000) or changes hands (a routine just before 0x48a340).
+
+**Animal handling 1 (0x450ed0).** A creature does not pick, by itself, a unit whose Animal
+handling is 1 or more, unless what the creature is already after is after it.
+
+**Mount (0x42fc60, case 0xe0).** The target is a being of type 0: the rider gets the "inside"
+flag (0x20) and is taken off the map (0x409090); the Bonca's +0x1e4 is set to 24 and 0x4264e0
+makes it that type (its life keeps its share of the new full life; its skills are the new
+type's); it is the rider's player's; +0x1e4 then holds its old owner and +0x1e8 the rider; what
+the rider holds goes into the mount's free places; the selection goes to the mount. A map
+file has the same two fields (file +488 and +492): all 69 mounted Cavaliers on the shipped
+maps name a rider and have old owner 0.
+
+**Getting off (order 0xe1, which Unload gives for type 24).** The rider faces 3 and is put
+down at or beside the mount (0x49c070). If that works: what the mount holds is put on the
+squares round it, from the one it faces on clockwise (0x4293a0); it is type 0 again (0x4264e0)
+and its old owner's; the rider field is cleared.
+
+**What they leave (0x44f000).** With Use Food a dying Bonca or Elder Bonca (types 0, 2) leaves
+Supplies (item kind 9) worth 400-599; a dying Ionic Brakus (type 10) leaves Resources (kind
+14) worth 600-999 whether Use Food is on or not.
+
+**To hit what is in the air (0x4518d0).** The chance to hit is 20 lower against a target with
+the in-the-air flag (0x200000). (Found while reading the blow; it belongs to the section above.)
+
+**Not found in the code that was read.**
+- What happens to the rider when a mount dies: 0x44f000 puts down only what the dying unit
+  holds (+0xba). The help says the Bonca dies and the Cavalier is on foot again.
+- How a Rook (type 25, class 2) is made. The help says a Cavalier turns an Elder Bonca into
+  one; the Rook is in no training list (0x493c80) and in no builder's list, and the Mount
+  click takes only type 0. Six stand on the shipped maps. 0x4937d0 lists the Animal Training
+  upgrades (0x98-0x9a) for types 24, 25 and the creatures.
+
+In the engine (engine/sim.c: `simCanPacify2`, `simOrderPacify2`, `simCanTame2`,
+`simOrderTame2`, `tame2`, `simCanMount2`, `simOrderMount2`, `animal2`, `dismounted2`,
+`groundItem2`, the creatures' part of `fight`, the death code in `hurt`; engine/ui2.c
+`ui2Commands`; engine/main.c `command2` and the waiting clicks 2005-2007): all of the above.
+Ours or assumed:
+- A unit sent to pacify or mount stands within one square of the animal, both of them on
+  their squares, and gives up after eight tries to get there. The game acts wherever the walk
+  ends.
+- Tame is not taken at all for a target that has an owner (the game takes it and the first
+  blow stops it). A tamed animal that was fighting back lets go of its tamer.
+- A pacified creature (stance 3) picks no target by itself. The game sets the stance; that
+  creatures act on it this way is the engine's own rule, since creatures do not use the
+  stances code here.
+- The rider of a killed mount is on foot on the nearest free square within two, as a rider of
+  a wrecked vehicle is (from the help, see above).
+- What a mount held when its rider gets off is put down from its own square outward, not from
+  the square it faces.
+- A tamer's count also goes down when its animal dies as a mount.
+- The game's "flash" counter is not drawn.
+Not there: making a Rook; the supplies counts the game adjusts on mounting; a mount's rider
+as a hero place's unit; computer players using any of the three; the sounds.
 
 #### Stances (WARWIND2.EXE 0x432a70, 0x436130, 0x494f40, 0x4943e0, 0x450ed0, 0x42e0f0, read 2026-12-09)
 

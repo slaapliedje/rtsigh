@@ -343,7 +343,10 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (st->speed && !simGrounded2(s, unit) && v->type != 28 && v->type != 29) m |= 1u << U2_MOVE | 1u << U2_GROUP;   /* not one that only flies while it is down, nor the two drones (0x487e60) */
 	if (simCanFly2(s, unit)) m |= 1u << U2_FLY;             /* bit 7: a flier on the ground */
 	else if (simCanLand2(s, unit)) m |= 1u << U2_LAND;      /* bit 8: in the air over a square it can stand on */
-	if (simCanUnload2(s, unit)) m |= 1u << U2_UNLOAD;       /* bit 19: a vehicle with somebody in it */
+	if (simCanUnload2(s, unit)) m |= 1u << U2_UNLOAD;       /* bit 19: a vehicle with somebody in it, the mounted Cavalier */
+	if (simCanPacify2(s, unit)) m |= 1u << U2_PACIFY;       /* bit 21: Animal handling above 1 */
+	if (simCanTame2(s, unit)) m |= 1u << U2_TAME;           /* bit 16: above 2, and room for another tamed animal */
+	if (simCanMount2(s, unit)) m |= 1u << U2_MOUNT;         /* bit 20: the Cavalier */
 	if (st->kind != 13) m |= 1u << U2_ATTACK;
 	if (v->job != JOB_NONE || v->npath || v->target) m |= 1u << U2_STOP;
 	if (simSkill2(s, v, 2) > 0 || simSkill2(s, v, 3) > 0) m |= 1u << U2_BUILD;
@@ -370,7 +373,7 @@ void ui2BarOpen(Ui2 *u, const Sim *s, int unit, Rect view, int viewX, int viewY)
 		if (!s->unit[i].selected || i == unit || !(o = ui2Commands(s, i, u->player))) continue;
 		many = 1; stop |= o & 1u << U2_STOP; m = (m & o) | (m & 1u << U2_STOP);
 	}
-	if (many) m &= ~(1u << U2_BUILD | 1u << U2_CAST);      /* the game lists what a group of one kind shares; here one caster at a time */
+	if (many) m &= ~(1u << U2_BUILD | 1u << U2_CAST | 1u << U2_MOUNT);      /* the game lists what a group of one kind shares; here one caster at a time */
 	m |= stop;
 	u->bar.n = 0;
 	for (i = 0; i < U2_COMMANDS; i++) if (m >> i & 1) u->bar.cmd[u->bar.n++] = (uint8_t)i;

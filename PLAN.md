@@ -414,8 +414,15 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       nobody's. Vehicles show the game's own frames. `SWEEP_FLY=1 build/sweep2`
       and `make bot-ww2-fly` check it. Not there: two levels of squares (a flier
       holds its square), drawing fliers above everything, the computer using
-      the three; Burrow, Tame, Mount, Pacify, Explore, Waypoint, Unmorph,
-      Berserk.
+      the three.
+      Tame, Pacify and Mount as the game's code has them: creatures leave
+      alone who has Animal handling; Pacify makes a creature evasive; Tame is
+      an attack that wins the animal with 60 in 100 a blow; a Cavalier and a
+      Bonca become the mounted Cavalier and Unload parts them again; Boncas
+      and the Ionic Brakus leave Supplies and Resources. `SWEEP_ANIMALS=1
+      build/sweep2` and `make bot-ww2-animals` check it. Not there: how a
+      Rook is made (not found in the code), the computer using the three;
+      Burrow, Explore, Waypoint, Unmorph, Berserk.
       Not there: the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

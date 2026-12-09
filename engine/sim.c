@@ -388,13 +388,17 @@ static void dropAll(Sim *s, Unit *u);
 static void scatter18(Sim *s, const Unit *leader);
 static int needsKeys26(const Sim *s, const Unit *u, const Unit *v);
 static int putDown(Sim *s, int k, int sx, int sy, int facing);
+static void groundItem2(Sim *s, int x, int y, int kind, int amt);
 static int armed(const Sim *s, const Unit *u);
 static int busy(const Unit *u);
+static int skill2(const Sim *s, const Unit *u, int k);
+static int tame2(Sim *s, Unit *u, Unit *v);
 static int cheb(int ax, int ay, int bx, int by);
 static int canStand(const World *w, const Unit *u, int x, int y);
 static void setMover2(const Sim *s, Unit *u);
 static int fly2(Sim *s, Unit *u);
 static void unload2(Sim *s, Unit *v);
+static void animal2(Sim *s, Unit *u);
 static int riderOut2(Sim *s, const Unit *v, Unit *p)       /* War Wind II: off a lost vehicle; 0 when there is no square for it */
 {
 	World *w = s->world; int r, cx, cy, x = -1, y = -1, best = 1 << 30;
@@ -1257,7 +1261,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (simIsDrone(u->type)) { launch(s, u, s->unit[target].sx, s->unit[target].sy); continue; }
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
-		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
+		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0; u->tame = 0;
 		u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 0;
 	}
 }
@@ -1276,7 +1280,7 @@ void simOrderStop(Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
-		u->target = 0; u->npath = 0; u->wait = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
+		u->target = 0; u->npath = 0; u->wait = 0; u->tame = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
 }
@@ -1339,7 +1343,7 @@ static void strike2(Sim *s, Unit *u, Unit *v, int ranged)
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
 	int close = !ranged || a->kind == 9, shots = close ? a->shotsClose : a->shotsFar;
 	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged;
-	int chance = 65 + a->aim + (ranged ? 0 : 15) - (v->npath ? 10 : 0) + (d->cls == 2 ? 10 : 0) - (d->flags & 0x20000 ? 10 : 0) - starved2(s, u) * 30, total = 0, hit = 0, k;
+	int chance = 65 + a->aim + (ranged ? 0 : 15) - (v->npath ? 10 : 0) - (v->air ? 20 : 0) + (d->cls == 2 ? 10 : 0) - (d->flags & 0x20000 ? 10 : 0) - starved2(s, u) * 30, total = 0, hit = 0, k;   /* 20 less at what is in the air (0x4518d0) */
 	u->struck = s->tick ? s->tick : 1;
 	if (v->dormant) {
 		v->dormant = 0; v->waking = 1;
@@ -1432,7 +1436,16 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	}
 	if (!rules2 && !v->illusion && !simIsVehicle(v->type) && (v->type == 0 || v->type == 5))   /* a Bonca's or Ionic Brakus's treasure */
 		newItem(s, v->sx, v->sy, ITEM_RESOURCES, v->type == 0 ? 400 + (int)rnd(s, 200) : 600 + (int)rnd(s, 400));
-	if (simIsVehicle(v->type)) {                          /* those aboard go down with it (WW.EXE kills each on its loss; assumed for land vehicles too) */
+	if (rules2 && v->tamer) {                             /* 0x44f000: its tamer may tame another (the game: a creature type or 0x65; here also one that died as a mount) */
+		Unit *t = &s->unit[v->tamer - 1];
+		if (t->tamed) t->tamed--;
+		v->tamer = 0;
+	}
+	if (rules2 && !v->illusion && !v->aboard) {            /* 0x44f000: with Use Food a Bonca or Elder Bonca leaves Supplies of 400-599, an Ionic Brakus always Resources of 600-999 */
+		if ((v->type == 0 || v->type == 2) && s->food) groundItem2(s, v->sx, v->sy, ITEM2_SUPPLIES, 400 + (int)rnd(s, 200));
+		if (v->type == 10) groundItem2(s, v->sx, v->sy, ITEM2_RESOURCES, 600 + (int)rnd(s, 400));
+	}
+	if (simIsVehicle(v->type) || (rules2 && v->type == WW2_MOUNT)) {   /* those aboard go down with it (WW.EXE kills each on its loss; assumed for land vehicles too); War Wind II's mount: its rider is on foot again (the game's help) */
 		int j;
 		for (j = 0; j < SIM_CARGO; j++)
 			if (v->cargo[j]) {
@@ -1731,6 +1744,7 @@ static void fight(Sim *s, Unit *u)
 		for (j = 0; j < s->nUnit; j++) {
 			Unit *o = &s->unit[j];
 			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || !selfTarget(s, u, o) || squaresApart(u, o) > 1 || simStealth(s, o) == 4) continue;   /* not the Invisible */
+			if (rules2 && (u->stance == STANCE2_EVASIVE || (u->type < 12 && skill2(s, o, 0) >= 1))) continue;   /* War Wind II: the pacified pick nobody; a creature leaves alone who has Animal handling (0x450ed0) */
 			u->target = (uint16_t)(j + 1); u->tgx = u->tgy = -1; u->repath = 0;
 			break;
 		}
@@ -1749,9 +1763,12 @@ static void fight(Sim *s, Unit *u)
 			else strikeBuilding(s, u, k, 0);
 		}
 		if (++u->swing == SWING_HIT && v && v->state == UNIT_ALIVE) {
+			int tamed = 0;
+			if (rules2 && u->tame && u->tame == u->target && (tamed = tame2(s, u, v)) < 0) { u->target = 0; u->tame = 0; u->swing = 0; return; }   /* not an animal of nobody's: it stops (0x42dd30) */
 			event(s, SIM_EV_ATTACK, (int)(u - s->unit), u->x, u->y);
 			if (squaresApart(u, v) > 1 && a->ranged) shoot(s, u, v);
 			else strike(s, u, v, 0);
+			if (tamed) { u->target = 0; u->tame = 0; u->autoT = 0; if (v->state == UNIT_ALIVE && v->target == (uint16_t)(u - s->unit + 1)) v->target = 0; }   /* the blow landed all the same; the tamer stops (ours: and its animal does not turn on it) */
 		}
 		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; if (u->rage) u->cool = (uint16_t)(u->cool * 3 / 4); }   /* Blood Boil: twice as fast (WW.EXE) */
 		return;
@@ -5588,7 +5605,7 @@ static int armed(const Sim *s, const Unit *u) { return (s->stats[u->type].melee 
 
 static void take2(Sim *s, Unit *u, const Unit *v)        /* a target of its own choosing */
 {
-	u->target = (uint16_t)(v - s->unit + 1); u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 1;
+	u->target = (uint16_t)(v - s->unit + 1); u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 1; u->tame = 0;
 }
 
 static int evade2(Sim *s, Unit *v, const Unit *u)        /* three squares away from u, or to either side of that; 0: no way */
@@ -5993,6 +6010,7 @@ void simStep(Sim *s)
 		else if (u->job == JOB_TAKE) take(s, u);
 		else if (u->job == JOB_BOARD) board(s, u);
 		else if (u->job == JOB_UNLOAD) unload2(s, u);
+		else if (u->job == JOB_PACIFY || u->job == JOB_MOUNT) animal2(s, u);
 		else if (u->job == JOB_HIRE) hire2(s, u);
 		else if (u->job == JOB_USE) use2(s, u);
 		else if (u->job == JOB_BUTANIUM) workbot2(s, u);
@@ -6646,6 +6664,16 @@ static void fuses2(Sim *s)
 	}
 }
 
+static void groundItem2(Sim *s, int x, int y, int kind, int amt)   /* a new thing lying on (x, y) or near it */
+{
+	World *w = s->world;
+	int t = worldAddThing(w, x, y, THING_GONE, WORLD_WW2_ITEM, 0, worldSet(w, 0, 846), (unsigned)kind);
+	if (t < 0) return;
+	w->thing[t].ox = WORLD_ANCHOR_X; w->thing[t].oy = WORLD_ANCHOR_Y;
+	s->item[t] = (uint8_t)(kind + 1); s->itemAmt[t] = (uint16_t)amt;
+	if (!putDown(s, t, x, y, 0)) s->item[t] = 0;
+}
+
 int simGiveItem2(Sim *s, int ui, int kind, int amt)
 {
 	World *w = s->world; Unit *u; int j, t;
@@ -6881,6 +6909,7 @@ static int spell2Do(Sim *s, Unit *u, int spell, int tx, int ty)   /* 1 cast and 
 		if (!v || v->type == 0x65 || fxCount2(v) >= 2 || u->mana < s->spell2[spell].mana) return 0;
 		if (v->owner == u->owner || v->must || (s->stats[v->type].flags & 0x100000) || s->leaderUnit == (int)(v - s->unit) + 1) return 0;   /* ours */
 		if ((int)rnd(s, 100) <= cost) {
+			if (v->tamer) { if (s->unit[v->tamer - 1].tamed) s->unit[v->tamer - 1].tamed--; v->tamer = 0; }   /* a tamed animal is its tamer's no more */
 			giveUnit(s, v, u->owner);
 			v->fx2 |= FX2_WILLED; v->fx2Until[FX2T_WILLED] = s->tick + (uint32_t)TICKS2(s->spell2[spell].time);
 		}
@@ -7621,7 +7650,20 @@ int simCanUnload2(const Sim *s, int unit)
 	const Unit *v;
 	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
 	v = &s->unit[unit];
-	return v->state == UNIT_ALIVE && simIsVehicle(v->type) && simPassengers(v) > 0;
+	return v->state == UNIT_ALIVE && (simIsVehicle(v->type) || v->type == WW2_MOUNT) && simPassengers(v) > 0;   /* bit 19: a vehicle with somebody in it, and the mounted Cavalier */
+}
+
+/* The rider is off (order 0xe1 of 0x42fc60, 0x4293a0, 0x4264e0): what the mount carried lies on
+ * the ground (the game: on the squares round it, from the one it faces on; here from its own
+ * square out), and it is a Bonca again, its old owner's, with its share of life. */
+static void dismounted2(Sim *s, Unit *v)
+{
+	int old = v->wasOwner;
+	dropAll(s, v);
+	giveUnit(s, v, old);
+	v->wasOwner = 0; v->autoT = 0; v->wayN = 0; v->route = 0; v->tame = 0;
+	becomes(s, v, 0);
+	setMover2(s, v); setFrame(s, v);
 }
 
 /* The riders out (0x49c510, 0x49c070): each onto the first of the eight squares round the vehicle
@@ -7646,13 +7688,14 @@ static int ridersOut2(Sim *s, Unit *v)
 		}
 		if (x < 0) break;
 		v->cargo[j] = 0; p->aboard = 0; p->state = UNIT_ALIVE; p->job = JOB_NONE; p->target = 0; p->npath = 0;
-		p->sx = (int16_t)x; p->sy = (int16_t)y; p->nx = p->ny = -1; p->facing = v->facing;
+		p->sx = (int16_t)x; p->sy = (int16_t)y; p->nx = p->ny = -1; p->facing = v->type == WW2_MOUNT ? 3 : v->facing;   /* off a mount it faces 3 (order 0xe1) */
 		p->x = (x * WORLD_SQ) << 8; p->y = (y * WORLD_SQ) << 8;
 		s->occ[y * w->gw + x] = (uint16_t)((p - s->unit) + 1);
 		w->thing[p->thing].x = x * WORLD_SQ; w->thing[p->thing].y = y * WORLD_SQ; w->thing[p->thing].hidden = 0;
 		out++;
 	}
-	if (out && !simPassengers(v)) {
+	if (out && !simPassengers(v) && v->type == WW2_MOUNT) dismounted2(s, v);
+	else if (out && !simPassengers(v)) {
 		v->owner = 0; w->thing[v->thing].owner = 0; v->selected = 0;
 		v->target = 0; v->targetB = 0; v->npath = 0; v->job = JOB_NONE; v->wayN = 0; v->route = 0;
 		v->air = 0; v->lift = 0; v->wish2 = 0; setMover2(s, v); setFrame(s, v);
@@ -7679,6 +7722,113 @@ static void unload2(Sim *s, Unit *v)                     /* JOB_UNLOAD: there, o
 	if (!simPassengers(v)) { v->job = JOB_NONE; return; }
 	ridersOut2(s, v);
 	if (v->job == JOB_UNLOAD) v->job = JOB_NONE;
+}
+
+/* ---- War Wind II: Pacify, Tame and Mount (sim.h; WARWIND2.EXE 0x487e60 who is offered them,
+ * 0x472760 and 0x40b420 the click, 0x43c030 the orders 0xdf, 5 and 0xe0, 0x42fc60 what they do
+ * once the unit is there, 0x42dd30 the taming blow, 0x4264e0 the change of type, 0x450ed0 whom
+ * a creature leaves alone) ---- */
+int simCanPacify2(const Sim *s, int unit)                /* bit 21: Animal handling above 1 */
+{
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	return s->unit[unit].state == UNIT_ALIVE && skill2(s, &s->unit[unit], 0) > 1;
+}
+
+int simCanTame2(const Sim *s, int unit)                  /* bit 16: the skill above 2, and fewer tamed than the skill less 2 */
+{
+	const Unit *u; int h;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit]; h = skill2(s, u, 0);
+	return u->state == UNIT_ALIVE && h > 2 && u->tamed < h - 2;
+}
+
+int simCanMount2(const Sim *s, int unit)                 /* bit 20: the Cavalier, whatever its skill */
+{
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	return s->unit[unit].state == UNIT_ALIVE && s->unit[unit].type == 19;
+}
+
+static int animalOrder2(Sim *s, int owner, int unit, int target, int job)
+{
+	Unit *u; const Unit *v;
+	if (target < 0 || target >= s->nUnit || target == unit) return -1;
+	u = &s->unit[unit]; v = &s->unit[target];
+	if (u->owner != owner || v->state != UNIT_ALIVE || s->stats[v->type].cls != 1) return -1;   /* the click takes a being on the square (0x408610) */
+	if (job == JOB_MOUNT && v->type != 0) return -1;         /* only a Bonca (0x40b420) */
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->wayN = 0; u->tame = 0;
+	u->job = (uint8_t)job; u->takeT = (uint16_t)(target + 1); u->tries = 0;
+	return 0;
+}
+
+int simOrderPacify2(Sim *s, int owner, int unit, int target) { return simCanPacify2(s, unit) ? animalOrder2(s, owner, unit, target, JOB_PACIFY) : -1; }
+int simOrderMount2(Sim *s, int owner, int unit, int target) { return simCanMount2(s, unit) ? animalOrder2(s, owner, unit, target, JOB_MOUNT) : -1; }
+
+int simOrderTame2(Sim *s, int owner, int unit, int target)   /* order 5: an attack that tames */
+{
+	Unit *u; const Unit *v;
+	if (!simCanTame2(s, unit) || target < 0 || target >= s->nUnit || target == unit) return -1;
+	u = &s->unit[unit]; v = &s->unit[target];
+	if (u->owner != owner || v->state != UNIT_ALIVE || s->stats[v->type].cls != 1 || v->owner) return -1;   /* the blow would only stop it (0x42dd30): not given at all here */
+	simUnitAttack(s, unit, target);
+	if (u->target != (uint16_t)(target + 1)) return -1;
+	u->tame = u->target; u->autoT = 0;
+	return 0;
+}
+
+/* The taming blow (0x42dd30): -1 the target is no being of nobody's, 1 tamed, 0 not this time. */
+static int tame2(Sim *s, Unit *u, Unit *v)
+{
+	int h = skill2(s, u, 0);
+	if (s->stats[v->type].cls != 1 || v->owner) return -1;
+	if ((int)rnd(s, 100) + 1 > (h * 2 - 2) * 15) return 0;   /* 1-100 against 60 at skill 3, 90 at 4 */
+	giveUnit(s, v, u->owner);
+	v->dormant = 0; v->waking = 0; v->autoT = 0;
+	if (u->tamed < 255) u->tamed++;
+	v->tamer = (uint16_t)(u - s->unit + 1);
+	event(s, SIM_EV_DONE, u->owner, v->x, v->y);
+	return 1;
+}
+
+static void animal2(Sim *s, Unit *u)                     /* JOB_PACIFY, JOB_MOUNT: up to the animal, then the deed */
+{
+	Unit *v = u->takeT ? &s->unit[u->takeT - 1] : NULL;
+	int ui = (int)(u - s->unit), idle = !u->npath && u->nx < 0, j, k, sel;
+	if (!v || v->state != UNIT_ALIVE || (u->job == JOB_MOUNT && (v->type != 0 || u->type != 19))) { u->job = JOB_NONE; u->takeT = 0; return; }
+	if (abs(u->sx - v->sx) > 1 || abs(u->sy - v->sy) > 1) {
+		if (!idle) return;
+		if (++u->tries > 8) { u->job = JOB_NONE; u->takeT = 0; return; }   /* cannot get to it (ours: the game does the deed wherever its way ends) */
+		moveOne(s, ui, v->sx, v->sy);
+		return;
+	}
+	if (u->nx >= 0 || v->nx >= 0) return;                    /* both on their squares first */
+	if (u->job == JOB_PACIFY) {                              /* 0xdf: a creature stops and is evasive from now on */
+		u->job = JOB_NONE; u->takeT = 0; u->npath = 0;
+		if (skill2(s, u, 0) > 1 && s->stats[v->type].cls == 1 && v->type < 12) {
+			v->target = 0; v->targetB = 0; v->npath = 0; v->autoT = 0; v->tame = 0;
+			v->stance = STANCE2_EVASIVE;
+			event(s, SIM_EV_DONE, u->owner, v->x, v->y);
+		}
+		return;
+	}
+	/* 0xe0: the Bonca is the rider's player's mounted Cavalier, the rider in it; what the rider
+	 * holds goes into the mount's free places */
+	sel = u->selected;
+	v->wasOwner = v->owner;
+	giveUnit(s, v, u->owner);
+	v->dormant = 0; v->waking = 0; v->autoT = 0; v->tame = 0;
+	becomes(s, v, WW2_MOUNT);
+	setMover2(s, v);
+	for (j = 0; j < SIM_SLOTS; j++) {
+		if (!u->item[j] || simFreeSlots(s, v) <= 0) continue;
+		for (k = 0; k < SIM_SLOTS && v->item[k]; k++) ;
+		if (k == SIM_SLOTS) break;
+		v->item[k] = u->item[j]; u->item[j] = 0;
+	}
+	u->job = JOB_NONE; u->takeT = 0;
+	getIn(s, u, (int)(v - s->unit));
+	v->selected = (uint8_t)sel;
+	setFrame(s, v);
+	event(s, SIM_EV_DONE, u->owner, v->x, v->y);
 }
 
 static void make2(Sim *s, Unit *u)                       /* on its way to the place, or at work on the machine */

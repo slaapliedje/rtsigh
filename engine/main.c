@@ -73,6 +73,9 @@ static int thePlayer = 1;
 #define PEND2_EXTEND   2001            /* on the unit that takes extended training, */
 #define PEND2_REPAIR   2003            /* on what the selected units are to repair, */
 #define PEND2_UNLOAD   2004            /* on where the selected vehicles' riders are to get out, */
+#define PEND2_TAME     2005            /* on the animal to tame, */
+#define PEND2_PACIFY   2006            /* on the creature to pacify, */
+#define PEND2_MOUNT    2007            /* on the Bonca the Cavalier is to mount (caster), */
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
 #define PEND2_CAST     2050            /* + the spell (SPELL2_): on the square it is cast at (caster), */
@@ -1047,7 +1050,7 @@ static void command2(Game *g, int cmd)
 		return;
 	}
 	g->caster = unit;
-	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : -1;
+	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : cmd == U2_TAME ? PEND2_TAME : cmd == U2_PACIFY ? PEND2_PACIFY : cmd == U2_MOUNT ? PEND2_MOUNT : -1;
 	if (g->pending >= 0) g->hint2 = 102 + cmd;
 }
 
@@ -1127,6 +1130,13 @@ static void pendingAt(Game *g, int x, int y)
 			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderRepair2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
 			goto done;
 		}
+		if (g->pending == PEND2_TAME || g->pending == PEND2_PACIFY) {   /* everybody selected that may (0x40b420, orders 5 and 0xdf); no being there: nothing happens */
+			int i, t = v ? (int)(v - g->sim.unit) : -1;
+			for (i = 0; i < g->sim.nUnit && t >= 0; i++)
+				if (g->sim.unit[i].selected || i == g->caster) { if (g->pending == PEND2_TAME) simOrderTame2(&g->sim, PLAYER, i, t); else simOrderPacify2(&g->sim, PLAYER, i, t); }
+			goto done;
+		}
+		if (g->pending == PEND2_MOUNT) { if (v) simOrderMount2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit)); goto done; }   /* 0xe0: only on a Bonca */
 		if (g->pending == PEND2_PERSUADE) { if (v && v != &g->sim.unit[g->caster]) report2(g, simOrderHire2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit))); goto done; }
 		if (g->pending == PEND2_USE) {
 			if (simOrderUse2(&g->sim, PLAYER, g->caster, g->useSlot, mx / WORLD_SQ, my / WORLD_SQ) == SIM_USE_HERE) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, 1727, buf, sizeof buf)); }   /* no bomb skill: the game's words for it */
@@ -2146,7 +2156,7 @@ static void botReportGame(Game *g)
 			const Unit *u = &g->sim.unit[i];
 			int x = x0 + (u->x >> 8) + WORLD_SQ / 2, y = y0 + (u->y >> 8) + WORLD_SQ / 2;
 			if (u->owner == PLAYER || u->state != UNIT_ALIVE || g->world.thing[u->thing].hidden || x < v->screen.x0 || y < v->screen.y0 || x >= v->screen.x1 || y >= v->screen.y1) continue;
-			printf("%s%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->owner, x, y);
+			printf("%s%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->owner, x, y, u->stance);
 		}
 		printf(" blds=");
 		for (i = 0, n = 0; i < g->world.nThing && n < 16; i++) {
@@ -2690,7 +2700,10 @@ int main(int argc, char **argv)
 					else if (!strcmp(bot->set, "seen")) { memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh); g.fog.seen++; }   /* the whole map explored: buildings may be placed anywhere open */
 					else if (!strcmp(bot->set, "give")) { int f = firstSelected(&g); if (f < 0 || simGiveItem2(&g.sim, f, (int)bot->setTo, 3) < 0) snprintf(bot->error, sizeof bot->error, "give %ld", bot->setTo); }   /* War Wind II: a thing of that kind into the first selected unit's hands */
 					else if (!strcmp(bot->set, "but")) g.sim.butanium[PLAYER] = bot->setTo;
-					else if (!strcmp(bot->set, "unit")) { int f = firstSelected(&g); if (f < 0 || simAddUnit(&g.sim, g.sim.unit[f].type, PLAYER, (int)(bot->setTo & 255), (int)(bot->setTo >> 8)) < 0) snprintf(bot->error, sizeof bot->error, "unit %ld", bot->setTo); }   /* another of the first selected unit's type on the square x + 256 * y: for places only a long way round leads to */
+					else if (!strcmp(bot->set, "unit")) {             /* another of the first selected unit's type on the square x + 256 * y: for places only a long way round leads to; + 65536 * (1 + a type): of that type, and + 16777216: nobody's */
+						int f = firstSelected(&g), ty = (int)(bot->setTo >> 16 & 255);
+						if ((f < 0 && !ty) || simAddUnit(&g.sim, ty ? ty - 1 : g.sim.unit[f].type, bot->setTo >> 24 & 1 ? 0 : PLAYER, (int)(bot->setTo & 255), (int)(bot->setTo >> 8 & 255)) < 0) snprintf(bot->error, sizeof bot->error, "unit %ld", bot->setTo);
+					}
 					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
 					else if (!strcmp(bot->set, "hurt")) { int k; for (k = 0; k < g.world.nThing; k++) if (g.world.thing[k].kind == THING_BUILDING && g.world.thing[k].owner == PLAYER && g.sim.bhp[k] > bot->setTo) g.sim.bhp[k] = (uint16_t)(g.sim.bhp[k] - bot->setTo); }   /* every building of the player's loses that much life, none its last */
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
