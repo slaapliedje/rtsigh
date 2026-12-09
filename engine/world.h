@@ -64,6 +64,10 @@ typedef struct {
 	char note[WORLD_NOTES][WORLD_NOTE_LEN + 1]; int nNote;   /* War Wind II: what units of the map have to say (Thing.note) */
 	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, or the unit that starts with the item, -1 none; NULL in War Wind */
 	D3grFrame *cut; int nCut;          /* War Wind II: its 96-pixel terrain pictures cut into the engine's cells */
+	/* War Wind II: what this map lets nobody of a side make (the four arrays at its end; formats.md,
+	 * "What a map lets a side make"): forbid2[side - 1][place] not 0. Which place is which unit or
+	 * building type is in sim.c (simForbidden2, simBuildingForbidden2). */
+	uint8_t forbid2[4][27];
 	int markX, markY;                  /* the mission's designated location (block 8; War Wind II: the end marker), squares; -1 none */
 	int startX, startY;                /* War Wind II: the start marker, where a mission's leader stands; -1 none */
 } World;

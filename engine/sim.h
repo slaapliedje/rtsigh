@@ -282,6 +282,7 @@ typedef struct {
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint8_t *detect;                   /* 9 x gw x gh: per player, the highest stealth level found on each square (remade every step) */
+	uint8_t researchUnit2[16];         /* War Wind II: the unit type each of the first 16 researches is for (0x4c6570) */
 	uint8_t mission2, phase2; uint16_t ev2;   /* War Wind II: the campaign map 1-48 (0 none), map 23's part, EV2_ bits */
 	uint32_t tick;
 	uint32_t rng;                      /* the game's own random numbers: same seed, same game */
@@ -483,6 +484,14 @@ int  simButaniumLimit2(const Sim *s, int owner);
 int  simOrderButanium2(Sim *s, int owner, int unit, int sx, int sy);
 int  simOrderHire2(Sim *s, int owner, int hirer, int target);   /* walks to a neutral unit and hires it: 0, -1, SIM_NEED_RESOURCES */
 int  simTrainsInto2(const Sim *s, int type, int to);     /* what a unit of `type` becomes by the training `to`: to, to + 1, or 0 it cannot */
+/* War Wind II: what the map lets nobody make (World.forbid2; WARWIND2.EXE 0x419160, 0x4191c0).
+ * A forbidden unit type is trained by nobody, the computer's players included (0x426bb0,
+ * 0x426c70). A forbidden building type is not in the person's list of things to build
+ * (0x490fc0), a building of theirs is not made into it, nor one of a forbidden type into
+ * anything (0x466460), and a research for a forbidden unit type is not offered to them; the
+ * computer's own building does not ask. */
+int  simForbidden2(const Sim *s, int unitType);
+int  simBuildingForbidden2(const Sim *s, int type);
 int  simMayTrain2(const Sim *s, int owner, int to);      /* 0, SIM_NEED_BUILDING, or SIM_FORBIDDEN (not researched yet) */
 long simResearchPrice(int race, int role);   /* resources; it also costs RESEARCH_INFLUENCE */
 #define RESEARCH_INFLUENCE 2500

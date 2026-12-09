@@ -31,6 +31,17 @@ int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 		int x = d[size - 143] | d[size - 142] << 8, y = d[size - 141] | d[size - 140] << 8;
 		if (x < WARMAP2_GW && y < WARMAP2_GH) { m->startX = x; m->startY = y; }
 	}
+	memset(m->forbid, 0, sizeof m->forbid);
+	if (size > 0x10000) {                  /* the file's last 139 bytes: four blocks (1, n) of bytes, then four bytes a side that the game reads and never uses */
+		static const uint8_t n[4] = { 27, 27, 24, 25 };
+		uint8_t f[4][27]; uint32_t q = size - 139; int k, ok = 1;
+		memset(f, 0, sizeof f);
+		for (k = 0; k < 4; k++) {
+			if (le32(d + q) != 1 || le32(d + q + 4) != n[k]) ok = 0;
+			memcpy(f[k], d + q + 8, n[k]); q += 8u + n[k];
+		}
+		if (ok) memcpy(m->forbid, f, sizeof f);
+	}
 	m->cells = d + WARMAP2_CELLS + 8;
 	m->squares = d + p + 8;
 	p += 8 + 6u * WARMAP2_GW * WARMAP2_GH;

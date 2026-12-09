@@ -29,6 +29,7 @@ typedef struct {
 	uint32_t objectsEnd;           /* bytes in the object list */
 	int endX, endY;                /* the end marker, squares: 380 bytes before the file's end a block (4, 1) of two i16 (WARWIND2.EXE 0x47f180; 200 = none); -1 none */
 	int startX, startY;            /* the start marker: the same 151 bytes before the end (0x47f470) */
+	uint8_t forbid[4][27];         /* the last four blocks (0x47e620), a side each, of 27, 27, 24 and 25 bytes: not 0 = this map lets nobody make that thing (world.h has which byte is what) */
 } Warmap2;
 
 /* One placed object: a 644-byte record. Offsets are u16 unless noted. */

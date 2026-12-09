@@ -350,6 +350,20 @@ leader dies and won when its goal record holds, tested once a second here (the g
   on a flag that was not read), and map 44's first place always ends the campaign.
 - Not there: maps 18, 24, 26, 28 and 33's own cases, the briefing screen, the films.
 
+## What a map allows
+From WARWIND2.EXE's code (formats.md, "What a map lets a side make"): a map names the unit and
+building types nobody may make on it. In the engine (engine/sim.c, `simForbidden2`,
+`simBuildingForbidden2`):
+- A forbidden unit type is trained by nobody, the computer's players included.
+- A forbidden building is not in the person's list of things to build, a building of theirs
+  is not made greater when it or its greater form is forbidden, and a research is not offered
+  to them when the unit it is for is forbidden.
+- The computer's players build what they like, as in the game, where only the panel asks.
+- Seen on the screen: where everything is forbidden (map 1) Build opens an empty list. What
+  the game shows there was not looked at.
+- Not there: what a builder makes besides buildings (vehicles and machines), so that part of
+  the rule has nothing to act on yet.
+
 ## Open
 - Training and build times; resource harvest rates; how fast influence rises by itself.
 - Speed and rate-of-fire levels as numbers (squares per second, seconds per attack).

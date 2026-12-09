@@ -336,8 +336,14 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       to a later one of its campaign or ends it; all but map 12 are reached), what is
       said, the ones that have to live and map 23's turn; `make bot-ww2-story` talks
       to a unit and answers a question through the screen.
+      What a map lets a side make (formats.md, rules-ww2.md "What a map allows"): the
+      four arrays at a map's end, read as the game's code does: forbidden unit types
+      are trained by nobody, forbidden buildings, greater forms and researches are
+      not offered to the person. Every sweep2 run checks the arrays' places against
+      the types and every answer against the same map with nothing forbidden;
+      `make bot-ww2-allow` opens a Farmer's build list on maps 1 and 4.
       Not there: map 9's goal, the cases of maps 18, 24, 26, 28 and 33, the flag that
-      leads from map 10 to 12, what a map lets each side build, the briefing screen,
+      leads from map 10 to 12, the briefing screen,
       the films, the leader and resources carried from map to map, the game's box
       pieces and spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

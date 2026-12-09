@@ -1053,6 +1053,41 @@ computer player one of the routines at 0x4c6d10 by its kind: 0 only moves its un
 argument 1 does it send its units at the person (0x4460d0). On six maps (14, 18, 21, 26, 33,
 40) player 4 has kind 3 without attacks; what the kinds build was not read.
 
+#### What a map lets a side make (WARWIND2.EXE 0x47e620 the reader, 0x419160 and 0x4191c0 the questions, read 2026-12-09)
+
+A map's last 139 bytes are four blocks (count 1, then the size) of 27, 27, 24 and 25 bytes, one
+for each side in the order of the unit types (12-30, 31-48, 49-65, 66-85), and after them four
+single bytes, one a side, that the game reads, saves and clears but never asks for (not 0 on
+maps 12, 18, 36, 44 and 47). A byte that is not 0 forbids one unit or building type on this map.
+Which byte belongs to which type is a list of cases in the code:
+
+| side | unit types, in the order of their bytes' places | building types |
+|---|---|---|
+| 1 | places 0-12: 14, 15, 18, 19, 24, 25, 30, 20, 21, 16, 17, 22, 23; places 23-26: 26, 27, 28, 29 | places 13-22: 0, 1, 9, 4, 2, 5, 6, 3, 7, 8 |
+| 2 | places 0-11: 33, 34, 37, 38, 47, 41, 42, 35, 36, 39, 40, 48; places 23-26: 43, 44, 45, 46 | places 12-22: 10, 11, 14, 19, 12, 15, 16, 13, 17, 18, 20 |
+| 3 | places 0-9: 52, 53, 54, 55, 61, 56, 57, 65, 62, 64; places 20-23: 58, 59, 60, 63 | places 10-19: 21, 22, 25, 30, 23, 24, 27, 26, 28, 29 |
+| 4 | places 0-7: 70, 71, 72, 73, 76, 77, 74, 75; places 17-24: 80, 79, 78, 81, 82, 83, 84, 85 | places 8-16: 31, 32, 35, 33, 34, 36, 37, 38, 39 |
+
+Every one of the 103 bytes is one type's. Each side's first types (12-13, 31-32, 49-51, 66-69:
+the leaders among them) and the types from 86 up have no byte and are never forbidden. The flag the questions look at first
+(0x4c5fcc) is a 1 in the program's data that nothing writes.
+
+Who is held to it:
+- **Units** (0x419160): a forbidden type cannot be trained. The three routines that say whether
+  a player may make a unit all ask: the one behind a building's list on the panel (0x426bb0), the
+  one the computer's players train by (0x426c70, from 0x49ae70) and the one for what a builder
+  makes (0x426d50). So this binds every player.
+- **Buildings** (0x4191c0): a forbidden type is left out of a builder's list on the panel
+  (0x490fc0), a building is not offered its greater form when its own type or the greater one is
+  forbidden (0x466460), and of the first sixteen researches one is not offered when the unit type
+  it is for (table at 0x4c6570: 27, 28, 30, 46, 47, 48, 62, 59, 65, 64, 61, 61, 81, 82, 83, 84) is
+  forbidden. All three are asked on the panel only: nothing else in the program reads the
+  buildings' bytes, so the computer's own building is not held to them.
+
+On the maps: the campaigns open their sides up map by map (map 1 forbids everything, map 4 four
+of side 1's ten buildings and seven of its units, map 12 nothing), and the other sides are
+often forbidden whole. 41 of the 89 maps forbid nothing; four of the multiplayer maps do.
+
 #### Things to carry (map class 7; WARWIND2.EXE 0x4326c0, 0x432a70, 0x425940, 0x40c9f0, read 2026-12-09)
 
 A class 7 object is a thing a being can carry. There are 29 kinds, named by RES.000 string
@@ -1136,8 +1171,8 @@ in a colour that goes from 8 to 15 and back.
 
 The map file ends with two markers, each a block of one 4-byte record (x and y as 16-bit
 numbers, 200 for none): the end marker 372 bytes before the end of the file, the start marker
-143 bytes before it. Between and after them are a 50-record block and four byte arrays (27, 27,
-24 and 25 bytes, one a side) that look like what the map lets each side make; not read.
+143 bytes before it. Between them is a 50-record block (not read); after the start marker come
+the four arrays of what the map lets each side make (below).
 
 At a mission's start (0x475d50) the person's leader is their unit of a leader's type; where they
 have none, the unit standing on the start marker (also one riding in a vehicle there); where

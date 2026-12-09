@@ -64,6 +64,7 @@ static int loadStats2(Sim *s, const char *exe)
 	static Ww2Unit un[WW2_UNIT_TYPES]; static Ww2Building bd[WW2_BUILDING_TYPES];
 	int t, r;
 	if ((r = ww2ExeUnits(exe, un)) || (r = ww2ExeBuildings(exe, bd))) return r;
+	if ((r = ww2ExeResearchUnit(exe, s->researchUnit2))) return r;
 	{ signed char mx[5][WW2_SKILLS]; int a, b2; if ((r = ww2ExeSkillMax(exe, mx))) return r; for (a = 0; a < 5; a++) for (b2 = 0; b2 < 10; b2++) s->skillMax[a][b2] = mx[a][b2]; }
 	for (t = 0; t < WW2_UNIT_TYPES; t++) {
 		const Ww2Unit *w = &un[t];
@@ -2684,10 +2685,44 @@ int simResearching2(const Sim *s, int thing)
 	return -1;
 }
 
+/* Which byte of a side's array a type is (the game's code has these as lists of cases: units
+ * 0x418e20, 0x418f00, 0x418fd0, 0x419090, buildings 0x418b20, 0x418be0, 0x418cb0, 0x418d70); a
+ * side's leaders and whatever is not listed are never forbidden. */
+int simForbidden2(const Sim *s, int type)
+{
+	static const int8_t first[4] = { 14, 33, 52, 70 };
+	static const int8_t at[4][17] = {
+		{ 0, 1, 9, 10, 2, 3, 7, 8, 11, 12, 4, 5, 23, 24, 25, 26, 6 },
+		{ 0, 1, 7, 8, 2, 3, 9, 10, 5, 6, 23, 24, 25, 26, 4, 11, -1 },
+		{ 0, 1, 2, 3, 5, 6, 20, 21, 22, 4, 8, 23, 9, 7, -1, -1, -1 },
+		{ 0, 1, 2, 3, 6, 7, 4, 5, 19, 18, 17, 20, 21, 22, 23, 24, -1 } };
+	int side = simSide2(type), k;
+	if (!rules2 || !side) return 0;
+	k = type - first[side - 1];
+	if (k < 0 || k >= 17 || at[side - 1][k] < 0) return 0;
+	return s->world->forbid2[side - 1][at[side - 1][k]] != 0;
+}
+
+int simBuildingForbidden2(const Sim *s, int type)
+{
+	static const int8_t first[4] = { 0, 10, 21, 31 };
+	static const int8_t at[4][11] = {
+		{ 13, 14, 17, 20, 16, 18, 19, 21, 22, 15, -1 },
+		{ 12, 13, 16, 19, 14, 17, 18, 20, 21, 15, 22 },
+		{ 10, 11, 14, 15, 12, 17, 16, 18, 19, 13, -1 },
+		{ 8, 9, 11, 12, 10, 13, 14, 15, 16, -1, -1 } };
+	int side = simBuildingSide2(type), k;
+	if (!rules2 || !side) return 0;
+	k = type - first[side - 1];
+	if (k < 0 || k >= 11 || at[side - 1][k] < 0) return 0;
+	return s->world->forbid2[side - 1][at[side - 1][k]] != 0;
+}
+
 int simMayResearch2(const Sim *s, int owner, int thing, int bit)
 {
 	const World *w = s->world;
 	if (!rules2 || owner < 1 || owner > 8 || thing < 0 || thing >= w->nThing || bit < 0 || bit >= SIM_RESEARCH2) return -1;
+	if (owner == s->human && bit < 16 && simForbidden2(s, s->researchUnit2[bit])) return -1;   /* the map does not have that unit */
 	if (w->thing[thing].owner != owner || !standing2(s, thing) || !(s->bstats[w->thing[thing].type].offers >> bit & 1) || (s->discovered[owner] >> bit & 1)) return -1;
 	if ((bit == 17 || bit == 18) && !(s->discovered[owner] >> (bit - 1) & 1)) return SIM_NEED_RESEARCH - (bit - 1);
 	if (simResearching2(s, thing) >= 0) return SIM_CANNOT;
@@ -2809,6 +2844,7 @@ int simMayTrain2(const Sim *s, int owner, int to)
 {
 	unsigned i;
 	if (!rules2 || to < 12 || to >= 104 || owner < 1 || owner > 8) return -1;
+	if (simForbidden2(s, to)) return SIM_FORBIDDEN;                          /* not on this map, whoever asks */
 	for (i = 0; i < sizeof need2 / sizeof *need2; i++)
 		if ((s->stats[to].trainer & need2[i].bit) && !owns2(s, owner, need2[i].a, need2[i].b)) return SIM_NEED_BUILDING;
 	if (s->stats[to].special & ~s->discovered[owner]) return SIM_FORBIDDEN;
@@ -4366,6 +4402,7 @@ static int mayBuild2(const Sim *s, const Unit *u, int type)
 {
 	int k, side = simBuildingSide2(type);
 	if (!side || side != simSide2(u->type) || !rule2[type].build) return -1;
+	if (u->owner == s->human && simBuildingForbidden2(s, type)) return -1;   /* not in the person's list on this map */
 	if (simSkill2(s, u, 2) < rule2[type].build) return SIM_NEED_BUILDER - rule2[type].build;
 	if (simSkill2(s, u, 3) < rule2[type].construct) return SIM_NEED_BUILDER - 4 - rule2[type].construct;
 	for (k = 0; k < 3; k++) {
@@ -4407,6 +4444,7 @@ int simMayGreater2(const Sim *s, int owner, int thing)
 	if (!rules2 || thing < 0 || thing >= s->world->nThing) return -1;
 	t = &s->world->thing[thing];
 	if (t->owner != owner || !standing2(s, thing) || !(to = s->bstats[t->type].greater) || to >= 40) return -1;
+	if (owner == s->human && (simBuildingForbidden2(s, t->type) || simBuildingForbidden2(s, to))) return -1;   /* the map forbids one of the two */
 	for (k = 0; k < 3; k++) {
 		int a = rule2[to].need[k][0], b = rule2[to].need[k][1];
 		if (a >= 0 && !owns2(s, owner, a, b >= 0 ? b : a)) return SIM_NEED_BUILDING - a;

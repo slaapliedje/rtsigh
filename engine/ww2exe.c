@@ -100,6 +100,18 @@ int ww2ExeSkillMax(const char *exe, signed char max[5][WW2_SKILLS])
 	return 0;
 }
 
+int ww2ExeResearchUnit(const char *exe, unsigned char type[16])
+{
+	uint8_t b[16 * 4]; int k;
+	if (readAt(exe, 0x4c6570u, b, sizeof b)) return -1;
+	for (k = 0; k < 16; k++) {
+		int v = i32(b + 4 * k);
+		if (v < 12 || v >= WW2_UNIT_TYPES) return -2;
+		type[k] = (unsigned char)v;
+	}
+	return 0;
+}
+
 int ww2ExeBuildList(const char *exe, int list[WW2_BUILD_LIST])
 {
 	uint8_t b[WW2_BUILD_LIST * 4]; int k;

@@ -109,6 +109,67 @@ static int itemWalk(Sim *s, const char *map)
 	return itemsWhole(s, map) ? 1 : -1;
 }
 
+/* What the map lets nobody make (World.forbid2). Each byte of the four arrays is one unit or
+ * building type's and no type has two; with the map's own bytes a forbidden unit type is trained
+ * by no player, a forbidden building is in no list of the person's (the others' as before), and
+ * everything else answers as it does with nothing forbidden. Leaves the simulation as it was. */
+static int allowCheck(Sim *s, World *w, const char *map)
+{
+	static const uint8_t len[4] = { 27, 27, 24, 25 };
+	static int16_t base[4096][40];
+	uint8_t keep[4][27]; int human = s->human, side, k, i, T, p, nb = 0, nu = 0, asked = 0, cut = 0, cutU = 0, cutT = 0;
+	memcpy(keep, w->forbid2, sizeof keep);
+	for (side = 0; side < 4; side++)
+		for (k = 0; k < len[side]; k++) {
+			int hit = 0;
+			memset(w->forbid2, 0, sizeof w->forbid2); w->forbid2[side][k] = 1;
+			for (T = 0; T < 104; T++) hit += simForbidden2(s, T);
+			for (T = 0; T < 40; T++) hit += simBuildingForbidden2(s, T);
+			if (hit != 1) { printf("%-34s byte %d of side %d's array forbids %d types\n", map, k, side + 1, hit); return 1; }
+		}
+	for (k = 0; k < 16; k++)
+		if (!(s->stats[s->researchUnit2[k]].special >> k & 1) && !(k == 11 && s->researchUnit2[11] == s->researchUnit2[10])) {   /* the game's table names research 10's type for 11 as well */
+			printf("%-34s research %d is not what unit type %d needs\n", map, k, s->researchUnit2[k]); return 1;
+		}
+	memset(w->forbid2, 0, sizeof w->forbid2);
+	s->human = 1;
+	for (i = 0; i < s->nUnit && i < 4096; i++) for (T = 0; T < 40; T++) base[i][T] = (int16_t)simMayBuild(s, i, T);
+	memcpy(w->forbid2, keep, sizeof keep);
+	for (T = 0; T < 40; T++) nb += simBuildingForbidden2(s, T);
+	for (T = 12; T < 104; T++) nu += simForbidden2(s, T);
+	for (i = 0; i < s->nUnit && i < 4096; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->state != UNIT_ALIVE) continue;
+		for (T = 0; T < 40; T++) {
+			int r = simMayBuild(s, i, T), want = u->owner == 1 && simBuildingForbidden2(s, T) ? -1 : base[i][T];
+			asked++;
+			if (r != want) { printf("%-34s unit %d of player %d and building type %d: %d, not %d\n", map, i, u->owner, T, r, want); return 1; }
+			if (u->owner == 1 && r == -1 && (base[i][T] == 0 || base[i][T] == SIM_NEED_RESOURCES || base[i][T] == SIM_NEED_BUTANIUM || base[i][T] == SIM_NEED_SUPPLIES)) { if (!cut) { cutU = u->type; cutT = T; } cut++; }
+		}
+	}
+	for (p = 1; p <= 8; p++)
+		for (T = 12; T < 104; T++) {
+			int r = simMayTrain2(s, p, T), r0;
+			memset(w->forbid2, 0, sizeof w->forbid2); r0 = simMayTrain2(s, p, T); memcpy(w->forbid2, keep, sizeof keep);
+			if (r != (simForbidden2(s, T) ? SIM_FORBIDDEN : r0)) { printf("%-34s player %d and unit type %d: %d (%d with nothing forbidden)\n", map, p, T, r, r0); return 1; }
+		}
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i]; int r, r0, to;
+		if (t->kind != THING_BUILDING || t->owner < 1 || t->owner > 8 || t->type >= 40) continue;
+		for (k = 0; k < SIM_RESEARCH2; k++) {
+			r = simMayResearch2(s, t->owner, i, k);
+			memset(w->forbid2, 0, sizeof w->forbid2); r0 = simMayResearch2(s, t->owner, i, k); memcpy(w->forbid2, keep, sizeof keep);
+			if (r != (t->owner == 1 && k < 16 && simForbidden2(s, s->researchUnit2[k]) ? -1 : r0)) { printf("%-34s building %d of player %d and research %d: %d (%d)\n", map, i, t->owner, k, r, r0); return 1; }
+		}
+		r = simMayGreater2(s, t->owner, i); to = s->bstats[t->type].greater;
+		memset(w->forbid2, 0, sizeof w->forbid2); r0 = simMayGreater2(s, t->owner, i); memcpy(w->forbid2, keep, sizeof keep);
+		if (r != (t->owner == 1 && r0 != -1 && (simBuildingForbidden2(s, t->type) || simBuildingForbidden2(s, to)) ? -1 : r0)) { printf("%-34s building %d of player %d made greater: %d (%d)\n", map, i, t->owner, r, r0); return 1; }
+	}
+	s->human = human;
+	if (getenv("SWEEP_ALLOW")) printf("%-34s forbids %2d of 40 building types and %2d of 67 unit types; %d answers checked; %d entries gone from player 1's build lists (first: type %d from a unit of type %d)\n", map, nb, nu, asked, cut, cutT, cutU);
+	return 0;
+}
+
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s; static Ai ai; static Victory v; int useAi = getenv("SWEEP_AI") != NULL, level = 0;
@@ -122,6 +183,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (w.game != 2) { printf("%-34s not a War Wind II folder\n", map); return 1; }
 	if (ww2ExeFind(dir, exe, sizeof exe)) { printf("%-34s no WARWIND2.EXE\n", map); return 1; }
 	if (simInit(&s, &w, exe)) { printf("%-34s simulation would not start\n", map); return 1; }
+	if (allowCheck(&s, &w, map)) return 1;
 	if (getenv("SWEEP_SEED")) s.rng += (uint32_t)atoi(getenv("SWEEP_SEED")) * 2654435761u;
 	if (getenv("SWEEP_FOOD")) s.food = 1;                   /* the game's "Use Food": supplies as a stock */
 	if (useAi && aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-34s out of memory\n", map); return 1; }
