@@ -28,6 +28,7 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
 /* Vehicles are units of type SIM_VEHICLE + map subtype (0 Truck, 1 Barge, 2 Cruiser, 3 Ferry,
  * 4 the monument Truck, 5 Mondra Harth), group SIM_VEHICLE_GROUP; each carries up to 4 units. */
 #define SIM_VEHICLE 80
+#define SIM_BUILDING_TYPES 48             /* War Wind has 28 building types, War Wind II 45 */
 #define SIM_VEHICLE_GROUP 14
 /* Drones: SIM_DRONE the attack drone, SIM_DRONE + 1 the scout drone, group SIM_DRONE_GROUP. */
 #define SIM_DRONE (SIM_VEHICLE + 6)
@@ -194,7 +195,7 @@ typedef struct { uint8_t owner; int16_t x0, y0, x1, y1; uint32_t until; } Eye;
 typedef struct {
 	World *world;
 	UnitStats stats[256];
-	BuildingStats bstats[32];
+	BuildingStats bstats[SIM_BUILDING_TYPES];
 	LearnRule learn[4][6];
 	SpellStats spell[SIM_SPELLS];
 	Eye eye[SIM_MAXEYES];

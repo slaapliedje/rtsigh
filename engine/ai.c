@@ -409,7 +409,7 @@ static int buildingNear(const Sim *s, int p, int x, int y, int reach)
 	EACH_BUILDING(s->world, i) {
 		const Thing *t = &s->world->thing[i];
 		long dx, dy, d;
-		if (t->kind != THING_BUILDING || simAllied(s, p, t->owner) || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || simAllied(s, p, t->owner) || t->owner < 1 || t->owner > 8 || t->type >= SIM_BUILDING_TYPES) continue;
 		dx = t->x / WORLD_SQ - x; dy = t->y / WORLD_SQ - y; d = dx * dx + dy * dy;
 		if (d <= (long)reach * reach && (best < 0 || d < bd)) { best = i; bd = d; }
 	}
@@ -476,7 +476,7 @@ static int enemyOn(const Ai *ai, const Sim *s, int p, int region, int x, int y, 
 	EACH_BUILDING(s->world, i) {
 		const Thing *t = &s->world->thing[i];
 		long dx, dy, d;
-		if (t->kind != THING_BUILDING || simAllied(s, p, t->owner) || t->owner < 1 || t->owner > 8 || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || simAllied(s, p, t->owner) || t->owner < 1 || t->owner > 8 || t->type >= SIM_BUILDING_TYPES) continue;
 		if (region && regionAt(ai, s, t->x / WORLD_SQ, t->y / WORLD_SQ) != region) continue;
 		dx = t->x / WORLD_SQ - x; dy = t->y / WORLD_SQ - y; d = dx * dx + dy * dy;
 		if (best < 0 || d < bd) { best = i; bd = d; *b = 1; *ex = t->x / WORLD_SQ; *ey = t->y / WORLD_SQ; }

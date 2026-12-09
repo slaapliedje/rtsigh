@@ -22,13 +22,13 @@ typedef struct {
 	unsigned climate;
 	const uint8_t *cells;          /* 1024 x 8 bytes */
 	const uint8_t *squares;        /* 16384 x 6 bytes */
-	const uint8_t *objects;        /* object list: (u32 slot, u32 size, data) entries */
+	const uint8_t *objects;        /* object list: u32 1, then (u32 size 644, data, u32 number) for each, then u32 0 */
 	uint32_t objectsEnd;           /* bytes in the object list */
 } Warmap2;
 
 /* One placed object: a 644-byte record. Offsets are u16 unless noted. */
 typedef struct {
-	unsigned slot;                 /* the entry's u32 slot number */
+	unsigned slot;                 /* its number, the u32 after its data: the squares it stands on name it */
 	unsigned type;                 /* +4 subtype */
 	unsigned cls;                  /* +8 1 unit, 2 vehicle, 3 building, 4, 6 ground feature, 7 marker */
 	unsigned frame;                /* +12 */

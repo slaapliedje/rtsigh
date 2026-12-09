@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""ww2tables.py WARWIND2_DIR [OUT.md]: War Wind II's unit and building tables from WARWIND2.EXE
+(GOG build), with the names from RES.000, as Markdown. The output holds the game's numbers: keep
+it out of git (out/). Layout: docs/formats.md, "War Wind II's tables"."""
+import struct, sys, os
+
+def find(d, *names):
+    for n in names:
+        p = os.path.join(d, n)
+        if os.path.exists(p): return p
+    sys.exit('cannot find %s under %s' % (names[0], d))
+
+def main():
+    if len(sys.argv) < 2: sys.exit(__doc__)
+    d = sys.argv[1]
+    exe = open(find(d, 'WARWIND2.EXE', 'warwind2.exe'), 'rb').read()
+    res = open(find(d, 'DATA/RES.000', 'Data/RES.000', 'data/RES.000'), 'rb').read()
+    n = struct.unpack_from('<I', res, 0)[0]; offs = struct.unpack_from('<%dI' % (n + 1), res, 4)
+    name = lambda i: res[offs[i]:offs[i + 1]].split(b'\0')[0].decode('latin1').split('  ')[0]
+    fo = lambda va: va - 0x4b3000 + 0xb1600
+    out = ['# War Wind II tables (WARWIND2.EXE)', '',
+           '| type | name | class | hp | move | speed | close | far | delay | reaction | aim | range | stealth | sight | armour | mana | price | supplies | butanium | from | carry | attack | size | skills |',
+           '|' + '---|' * 24]
+    for t in range(104):
+        v = struct.unpack_from('<46i', exe, fo(0x4bc4c8) + 184 * t)
+        dmg = lambda a: '%dx%d-%d' % (v[a + 2], v[a], v[a + 1]) if v[a + 1] else ''
+        sk = ' '.join('%d:%d' % (k, v[33 + k]) for k in range(12) if v[33 + k] != -1)
+        out.append('| %d | %s | %d | %d | %d | %d | %s | %s | %d | %d | %d | %d-%d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %s |' % (
+            t, name(247 + t), v[2], v[3], v[4], v[5], dmg(6), dmg(9), v[12], v[13], v[14], v[16], v[15], v[17], v[18], v[19], v[20], v[21], v[22], v[23], v[26], v[29], v[32], v[45], sk))
+    out += ['', '| type | name | needs | kind | hp | door | w x h | price | butanium |', '|' + '---|' * 9]
+    for t in range(45):
+        o = fo(0x4ca5c0) + 110 * t
+        a, b, kind, hp = struct.unpack_from('<4i', exe, o)
+        dx, dy, h = struct.unpack_from('<3H', exe, o + 16)
+        w = struct.unpack_from('<i', exe, o + 24)[0]; price, but = struct.unpack_from('<2i', exe, o + 32)
+        out.append('| %d | %s | %d %d | %d | %d | %d,%d | %d x %d | %d | %d |' % (t, name(613 + t), a, b, kind, hp, dx, dy, w, h, price, but))
+    text = '\n'.join(out) + '\n'
+    if len(sys.argv) > 2: open(sys.argv[2], 'w').write(text)
+    else: sys.stdout.write(text)
+
+main()

@@ -1,4 +1,5 @@
 #include "sim.h"
+#include "ww2exe.h"
 #include "ww1exe.h"
 #include "script.h"
 #include <stdio.h>
@@ -31,6 +32,38 @@ static const uint8_t innChance[4][5] = { { 45, 65, 100, 100, 100 }, { 25, 40, 60
 static const uint8_t innKind[4][2] = { { 85, 10 }, { 10, 85 }, { 30, 35 }, { 10, 30 } };   /* worker, mercenary per cent; the rest heroes */
 
 static void newMage(Sim *s, Unit *u);
+
+/* War Wind II's numbers (WARWIND2.EXE's tables, ww2exe.h) in the shape the simulation has for
+ * War Wind's. Not carried over yet: the shots of an attack (2x1-5 hits once here), its reaction
+ * time and kind, supplies and butanium, skills. Speed: the help's levels 1-7 are taken as War
+ * Wind's 3-9 (assumed: its medium is 7 there too). */
+static int loadStats2(Sim *s, const char *exe)
+{
+	static Ww2Unit un[WW2_UNIT_TYPES]; static Ww2Building bd[WW2_BUILDING_TYPES];
+	int t, r;
+	if ((r = ww2ExeUnits(exe, un)) || (r = ww2ExeBuildings(exe, bd))) return r;
+	for (t = 0; t < WW2_UNIT_TYPES; t++) {
+		const Ww2Unit *w = &un[t];
+		UnitStats *u = &s->stats[t];
+		memset(u, 0, sizeof *u);
+		u->hp = (uint16_t)w->hp;
+		u->speed = (uint8_t)(w->speed ? w->speed + 2 : 0);
+		u->armour = (uint8_t)w->armour; u->stealth = (uint8_t)w->stealth; u->sight = (uint8_t)w->sight;
+		u->mana = (uint8_t)(w->mana > 255 ? 255 : w->mana);
+		u->melee = (uint8_t)w->closeMax; u->meleeMin = (uint8_t)(w->closeMin > 0 ? w->closeMin - 1 : 0);   /* a hit rolls low + 1 .. high */
+		u->ranged = (uint8_t)w->farMax; u->rangedMin = (uint8_t)(w->farMin > 0 ? w->farMin - 1 : 0);
+		u->delay = (uint8_t)(w->fireDelay > 255 ? 255 : w->fireDelay);
+		u->range = (uint8_t)(w->range > 0 ? w->range : 1);
+		u->price = (uint16_t)w->price;
+		u->group = (uint8_t)(t < 12 ? 11 : 1);              /* the creatures come first, as in War Wind */
+		u->known = 1;
+	}
+	for (t = 0; t < WW2_BUILDING_TYPES; t++) {
+		BuildingStats *b = &s->bstats[t];
+		b->w = (uint8_t)bd[t].w; b->h = (uint8_t)bd[t].h; b->hp = (uint16_t)bd[t].hp; b->price = (uint16_t)bd[t].price;
+	}
+	return 0;
+}
 
 static int loadStats(Sim *s, const char *exe)
 {
@@ -231,8 +264,8 @@ int simInit(Sim *s, World *w, const char *exe)
 	s->mission = -1;
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
-	for (t = 0; t < 32; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; s->bstats[t].step = 11; }
-	if (exe && loadStats(s, exe)) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
+	for (t = 0; t < SIM_BUILDING_TYPES; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; s->bstats[t].step = 11; }
+	if (exe && (w->game == 2 ? loadStats2(s, exe) : loadStats(s, exe))) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
 	s->rng = 0x5eed1234u;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT || (w->thing[i].kind == THING_VEHICLE && w->thing[i].type < 6)) n++;
 	s->capUnit = n + SIM_SPARE_UNITS;
@@ -255,7 +288,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		else if (s->item[i] == ITEM_SCROLL && !(t->x / WORLD_SQ == 23 && t->y / WORLD_SQ == 179) && !(t->x / WORLD_SQ == 1 && t->y / WORLD_SQ == 73))
 			s->item[i] = (uint8_t)(rnd(s, 100) > 50 ? ITEM_RESEARCHSCROLL : ITEM_SPELLSCROLL);   /* but the missions' own documents (Obblinox 4, Eaggra 8) */
 	}
-	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].type < 32) s->bhp[i] = s->bstats[w->thing[i].type].hp;
+	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_BUILDING && w->thing[i].type < SIM_BUILDING_TYPES) s->bhp[i] = s->bstats[w->thing[i].type].hp;
 	for (i = 0; i < w->nThing; i++) if (isWall(&w->thing[i])) s->bhp[i] = WALL_HP;
 	for (i = 0; i < w->nThing; i++)                       /* the maps' own mines, armed (frame 0) */
 		if (w->thing[i].kind == THING_WALL && w->thing[i].type == PIECE_MINE && !w->thing[i].frame) w->ground[(w->thing[i].y / WORLD_SQ) * w->gw + w->thing[i].x / WORLD_SQ] |= GROUND_MINE;
@@ -263,7 +296,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (i = 0; i < w->nThing; i++) {                     /* a building blocks its whole footprint: the map names one object a square, */
 		const Thing *t = &w->thing[i];                    /* and under the Eaggra 2 depot that is the weapons stored there, not the depot */
 		int x, y;
-		if (t->kind != THING_BUILDING || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES) continue;
 		for (y = t->y / WORLD_SQ; y < t->y / WORLD_SQ + s->bstats[t->type].h && y < w->gh; y++)
 			for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + s->bstats[t->type].w && x < w->gw; x++) { w->blocked[y * w->gw + x] = 1; simPathsForget(); }
 	}
@@ -307,7 +340,7 @@ int simInit(Sim *s, World *w, const char *exe)
 			for (j = 0; j < w->nThing; j++) {
 				const Thing *b = &w->thing[j];
 				int bx = b->x / WORLD_SQ, by = b->y / WORLD_SQ;
-				if (b->kind != THING_BUILDING || b->type >= 32) continue;
+				if (b->kind != THING_BUILDING || b->type >= SIM_BUILDING_TYPES) continue;
 				if (u->sx < bx || u->sy < by || u->sx >= bx + s->bstats[b->type].w || u->sy >= by + s->bstats[b->type].h) continue;
 				u->in[0] = (int16_t)bx; u->in[1] = (int16_t)by;
 				u->in[2] = (int16_t)(bx + s->bstats[b->type].w); u->in[3] = (int16_t)(by + s->bstats[b->type].h);
@@ -1204,7 +1237,7 @@ int simHostileBuilding(const Sim *s, const Unit *u, int k)
 	if (k < 0 || k >= s->world->nThing) return 0;
 	t = &s->world->thing[k];
 	if (isWall(t)) return !simAllied(s, u->owner, t->owner) && t->owner <= 8 && !t->hidden && s->bhp[k] > 0;      /* walls: anyone's but its own, nobody's too */
-	return t->kind == THING_BUILDING && !simAllied(s, u->owner, t->owner) && t->owner != 0 && t->owner <= 8 && t->type < 32 && s->bhp[k];
+	return t->kind == THING_BUILDING && !simAllied(s, u->owner, t->owner) && t->owner != 0 && t->owner <= 8 && t->type < SIM_BUILDING_TYPES && s->bhp[k];
 }
 
 /* Squares from u to building k's footprint (0 inside it, 1 next to it); its middle square. */
@@ -2793,7 +2826,7 @@ static int spellWorks(Sim *s, Unit *u, int spell, Unit *v, int tx, int ty)
 			int x0, y0;
 			x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
 			if (isWall(t) && s->bhp[i] && x0 >= tx - 3 && x0 <= tx + 3 && y0 >= ty - 3 && y0 <= ty + 3) { hurtBuilding(s, u, i, 100 + (int)rnd(s, 401)); continue; }   /* and walls (WW.EXE) */
-			if (t->kind != THING_BUILDING || t->type >= 32) continue;
+			if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES) continue;
 			if (x0 > tx + 3 || y0 > ty + 3 || x0 + s->bstats[t->type].w - 1 < tx - 3 || y0 + s->bstats[t->type].h - 1 < ty - 3) continue;
 			hurtBuilding(s, u, i, 100 + (int)rnd(s, 401));
 		}
@@ -3552,7 +3585,7 @@ static void winOver(Sim *s)
 	for (i = 0; i < w->nThing; i++) {
 		Thing *t = &w->thing[i];
 		int x, y;
-		if (t->kind != THING_BUILDING || t->owner < 9 || t->owner > 12 || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || t->owner < 9 || t->owner > 12 || t->type >= SIM_BUILDING_TYPES) continue;
 		x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
 		if (humanNear(s, x - 1, y - 1, x + s->bstats[t->type].w, y + s->bstats[t->type].h)) t->owner = (uint8_t)s->human;
 	}
@@ -3584,7 +3617,7 @@ static int thingIn(const Sim *s, const ScriptGroup *g, int k)
 	if (g->cls < 1 || g->cls > 6 || t->kind != kindOf[g->cls] || !ownerMatch(s, g->owner, t->owner)) return 0;
 	if (g->type >= 0 && g->type != 255 && t->type != g->type) return 0;
 	x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
-	if (t->kind == THING_BUILDING && t->type < 32) { w = s->bstats[t->type].w; h = s->bstats[t->type].h; }
+	if (t->kind == THING_BUILDING && t->type < SIM_BUILDING_TYPES) { w = s->bstats[t->type].w; h = s->bstats[t->type].h; }
 	return x <= g->x1 && x + w - 1 >= g->x0 && y <= g->y1 && y + h - 1 >= g->y0;
 }
 
@@ -3744,7 +3777,7 @@ static int trigHolds(Sim *s, SimTrigger *t, int idx, int *px, int *py)
 				if (g.cls != 1 && g.cls != 5) continue;
 				for (i = 0; i < w->nThing; i++) {
 					const Thing *b = &w->thing[i];
-					int full = g.cls == 5 ? WALL_HP : b->type < 32 ? s->bstats[b->type].hp : 0;
+					int full = g.cls == 5 ? WALL_HP : b->type < SIM_BUILDING_TYPES ? s->bstats[b->type].hp : 0;
 					if (!thingIn(s, &g, i) || (g.cls == 1 && !simFinished(s, i))) continue;
 					if (s->bhp[i] < full) { *px = b->x / WORLD_SQ; *py = b->y / WORLD_SQ; return 1; }
 				}
@@ -3921,7 +3954,7 @@ static void meteors(Sim *s)
 		for (i = 0; i < s->world->nThing; i++) {
 			const Thing *t = &s->world->thing[i];
 			int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ;
-			if (t->kind != THING_BUILDING || t->type >= 32 || !s->bhp[i]) continue;
+			if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES || !s->bhp[i]) continue;
 			if (s->meteor[m].x < x0 || s->meteor[m].y < y0 || s->meteor[m].x >= x0 + s->bstats[t->type].w || s->meteor[m].y >= y0 + s->bstats[t->type].h) continue;
 			if (by) hurtBuilding(s, by, i, 8 + (int)rnd(s, 13));
 			break;
@@ -3999,7 +4032,7 @@ static void blast(Sim *s, Unit *d)
 		const Thing *t = &w->thing[k];
 		int bx = t->x / WORLD_SQ, by = t->y / WORLD_SQ, bw = 1, bh = 1, dmg;
 		if ((t->kind != THING_BUILDING && !isWall(t)) || !s->bhp[k]) continue;
-		if (t->kind == THING_BUILDING && t->type < 32) { bw = s->bstats[t->type].w; bh = s->bstats[t->type].h; }
+		if (t->kind == THING_BUILDING && t->type < SIM_BUILDING_TYPES) { bw = s->bstats[t->type].w; bh = s->bstats[t->type].h; }
 		if (bx > x + 2 || by > y + 2 || bx + bw - 1 < x - 2 || by + bh - 1 < y - 2) continue;
 		dmg = (lo2 + 1 + (int)rnd(s, (uint32_t)(hi2 - lo2))) / 2;
 		if (x >= bx && y >= by && x < bx + bw && y < by + bh) dmg += lo + 1 + (int)rnd(s, (uint32_t)(hi - lo));
@@ -4361,7 +4394,7 @@ static int besideStore(const Sim *s, const Unit *u, int x, int y)
 	for (i = 0; i < s->world->nThing; i++) {
 		const Thing *t = &s->world->thing[i];
 		int x0, y0, x1, y1;
-		if (t->kind != THING_BUILDING || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES) continue;
 		x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ; x1 = x0 + s->bstats[t->type].w; y1 = y0 + s->bstats[t->type].h;
 		if (x < x0 || y < y0 || x >= x1 || y >= y1) continue;
 		return u->sx >= x0 - 1 && u->sy >= y0 - 1 && u->sx <= x1 && u->sy <= y1;
@@ -4380,7 +4413,7 @@ static void takeSpot(const Sim *s, const Unit *u, int x, int y, int *tx, int *ty
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		int bx, by;
-		if (t->kind != THING_BUILDING || t->type >= 32) continue;
+		if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES) continue;
 		bx = t->x / WORLD_SQ; by = t->y / WORLD_SQ;
 		if (x >= bx && y >= by && x < bx + s->bstats[t->type].w && y < by + s->bstats[t->type].h) {
 			x0 = bx; y0 = by; x1 = bx + s->bstats[t->type].w; y1 = by + s->bstats[t->type].h; break;

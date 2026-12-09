@@ -559,7 +559,7 @@ SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutoria
 | 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
 | 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
 | then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3), below |
-| then | the object list: entries of u32 slot number, u32 size (644, or 0 for a free slot), then that many bytes. The list ends where the size is neither (what follows is not decoded) |
+| then | the object list: a u32 (1 on all 89 maps), then for each object u32 size (644), that many bytes, and a u32: the object's number, rising down the list, which is what the squares it stands on hold. A size of 0 ends the list (what follows, starting 1024, 276480, is not decoded). Checked on all 89 maps: 12 900 of 13 400 units, vehicles and buildings stand on a square holding their number; the rest have another object's number or none there |
 
 Cell (8 bytes): u16 frame, u16 set 0-2 (RES.008 entry 3 x climate + set), u16 0, u16 15. Over all
 31 network maps the largest frame per set is 38, 35, 30, inside sets of 39, 36 and 32 frames.
@@ -618,6 +618,59 @@ The engine loads these maps (engine/world_ww2.c): each 96-pixel terrain picture 
 of its 48-pixel cells, a square under a building is blocked (the square block names the object
 on it), and nothing else about the ground is known yet: which plants, rocks and creek pieces
 stop a unit, where there is water, what the walls of class 6 are.
+
+### War Wind II's tables (WARWIND2.EXE)
+
+Found 2026-12-08 by searching the program's data for the prices and hit points the help gives;
+no code read. GOG build: the data section is at 0x4b3000 in memory, 0xb1600 in the file.
+`tools/ww2tables.py DIR out/ww2-tables.md` prints both with names; `engine/ww2exe.c` reads them.
+
+**Units, 0x4bc4c8: 104 records of 184 bytes (46 int32), one per map type** (RES.000 name
+247 + type; the list starts with 12 creatures, then each side's units, the townspeople at 86-95,
+and the mission characters). By int32 index:
+
+| index | what |
+|---|---|
+| 0, 1 | not understood (1 may be flag bits) |
+| 2 | 1 a being, 2 a vehicle |
+| 3 | hit points |
+| 4 | how it moves, bits: 1 normal, 2 roadster, 4 off-road, 8 water, 16 burrows, 32 hovers, 64 ?, 128 flies |
+| 5 | speed 1-7: the help's crawl ... fast (1 crawl, 3 slow, 4 medium/slow, 5 medium, 6 medium/fast, 7 fast) |
+| 6, 7, 8 | damage at range 1: lowest, highest, shots |
+| 9, 10, 11 | damage beyond it: lowest, highest, shots |
+| 12 | time between attacks: 14 rapid, 21 average, 32 slow, 47 very slow, 71 on what does not attack |
+| 13 | reaction: 1 fast, 2 slow (0 and 3 occur) |
+| 14 | aim: -15 on the help's "inaccurate" units, 0, 200 on flame, laser and freeze attacks (never miss) |
+| 15, 16 | range: farthest, nearest |
+| 17, 18, 19, 20 | stealth, sight, armour, mana |
+| 21, 22, 23 | price in resources, supplies, butanium |
+| 25 | 1-7, rising with the unit's worth (not understood) |
+| 26 | the type it is made from (a Farmer from townsperson 88, a Defender from Farmer 14), 0 none |
+| 27, 28 | bit masks: 27 one bit per special unit, 28 one bit per place that trains it (not checked) |
+| 29 | what it can carry |
+| 32 | kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob blast, 4 and 7 missile blast, 6 mental jolt, 8 flame, 10 freeze ray, 11 laser, 13 none |
+| 33-44 | skills, -1 without: 33 animal handling, 34 bomb planting, 35 building, 36 construction, 37 destruction, 38 detection, 40 magic, 41 persuasion, 42 stealth (39, 43, 44 not understood) |
+| 45 | squares a side: 1 or 2 |
+
+Checked against the help's unit pages (docs/rules-ww2.md): hit points, mana, damage and shots,
+range, sight, armour, carry, price and the skills agree for every unit looked at. A unit "with
+potential" is a type of its own (two Farmers, two Engineers ...).
+
+**Buildings, 0x4ca5c0: 45 records of 110 bytes** (RES.000 name 613 + type):
+
+| offset | what |
+|---|---|
+| +0, +4 | int32: building types it needs or is the upgrade of (Sanctuary: 5 and 7), 0 none |
+| +8 | int32 kind: 0 has a door, 1 and 2 have none |
+| +12 | int32 hit points |
+| +16, +18 | u16: the door's square inside the footprint (kind 0) |
+| +20 | u16 height in squares |
+| +24 | int32 width in squares |
+| +32, +36 | int32 price, butanium |
+| the rest | not understood (+48 5-10, +68 on: bit masks and unit types 0-76, likely what it trains) |
+
+The sizes agree with the squares a building's number is written on in the maps (all of the
+footprint but, where someone is inside, the door square). Armour is not in the fields found.
 
 ### War Wind II campaigns
 Four campaigns of 12 missions each, in LEVELS.DAT order:

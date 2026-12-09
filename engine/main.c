@@ -23,6 +23,7 @@
  * scroll; Escape quits. */
 #include "gfx.h"
 #include "audit.h"
+#include "ww2exe.h"
 #include "world.h"
 #include "view.h"
 #include "sim.h"
@@ -482,7 +483,7 @@ static int enemyBuildingAt(Game *g, int mx, int my, int anyWall)
 		const BuildingStats *b;
 		if (t->kind == THING_WALL && (t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL) && !t->hidden && g->sim.bhp[i] && t->owner != PLAYER &&
 		    (anyWall || t->owner != 0) && t->x / WORLD_SQ == sx && t->y / WORLD_SQ == sy) return i;   /* a wall: another's, or with Attack anyone's */
-		if (t->kind != THING_BUILDING || t->owner == PLAYER || t->owner == 0 || t->type >= 32 || !g->sim.bhp[i]) continue;
+		if (t->kind != THING_BUILDING || t->owner == PLAYER || t->owner == 0 || t->type >= SIM_BUILDING_TYPES || !g->sim.bhp[i]) continue;
 		b = &g->sim.bstats[t->type];
 		if (sx >= t->x / WORLD_SQ && sy >= t->y / WORLD_SQ && sx < t->x / WORLD_SQ + b->w && sy < t->y / WORLD_SQ + b->h) return i;
 	}
@@ -1679,7 +1680,7 @@ static void botReportGame(Game *g)
 		for (i = 0, n = 0; i < g->world.nThing && n < 16; i++) {
 			const Thing *t = &g->world.thing[i];
 			int x, y;
-			if (t->kind != THING_BUILDING || t->type >= 32 || t->hidden) continue;
+			if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES || t->hidden) continue;
 			x = x0 + t->x + g->sim.bstats[t->type].w * WORLD_SQ / 2; y = y0 + t->y + g->sim.bstats[t->type].h * WORLD_SQ / 2;
 			if (x < v->screen.x0 || y < v->screen.y0 || x >= v->screen.x1 || y >= v->screen.y1) continue;
 			printf("%s%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, t->type, t->owner, x, y, simFinished(&g->sim, i), g->sim.bhp[i]);
@@ -1698,7 +1699,7 @@ static void botReportGame(Game *g)
 		printf(" mine=");
 		for (i = 0, n = 0; i < g->world.nThing; i++) {
 			const Thing *t = &g->world.thing[i];
-			if (t->kind != THING_BUILDING || t->owner != PLAYER || t->type >= 32) continue;
+			if (t->kind != THING_BUILDING || t->owner != PLAYER || t->type >= SIM_BUILDING_TYPES) continue;
 			printf("%s%d:%d:%d:%d:%d", n++ ? ";" : "", i, t->type, t->x / WORLD_SQ, t->y / WORLD_SQ, g->sim.bhp[i]);
 		}
 		printf(" disc=%x pop=", (unsigned)g->sim.discovered[PLAYER]);
@@ -1750,7 +1751,8 @@ static int startMap(Game *g, char *err, int errlen)
 		worldRaceSwap(&g->world, exe, found ? sc.race : NULL);
 		for (i = 1; i <= 8 && found; i++) if (!sc.type[i]) worldDropPlayer(&g->world, exe, i);   /* a closed slot's side is not on the map (WW.EXE, seen) */
 	} else thePlayer = 1;
-	if (simInit(&g->sim, &g->world, g->world.game == 2 ? NULL : exe)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
+	if (g->world.game == 2 && ww2ExeFind(dir, exe, sizeof exe)) exe[0] = 0;
+	if (simInit(&g->sim, &g->world, exe[0] ? exe : NULL)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
 	g->view.screen = (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };

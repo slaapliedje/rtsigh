@@ -1,0 +1,74 @@
+#include "ww2exe.h"
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+/* The GOG build: .data is at 0x4b3000 in memory and 0xb1600 in the file. */
+#define FILE_OF(va) ((long)((va) - 0x4b3000u + 0xb1600u))
+#define UNITS      0x4bc4c8u               /* 104 records of 184 bytes: 46 int32 */
+#define UNIT_SIZE  184
+#define BUILDINGS  0x4ca5c0u               /* 45 records of 110 bytes */
+#define BUILDING_SIZE 110
+
+static int32_t i32(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24); }
+static int u16(const uint8_t *p) { return p[0] | p[1] << 8; }
+
+int ww2ExeFind(const char *dir, char *path, size_t n)
+{
+	static const char *const name[] = { "WARWIND2.EXE", "warwind2.exe", "WarWind2.exe" };
+	int i; FILE *f;
+	for (i = 0; i < 3; i++) {
+		snprintf(path, n, "%s/%s", dir, name[i]);
+		if ((f = fopen(path, "rb"))) { fclose(f); return 0; }
+	}
+	return -1;
+}
+
+static int readAt(const char *exe, uint32_t va, uint8_t *buf, size_t n)
+{
+	FILE *f = fopen(exe, "rb");
+	int ok;
+	if (!f) return -1;
+	ok = !fseek(f, FILE_OF(va), SEEK_SET) && fread(buf, 1, n, f) == n;
+	fclose(f);
+	return ok ? 0 : -1;
+}
+
+int ww2ExeUnits(const char *exe, Ww2Unit out[WW2_UNIT_TYPES])
+{
+	static uint8_t buf[WW2_UNIT_TYPES * UNIT_SIZE];
+	int t, k;
+	if (readAt(exe, UNITS, buf, sizeof buf)) return -1;
+	for (t = 0; t < WW2_UNIT_TYPES; t++) {
+		const uint8_t *r = buf + t * UNIT_SIZE;
+		Ww2Unit *u = &out[t];
+		u->cls = i32(r + 8); u->hp = i32(r + 12); u->move = i32(r + 16); u->speed = i32(r + 20);
+		u->closeMin = i32(r + 24); u->closeMax = i32(r + 28); u->closeShots = i32(r + 32);
+		u->farMin = i32(r + 36); u->farMax = i32(r + 40); u->farShots = i32(r + 44);
+		u->fireDelay = i32(r + 48); u->reaction = i32(r + 52); u->aim = i32(r + 56);
+		u->range = i32(r + 60); u->rangeMin = i32(r + 64); u->stealth = i32(r + 68); u->sight = i32(r + 72);
+		u->armour = i32(r + 76); u->mana = i32(r + 80); u->price = i32(r + 84); u->supplies = i32(r + 88); u->butanium = i32(r + 92);
+		u->from = i32(r + 104); u->carry = i32(r + 116); u->attack = i32(r + 128);
+		for (k = 0; k < WW2_SKILLS; k++) u->skill[k] = i32(r + 132 + 4 * k);
+		u->size = i32(r + 180);
+		if ((u->cls != 1 && u->cls != 2) || u->hp < 1 || u->hp > 2000 || u->speed < 0 || u->speed > 9 || u->sight < 0 || u->sight > 40 ||
+		    u->price < 0 || u->price > 20000 || u->size < 1 || u->size > 2 || u->closeMax < 0 || u->closeMax > 255 || u->farMax < 0 || u->farMax > 255) return -2;
+	}
+	return 0;
+}
+
+int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES])
+{
+	static uint8_t buf[WW2_BUILDING_TYPES * BUILDING_SIZE];
+	int t;
+	if (readAt(exe, BUILDINGS, buf, sizeof buf)) return -1;
+	for (t = 0; t < WW2_BUILDING_TYPES; t++) {
+		const uint8_t *r = buf + t * BUILDING_SIZE;
+		Ww2Building *b = &out[t];
+		b->need[0] = i32(r); b->need[1] = i32(r + 4); b->kind = i32(r + 8); b->hp = i32(r + 12);
+		b->doorX = u16(r + 16); b->doorY = u16(r + 18); b->h = u16(r + 20); b->w = i32(r + 24);
+		b->price = i32(r + 32); b->butanium = i32(r + 36);
+		if (b->hp < 50 || b->hp > 5000 || b->w < 1 || b->w > 12 || b->h < 1 || b->h > 12 || b->kind < 0 || b->kind > 2 || b->price < 0 || b->price > 20000) return -2;
+	}
+	return 0;
+}

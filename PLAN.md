@@ -209,8 +209,14 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       plants, ground pieces, buildings with their roofs, units and vehicles, the minimap. All 89
       maps load and run under the memory checker. No rules yet: every unit has placeholder
       numbers, no computer players, the side panel is empty (War Wind 1's art is not there).
-      Next: the tables in WARWIND2.EXE (units, buildings), what blocks the ground, the units'
-      frames, then the interface and the rules that differ.
+      The tables are found (2026-12-08; docs/formats.md, engine/ww2exe.c): 104 unit types and
+      45 building types with hit points, speed, damage, range, sight, armour, mana, prices,
+      skills and footprints; the simulation takes its numbers from them. An object's number in
+      a map comes after its record (the squares name it): buildings block their own footprint.
+      Next: what blocks the ground (water, rocks, walls), the units' frames, War Wind II's
+      combat (shots, hit chance 65% and its modifiers, attack kinds), and taking War Wind's
+      type-number rules out of its way (the simulation still treats types 80-87 as War Wind's
+      vehicles and drones); then the interface, the economy's three goods, the campaigns.
 - [ ] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

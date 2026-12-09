@@ -1146,7 +1146,7 @@ static int allyTest(const char *dir, const char *map)
 		if (v->owner == 2 && b < 0) b = i;
 		if (v->owner == 3 && c < 0) c = i;
 	}
-	for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 2 && w.thing[i].type < 32) { bb = i; break; }
+	for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 2 && w.thing[i].type < SIM_BUILDING_TYPES) { bb = i; break; }
 	if (a < 0 || b < 0 || c < 0) { printf("allies: no units of players 1-3 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
 	s.ally[1] = 2; s.ally[2] = 1;
 	if (simHostile(&s, &s.unit[a], &s.unit[b]) || simHostile(&s, &s.unit[b], &s.unit[a])) { printf("FAIL: allies hostile\n"); return 1; }

@@ -1,0 +1,50 @@
+/* War Wind II's data tables inside WARWIND2.EXE (docs/formats.md, "War Wind II's tables"): plain
+ * data, found by searching the program's data for the prices and hit points its help gives.
+ * Only the GOG build's layout is known. */
+#ifndef WW2EXE_H
+#define WW2EXE_H
+#include <stddef.h>
+
+#define WW2_UNIT_TYPES     104             /* the maps' unit and vehicle types: RES.000 name 247 + type */
+#define WW2_BUILDING_TYPES 45              /* RES.000 name 613 + type */
+#define WW2_SKILLS 12
+
+/* How a unit moves, bits of Ww2Unit.move. */
+enum { WW2_MOVE_NORMAL = 1, WW2_MOVE_ROADSTER = 2, WW2_MOVE_OFFROAD = 4, WW2_MOVE_WATER = 8, WW2_MOVE_BURROW = 16,
+       WW2_MOVE_HOVER = 32, WW2_MOVE_JUMP = 64, WW2_MOVE_FLY = 128 };
+
+typedef struct {
+	int cls;                               /* 1 a being, 2 a vehicle */
+	int hp;
+	int move;                              /* WW2_MOVE_ bits */
+	int speed;                             /* 1 crawl, 3 slow, 4 medium/slow, 5 medium, 6 medium/fast, 7 fast (the help's words) */
+	int closeMin, closeMax, closeShots;    /* damage at range 1 */
+	int farMin, farMax, farShots;          /* and beyond it */
+	int fireDelay;                         /* 14 rapid, 21 average, 32 slow, 47 very slow, 71 for what does not attack */
+	int reaction;                          /* 1 fast, 2 slow (0 and 3 also occur) */
+	int aim;                               /* -15 inaccurate, 0, 200 never misses */
+	int range, rangeMin;
+	int stealth, sight, armour, mana;
+	int price, supplies, butanium;         /* resources; supplies and butanium to make it */
+	int from;                              /* the unit type it is trained or hired from, 0 none */
+	int carry;
+	int attack;                            /* the kind of attack: 9 hand-to-hand, 0 ballistic, 2 shotgun, 3 and 12 lob, 4 and 7 missile, 8 flame, 10 freeze, 11 laser, 13 none */
+	int size;                              /* squares a side: 1 or 2 */
+	int skill[WW2_SKILLS];                 /* -1 none: 0 animal handling, 1 bomb planting, 2 building, 3 construction, 4 destruction, 5 detection, 7 magic, 8 persuasion, 9 stealth */
+} Ww2Unit;
+
+typedef struct {
+	int need[2];                           /* building types it is an upgrade of or needs, 0 none (as the table has them) */
+	int kind;                              /* 0 a building units go into, 1 and 2 others (no door) */
+	int hp;
+	int doorX, doorY;                      /* the door's square inside the footprint (kind 0) */
+	int w, h;                              /* footprint, squares */
+	int price, butanium;
+} Ww2Building;
+
+/* dir/WARWIND2.EXE, however the folder spells it: 0 and the path, or -1. */
+int ww2ExeFind(const char *dir, char *path, size_t n);
+/* Both return 0, -1 if the file cannot be read, -2 if the records do not look right (another build). */
+int ww2ExeUnits(const char *exe, Ww2Unit out[WW2_UNIT_TYPES]);
+int ww2ExeBuildings(const char *exe, Ww2Building out[WW2_BUILDING_TYPES]);
+#endif
