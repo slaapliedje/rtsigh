@@ -112,7 +112,7 @@ static int soundAt(const OptPanel *p, int x, int y)
 		if (x >= 272 && x < 288) return OC_RIGHT + k;
 		if (x >= 208 && x < 272) return OC_DRAG + k;
 	}
-	for (k = 0; k < 10; k++) {                         /* ours: the box or its name */
+	for (k = 0; k < p->ntrack && k < 10; k++) {                         /* ours: the box or its name */
 		int by = 89 + 25 * k;
 		if (y >= by - 4 && y < by + 21 && x >= 30 && x < 270) return OC_TRACK + k;
 	}
@@ -287,7 +287,7 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		}
 		text(p->font, out, X + 121 + (23 - textWidth(p->font, p->off)) / 2, Y + 49, p->off);
 		text(p->font, out, X + 155 + (23 - textWidth(p->font, p->on)) / 2, Y + 49, p->on);
-		for (k = 0; k < 10; k++) {
+		for (k = 0; k < p->ntrack && k < 10; k++) {
 			int bx = X + 32, by = Y + 89 + 25 * k;
 			put(p->kit, out, v[OPT_TRACK] == k ? 4 : 5, bx - 2, by - 4);
 			text(p->font, out, bx + 32, by + 2, p->track[k]);

@@ -1158,5 +1158,6 @@ void uiOptionsOpen(Ui *ui, World *w, Options *o, const char *path, int sound)
 	p->sound = sound;
 	for (k = 0; k < 2; k++) string(ui, 641 + k, p->volume[k], sizeof p->volume[k]);
 	for (k = 0; k < 10; k++) string(ui, 645 + k, p->track[k], sizeof p->track[k]);
+	p->ntrack = 10;
 	optPanelOpen(p);
 }

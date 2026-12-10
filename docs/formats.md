@@ -2997,6 +2997,21 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   a frame; the bar sets ((mouse - (x+208)) x 64 + 28) / 57, 0 left of x+208, 64 right of x+265.
   While the effects slider moves the game plays effect 486 at the new volume. Settings: "Sound FX
   Status", "Music Status" (on/off), "Sound FX Volume", "Music Volume", "Music Selection".
+- War Wind II's game menu and options panels (WARWIND2.EXE: the menu's lines built at 0x4201b0,
+  the options' at 0x41efe0, the sound panel's at 0x41f9c0, all drawn by 0x41ad80, boxes by
+  0x419b50). In play they stand where War Wind 1's do and are laid out alike: the menu a box of
+  18 x 12 inner pieces at 144,100 with nine lines 320 wide and 20 high from y 120 (save, load,
+  sound options, game options, restart, review goal, main menu, back to the game, quit: RES.000
+  0x31d + the game's button number 0x13, 1, 0xd, 0xe, 0x10, 0x11, 7, 0x14, 0xf), the words
+  centred at y + 5 in RES.001 font 876, the line pointed at in 877; its questions in a box of
+  9 x 4 at 240,200 (RES.000 1025-1027, Yes and No 1028-1029 at 270 and 356, y 250). The box
+  pieces are RES.005 entry 75 and the panels' kit RES.004 entry 11, whose frames are used as War
+  Wind 1's kit's are (sliders 0 and 1, off and on 2 and 3, tracks 4 and 5, the strip 6-8, held
+  arrows 12 and 13). Words: SFX and music volume, OFF and ON at 0x35b-0x35e, nine tracks at
+  0x35f-0x367, the options at 0x369-0x36d and 0x41d. The game's options panel has more lines than
+  War Wind 1's (voices, friendly fire, units eating) and two more columns of buttons; the engine
+  still shows its War Wind 1 lines in War Wind II's pictures and words (its seventh, full-screen
+  films, in our words), and lists the nine tracks.
 
 ### Drones once built (WW.EXE 0x45d7d4-0x45e4fc)
 - Command bar: the scout Move only, the attack drone Attack only. Any order launches it at the

@@ -33,6 +33,13 @@
 #define STR_NO_BUTANIUM  957
 #define STR_BUSY         958
 #define BOX_KIT    75u                 /* RES.005: a box's pieces, 16 x 16 */
+#define OPT_KIT    11u                 /* RES.004: the options panels' kit */
+#define FONT_HI    877u                /* the line pointed at */
+#define STR_MENU     0x31d             /* + the game's button number */
+#define STR_ASK      1025              /* Return To Main Menu?, Quit Game?, Restart Scenario? */
+#define STR_VOLUME   0x35b             /* SFX VOLUME, MUSIC VOLUME, OFF, ON, then the nine tracks */
+#define STR_OPTIONS  0x369             /* Game Speed ... Show Health Bars */
+#define STR_TIPS     0x41d
 #define STR_BRIEF    1200              /* + level: the mission's words */
 #define STR_START    2019              /* "Start Game?", and its two answers */
 #define STR_YES      1028
@@ -62,6 +69,12 @@ int ui2Init(Ui2 *u, const char *dir, const Sim *s, int player)
 		u->boxOk = e && sz >= 4 && !memcmp(e, "D3GR", 4) && !d3grParse(&u->boxKit, e, sz) && u->boxKit.count >= 32;
 		if (!u->boxOk) resClose(&u->art);
 	}
+	snprintf(path, sizeof path, "%s/DATA/RES.004", dir);
+	if (!resOpen(&u->menus, path)) {
+		uint32_t sz; const uint8_t *e = resEntry(&u->menus, OPT_KIT, &sz);
+		u->optOk = e && sz >= 4 && !memcmp(e, "D3GR", 4) && !d3grParse(&u->optKit, e, sz) && u->optKit.count >= 14;
+		if (!u->optOk) resClose(&u->menus);
+	}
 	u->build = -1; u->spells = -1;
 	u->listOk = !ww2ExeFind(dir, path, sizeof path) && !ww2ExeBuildList(path, u->list);
 	return 0;
@@ -71,7 +84,8 @@ void ui2Free(Ui2 *u)
 {
 	if (u->textOk) resClose(&u->text);
 	if (u->boxOk) { d3grFree(&u->boxKit); resClose(&u->art); }
-	u->textOk = u->boxOk = 0;
+	if (u->optOk) { d3grFree(&u->optKit); resClose(&u->menus); }
+	u->textOk = u->boxOk = u->optOk = 0;
 }
 
 static const D3grFrame *frameOf(World *w, unsigned set, int f)
@@ -658,4 +672,49 @@ void ui2Line(Ui2 *u, World *w, Surface *out, const char *text)
 	const D3gr *g = worldSet(w, 0, FONT);
 	(void)u;
 	if (g && text) uiGlyphs(g, out, 13, 465, text);        /* 0x466d20 */
+}
+
+/* The game menu (0x4201b0): its lines in our GM_ order, as the game's button numbers. */
+static const uint8_t menuButton[GM_LINES] = { 0x13, 1, 0xd, 0xe, 0x10, 0x11, 7, 0x14, 0xf };
+
+int ui2MenuAt(int ask, int x, int y)
+{
+	if (ask) {                                          /* the words Yes and No (0x41ad80) */
+		if (y < 246 || y >= 266) return -1;
+		return x >= 262 && x < 300 ? GM_YES : x >= 348 && x < 382 ? GM_NO : -1;
+	}
+	if (x < 144 || x >= 464 || y < 120) return -1;
+	y = (y - 120) / 20;
+	return y < GM_LINES ? y : -1;
+}
+
+void ui2MenuDraw(Ui2 *u, World *w, Surface *out, int ask, int mx, int my)
+{
+	char s[96]; int k, at = ui2MenuAt(0, mx, my);
+	box(u, out, 144, 100, 12, 18);
+	for (k = 0; k < GM_LINES; k++)
+		if (name(u, STR_MENU + menuButton[k], s, sizeof s)[0]) boxed(w, out, !ask && k == at ? FONT_HI : FONT, 144, 125 + 20 * k, 320, s);
+	if (ask >= 1053 && ask <= 1055) {
+		const D3gr *g = worldSet(w, 0, FONT);
+		at = ui2MenuAt(ask, mx, my);
+		box(u, out, 240, 200, 4, 9);
+		if (g && name(u, STR_ASK + (unsigned)(ask == 1053 ? 0 : ask == 1054 ? 1 : 2), s, sizeof s)[0]) uiGlyphs(g, out, 260, 220, s);
+		if ((g = worldSet(w, 0, at == GM_YES ? FONT_HI : FONT)) && name(u, STR_YES, s, sizeof s)[0]) uiGlyphs(g, out, 270, 250, s);
+		if ((g = worldSet(w, 0, at == GM_NO ? FONT_HI : FONT)) && name(u, STR_NO, s, sizeof s)[0]) uiGlyphs(g, out, 356, 250, s);
+	}
+}
+
+void ui2OptionsDress(Ui2 *u, World *w, OptPanel *p)
+{
+	static const unsigned label[6] = { STR_OPTIONS, STR_OPTIONS + 1, STR_OPTIONS + 2, STR_OPTIONS + 3, STR_OPTIONS + 4, STR_TIPS };
+	int k;
+	p->tiles = u->boxOk ? &u->boxKit : NULL;
+	p->kit = u->optOk ? &u->optKit : NULL;
+	p->font = worldSet(w, 0, FONT);
+	for (k = 0; k < 6; k++) name(u, label[k], p->label[k], sizeof p->label[k]);
+	snprintf(p->label[6], sizeof p->label[6], "%s", "Full Screen Films");   /* ours: War Wind II has no such line */
+	for (k = 0; k < 2; k++) name(u, STR_VOLUME + (unsigned)k, p->volume[k], sizeof p->volume[k]);
+	name(u, STR_VOLUME + 2, p->off, sizeof p->off); name(u, STR_VOLUME + 3, p->on, sizeof p->on);
+	p->ntrack = 9;
+	for (k = 0; k < 9; k++) name(u, STR_VOLUME + 4 + (unsigned)k, p->track[k], sizeof p->track[k]);
 }

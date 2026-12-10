@@ -1496,7 +1496,7 @@ static void step(Game *g, Input *in)
 		return;
 	}
 	if (g->gmenu) {                                     /* the game menu: the game waits */
-		int at = (pressed & 1) ? uiGameMenuAt(&g->ui, g->gask, in->pmx - cx, in->pmy - cy) : -1;
+		int at = !(pressed & 1) ? -1 : g->two ? ui2MenuAt(g->gask, in->pmx - cx, in->pmy - cy) : uiGameMenuAt(&g->ui, g->gask, in->pmx - cx, in->pmy - cy);
 		in->ntyped = 0;
 		if (in->quit) { g->quit = g->exitAll = 1; return; }
 		if (in->key[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 0; if (g->gask) g->gask = 0; else g->gmenu = 0; return; }
@@ -1520,8 +1520,8 @@ static void step(Game *g, Input *in)
 			g->gmenu = 0;
 			if (g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->crace, g->ck, g->clan, g->briefPalette) == 0) { g->briefing = g->reviewing = 1; g->newPalette = 1; }
 			break;
-		case GM_OPTIONS: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 0); break;
-		case GM_SOUND: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 1); break;
+		case GM_OPTIONS: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 0); if (g->two) ui2OptionsDress(&g->ui2, &g->world, &g->ui.opt); break;
+		case GM_SOUND: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 1); if (g->two) ui2OptionsDress(&g->ui2, &g->world, &g->ui.opt); break;
 		default: break;
 		}
 		return;
@@ -1944,7 +1944,8 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		Surface mid = *s; Input t;
 		mid.w = SCREEN_W; mid.h = SCREEN_H; mid.px = s->px + cy * s->pitch + cx;
 		if (in) { t = *in; shiftMouse(&t, -cx, -cy); }
-		if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, &mid, g->gask, in ? t.mx : -1, in ? t.my : -1);
+		if (g->gmenu && g->two) ui2MenuDraw(&g->ui2, &g->world, &mid, g->gask, in ? t.mx : -1, in ? t.my : -1);
+		else if (g->gmenu) uiGameMenuDraw(&g->ui, &g->world, &mid, g->gask, in ? t.mx : -1, in ? t.my : -1);
 		if (g->ui.opt.open) optPanelDraw(&g->ui.opt, &mid, in ? &t : NULL);
 	}
 	if (in && g->lining) {                               /* the line so far, square by square */
@@ -2051,6 +2052,10 @@ static void botReportGame(Game *g)
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
 	if (g->gmenu) printf(" ask=%d", g->gask);
+	if (g->gmenu || g->ui.opt.open) {                    /* whose pictures the panel is drawn with: War Wind II's own (two), War Wind 1's (one), or something else */
+		const OptPanel *p = &g->ui.opt;
+		printf(" art=%s", !g->two ? "one" : g->gmenu ? (g->ui2.boxOk ? "two" : "plain") : p->tiles == &g->ui2.boxKit && p->kit == &g->ui2.optKit && p->font ? "two" : "other");
+	}
 	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d aifix=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style, g->opt.v[OPT_AIFIX]);
 	if (g->two && g->mapOn) {                               /* War Wind II's computer players: player:kind:outings or not:on:steps done:outings:slips put right:buildings standing */
 		const Ai2 *a = &g->ai.two; int p, k, nb;
@@ -2622,6 +2627,7 @@ int main(int argc, char **argv)
 		if (gmenuShot >= 0) { g.briefing = 0; g.gmenu = 1; g.gask = gmenuShot; }
 		if (gmenuShot == 1) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL, 0); }   /* 1: the options panel */
 		if (gmenuShot == 2) { g.gmenu = 0; g.gask = 0; uiOptionsOpen(&g.ui, &g.world, &g.opt, NULL, 1); }   /* 2: the sound panel */
+		if ((gmenuShot == 1 || gmenuShot == 2) && g.two) ui2OptionsDress(&g.ui2, &g.world, &g.ui.opt);
 		if (endWant) {
 			endScreen(&g, endWant);
 			if (endStats[0] >= 0) memcpy(g.endStat, endStats, sizeof g.endStat);

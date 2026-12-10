@@ -19,6 +19,7 @@ typedef struct {
 	                                      smooth fog), reached by the word between Accept and Back, or Tab */
 	int sound;                         /* the sound panel instead: */
 	char volume[2][24], track[10][32]; /* RES.000 641-642, 645-654 */
+	int ntrack;                        /* the tracks listed: 10 (War Wind II: 9) */
 	int open, held, repeat;
 	int sfx;                           /* the effect of a button pressed this step (WW.EXE's, set on each button at 0x46ff30); the caller plays and clears it */
 } OptPanel;

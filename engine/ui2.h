@@ -11,6 +11,7 @@
 #include "sim.h"
 #include "../src/res.h"
 #include "../src/d3gr.h"
+#include "optpanel.h"
 
 #define UI2_VIEW    ((Rect){ 8, 26, 488, 457 })     /* the map between the left strip, the top bar, the panel and the bottom bar */
 #define UI2_MINIMAP ((Rect){ 500, 325, 628, 453 })  /* inside the panel's lowest box */
@@ -35,6 +36,7 @@ typedef struct {
 	int side, player;                  /* 1-4: S.U.N., Overlords, Marines, Descendants */
 	Res text; int textOk;              /* RES.000: names */
 	Res art; D3gr boxKit; int boxOk;   /* RES.005 entry 75: the 32 pieces boxes are built of */
+	Res menus; D3gr optKit; int optOk; /* RES.004 entry 11: the options panels' sliders, buttons and strip */
 	struct { int open, unit, x, y, step, n; uint8_t cmd[U2_COMMANDS]; } bar;   /* the row of commands beside a unit */
 	int build;                         /* the unit whose build list fills the panel's middle, -1 none */
 	int spells;                        /* the unit whose spell list does, -1 none */
@@ -44,6 +46,17 @@ typedef struct {
 } Ui2;
 
 int  ui2Init(Ui2 *u, const char *dir, const Sim *s, int player);
+/* The game menu over play (0x4201b0, drawn by 0x41ad80): a box of 18 x 12 inner pieces at 144,100
+ * and nine lines in the order of ui.h's GM_ (RES.000 0x31d + the game's button number), each
+ * 320 wide from x 144, 20 high from y 120, its words centred at y + 5, the one pointed at in the
+ * other colour (RES.001 877). A question (ask: the War Wind 1 string, 1053-1055) in a box of
+ * 9 x 4 at 240,200, its words from 260,220 and Yes and No at 270 and 356, y 250. */
+void ui2MenuDraw(Ui2 *u, World *w, Surface *out, int ask, int mx, int my);
+int  ui2MenuAt(int ask, int x, int y);   /* a line, GM_YES, GM_NO or -1 */
+/* The options and sound panels in War Wind II's pictures and words: its box pieces, the kit of
+ * RES.004 entry 11 (the same frames as War Wind 1's), the font 876 and the strings 0x35b-0x367
+ * and 0x369-0x36d, 0x41d. Call after uiOptionsOpen. */
+void ui2OptionsDress(Ui2 *u, World *w, OptPanel *p);
 void ui2Free(Ui2 *u);
 /* The frame and all that is on it. sel: the selected unit, selB: the selected building's thing, -1 none. */
 void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out);
