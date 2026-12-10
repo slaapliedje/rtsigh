@@ -19,7 +19,8 @@
  *                       seen: the whole map explored; time: RTSIGH_TIME's count starts again here; War Wind II: give K
  *                       puts a thing of kind K into the first selected unit's hands, hp N sets its life, but N the player's butanium,
  *                       unit N puts another unit of the first selected one's type on the free square x + 256 * y, hurt N takes N life
- *                       off every building of the player's that has more. For reaching every
+ *                       off every building of the player's that has more, magic N gives the first selected unit N magic
+ *                       skill above its type's and full mana. For reaching every
  *                       feature soon; not something a player can do.
  *   quit                ends the program
  * Lines starting with # and empty lines are skipped. The report starts with "@S " (main.c). */

@@ -1645,7 +1645,7 @@ units per player is not kept. Not done: the computer's players making machines, 
 off (order 0xab), the Surv. Satellite. (Repair of machines: "Repair, Take resources, Buy
 influence and Hire in the bar".)
 
-#### Spells and inventions (WARWIND2.EXE 0x489ce0, 0x48c740, 0x48c880, 0x48cd60, 0x48a340, 0x489ee0, 0x48a010, 0x48a050, 0x46a820, 0x487e60, 0x408610, 0x44f000, 0x40cca0, 0x4012c0 and the 31 routines named by the table at 0x4c9658; read 2026-12-09)
+#### Spells and inventions (WARWIND2.EXE 0x489ce0, 0x48c740, 0x48a4e0, 0x48a590, 0x48a610, 0x48a6b0, 0x48aaf0, 0x48afb0, 0x48bc50, 0x425ef0, 0x429780, 0x4530e0, 0x48c880, 0x48cd60, 0x48a340, 0x489ee0, 0x48a010, 0x48a050, 0x46a820, 0x487e60, 0x408610, 0x44f000, 0x40cca0, 0x4012c0 and the 31 routines named by the table at 0x4c9658; read 2026-12-09)
 
 **The spell table** is at 0x4c9658: 31 records of nine 32-bit numbers. Of them: 0 the order
 number the caster is given, 1 the level, 2 whether it is done where the caster stands (1) or
@@ -1720,7 +1720,13 @@ click on the map, the caster walks until it is within the spell's range and then
 runs (0x48c880). A routine that finds nothing to do answers 0: the order ends, string 1051 is
 shown and no mana is taken. Mana is taken by 0x48a340, which shares the cost over a chain of
 casters linked for it; that is how the three spells that cost more than any caster holds are
-paid. A player flag (0x80000000) halves every cost. Mana comes back one a second for beings,
+paid. A player flag (0x80000000) halves every cost.
+How the chain is made (0x48c740): when a spell is chosen, each other selected unit is given
+order 0xf2, which links it after the caster (object +0x215 back, +0x219 forward). 0x48cd60
+adds up the chain's mana against the cost. 0x48a340 counts the chain's units whose type has
+mana, gives each the cost divided by that number to pay, and takes what one lacks, together
+with the remainder, from those after it, as far as their mana goes; then it undoes the
+chain. Mana comes back one a second for beings,
 up to the type's (0x489ee0). A unit takes a spell only while fewer than two of the timed
 effects are on it (0x48a010); 0x48a050 ends them all.
 
@@ -1748,9 +1754,33 @@ being and passes over one that is inside a vehicle: a rider cannot be the target
 - Will The Weak: not on type 101; the caster needs 20 mana; the cost is all its mana up to
   90, and a roll of 0-99 not above the cost makes the being the caster's for 300 steps, after
   which it is nobody's (owner 0).
-- Worldly Sight shows the whole map for 15 seconds, Nature Seeing the creatures for 25; The
-  Eye finds mines like the Detection skill; Implore For Help brings a unit. Pathfinder and
-  Earth Form were not established.
+- Pathfinder (0x48a4e0): a being on the square with fewer than two effects gets state bit 1
+  for the time (timer slot 7). In the unit's step (0x432a70, at 0x433395) that bit skips the
+  block that changes the walking speed by the ground under the unit.
+- The Eye (0x48a590): bit 2 on the caster for the time (slot 0x12). Each step, for the
+  person's unit, the step searches within 6 squares as level 3 of the Detection skill does and
+  marks the mines found as seen.
+- Nature Seeing (0x48a610): for the person's caster, player flag 0x4000000 for the time
+  (slot 0x1a, whose end clears the flag). The help: the player sees through the eyes of the
+  map's neutral animals.
+- Earth Form (0x48a6b0): the mana first, then bit 4 on the caster for the time (slot 0x13) and
+  state 100, the change of shape. 0x425ef0 (a unit's stealth level) answers 3 while bit 4 is
+  set. The click orders (0x40b420, 0x40be80) pass over such a unit; its command row (0x487e60)
+  is only bit 24, Unmorph, which gives order 0x69 and so state 100 again. At the end of that
+  state the shape flag (object +0x14e bit 0x200) flips; going back, a unit of type 12 or more
+  loses all its effects (0x48a050), a creature only this one. When the timer ends, 0x48a050
+  sets state 100 for a unit still in the shape. The help: a tree, which can see, heal and get
+  mana back, but does nothing else, and turns back when attacked or made a spell's target.
+- The Eye and Earth Form both make a unit easier to hit: in the attack at 0x4530e0 a target
+  with bit 2 or 4 takes 3 more and its armour is not taken off.
+- Resurrection (0x48aaf0): a being on the square in state 6 (a body) is taken away and a new
+  unit of its type made there (0x427630) for the caster's player, with the type's full mana.
+- Implore For Help (0x48afb0): a unit of a random type of the table's 104 for the caster's
+  player, put on a random square 0-21 across from the view's corner, tried up to 500 times
+  with the routine that finds a square for a unit (0x40e730). After 20 tries, and after 4
+  water squares, it changes to a type of move kind 8 (one that floats).
+- Worldly Sight (0x48bc50): for the person's caster, player flag 0x8000000 for the time
+  (slot 0x1b). The drawing (0x40cca0) then draws every player's units as the person's own.
 - The brews and inventions put their thing into a free place of the caster's hands: item
   types 2, 3, 5 (Poison, Rage, Oil) and 10, 7, 6, 13, 4, 1, 8, 12 (Rations, Defoliate, Cryo,
   Work Tools, Chemical, Medical Kit, Shield Armor, Teleport Device). Enchant turns Supplies
@@ -1772,11 +1802,17 @@ vehicle the slots are its riders, so on land they get out alive.
 `ww2ExeSpells`): the three tables are read from the EXE. Done: Regrowth for units and
 buildings, Great Earth Spirit, Soothing Voice, Ground Harvest, Naga Rom's Touch, Wind Spirit,
 Darkened Mind, Anti-Magic Force, Brain Blast, Cerebral Stun, Will The Weak, the three brews,
-Enchant's three changes and the eight inventions; the spell levels, their research and the
-extended training; mana by the second; map 9's flag; riders off a lost vehicle. The other
-spells are listed but crossed.
+Enchant's three changes and the eight inventions; Pathfinder (no speed change by the ground,
+nor by hunger), The Eye (its owner sees others' mines within 6 squares), Nature Seeing (the
+player's fog lifts where nobody's animals of types 0-11 see), Earth Form (stealth level 3, no
+orders, no target, nothing to do; Unmorph, a blow, a spell on it or its time end it), the
+weakness of both, Resurrection, Implore For Help and Worldly Sight (the whole map seen, every
+unit shown whatever its stealth); casters joining; the spell levels, their research and the
+extended training; mana by the second; map 9's flag; riders off a lost vehicle.
 - Assumed: a player's two counters start at 1 (a research is only listed above 0); the spell
-  level research costs what every research does; Brain Blast and Cerebral Stun take their life
+  level research costs what every research does; the end of The Eye ends all the caster's effects, and
+  so does the end of Earth Form for a unit of type 12 or more (0x48a050, read as "end them
+  all"); Brain Blast and Cerebral Stun take their life
   whatever the armour; a unit on a square the area list names twice is hit once (the game
   gathers the area's units into a list of at most 50 with 0x40dc20, which was not read); Naga
   Rom's Touch lasts the table's 300 seconds (the routine starts a
@@ -1784,12 +1820,17 @@ spells are listed but crossed.
   Force also ends the death that waits for the drinker.
 - Ours: Will The Weak is not cast on a leader, on a unit that has to live or on the caster's
   own; Enchant is refused with empty hands; Wind Spirit lands where the Teleport Device may;
-  one caster's list at a time; a unit to a square, so a rider gets the free square nearest
-  the wreck within two, and dies with it when there is none.
-- Not there: Pathfinder, The Eye, Nature Seeing, Earth Form, Resurrection, Implore For Help,
-  Worldly Sight; casters joining for a spell; trees and ground grown back; the doubled effect
-  of an enchanted thing; the half price flag; no spells for the hungry; the computer casting;
-  the sounds.
+  a unit to a square, so a rider gets the free square nearest the wreck within two, and dies
+  with it when there is none; only the selected units that know the spell join it (the help
+  says each must know a group spell), and casters of one kind selected together get Cast
+  with the clicked one's list (the game shows the list of the lowest level); a body on a
+  square somebody stands on is not raised; Implore For Help puts its unit within 11 squares
+  of the caster (the view is not the simulation's) and never a type that floats or burrows;
+  The Eye works for every player, Nature Seeing and Worldly Sight are kept for every player
+  (the game: the person's only); the body taken is the last to fall on its square.
+- Not there: the tree's picture (a unit in Earth Form is drawn as itself); trees and ground
+  grown back; the doubled effect of an enchanted thing; the half price flag; no spells for the
+  hungry; the computer casting; the sounds.
 
 #### Repair, Take resources, Buy influence and Hire in the bar (WARWIND2.EXE 0x488de0, 0x487e60, 0x40b420, 0x46e8e0, 0x43c030, 0x42fc60, 0x431800, 0x429780, 0x42c1c0, 0x42c710, 0x407570, 0x425cb0, 0x407860, 0x408610, 0x465460, 0x42f830, 0x478ed0, table 0x48956c, read 2026-12-09)
 

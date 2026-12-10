@@ -92,12 +92,13 @@ typedef struct {
 	uint32_t work;                     /* steps worked */
 } Site;
 
-/* War Wind II: the spells on a unit, with the game's own bit numbers (object +0x48): Great Earth
- * Spirit, Soothing Voice (never wears off), Naga Rom's Touch, Darkened Mind, Will The Weak.
+/* War Wind II: the spells on a unit, with the game's own bit numbers (object +0x48): Pathfinder,
+ * The Eye, Earth Form, Great Earth Spirit, Soothing Voice (never wears off), Naga Rom's Touch,
+ * Darkened Mind, Will The Weak.
  * Cerebral Stun (its time is Unit.stunUntil). A Rage Potion is Unit.rage. FX2T_: their places in
  * fx2Until. */
-enum { FX2_SPIRIT = 8, FX2_SOOTHED = 0x10, FX2_TOUCH = 0x20, FX2_DARK = 0x80, FX2_WILLED = 0x100, FX2_STUN = 0x200 };
-enum { FX2T_SPIRIT, FX2T_TOUCH, FX2T_DARK, FX2T_WILLED, FX2_TIMED };
+enum { FX2_PATH = 1, FX2_EYE = 2, FX2_EARTH = 4, FX2_SPIRIT = 8, FX2_SOOTHED = 0x10, FX2_TOUCH = 0x20, FX2_DARK = 0x80, FX2_WILLED = 0x100, FX2_STUN = 0x200 };
+enum { FX2T_SPIRIT, FX2T_TOUCH, FX2T_DARK, FX2T_WILLED, FX2T_PATH, FX2T_EYE, FX2T_EARTH, FX2_TIMED };
 #define SIM_SPELLS2 31
 #define SIM_AREA2 73
 typedef struct {
@@ -196,6 +197,7 @@ typedef struct {
 	uint8_t berserk;                   /* War Wind II: a Raging Spirit gone berserk (and dies at diesAt) */
 	uint8_t magic;                     /* War Wind II: how far extended training has raised its magic skill */
 	uint16_t fx2;                      /* War Wind II: the spells on it, FX2_ bits (the game's own, object +0x48) */
+	uint16_t join;                     /* War Wind II: 1 + the next caster joined to it for one spell, 0 none (the game's chain, object +0x219) */
 	uint32_t fx2Until[FX2_TIMED];      /* the step each timed one wears off (FX2T_) */
 } Unit;
 enum { EFF_NONE, EFF_SHIELD, EFF_BOIL, EFF_LANDVISION, EFF_GROUNDFRIEND, EFF_REGEN, EFF_QUEST };   /* WW.EXE's object +0x1b */
@@ -295,6 +297,7 @@ typedef struct {
 	uint8_t spellN2[5][6], spellFirst2[5];   /* by side5: how many spells each level adds, and the kind's first */
 	int16_t route2[2][14][2];          /* War Wind II: the two routes of maps 28 and 24 (ww2exe.h, ww2ExeRoutes) */
 	int8_t area2[SIM_AREA2][2];        /* the squares round a place the area spells reach, as offsets */
+	uint32_t nature2[9], world2[9];    /* War Wind II, per player: the step until which it sees through nobody's animals (Nature Seeing) and sees the whole map (Worldly Sight) */
 	uint8_t magic2[9][2];              /* per player: the spell level reached by research, [0] for side5 1, 2 and 4, [1] for 0 and 3 */
 	struct { int32_t thing; uint16_t left; uint8_t bit, owner; } lab[SIM_LABS];   /* War Wind II: research under way in a building; left 0 = free */
 	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
@@ -466,7 +469,7 @@ enum { SPELL2_PATHFINDER, SPELL2_EYE, SPELL2_NATURE, SPELL2_EARTHFORM, SPELL2_RE
        SPELL2_DARK, SPELL2_ANTIMAGIC, SPELL2_BLAST, SPELL2_STUN, SPELL2_WILL, SPELL2_WORLDLY,
        SPELL2_POISON, SPELL2_RAGE, SPELL2_OIL, SPELL2_ENCHANT,
        SPELL2_RATIONS, SPELL2_DEFOLIANT, SPELL2_FOG, SPELL2_CRYO, SPELL2_TOOLS, SPELL2_CHEMICAL, SPELL2_MEDKIT, SPELL2_ARMOUR, SPELL2_TELEPORT };
-#define SPELL2_DONE (1u << SPELL2_REGROWTH | 1u << SPELL2_SPIRIT | 1u << SPELL2_SOOTHE | 1u << SPELL2_HARVEST | 1u << SPELL2_TOUCH | 1u << SPELL2_WIND \
+#define SPELL2_DONE (1u << SPELL2_PATHFINDER | 1u << SPELL2_EYE | 1u << SPELL2_NATURE | 1u << SPELL2_EARTHFORM | 1u << SPELL2_RESURRECT | 1u << SPELL2_IMPLORE | 1u << SPELL2_WORLDLY | 1u << SPELL2_REGROWTH | 1u << SPELL2_SPIRIT | 1u << SPELL2_SOOTHE | 1u << SPELL2_HARVEST | 1u << SPELL2_TOUCH | 1u << SPELL2_WIND \
 	| 1u << SPELL2_DARK | 1u << SPELL2_ANTIMAGIC | 1u << SPELL2_BLAST | 1u << SPELL2_STUN | 1u << SPELL2_WILL \
 	| 1u << SPELL2_POISON | 1u << SPELL2_RAGE | 1u << SPELL2_OIL | 1u << SPELL2_ENCHANT \
 	| 1u << SPELL2_RATIONS | 1u << SPELL2_DEFOLIANT | 1u << SPELL2_CRYO | 1u << SPELL2_TOOLS | 1u << SPELL2_CHEMICAL | 1u << SPELL2_MEDKIT | 1u << SPELL2_ARMOUR | 1u << SPELL2_TELEPORT)
@@ -476,6 +479,19 @@ int  simSpells2(const Sim *s, const Unit *u, uint8_t out[SIM_SPELLS2]);
 int  simSpellCost2(const Sim *s, const Unit *u, int spell);
 int  simMayCast2(const Sim *s, int unit, int spell);
 int  simOrderCast2(Sim *s, int owner, int unit, int spell, int tx, int ty);
+/* Casters join (0x48c740, 0x48cd60, 0x48a340): the other selected units of the caster's owner
+ * that know the spell put their mana with the caster's. simMayCast2 counts theirs when the
+ * caster is selected; simOrderCast2 links them, and the price is shared out when the spell is
+ * cast. simGroupMana2: the mana the caster and those would have together.
+ * Earth Form: simCanUnmorph2 a unit that may turn back; simOrderUnmorph2 does it.
+ * simSeesMine2: player p sees War Wind II mine (thing k): its own, or found by The Eye.
+ * simNature2, simWorldly2: player p sees through nobody's animals, sees the whole map now. */
+int  simGroupMana2(const Sim *s, int unit, int spell);
+int  simCanUnmorph2(const Sim *s, int unit);
+int  simOrderUnmorph2(Sim *s, int owner, int unit);
+int  simSeesMine2(const Sim *s, int p, int k);
+int  simNature2(const Sim *s, int p);
+int  simWorldly2(const Sim *s, int p);
 void simHurtUnit(Sim *s, int unit, int dmg);       /* for tests: that much harm from nobody */
 int  simAddUnit(Sim *s, int type, int owner, int sx, int sy);   /* for tests: a new unit on a free square; its number, or -1 (Sim.unit may move) */
 

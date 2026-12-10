@@ -393,13 +393,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Spells and inventions (formats.md, rules-ww2.md "Spells and inventions"): the
       game's spell table, who has which spell, the spell levels with their research
       and extended training, mana by the second, Cast in the row and the list in the
-      panel; 22 of the 30 spells do what the game's routines do, the other eight are
-      listed crossed. Map 9's goal (pacify the Prime Minister) is checked with it,
+      panel; all 30 spells do what the game's routines do, and casters selected
+      together share the price of one. Map 9's goal (pacify the Prime Minister) is checked with it,
       and a lost vehicle's riders get out on land as in the game.
-      `SWEEP_SPELLS=1 build/sweep2` and `make bot-ww2-spells` check it. Not there:
-      Pathfinder, The Eye, Nature Seeing, Earth Form, Resurrection, Implore For Help,
-      Worldly Sight, casters joining for a spell, enchanted things' doubled effect,
-      the computer casting.
+      `SWEEP_SPELLS=1` and `SWEEP_SPELLS2=1 build/sweep2`, `make bot-ww2-spells` and
+      `make bot-ww2-spells2` check it. Not there: the tree's picture for Earth Form,
+      trees grown back by Regrowth, enchanted things' doubled effect, the computer
+      casting.
       Single maps (formats.md, "Instructions" and "The trader"): the trader's
       Purchase list on maps 10, 14, 19 and 26 (with map 10's way on to 12 and map
       26's keys), the convoys' routes on maps 24 and 28 with their ways to lose,
@@ -435,8 +435,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       steps unhurt and stronger, then dead), Explore (wanders off the way
       clicked until its next order) and Waypoint (the bar's way into War
       Wind 1's way points, with this game's limits): `SWEEP_LAST=1
-      build/sweep2`, `make bot-ww2-last`. With these, 27 of the bar's 28
-      commands are in. Not there: Unmorph, which waits for Earth Form.
+      build/sweep2`, `make bot-ww2-last`. With Unmorph (with Earth Form,
+      above) all 28 of the bar's commands are in.
       Not there: the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

@@ -2427,6 +2427,235 @@ static void lsSelect(Sim *s, int a, int b)                 /* only units a..b-1 
 	int i;
 	for (i = 0; i < s->nUnit; i++) SU(i)->selected = (uint8_t)(i >= a && i < b);
 }
+/* SWEEP_SPELLS2: the last seven spells and casters joining. Where a free 6 x 6 block of open land
+ * is near a being of player 1's, the map's own units are held still and casters, a friend, a foe
+ * and an animal of nobody's are put there; then Pathfinder, The Eye, Nature Seeing, Earth Form
+ * (and Unmorph), Resurrection, Implore For Help and Worldly Sight are cast and each rule checked:
+ * the mana taken and how a shared price is split, what the spell does, when it does nothing (and
+ * takes nothing), how it wears off, and Earth Form's ends (Unmorph, a blow, a spell, its time). */
+#define S2_FAIL(...) do { printf("%-34s ", map); printf(__VA_ARGS__); printf("\n"); return -1; } while (0)
+static int s2bx, s2by;
+static int s2Add(Sim *s, int type, int owner)            /* on a free square of the block */
+{
+	int x, y, k;
+	for (y = s2by; y < s2by + 6; y++) for (x = s2bx; x < s2bx + 6; x++) {
+		if (s->occ[y * s->world->gw + x]) continue;
+		if ((k = simAddUnit(s, type, owner, x, y)) >= 0) { SU(k)->hp = (uint16_t)s->stats[type].hp; SU(k)->mana = (uint8_t)s->stats[type].mana; simUnitStance2(s, k, STANCE2_REACTIVE); }
+		return k;
+	}
+	return -1;
+}
+#define S2M(v, e) ((v) < (e) || (v) > (e) + 1)        /* mana not as wanted: a point may come back in the step the spell is cast */
+static int s2Joined(const Sim *s) { int i; for (i = 0; i < s->nUnit; i++) if (s->unit[i].join) return i; return -1; }
+static int spells2Check(Sim *s, const char *map, int cnt[12])
+{
+	World *w = s->world; int i, k, who, n0 = s->nUnit, type = -1, an = -1, F, E, D[4], G[5], M[3], m0, t, r, x, y;
+	s2bx = -1;
+	for (who = 0; who < s->nUnit && s2bx < 0; who++) {     /* a free 6 x 6 block of open land near one of player 1's beings */
+		const Unit *u = SU(who); int rr;
+		if (u->owner != 1 || u->state != UNIT_ALIVE || s->stats[u->type].cls != 1 || u->type < 12 || !s->stats[u->type].speed || u->in[2] || s->stats[u->type].mana) continue;
+		for (rr = 2; rr <= 14 && s2bx < 0; rr++)
+			for (y = u->sy - rr; y <= u->sy + rr && s2bx < 0; y++)
+				for (x = u->sx - rr; x <= u->sx + rr && s2bx < 0; x++) {
+					int ok = x >= 0 && y >= 0 && x + 6 <= w->gw && y + 6 <= w->gh, dx, dy;
+					for (dy = 0; ok && dy < 6; dy++) for (dx = 0; ok && dx < 6; dx++) {
+						int q = (y + dy) * w->gw + x + dx;
+						ok = !w->blocked[q] && !s->occ[q] && !(w->ground[q] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL | GROUND_MINE));
+					}
+					if (ok) { s2bx = x; s2by = y; }
+				}
+		if (s2bx >= 0) type = u->type;
+	}
+	if (s2bx < 0) { cnt[0] = 1; return 0; }
+	for (k = 0; k < 12 && an < 0; k++) if (s->stats[k].cls == 1 && s->stats[k].hp && s->stats[k].speed) an = k;
+	for (i = 0; i < n0; i++) { SU(i)->stunUntil = 0xffffffffu; SU(i)->target = 0; SU(i)->targetB = 0; SU(i)->npath = 0; SU(i)->selected = 0; }
+	for (i = 1; i <= 8; i++) { s->magic2[i][0] = 6; s->magic2[i][1] = 6; }
+	F = s2Add(s, type, 1); E = s2Add(s, type, 2); if (an >= 0) s2Add(s, an, 0);
+	for (k = 0; k < 4; k++) D[k] = s2Add(s, 23, 1);
+	for (k = 0; k < 5; k++) G[k] = s2Add(s, 21, 1);
+	for (k = 0; k < 3; k++) M[k] = s2Add(s, 42, 1);
+	if (F < 0 || E < 0 || D[3] < 0 || G[4] < 0 || M[2] < 0) { cnt[0] = 2; return 0; }
+	for (i = n0; i < s->nUnit; i++) SU(i)->magic = 6;
+	for (k = 0; k < 4; k++) if (simSpellLevel2(s, SU(D[k])) != 6) S2_FAIL("a Druid at spell level %d", simSpellLevel2(s, SU(D[k])));
+#define S2CALM() do { int q_; for (q_ = n0; q_ < s->nUnit; q_++) { SU(q_)->target = 0; SU(q_)->targetB = 0; SU(q_)->npath = 0; } } while (0)
+#define S2FULL() do { int q_; for (q_ = n0; q_ < s->nUnit; q_++) SU(q_)->mana = (uint8_t)s->stats[SU(q_)->type].mana; } while (0)
+	/* Pathfinder: on a being in range, for its time; nothing on open ground or on one with two spells */
+	S2FULL(); m0 = SU(D[0])->mana;
+	if ((r = spCast(s, D[0], SPELL2_PATHFINDER, SU(F)->sx, SU(F)->sy)) || !(SU(F)->fx2 & FX2_PATH) || S2M(SU(D[0])->mana, m0 - s->spell2[SPELL2_PATHFINDER].mana))
+		S2_FAIL("Pathfinder on the friend: answer %d, its spells %#x, mana %d (was %d)", r, SU(F)->fx2, SU(D[0])->mana, m0);
+	t = SU(F)->fx2Until[FX2T_PATH] - s->tick;
+	if (t > (int)(s->spell2[SPELL2_PATHFINDER].time * SIM_HZ) || t < (int)(s->spell2[SPELL2_PATHFINDER].time * SIM_HZ) - 2) S2_FAIL("Pathfinder lasts %d steps", t);
+	{                                                    /* under it the ground no longer changes the speed; without it, it does */
+		int sq = SU(F)->sy * w->gw + SU(F)->sx, g0 = w->ground[sq], gv, sp0 = -1, same = 1, varies = 0, base;
+		uint16_t fx = SU(F)->fx2;
+		SU(F)->fx2 &= (uint16_t)~FX2_PATH; base = -1;
+		for (gv = 0; gv < 256; gv++) { w->ground[sq] = (uint8_t)gv; if (base < 0) base = simSpeedPerTick(s, SU(F)); else if (simSpeedPerTick(s, SU(F)) != base) varies = 1; }
+		SU(F)->fx2 = fx;
+		for (gv = 0; gv < 256; gv++) { w->ground[sq] = (uint8_t)gv; if (sp0 < 0) sp0 = simSpeedPerTick(s, SU(F)); else if (simSpeedPerTick(s, SU(F)) != sp0) same = 0; }
+		w->ground[sq] = (uint8_t)g0;
+		if (varies && !same) S2_FAIL("Pathfinder: the ground still changes the speed under it");   /* (a kind the ground never changes shows nothing) */
+	}
+	SU(F)->fx2Until[FX2T_PATH] = s->tick + 1; spSteps(s, 2);
+	if (SU(F)->fx2 & FX2_PATH) S2_FAIL("Pathfinder did not wear off");
+	S2FULL(); m0 = SU(D[0])->mana;
+	for (y = s2by; y < s2by + 6; y++) for (x = s2bx; x < s2bx + 6; x++) if (!s->occ[y * w->gw + x]) goto empty;
+	empty:
+	if (y < s2by + 6) { spCast(s, D[0], SPELL2_PATHFINDER, x, y); if (SU(D[0])->mana < m0) S2_FAIL("Pathfinder on open ground took mana"); }
+	SU(F)->fx2 = FX2_SPIRIT | FX2_DARK; SU(F)->fx2Until[FX2T_SPIRIT] = SU(F)->fx2Until[FX2T_DARK] = s->tick + 10000; m0 = SU(D[0])->mana;
+	spCast(s, D[0], SPELL2_PATHFINDER, SU(F)->sx, SU(F)->sy);
+	if ((SU(F)->fx2 & FX2_PATH) || SU(D[0])->mana < m0) S2_FAIL("Pathfinder on one with two spells");
+	SU(F)->fx2 = 0; memset(SU(F)->fx2Until, 0, sizeof SU(F)->fx2Until);
+	cnt[1]++;
+	/* The Eye: on the caster; another owner's mine within 6 is seen, one farther off is not; at its end every spell on the caster ends */
+	{
+		int near = -1, far = -1, dx;
+		for (dx = 4; dx <= 6 && near < 0; dx++) if (SU(D[0])->sx + dx < w->gw) near = simPlaceSet2(s, 2, WW2_TRIP, SU(D[0])->sx + dx, SU(D[0])->sy);
+		for (dx = 8; dx <= 12 && far < 0; dx++) if (SU(D[0])->sx + dx < w->gw) far = simPlaceSet2(s, 2, WW2_TRIP, SU(D[0])->sx + dx, SU(D[0])->sy);
+		S2FULL(); m0 = SU(D[0])->mana; spSteps(s, 1);
+		if (near >= 0 && simSeesMine2(s, 1, near)) S2_FAIL("another's mine seen without The Eye");
+		if ((r = simOrderCast2(s, 1, D[0], SPELL2_EYE, -1, -1)) || !(SU(D[0])->fx2 & FX2_EYE) || SU(D[0])->mana != m0 - s->spell2[SPELL2_EYE].mana) S2_FAIL("The Eye: answer %d, spells %#x, mana %d", r, SU(D[0])->fx2, SU(D[0])->mana);
+		SU(D[0])->fx2 |= FX2_SPIRIT; SU(D[0])->fx2Until[FX2T_SPIRIT] = s->tick + 10000;
+		spSteps(s, 1);
+		if (near >= 0 && !simSeesMine2(s, 1, near)) S2_FAIL("The Eye: the mine %d squares off unseen", abs(w->thing[near].x / WORLD_SQ - SU(D[0])->sx));
+		if (far >= 0 && simSeesMine2(s, 1, far)) S2_FAIL("The Eye: the mine %d squares off seen", abs(w->thing[far].x / WORLD_SQ - SU(D[0])->sx));
+		if (!simSeesMine2(s, 2, near >= 0 ? near : 0) && near >= 0) S2_FAIL("its owner does not see its mine");
+		t = SU(D[0])->fx2Until[FX2T_EYE] - s->tick;
+		if (t > (int)(s->spell2[SPELL2_EYE].time * SIM_HZ) || t < (int)(s->spell2[SPELL2_EYE].time * SIM_HZ) - 2) S2_FAIL("The Eye lasts %d steps", t);
+		SU(D[0])->fx2Until[FX2T_EYE] = s->tick + 1; spSteps(s, 3);   /* the step's sight is found before its spells wear off */
+		if (SU(D[0])->fx2) S2_FAIL("The Eye's end left spells %#x", SU(D[0])->fx2);
+		if (near >= 0 && simSeesMine2(s, 1, near)) S2_FAIL("the mine still seen after The Eye");
+		if (near >= 0) cnt[2]++;
+	}
+	/* Nature Seeing: for the caster's player, for its time */
+	S2FULL(); m0 = SU(D[0])->mana;
+	if (simNature2(s, 1) || (r = simOrderCast2(s, 1, D[0], SPELL2_NATURE, -1, -1)) || !simNature2(s, 1) || simNature2(s, 2) || SU(D[0])->mana != m0 - s->spell2[SPELL2_NATURE].mana)
+		S2_FAIL("Nature Seeing: answer %d, mana %d", r, SU(D[0])->mana);
+	spSteps(s, (int)s->spell2[SPELL2_NATURE].time * SIM_HZ - 2);
+	if (!simNature2(s, 1)) S2_FAIL("Nature Seeing over early");
+	spSteps(s, 3);
+	if (simNature2(s, 1)) S2_FAIL("Nature Seeing did not end");
+	/* Earth Form: hidden, does nothing, only Unmorph; ended by Unmorph, a blow, a spell on it, its time */
+	for (k = 0; k < 4; k++) {
+		int c = D[1], x0, y0, tl;
+		S2CALM(); S2FULL(); m0 = SU(c)->mana;
+		if ((r = simOrderCast2(s, 1, c, SPELL2_EARTHFORM, -1, -1)) || !(SU(c)->fx2 & FX2_EARTH) || S2M(SU(c)->mana, m0 - s->spell2[SPELL2_EARTHFORM].mana)) S2_FAIL("Earth Form: answer %d, spells %#x, mana %d", r, SU(c)->fx2, SU(c)->mana);
+		tl = (int)(SU(c)->fx2Until[FX2T_EARTH] - s->tick);
+		SU(c)->struck = 0;                                 /* no blow of its own lately to uncover it */
+		if (simStealth(s, SU(c)) != 3 || !simCanUnmorph2(s, c) || simCanUnmorph2(s, D[2])) S2_FAIL("Earth Form: stealth %d, may turn back %d", simStealth(s, SU(c)), simCanUnmorph2(s, c));
+		if (simMayCast2(s, c, SPELL2_PATHFINDER) != SIM_CANNOT) S2_FAIL("a tree may cast");
+		x0 = SU(c)->sx; y0 = SU(c)->sy;
+		lsSelect(s, c, c + 1); simOrderMove(s, 1, s2bx + 5, s2by + 5); SU(c)->selected = 0;
+		SU(E)->stunUntil = 0;
+		spSteps(s, 2 * SIM_HZ);
+		if (SU(c)->sx != x0 || SU(c)->sy != y0 || SU(c)->target || SU(c)->npath || !(SU(c)->fx2 & FX2_EARTH)) S2_FAIL("a tree moved or took a target (%d,%d from %d,%d)", SU(c)->sx, SU(c)->sy, x0, y0);
+		if (k == 0) { if (simOrderUnmorph2(s, 2, c) == 0 || simOrderUnmorph2(s, 1, c) || (SU(c)->fx2 & FX2_EARTH)) S2_FAIL("Unmorph"); }
+		else if (k == 1) { int hp = SU(c)->hp; simHurtUnit(s, c, 1); if ((SU(c)->fx2 & FX2_EARTH) || SU(c)->hp != hp - 1) S2_FAIL("a blow did not end Earth Form"); }
+		else if (k == 2) { if (spCast(s, D[0], SPELL2_PATHFINDER, SU(c)->sx, SU(c)->sy) || (SU(c)->fx2 & FX2_EARTH) || !(SU(c)->fx2 & FX2_PATH)) S2_FAIL("a spell on the tree: spells %#x", SU(c)->fx2); }
+		else {
+			if (tl > (int)(s->spell2[SPELL2_EARTHFORM].time * SIM_HZ) || tl < (int)(s->spell2[SPELL2_EARTHFORM].time * SIM_HZ) - 2) S2_FAIL("Earth Form lasts %d steps", tl);
+			SU(c)->fx2Until[FX2T_EARTH] = s->tick + 1; spSteps(s, 2);
+			if (SU(c)->fx2 & FX2_EARTH) S2_FAIL("Earth Form did not wear off");
+		}
+		if (simCanUnmorph2(s, c) || simStealth(s, SU(c)) == 3) S2_FAIL("after Earth Form: stealth %d", simStealth(s, SU(c)));
+		SU(c)->fx2 = 0; SU(E)->stunUntil = 0xffffffffu;
+	}
+	cnt[3]++;
+	/* Resurrection (300): one Druid alone has not the mana; three selected share it */
+	S2CALM(); S2FULL();
+	for (i = 0; i < s->nUnit; i++) SU(i)->selected = 0;
+	if (simMayCast2(s, D[0], SPELL2_RESURRECT) != SIM_NEED_MANA) S2_FAIL("Resurrection by one Druid: %d", simMayCast2(s, D[0], SPELL2_RESURRECT));
+	SU(D[0])->selected = SU(D[1])->selected = SU(D[2])->selected = 1;
+	if (simGroupMana2(s, D[0], SPELL2_RESURRECT) != 300 || simMayCast2(s, D[0], SPELL2_RESURRECT)) S2_FAIL("three Druids: mana %d, answer %d", simGroupMana2(s, D[0], SPELL2_RESURRECT), simMayCast2(s, D[0], SPELL2_RESURRECT));
+	SU(F)->selected = 1;                                   /* not a caster: no part in it */
+	if (simGroupMana2(s, D[0], SPELL2_RESURRECT) != 300) S2_FAIL("a selected non-caster counted");
+	SU(F)->selected = 0;
+	SU(G[0])->selected = 1;                                /* a caster of another kind, who does not know it: no part either */
+	if (simGroupMana2(s, D[0], SPELL2_RESURRECT) != 300) S2_FAIL("a selected Guru counted for a Druids' spell: %d", simGroupMana2(s, D[0], SPELL2_RESURRECT));
+	SU(G[0])->selected = 0; SU(D[0])->selected = 0;        /* the caster itself not selected: alone */
+	if (simGroupMana2(s, D[0], SPELL2_RESURRECT) != SU(D[0])->mana) S2_FAIL("an unselected caster joined by the selected: %d", simGroupMana2(s, D[0], SPELL2_RESURRECT));
+	{                                                    /* and casting, it pays alone */
+		int m1 = SU(D[1])->mana, m2 = SU(D[2])->mana, m0d = SU(D[0])->mana;
+		r = simOrderCast2(s, 1, D[0], SPELL2_NATURE, -1, -1);
+		if (r) S2_FAIL("Nature Seeing by an unselected Druid: answer %d", r);
+		else if (SU(D[1])->mana != m1 || SU(D[2])->mana != m2 || SU(D[0])->mana != m0d - s->spell2[SPELL2_NATURE].mana || s2Joined(s) >= 0)
+			S2_FAIL("an unselected caster's spell took the selected ones' mana: %d %d %d (were %d %d %d)", SU(D[0])->mana, SU(D[1])->mana, SU(D[2])->mana, m0d, m1, m2);
+		S2FULL();
+	}
+	SU(D[0])->selected = 1;
+	{
+		int ex, ey, et, n1, nu;
+		S2CALM(); SU(F)->stunUntil = 0xffffffffu;
+		if ((E = s2Add(s, type, 2)) < 0) { cnt[0] = 2; return 0; }   /* a fresh foe to fall */
+		ex = SU(E)->sx; ey = SU(E)->sy; et = SU(E)->type;
+		SU(E)->stunUntil = 0; simHurtUnit(s, E, SU(E)->hp + 50);
+		if (s->occ[ey * w->gw + ex]) { cnt[0] = 3; return 0; }
+		if (SU(E)->state != UNIT_DYING) { cnt[0] = 3; return 0; }
+		m0 = SU(D[0])->mana;
+		k = simAddUnit(s, an >= 0 ? an : type, 0, ex, ey);   /* somebody on the body: nothing */
+		if (k >= 0) {
+			SU(k)->stunUntil = 0xffffffffu; n1 = s->nUnit;
+			spCast(s, D[0], SPELL2_RESURRECT, ex, ey);
+			if (s->nUnit != n1 || SU(D[0])->mana < m0 || s2Joined(s) >= 0) S2_FAIL("Resurrection where somebody stands: units %d (%d), mana %d, a chain at %d", s->nUnit, n1, SU(D[0])->mana, s2Joined(s));
+			SU(k)->state = UNIT_DEAD; s->occ[ey * w->gw + ex] = 0; w->thing[SU(k)->thing].hidden = 1;
+		}
+		SU(D[0])->selected = SU(D[1])->selected = SU(D[2])->selected = 1;
+		n1 = s->nUnit;
+		if ((r = spCast(s, D[0], SPELL2_RESURRECT, ex, ey))) S2_FAIL("Resurrection: answer %d", r);
+		nu = s->nUnit - 1;
+		if (s->nUnit != n1 + 1 || SU(nu)->type != et || SU(nu)->owner != 1 || SU(nu)->sx != ex || SU(nu)->sy != ey || SU(nu)->hp != s->stats[et].hp || SU(nu)->mana != s->stats[et].mana || SU(E)->state != UNIT_DEAD)
+			S2_FAIL("Resurrection: units %d (was %d), new type %d owner %d at %d,%d hp %d mana %d, body state %d", s->nUnit, n1, SU(nu)->type, SU(nu)->owner, SU(nu)->sx, SU(nu)->sy, SU(nu)->hp, SU(nu)->mana, SU(E)->state);
+		if (S2M(SU(D[0])->mana, 0) || S2M(SU(D[1])->mana, 0) || S2M(SU(D[2])->mana, 0) || SU(D[3])->mana != s->stats[23].mana || s2Joined(s) >= 0) S2_FAIL("Resurrection's price: %d %d %d %d, chain at %d", SU(D[0])->mana, SU(D[1])->mana, SU(D[2])->mana, SU(D[3])->mana, s2Joined(s));
+		simHurtUnit(s, nu, SU(nu)->hp + 50); spSteps(s, 1);
+		/* four with 100, 100, 40, 100: a share of 75 each, what the third lacks taken from the fourth after it */
+		S2FULL(); SU(D[2])->mana = 40;
+		for (k = 0; k < 4; k++) SU(D[k])->selected = 1;
+		if (SU(nu)->state == UNIT_DYING) {
+			if ((r = spCast(s, D[0], SPELL2_RESURRECT, SU(nu)->sx, SU(nu)->sy))) S2_FAIL("Resurrection by four: answer %d", r);
+			if (S2M(SU(D[0])->mana, 25) || S2M(SU(D[1])->mana, 25) || S2M(SU(D[2])->mana, 0) || S2M(SU(D[3])->mana, 0)) S2_FAIL("four sharing 300: %d %d %d %d", SU(D[0])->mana, SU(D[1])->mana, SU(D[2])->mana, SU(D[3])->mana);
+			cnt[4]++;
+		}
+		for (i = 0; i < s->nUnit; i++) SU(i)->selected = 0;
+		cnt[4]++;
+	}
+	/* Implore For Help (600): five Gurus; a new unit of the caster's player within 11 of it */
+	S2CALM(); S2FULL();
+	if (simMayCast2(s, G[0], SPELL2_IMPLORE) != SIM_NEED_MANA) S2_FAIL("Implore by one Guru: %d", simMayCast2(s, G[0], SPELL2_IMPLORE));
+	for (k = 0; k < 5; k++) SU(G[k])->selected = 1;
+	{
+		int n1 = s->nUnit;
+		if ((r = simOrderCast2(s, 1, G[0], SPELL2_IMPLORE, -1, -1)) && r != SIM_CANNOT) S2_FAIL("Implore: answer %d", r);
+		if (!r) {
+			const Unit *nu = SU(s->nUnit - 1);
+			int tot = 0;
+			for (k = 0; k < 5; k++) tot += SU(G[k])->mana;
+			if (s->nUnit != n1 + 1 || nu->owner != 1 || (abs(nu->sx - SU(G[0])->sx) > 11 || abs(nu->sy - SU(G[0])->sy) > 11) || nu->hp != s->stats[nu->type].hp || !(s->stats[nu->type].cls == 1 || s->stats[nu->type].cls == 2) || (s->stats[nu->type].move & (WW2_MOVE_WATER | WW2_MOVE_BURROW)))
+				S2_FAIL("Implore: units %d (%d), new type %d owner %d at %d,%d", s->nUnit, n1, nu->type, nu->owner, nu->sx, nu->sy);
+			if (tot != 5 * s->stats[21].mana - 600 || s2Joined(s) >= 0) S2_FAIL("Implore's price: %d left", tot);
+			cnt[5]++;
+		} else if (s->nUnit != n1) S2_FAIL("Implore came to nothing but made a unit");
+		for (i = 0; i < s->nUnit; i++) SU(i)->selected = 0;
+	}
+	/* Worldly Sight (350): three Ministers; the player sees every unit, stealthy too, for its time */
+	S2CALM(); S2FULL();
+	if (simMayCast2(s, M[0], SPELL2_WORLDLY) != SIM_NEED_MANA) S2_FAIL("Worldly Sight by one Minister");
+	for (k = 0; k < 3; k++) SU(M[k])->selected = 1;
+	if ((r = simOrderCast2(s, 1, M[0], SPELL2_WORLDLY, -1, -1)) || !simWorldly2(s, 1) || simWorldly2(s, 2)) S2_FAIL("Worldly Sight: answer %d", r);
+	if (SU(M[0])->mana + SU(M[1])->mana + SU(M[2])->mana != 3 * s->stats[42].mana - 350) S2_FAIL("Worldly Sight's price");
+	SU(D[1])->owner = 2; SU(D[1])->fx2 = FX2_EARTH; SU(D[1])->fx2Until[FX2T_EARTH] = s->tick + 100000; SU(D[1])->stunUntil = 0xffffffffu;   /* a stealthy one of another's */
+	for (k = 0; k < 3; k++) SU(M[k])->owner = 3;         /* the Ministers find stealth 3: out of player 1's for the look */
+	SU(D[1])->struck = 0; spSteps(s, 1);
+	if (simSeenAs(s, 1, SU(D[1]))) S2_FAIL("Worldly Sight: the tree unseen");
+	spSteps(s, (int)s->spell2[SPELL2_WORLDLY].time * SIM_HZ + 2);
+	if (simWorldly2(s, 1)) S2_FAIL("Worldly Sight did not end");
+	SU(D[1])->struck = 0;
+	if (simSeenAs(s, 1, SU(D[1]))) cnt[7]++;                /* hidden again (unless another of player 1's finds it) */
+	for (k = 0; k < 3; k++) SU(M[k])->owner = 1;
+	SU(D[1])->owner = 1; SU(D[1])->fx2 = 0;
+	for (i = 0; i < s->nUnit; i++) SU(i)->selected = 0;
+	cnt[6]++;
+	return 1;
+}
+
 static int lastCheck(Sim *s, const char *map, int cnt[12])
 {
 	World *w = s->world; int i, k, x, y, q = 0, p, t, T, n0 = s->nUnit, gx = -1, gy = -1, hand = -1, R, E, X = -1, first;
@@ -3283,6 +3512,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (savedBack(dir, map, exe, &w, &s)) return 1;
 		printf("%-34s answers %d, Raging Spirits on the map %d;%s%s Berserk %d, Explore %d (turned %d), way points %d; a test unit lost %d\n",
 		       map, cnt[0], cnt[1], cnt[2] == 1 ? " no free player;" : "", cnt[2] == 2 ? " no open ground;" : "", cnt[3], cnt[4], cnt[7], cnt[5], cnt[6]);
+		return 0;
+	}
+	if (getenv("SWEEP_SPELLS2")) {                          /* the last seven spells, casters joining */
+		int cnt[12] = { 0 };
+		if (spells2Check(&s, map, cnt) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s%s%s%s Pathfinder %d, The Eye %d (a mine near %d), Earth Form %d, Resurrection %d, Implore %d, Worldly Sight %d (a hidden one shown %d)\n", map,
+		       cnt[0] == 1 ? " no open ground;" : "", cnt[0] == 2 ? " no room for the casters;" : "", cnt[0] == 3 ? " no body;" : "", cnt[1], cnt[1], cnt[2], cnt[3], cnt[4], cnt[5], cnt[6], cnt[7]);
 		return 0;
 	}
 	if (getenv("SWEEP_BURROW")) {                           /* Burrow */

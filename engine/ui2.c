@@ -340,6 +340,7 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (v->sells) m |= 1u << U2_PURCHASE;                   /* a trader, whoever's it is (bit 26) */
 	if (simCanHireDirect2(s, player, unit)) m |= 1u << U2_HIRE;   /* nobody's, and it may join (bit 12) */
 	if (v->owner != player) return m;
+	if (simCanUnmorph2(s, unit)) return m | 1u << U2_UNMORPH;   /* a tree: only turning back (0x487e60, bit 24) */
 	if (simCanExplore2(s, unit)) {                          /* with Move (0x487e60): Explore, and Waypoint when the selection may have way points (0x472c80) */
 		m |= 1u << U2_EXPLORE;
 		if (v->selected && !simWayCheck(s, player)) m |= 1u << U2_WAYPOINT;
@@ -373,13 +374,14 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 void ui2BarOpen(Ui2 *u, const Sim *s, int unit, Rect view, int viewX, int viewY)
 {
 	const Unit *v = &s->unit[unit];
-	unsigned m = ui2Commands(s, unit, u->player), stop = 0; int i, many = 0, col = (v->sx * WORLD_SQ - viewX) / WORLD_SQ;
+	unsigned m = ui2Commands(s, unit, u->player), stop = 0; int i, many = 0, kinds = 0, col = (v->sx * WORLD_SQ - viewX) / WORLD_SQ;
 	for (i = 0; i < s->nUnit; i++) {
 		unsigned o;
 		if (!s->unit[i].selected || i == unit || !(o = ui2Commands(s, i, u->player))) continue;
 		many = 1; stop |= o & 1u << U2_STOP; m = (m & o) | (m & 1u << U2_STOP);
+		if (s->stats[s->unit[i].type].side5 != s->stats[v->type].side5) kinds = 1;
 	}
-	if (many) m &= ~(1u << U2_BUILD | 1u << U2_CAST | 1u << U2_MOUNT);      /* the game lists what a group of one kind shares; here one caster at a time */
+	if (many) m &= ~(1u << U2_BUILD | 1u << U2_MOUNT | (kinds ? 1u << U2_CAST : 0));   /* casters of one kind cast together (0x48c740): the list is the clicked one's, and the others that know a spell join it */
 	m |= stop;
 	u->bar.n = 0;
 	for (i = 0; i < U2_COMMANDS; i++) if (m >> i & 1) u->bar.cmd[u->bar.n++] = (uint8_t)i;

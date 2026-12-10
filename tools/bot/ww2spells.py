@@ -10,7 +10,7 @@ free), and a click on a crossed plate only says why. A Psionic's one spell waits
 the map; Escape ends the waiting; cast at another unit it takes its mana and that unit has the
 spell on it (report: fx=); cast at ground nobody stands on it comes to nothing, takes no mana
 and says so. Mission 11: the leader's list has the six spells of its kind, the ones it has not
-the mana for or the engine does not do crossed. Map 55: the Base offers the next spell level,
+the mana for crossed. Map 55: the Base offers the next spell level,
 and researching it raises the player's (report: lvl=). Exits 1 if a step did not do what it
 should. The engine only gets mouse and key commands (engine/bot.h) and the bots' shortcuts
 "set res" and "set inf". Settings go to OUT/home.
@@ -177,10 +177,10 @@ def main():
             mana = caster(lead[0][0])[2]
             check(sp is not None and [b[1] for b in sp] == [6, 7, 8, 9, 10, 11], "its list is the six spells of its kind (%s)" % sp)
             if sp and len(sp) == 6:
-                check([b[2] for b in sp] == [0, 0, 0, 0, 1, 1], "with %d mana the first four are offered; Wind Spirit (85) and the one the engine does not do are crossed" % mana)
+                check([b[2] for b in sp] == [0, 0, 0, 0, 1, 1], "with %d mana the first four are offered; Wind Spirit (85) and Implore For Help (600) are crossed" % mana)
                 g.shot("six")
                 g.send("click %d %d L" % (sp[5][3], sp[5][4])); g.send("report")
-                check("not in the engine" in g.s.get("msg", "") and g.s.get("pending") == "-1", "a click on that one says so (%r)" % g.s.get("msg"))
+                check("mana" in g.s.get("msg", "") and g.s.get("pending") == "-1", "a click on Implore For Help: not enough mana, and nothing waits for a click (%r)" % g.s.get("msg"))
     g.p.stdin.write("quit\n"); g.p.stdin.flush(); g.p.wait(timeout=30)
 
     # ---- map 55: the Base researches the next spell level

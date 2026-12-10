@@ -1060,7 +1060,12 @@ static void command2(Game *g, int cmd)
 		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == unit) simOrderBerserk2(&g->sim, PLAYER, i);
 		return;
 	}
-	if (cmd == U2_WAYPOINT) { g->wayBar = 1; g->nway = 0; return; }   /* the next clicks on the map are way points */
+	if (cmd == U2_WAYPOINT) { g->wayBar = 1; g->nway = 0; return; }
+	if (cmd == U2_UNMORPH) {                                 /* back from the tree, for everybody selected (order 0x69) */
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == unit) simOrderUnmorph2(&g->sim, PLAYER, i);
+		return;
+	}   /* the next clicks on the map are way points */
 	if (cmd == U2_FLY || cmd == U2_LAND) {                   /* at once, for everybody selected (orders 0xab, 0xac) */
 		int i;
 		for (i = 0; i < g->sim.nUnit; i++)
@@ -1245,7 +1250,7 @@ static void applySight(Game *g)
 	for (i = 0; i < g->world.nThing; i++)               /* others' land mines: only where a spell finds them (WW.EXE) */
 		if (g->world.thing[i].kind == THING_WALL && !g->two && g->world.thing[i].type == PIECE_MINE) g->world.thing[i].unseen = !simSeesMine(&g->sim, PLAYER, i);
 		else if (g->world.thing[i].kind == THING_WALL && g->two && (g->world.thing[i].type == WW2_TRIP || g->world.thing[i].type == WW2_REMOTE))
-			g->world.thing[i].unseen = g->world.thing[i].owner != PLAYER;   /* War Wind II: another owner's mine is never shown (its Detection skill is not in the engine) */
+			g->world.thing[i].unseen = !simSeesMine2(&g->sim, PLAYER, i);   /* War Wind II: another owner's mine only where The Eye finds it (its Detection skill is not in the engine) */
 	for (i = 0; i < g->sim.nUnit; i++) {
 		Unit *u = &g->sim.unit[i];
 		Thing *t = &g->world.thing[u->thing];
@@ -2221,7 +2226,7 @@ static void botReportGame(Game *g)
 			const Unit *u = &g->sim.unit[i];
 			if (u->owner != PLAYER || (u->state != UNIT_ALIVE && u->state != UNIT_ABOARD && u->state != UNIT_FLYING)) continue;
 			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->sx, u->sy, u->job, u->hp, u->mana,
-			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0) | (u->air ? 128 : 0) | (u->lift ? 256 : 0) | (simBurrowed2(&g->sim, i) ? 512 : 0) | (u->berserk ? 1024 : 0) | (simExploring2(&g->sim, i) ? 2048 : 0) | (u->wayN ? 4096 : 0));
+			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0) | (u->air ? 128 : 0) | (u->lift ? 256 : 0) | (simBurrowed2(&g->sim, i) ? 512 : 0) | (u->berserk ? 1024 : 0) | (simExploring2(&g->sim, i) ? 2048 : 0) | (u->wayN ? 4096 : 0) | (u->fx2 & FX2_EARTH ? 8192 : 0) | (u->fx2 & FX2_PATH ? 16384 : 0) | (u->fx2 & FX2_EYE ? 32768 : 0));
 		}
 		printf(" mine=");
 		for (i = 0, n = 0; i < g->world.nThing; i++) {
@@ -2749,6 +2754,7 @@ int main(int argc, char **argv)
 						int f = firstSelected(&g), ty = (int)(bot->setTo >> 16 & 255);
 						if ((f < 0 && !ty) || simAddUnit(&g.sim, ty ? ty - 1 : g.sim.unit[f].type, bot->setTo >> 24 & 1 ? 0 : PLAYER, (int)(bot->setTo & 255), (int)(bot->setTo >> 8 & 255)) < 0) snprintf(bot->error, sizeof bot->error, "unit %ld", bot->setTo);
 					}
+					else if (!strcmp(bot->set, "magic")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo >= 0 && bot->setTo <= 6) { g.sim.unit[f].magic = (uint8_t)bot->setTo; g.sim.unit[f].mana = g.sim.stats[g.sim.unit[f].type].mana; } }
 					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
 					else if (!strcmp(bot->set, "hurt")) { int k; for (k = 0; k < g.world.nThing; k++) if (g.world.thing[k].kind == THING_BUILDING && g.world.thing[k].owner == PLAYER && g.sim.bhp[k] > bot->setTo) g.sim.bhp[k] = (uint16_t)(g.sim.bhp[k] - bot->setTo); }   /* every building of the player's loses that much life, none its last */
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */

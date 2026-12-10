@@ -368,7 +368,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 		 * (0x4b7b40: 24, 24, 12, 8, 6, 4, 3, 2 and 2 from 7 up); here a number is still one of the
 		 * engine's levels (its speed + 2, 12.3 pixels a second each), which is ours. */
 		int mv = s->stats[u->type].move;
-		if (mv == WW2_MOVE_NORMAL || mv == WW2_MOVE_ROADSTER || mv == WW2_MOVE_OFFROAD) {
+		if ((mv == WW2_MOVE_NORMAL || mv == WW2_MOVE_ROADSTER || mv == WW2_MOVE_OFFROAD) && !(u->fx2 & FX2_PATH)) {   /* Pathfinder: none of it (0x433395) */
 			if (g & GROUND_FOREST) level += mv == WW2_MOVE_NORMAL ? -2 : mv == WW2_MOVE_OFFROAD ? 1 : 0;
 			else if (bush2(w, gy * w->gw + gx)) level += mv == WW2_MOVE_NORMAL ? -1 : mv == WW2_MOVE_ROADSTER ? -2 : 0;
 			else level += mv == WW2_MOVE_ROADSTER ? -1 : mv == WW2_MOVE_OFFROAD ? -2 : 0;
@@ -378,7 +378,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	else if (g & GROUND_PAVED) { level += 2; cap = 10; }
 	else if (g & GROUND_ROCKROAD) level += 1;
 	else if ((g & GROUND_FOREST) && !rules2 && !(u->type >= 32 && u->type <= 41)) level -= 1;
-	if (rules2) level -= starved2(s, u);                 /* WARWIND2.EXE 0x432a70 takes 2 off its walking step for each; one level here (assumed) */   /* 32-41: Eaggra */
+	if (rules2 && !(u->fx2 & FX2_PATH)) level -= starved2(s, u);                 /* WARWIND2.EXE 0x432a70 takes 2 off its walking step for each; one level here (assumed) */   /* 32-41: Eaggra */
 	if (level > cap) level = cap;
 	if (level < 4) level = 4;
 	return (level - 3) * 105;                           /* 12.3 px/s * 256 / 30 steps */
@@ -396,6 +396,9 @@ static int armed(const Sim *s, const Unit *u);
 static int busy(const Unit *u);
 static int skill2(const Sim *s, const Unit *u, int k);
 static int tame2(Sim *s, Unit *u, Unit *v);
+static void earthEnd2(Sim *s, Unit *v);
+static void fxEnd2(Sim *s, Unit *v);
+static void stopAll2(Unit *u);
 static int cheb(int ax, int ay, int bx, int by);
 static int canStand(const World *w, const Unit *u, int x, int y);
 static void setMover2(const Sim *s, Unit *u);
@@ -1129,7 +1132,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
-		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || (rules2 && (u->fx2 & FX2_EARTH))) continue;   /* War Wind II: a tree takes no order (0x40b420) */
 		if (simIsDrone(u->type)) { launch(s, u, tx, ty); continue; }   /* any order sends a drone off (WW.EXE) */
 		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
@@ -1356,7 +1359,8 @@ static void strike2(Sim *s, Unit *u, Unit *v, int ranged)
 	for (k = 0; k < shots && max; k++) {
 		int dmg;
 		if ((int)rnd(s, 100) >= chance) continue;
-		dmg = (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1) * (u->berserk ? 2 : 1) - simArmour2(s, v);   /* a Rage Potion doubles it (0x4260d0); armour with what is held (0x425e30) */
+		dmg = (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1) * (u->berserk ? 2 : 1);
+		dmg += v->fx2 & (FX2_EYE | FX2_EARTH) ? 3 : -simArmour2(s, v);   /* under The Eye or Earth Form: 3 more and no armour (0x4530e0) */   /* a Rage Potion doubles it (0x4260d0); armour with what is held (0x425e30) */
 		total += dmg > 0 ? dmg : 0; hit = 1;
 	}
 	if (!hit) { s->misses++; return; }
@@ -1420,6 +1424,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 {
 	if (v->state != UNIT_ALIVE) return;                /* a drone in the air is never hurt (WW.EXE 0x45abbd) */
 	if (rules2 && v->berserk) return;                   /* War Wind II: nothing hurts a Raging Spirit gone berserk (0x44fb30) */
+	if (rules2 && (v->fx2 & FX2_EARTH)) earthEnd2(s, v);  /* attacked: back from the tree (help) */
 	if (v->dormant) {                                   /* anything that hurts it wakes it */
 		v->dormant = 0; v->waking = 1;
 		if (u) { v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }
@@ -3864,6 +3869,7 @@ int simSight(const Sim *s, const Unit *u)
 static int stealthOf(const Sim *s, const Unit *u)
 {
 	int l = s->stats[u->type].stealth + !!(u->bio & SIM_BIO_STEALTH);
+	if (rules2 && (u->fx2 & FX2_EARTH)) l = 3;          /* War Wind II: Earth Form (0x425ef0) */
 	return l > 4 ? 4 : l;
 }
 
@@ -3933,6 +3939,13 @@ static void findStealth(Sim *s)
 		int lvl, r, p = u->owner, mines;
 		uint8_t *d;
 		if (u->state != UNIT_ALIVE || p < 1 || p > 8 || u->recruit) continue;
+		if (rules2 && (u->fx2 & FX2_EYE)) {                /* War Wind II: The Eye finds mines within 6 (0x432a70) */
+			d = s->detect + (size_t)p * sq;
+			wroteBox(w, p, u->sx - 6, u->sy - 6, u->sx + 6, u->sy + 6);
+			for (y = u->sy - 6; y <= u->sy + 6; y++)
+				for (x = u->sx - 6; x <= u->sx + 6; x++)
+					if (x >= 0 && y >= 0 && x < w->gw && y < w->gh) d[y * w->gw + x] |= DETECT_MINES;
+		}
 		lvl = stealthOf(s, u);
 		if (s->stats[u->type].group == 1 || (u->bio & SIM_BIO_VISION) || u->effect == EFF_LANDVISION) lvl = 4;   /* leaders, Vision, Land Vision: every level */
 		if (u->effect == EFF_QUEST) lvl = 5;               /* Vision Quest: Mind Shield too (WW.EXE 0x45d3ff) */
@@ -3981,6 +3994,7 @@ int simSeenAs(const Sim *s, int p, const Unit *u)
 {
 	int l;
 	if (u->owner == p || p < 1 || p > 8) return 0;
+	if (rules2 && s->world2[p] > s->tick) return 0;      /* War Wind II: Worldly Sight shows all (0x40cca0) */
 	l = simStealth(s, u);
 	if (u->effect == EFF_SHIELD && !simAllied(s, p, u->owner) && p != u->effectBy)   /* Mind Shield: unseen by the others but a Vision Quest */
 		return (s->detect[(size_t)p * s->world->gw * s->world->gh + u->sy * s->world->gw + u->sx] & DETECT_LEVEL) >= 5 ? 0 : 4;
@@ -5950,6 +5964,7 @@ void simStep(Sim *s)
 		}
 		if (rules2 && fly2(s, u)) { setFrame(s, u); continue; }   /* taking off or landing: nothing else meanwhile */
 		if (rules2 && burrow2(s, u)) { setFrame(s, u); continue; }   /* going under or coming up: the same */
+		if (rules2 && (u->fx2 & FX2_EARTH) && u->nx < 0) stopAll2(u);   /* a tree does nothing, whatever it was told (0x40b420 skips it) */
 		if (spellEffects(s, u)) { if (u->state != UNIT_ALIVE) continue; }
 		else {
 			if (u->cast) { if (rules2) cast2(s, u); else castStep(s, u); }
@@ -6772,24 +6787,126 @@ static int makes2(int spell)                             /* the thing a brew or 
 	return -1;
 }
 
-int simMayCast2(const Sim *s, int ui, int spell)
+static int knows2(const Sim *s, const Unit *u, int spell)  /* in its list, and able to cast now */
 {
-	const Unit *u; uint8_t list[SIM_SPELLS2]; int n, k;
-	if (!rules2 || ui < 0 || ui >= s->nUnit || spell < 0 || spell >= SIM_SPELLS2) return SIM_CANNOT;
-	u = &s->unit[ui];
-	if (u->state != UNIT_ALIVE || u->stunUntil > s->tick || (u->fx2 & FX2_SOOTHED)) return SIM_CANNOT;
+	uint8_t list[SIM_SPELLS2]; int n, k;
+	if (u->state != UNIT_ALIVE || u->stunUntil > s->tick || (u->fx2 & (FX2_SOOTHED | FX2_EARTH))) return 0;
 	n = simSpells2(s, u, list);
 	for (k = 0; k < n && list[k] != spell; k++) ;
-	if (k == n) return SIM_CANNOT;
+	return k < n;
+}
+
+/* The casters that would join unit ui: the other selected units of its owner that know the
+ * spell (0x48c740 links every selected unit; the help says each must know a group spell, so
+ * only those are taken here). */
+static int joins2(const Sim *s, int ui, int spell, int j)
+{
+	const Unit *u = &s->unit[ui], *v = &s->unit[j];
+	return j != ui && u->selected && v->selected && v->owner == u->owner && knows2(s, v, spell);
+}
+
+int simGroupMana2(const Sim *s, int ui, int spell)
+{
+	int j, m;
+	if (ui < 0 || ui >= s->nUnit) return 0;
+	m = s->unit[ui].mana;
+	if (s->unit[ui].selected) for (j = 0; j < s->nUnit; j++) if (joins2(s, ui, spell, j)) m += s->unit[j].mana;
+	return m;
+}
+
+static int chainMana2(const Sim *s, const Unit *u)      /* the caster and the casters joined to it (0x48cd60) */
+{
+	int m = 0, n = 0;
+	for (; u && n <= s->nUnit; u = u->join ? &s->unit[u->join - 1] : NULL, n++) if (u->state == UNIT_ALIVE) m += u->mana;
+	return m;
+}
+
+static void unchain2(Sim *s, Unit *u)
+{
+	int n = 0;
+	while (u && n++ <= s->nUnit) { Unit *nx = u->join ? &s->unit[u->join - 1] : NULL; u->join = 0; u = nx; }
+}
+
+static int mayCast2(const Sim *s, int ui, int spell, int mana)
+{
+	const Unit *u;
+	if (!rules2 || ui < 0 || ui >= s->nUnit || spell < 0 || spell >= SIM_SPELLS2) return SIM_CANNOT;
+	u = &s->unit[ui];
+	if (!knows2(s, u, spell)) return SIM_CANNOT;
 	if (!(SPELL2_DONE >> spell & 1)) return SIM_SPELL_NOT;
 	if (spell == SPELL2_ENCHANT && !heldAll2(u)) return SIM_CANNOT;
-	if (u->mana < simSpellCost2(s, u, spell)) return SIM_NEED_MANA;
+	if (mana < simSpellCost2(s, u, spell)) return SIM_NEED_MANA;
 	if (makes2(spell) >= 0 && simFreeSlots(s, u) <= 0) return SIM_CANNOT;
 	return 0;
 }
 
+int simMayCast2(const Sim *s, int ui, int spell)
+{
+	return mayCast2(s, ui, spell, ui >= 0 && ui < s->nUnit && spell >= 0 && spell < SIM_SPELLS2 ? simGroupMana2(s, ui, spell) : 0);
+}
+
 static int fxCount2(const Unit *u) { int n = (u->rage != 0) + (u->berserk != 0), b; for (b = 0; b < 16; b++) n += u->fx2 >> b & 1; return n; }
-static void spendMana2(Unit *u, int cost) { u->mana = (uint8_t)(u->mana > cost ? u->mana - cost : 0); }
+/* The price shared out (0x48a340): each joined caster with mana in its type pays its share,
+ * one that has not enough pays what it has and the rest is carried on, with the remainder of
+ * the division, to the casters after it; then the chain is undone. */
+static void spendMana2(Sim *s, Unit *u, int cost)
+{
+	Unit *v; int n = 0, k = 0, share, rest;
+	for (v = u; v && k <= s->nUnit; v = v->join ? &s->unit[v->join - 1] : NULL, k++) if (s->stats[v->type].mana > 0) n++;
+	if (n < 1) n = 1;
+	share = cost / n; rest = cost % n;
+	for (v = u, k = 0; v && k <= s->nUnit; v = v->join ? &s->unit[v->join - 1] : NULL, k++) {
+		int t;
+		if (s->stats[v->type].mana <= 0) continue;
+		if (v->mana < share) { rest += share - v->mana; v->mana = 0; } else v->mana = (uint8_t)(v->mana - share);
+		t = v->mana < rest ? v->mana : rest;
+		v->mana = (uint8_t)(v->mana - t); rest -= t;
+	}
+	unchain2(s, u);
+}
+
+static void earthEnd2(Sim *s, Unit *v)                   /* Earth Form over (0x429780 state 100): the creatures lose that only, the rest all their spells */
+{
+	if (!(v->fx2 & FX2_EARTH)) return;
+	if (v->type < 12) { v->fx2 &= (uint16_t)~FX2_EARTH; v->fx2Until[FX2T_EARTH] = 0; }
+	else fxEnd2(s, v);
+}
+
+static void stopAll2(Unit *u)                            /* what a new order would drop */
+{
+	u->target = 0; u->targetB = 0; u->site = 0; u->job = JOB_NONE; u->takeT = 0; u->cast = 0; u->wayN = 0; unroam(u); u->npath = 0;
+}
+
+static Unit *bodyAt2(Sim *s, int x, int y)              /* 0x408610 for a unit in state 6: a being's body lying on the square, the last to fall where there are several */
+{
+	int i; Unit *b = NULL;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *v = &s->unit[i];
+		if (v->state == UNIT_DYING && v->sx == x && v->sy == y && s->stats[v->type].cls == 1 && !v->recruit && !simIsVehicle(v->type) && (!b || v->dead <= b->dead)) b = v;
+	}
+	return b;
+}
+
+static int implore2(Sim *s, Unit *u)                     /* 0x48afb0: a unit of a random type on a random square */
+{
+	World *w = s->world; int tries, type = -1;
+	for (tries = 0; tries < 500 && type < 0; tries++) {   /* a type of the table's 104 that walks, drives or flies */
+		int t = (int)rnd(s, 104), mv = s->stats[t].move;
+		if (s->stats[t].hp && (s->stats[t].cls == 1 || s->stats[t].cls == 2) && !(mv & (WW2_MOVE_WATER | WW2_MOVE_BURROW)) && mv) type = t;
+	}
+	if (type < 0) return 0;
+	for (tries = 0; tries < 500; tries++) {             /* within 11 squares of the caster (the game: of the view's corner, 22 across) */
+		int x = u->sx - 11 + (int)rnd(s, 23), y = u->sy - 11 + (int)rnd(s, 23), sq, k;
+		if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) continue;
+		sq = y * w->gw + x;
+		if (w->blocked[sq] || s->occ[sq] || (w->ground[sq] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) continue;
+		if ((k = addUnit(s, type, u->owner, x, y)) < 0) return 0;
+		s->unit[k].mana = s->stats[type].mana;
+		return 1;
+	}
+	return 0;
+}
+
 
 static Unit *beingAt2(Sim *s, int x, int y)             /* 0x408610 asked for class 1: the being on the square */
 {
@@ -6808,6 +6925,12 @@ static void fxEnd2(Sim *s, Unit *v)                      /* 0x48a050 told to end
 
 static void effects2(Sim *s, Unit *u)                    /* every step for a unit with a spell on it */
 {
+	if ((u->fx2 & FX2_PATH) && s->tick >= u->fx2Until[FX2T_PATH]) u->fx2 &= (uint16_t)~FX2_PATH;   /* timer 7 clears its bit only (0x40d6b0) */
+	if ((u->fx2 & FX2_EYE) && s->tick >= u->fx2Until[FX2T_EYE]) fxEnd2(s, u);                      /* timer 0x12: all its spells end (0x48a050) */
+	if (u->fx2 & FX2_EARTH) {
+		if (s->tick >= u->fx2Until[FX2T_EARTH]) earthEnd2(s, u);
+		else stopAll2(u);                                /* a tree does nothing (help) */
+	}
 	if ((u->fx2 & FX2_SPIRIT) && s->tick >= u->fx2Until[FX2T_SPIRIT]) u->fx2 &= (uint16_t)~FX2_SPIRIT;
 	if ((u->fx2 & FX2_DARK) && s->tick >= u->fx2Until[FX2T_DARK]) u->fx2 &= (uint16_t)~FX2_DARK;
 	if (u->fx2 & FX2_TOUCH) {
@@ -6830,10 +6953,41 @@ static int spell2Do(Sim *s, Unit *u, int spell, int tx, int ty)   /* 1 cast and 
 	if (tx < 0 || ty < 0 || tx >= w->gw || ty >= w->gh) return 0;
 	if ((k = makes2(spell)) >= 0) {                        /* 0x48bcf0 ... 0x48c660 */
 		if (simGiveItem2(s, ui, k, 0) < 0) return 0;
-		spendMana2(u, cost);
+		spendMana2(s, u, cost);
 		return 1;
 	}
+	if (v && v != u && (v->fx2 & FX2_EARTH)) earthEnd2(s, v);   /* the target of a spell: back from the tree (help) */
 	switch (spell) {
+	case SPELL2_PATHFINDER:                                /* 0x48a4e0 */
+		if (!v || fxCount2(v) >= 2) return 0;
+		v->fx2 |= FX2_PATH; v->fx2Until[FX2T_PATH] = s->tick + SECS2(s->spell2[spell].time);
+		break;
+	case SPELL2_EYE:                                       /* 0x48a590 */
+		u->fx2 |= FX2_EYE; u->fx2Until[FX2T_EYE] = s->tick + SECS2(s->spell2[spell].time);
+		break;
+	case SPELL2_NATURE:                                    /* 0x48a610 */
+		if (u->owner >= 1 && u->owner <= 8) s->nature2[u->owner] = s->tick + SECS2(s->spell2[spell].time);
+		break;
+	case SPELL2_EARTHFORM:                                 /* 0x48a6b0 */
+		u->fx2 |= FX2_EARTH; u->fx2Until[FX2T_EARTH] = s->tick + SECS2(s->spell2[spell].time);
+		stopAll2(u);
+		break;
+	case SPELL2_RESURRECT: {                               /* 0x48aaf0 */
+		Unit *b = bodyAt2(s, tx, ty);
+		int sq = ty * w->gw + tx, type;
+		if (!b || s->occ[sq] || w->blocked[sq]) return 0;  /* where somebody stands now: nothing (ours) */
+		type = b->type;
+		b->state = UNIT_DEAD; w->thing[b->thing].hidden = 1;
+		if ((k = addUnit(s, type, u->owner, tx, ty)) < 0) return 0;
+		s->unit[k].mana = s->stats[type].mana;
+		break;
+	}
+	case SPELL2_IMPLORE:                                   /* 0x48afb0 */
+		if (!implore2(s, u)) return 0;
+		break;
+	case SPELL2_WORLDLY:                                   /* 0x48bc50 */
+		if (u->owner >= 1 && u->owner <= 8) s->world2[u->owner] = s->tick + SECS2(s->spell2[spell].time);
+		break;
 	case SPELL2_ENCHANT:                                   /* 0x48bf90 */
 		for (j = 0; j < SIM_SLOTS; j++) {
 			int t = u->item[j] - 1, kind;
@@ -6932,7 +7086,7 @@ static int spell2Do(Sim *s, Unit *u, int spell, int tx, int ty)   /* 1 cast and 
 		break;
 	default: return 0;
 	}
-	spendMana2(u, cost);
+	spendMana2(s, u, cost);
 	return 1;
 }
 
@@ -6952,8 +7106,17 @@ int simOrderCast2(Sim *s, int owner, int ui, int spell, int tx, int ty)
 	if (r) return r;
 	u = &s->unit[ui];
 	if (u->owner != owner) return SIM_CANNOT;
+	{                                                      /* the selected casters join (0x48c740) */
+		Unit *last = u; int j;
+		unchain2(s, u);
+		for (j = 0; j < s->nUnit; j++) {
+			if (!joins2(s, ui, spell, j)) continue;
+			stopAll2(&s->unit[j]);
+			last->join = (uint16_t)(j + 1); last = &s->unit[j]; last->join = 0;
+		}
+	}
 	if (s->spell2[spell].self) {
-		if (!spell2Do(s, u, spell, u->sx, u->sy)) return SIM_CANNOT;
+		if (!spell2Do(s, u, spell, u->sx, u->sy)) { unchain2(s, u); return SIM_CANNOT; }
 		event(s, SIM_EV_CAST2, spell, u->x, u->y);
 		return 0;
 	}
@@ -6963,14 +7126,33 @@ int simOrderCast2(Sim *s, int owner, int ui, int spell, int tx, int ty)
 	return 0;
 }
 
+int simCanUnmorph2(const Sim *s, int ui) { return rules2 && ui >= 0 && ui < s->nUnit && s->unit[ui].state == UNIT_ALIVE && (s->unit[ui].fx2 & FX2_EARTH); }
+
+int simOrderUnmorph2(Sim *s, int owner, int ui)          /* bar command 24, order 0x69 */
+{
+	if (!simCanUnmorph2(s, ui) || s->unit[ui].owner != owner) return SIM_CANNOT;
+	earthEnd2(s, &s->unit[ui]);
+	return 0;
+}
+
+int simSeesMine2(const Sim *s, int p, int k)
+{
+	const Thing *t = &s->world->thing[k];
+	if (t->owner == p || p < 1 || p > 8) return 1;
+	return (s->detect[(size_t)p * s->world->gw * s->world->gh + (t->y / WORLD_SQ) * s->world->gw + t->x / WORLD_SQ] & DETECT_MINES) != 0;
+}
+
+int simNature2(const Sim *s, int p) { return rules2 && p >= 1 && p <= 8 && s->nature2[p] > s->tick; }
+int simWorldly2(const Sim *s, int p) { return rules2 && p >= 1 && p <= 8 && s->world2[p] > s->tick; }
+
 static void cast2(Sim *s, Unit *u)                       /* 0x48c880: on its way to the square castX, castY */
 {
 	int spell = u->cast - 1, tx = u->castX, ty = u->castY, ui = (int)(u - s->unit);
 	if (u->swing || u->nx >= 0) return;
-	if (simMayCast2(s, ui, spell)) { u->cast = 0; return; }
+	if (mayCast2(s, ui, spell, chainMana2(s, u))) { u->cast = 0; unchain2(s, u); return; }
 	if (cheb(u->sx, u->sy, tx, ty) > s->spell2[spell].range) {
 		if (u->npath) return;
-		if (++u->tries > 8) { u->cast = 0; return; }     /* cannot get near */
+		if (++u->tries > 8) { u->cast = 0; unchain2(s, u); return; }     /* cannot get near */
 		moveOne(s, ui, tx, ty);
 		u->cast = (uint8_t)(spell + 1); u->castOn = 0; u->castX = (int16_t)tx; u->castY = (int16_t)ty;
 		return;
@@ -6978,7 +7160,7 @@ static void cast2(Sim *s, Unit *u)                       /* 0x48c880: on its way
 	u->npath = 0; u->cast = 0;
 	faceTo(u, tx - u->sx, ty - u->sy);
 	if (spell2Do(s, u, spell, tx, ty)) event(s, SIM_EV_CAST2, spell, u->x, u->y);
-	else event(s, SIM_EV_NOCAST, ui, u->x, u->y);
+	else { unchain2(s, u); event(s, SIM_EV_NOCAST, ui, u->x, u->y); }
 }
 
 /* ---- War Wind II: mines and alarms (WARWIND2.EXE 0x454260, 0x42fc60, 0x42f300, 0x42c740,

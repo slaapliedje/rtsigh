@@ -459,6 +459,21 @@ From WARWIND2.EXE's code (formats.md, "Spells and inventions"). In the engine (e
   19 seconds, then nobody's. Anti-Magic Force: every spell off everybody round the square,
   and the mana of the first two sides' units.
 - A unit carries two spells at most. Machines take neither Soothing Voice nor the Touch.
+- Pathfinder: for three minutes the ground under the unit no longer changes its speed. The
+  Eye: for 90 seconds its player sees others' mines within six squares of the caster. Nature
+  Seeing: for 25 seconds the player also sees what nobody's animals see. Worldly Sight: for
+  15 seconds the player sees the whole map and every unit on it, however well hidden.
+- Earth Form: the caster becomes hard to find (stealth level 3) for three minutes and does
+  nothing: no orders, no fighting, its bar only Unmorph. Unmorph, a blow, a spell cast at it
+  or the end of the time turn it back, and with that every spell on it ends. Under The Eye or
+  Earth Form a unit is easier to hurt: 3 more a hit and no armour.
+- Resurrection: a body still lying on the map stands up as the caster's, with full life and
+  mana and nothing it had. Implore For Help: a unit of a random type joins the caster's player
+  nearby.
+- Casters join: when several of a player's casters are selected, those that know the chosen
+  spell put their mana together for it and the price is shared out among them. That is how
+  Resurrection (300), Worldly Sight (350) and Implore For Help (600) are paid, which no single
+  caster has the mana for. Casters of one kind selected together have Cast in their row.
 - Spell levels: Temples, the Arcanery, the Base and the Academic Hall research the next
   level; extended training then raises a caster's level by one, up to the player's.
 - A lost vehicle's riders get out next to the wreck on land (before this step they died with
@@ -466,7 +481,9 @@ From WARWIND2.EXE's code (formats.md, "Spells and inventions"). In the engine (e
 - Our own or assumed, and what is not there: formats.md lists them.
 - Checks: `SWEEP_SPELLS=1 build/sweep2` (every map: the tables, every unit's list, the
   research, and with a caster of each kind put on the map every spell's effect, price,
-  refusals and end; map 9's flag and the rider); `make bot-ww2-spells` through the screen.
+  refusals and end; map 9's flag and the rider); `SWEEP_SPELLS2=1 build/sweep2` (the last
+  seven and casters joining: price and shares, effect, refusals, ends, and Earth Form's four
+  ways back); `make bot-ww2-spells` and `make bot-ww2-spells2` through the screen.
 
 ## Repair, Take resources, Buy influence, Hire
 From WARWIND2.EXE's code (formats.md, "Repair, Take resources, Buy influence and Hire in the
@@ -544,7 +561,6 @@ Read from the game's code (formats.md, "Berserk, Explore, Waypoint and Unmorph")
   50 squares of the one before, for up to sixteen beings and vehicles that are standing. A
   second click on the last point sends them off; a click on a selected unit makes it a patrol.
 - Our own or assumed: formats.md lists them.
-- Not there: Unmorph, which needs the Earth Form spell.
 - Checks: `SWEEP_LAST=1 build/sweep2` (every map: who is offered Berserk and Explore; on open
   ground a Raging Spirit's whole 250 steps in a fight, an explorer and what ends it, the way
   point limits, four points walked in order and a patrol's two laps); `make bot-ww2-last`
