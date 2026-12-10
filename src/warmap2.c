@@ -53,6 +53,9 @@ int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 		p += 8 + sz;
 	}
 	m->objectsEnd = (uint32_t)(d + p - m->objects);
+	{ uint32_t q;                          /* the plan comes a byte or so after the list's end */
+	  for (q = p; q < p + 16 && q + 8 + 4u * 1080 <= size; q++)
+		if (le32(d + q) == 4 && le32(d + q + 4) == 1080) { m->plan = d + q + 8; break; } }
 	return 0;
 }
 

@@ -75,6 +75,11 @@ sweep2: $(B)/sweep2
 sweep2-ai: $(B)/sweep2
 	SWEEP_AI=1 $(B)/sweep2 "$(WW2)" $(or $(MINUTES),20)
 
+# make sweep2-gameai WW2="...": the computer players' set-up and rules as the game has them, both ways (the slips kept, put right)
+sweep2-gameai: $(B)/sweep2
+	SWEEP_GAMEAI=1 $(B)/sweep2 "$(WW2)" 1
+	SWEEP_GAMEAI=1 SWEEP_AIFIX=1 $(B)/sweep2 "$(WW2)" 1
+
 # make sweep WW="..." [MINUTES=10]: every campaign mission and scenario, the computer on every side
 sweep: $(B)/sweep
 	$(B)/sweep "$(WW)" $(or $(MINUTES),10)
@@ -131,6 +136,9 @@ bot-ww2-last: $(B)/rtsigh-asan
 
 bot-ww2-spells2: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2spells2.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-spells2
+
+bot-ww2-gameai: $(B)/rtsigh-asan
+	python3 -I tools/bot/ww2gameai.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-gameai
 bot-ww2-burrow: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2burrow.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-burrow
 bot-ww2-use: $(B)/rtsigh-asan
@@ -171,7 +179,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: sweep2 sweep2-ai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: sweep2 sweep2-ai sweep2-gameai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

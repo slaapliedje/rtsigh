@@ -264,23 +264,22 @@ Walls, bridges, mines, alarms and bombs: see Constructed objects above.
 
 ## Computer players
 
-Ours, not the game's (its own are not read). The map's header marks each player slot closed,
-human, computer or either (formats.md); one person plays slot 1 and the computer takes the
-others. A computer player works by the same orders and rules as a person:
-
-- its workers cut the nearest trees and bring the loads home; its Workbots go to butanium;
-- whoever of its units can hire walks to the nearest townsperson within reach of home, while
-  the supplies count has room; hiring comes before buildings while it has fewer than five workers;
-- one building at a time: the town centre, a farm, more farms when the count is nearly full,
-  the buildings that train, then the rest of its side's, each where the game allows it;
-- a builder goes to extended training when a building asks for more Building skill;
-- workers beyond five, and anyone else free, are trained into what its buildings teach, the
-  trainings in turn; until it has six fighters that comes before more of the town;
-- with 5000 to spare it researches (influence at 5000) or makes a building greater;
-- fighters at home go for any enemy within 12 squares of it; from the fifth minute (the second
-  where the map gives the player the Aggressive stance) six free fighters (four) go as a wave
-  at the nearest enemy unit or building they can walk to, on to whatever is near them after,
-  and home when nothing is; not more than a wave a minute.
+As WARWIND2.EXE runs them (formats.md, "The computer players"; engine/ai2.c). Each player gets
+a routine when the map starts: the person's units are left alone; on a map played on its own
+every other player builds by a plan and sends its fighters out; a campaign mission says for
+each player whether it only moves its units, builds, or goes out, and the creatures get theirs.
+- The plan, one step a game step at most: hire townspeople near its leader (1500 each), train
+  the unit it wants most for the price, build what that needs near a builder, make buildings
+  greater, send a unit to extended training. Its workers cut trees and bring the loads to the
+  nearest store.
+- Outings: more than three fighters standing, and up to three near each other walk eight
+  squares from its leader the way the leader looks, then wander on. It never marches on an
+  enemy; fights start where they meet one. Its vehicles wander.
+- Creatures: each kind its stance; some mill about, some wander off.
+- The game's own slips are kept: given every discovery when it runs out of things to do, a
+  few table mistakes, and on a campaign map a pacified creature taking its stance back at once. The option "Fix Computer" (Options, More) puts them right.
+- Not there: the Elder Bonca grazing; computer players casting, flying, laying, walling or
+  taming (the game's never do either).
 
 ## Stances
 From WARWIND2.EXE's code (formats.md, "Stances"). In the engine (engine/sim.c, `stances2`,

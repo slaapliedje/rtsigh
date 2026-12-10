@@ -65,6 +65,7 @@ typedef struct {
 	long startResources[9];            /* War Wind II: what player 1-8 starts with, as the map's header has it */
 	long startButanium[9], startInfluence[9], startSupplies[9];
 	uint8_t slotStance[9], slotProduction[9], slotType[9];   /* War Wind II: the header's three bytes a player (warmap2.h); slotType all 0 on most campaign maps */
+	int32_t plan2[36][30];             /* War Wind II: the map's build plan targets (warmap2.h), all 0 on most maps */
 	uint16_t buildingArt;              /* War Wind II: the RES.001 entry of building type 0's picture on this terrain; + the type */
 	char note[WORLD_NOTES][WORLD_NOTE_LEN + 1]; int nNote;   /* War Wind II: what units of the map have to say (Thing.note) */
 	int32_t *carrier;                  /* War Wind II: for each thing, the thing (a vehicle or mount) the unit starts aboard, or the unit that starts with the item, -1 none; NULL in War Wind */

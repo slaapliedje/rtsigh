@@ -2051,7 +2051,17 @@ static void botReportGame(Game *g)
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
 	if (g->gmenu) printf(" ask=%d", g->gask);
-	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style);
+	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d aifix=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style, g->opt.v[OPT_AIFIX]);
+	if (g->two && g->mapOn) {                               /* War Wind II's computer players: player:kind:outings or not:on:steps done:outings:slips put right:buildings standing */
+		const Ai2 *a = &g->ai.two; int p, k, nb;
+		printf(" ai2=");
+		for (p = 0, n = 0; p <= 8; p++) {
+			if (a->kind[p] == 0xff) continue;
+			for (k = 0, nb = 0; k < g->world.nThing; k++) nb += g->world.thing[k].owner == p && simStanding2(&g->sim, k);
+			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", p, a->kind[p], a->attacks[p], p ? g->ai.on[p] : 1,
+			       p ? a->hires[p] + a->trains[p] + a->builds[p] + a->greaters[p] + a->extends[p] : 0, p ? a->outings[p] : 0, a->fix, nb);
+		}
+	}
 	if (g->carryUp) {                                       /* War Wind II's choosing screen: the leader and how many may lead; units to keep and the one shown; places used, chosen, the map's number; then where to click */
 		const Ui2CarryAt *a = &g->carryAt; const Hall *h = &g->hall; int k, used = 0, chosen = 0;
 #define MID(r) ((r).x0 + (r).x1) / 2, ((r).y0 + (r).y1) / 2
@@ -2344,8 +2354,6 @@ static int startMap(Game *g, char *err, int errlen)
 			uiMessageString(&g->ui, CAMPAIGN_OBJECTIVES + 20 * (g->crace) + 2 * (g->ck));
 			g->ui.msgTicks = OBJECTIVE_TICKS;
 		} else if (g->two && (g->level2 = level2Of(map)) != 0) {   /* a War Wind II campaign mission */
-			/* the players the game's own set-up (0x422a80) makes whole computer players; the others' units only stand and fight */
-			static const uint8_t whole[WW2_LEVELS + 1] = { [5] = 8, [8] = 24, [9] = 12, [10] = 4, [12] = 4, [23] = 4, [29] = 4, [30] = 8, [32] = 8, [33] = 4, [34] = 4, [40] = 12, [41] = 4, [46] = 12, [47] = 8 };
 			static unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], alt[4][WW2_GOAL_SIZE];
 			int level[4][12], L = g->level2, a = L == 5 ? 0 : L == 10 ? 1 : L == 42 ? 2 : L == 44 ? 3 : -1;
 			char exe2[1024], *c;
@@ -2362,11 +2370,16 @@ static int startMap(Game *g, char *err, int errlen)
 			simMission2(&g->sim, L);
 			if (!ok) printf("level %d: no goals in WARWIND2.EXE; it can only be lost\n", L);
 			else if (!g->victory.playable2) printf("level %d: its goal can't be checked yet; it can only be lost\n", L);
-			for (i = 1; i <= 8; i++) if (!(whole[L] >> i & 1)) g->ai.on[i] = 0;
+			for (i = 1; i <= 8; i++) g->ai.on[i] = !g->noAi && i != PLAYER;   /* the mission's own set-up says who gets a routine (0x422a80) */
+			ai2Setup(&g->ai, &g->sim, PLAYER, L, g->opt.v[OPT_AIFIX]);
+			for (i = 1; i <= 8; i++) if (g->ai.two.kind[i] == 0xff) g->ai.on[i] = 0;
 			ui2Text(&g->ui2, (unsigned)(1152 + L - 1), g->ui.msg, sizeof g->ui.msg);   /* the objective, its first line */
 			for (c = g->ui.msg; *c; c++) if ((unsigned char)*c < 32) { *c = 0; break; }
 			g->ui.msgTicks = OBJECTIVE_TICKS;
-		} else victoryInit(&g->victory, &g->sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);
+		} else {
+			victoryInit(&g->victory, &g->sim, found ? sc.victory : VICTORY_ALLUNITS, found ? sc.alliance : NULL);
+			if (g->two) ai2Setup(&g->ai, &g->sim, PLAYER, 0, g->opt.v[OPT_AIFIX]);
+		}
 		for (i = 1; i <= 8; i++) if (g->ai.on[i]) printf("player %d: computer (race %d, stance %d, production %d)\n", i, g->ai.race[i], g->ai.stance[i], g->ai.production[i]);
 	}
 	fogUpdate(&g->fog, &g->sim); applySight(g);

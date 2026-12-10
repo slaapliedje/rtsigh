@@ -4,6 +4,7 @@
 #ifndef WW2EXE_H
 #define WW2EXE_H
 #include <stddef.h>
+#include <stdint.h>
 
 #define WW2_UNIT_TYPES     104             /* the maps' unit and vehicle types: RES.000 name 247 + type */
 #define WW2_BUILDING_TYPES 45              /* RES.000 name 613 + type */
@@ -118,4 +119,26 @@ int ww2ExeMakes(const char *exe, Ww2Make out[WW2_UNIT_TYPES]);
 #define WW2_LEVELS    48
 #define WW2_GOAL_SIZE 263
 int ww2ExeCampaign(const char *exe, int level[4][12], unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], unsigned char alt[4][WW2_GOAL_SIZE]);
+/* The computer players' tables (docs/formats.md, "The computer players"): the 160 steps of the
+ * build plan (0x4cc7a0: f0, kind 1 unit / 2 machine / 3 building / 0 other, type, wanted bit),
+ * which wanted bit means which step for each side (0x4c9b20 + 0x80 * (side - 1); 0x4c9d20 for the
+ * extended trainings), the two masks of building bits and unit bits (0x4ca59c, 0x4ca5ac), each
+ * side's first and last step (0x4cf08c, 0x4cf09c), what a building needs before it is wanted
+ * (0x4cb920), the table of steps that wait on a step (0x4cdefc, 30 x 30 a side), the building a
+ * unit type is trained in (0x4cbd70), the research and buildings a unit type needs (unit table +0x18,
+ * +0x1c) and the square a trainee walks to, from a building's corner (building table +8, +0xa). */
+#define WW2_AI_STEPS 160
+typedef struct {
+	uint8_t f0[WW2_AI_STEPS], kind[WW2_AI_STEPS], type[WW2_AI_STEPS];
+	uint32_t bit[WW2_AI_STEPS];
+	int16_t bitStep[5][32];            /* [0] the extended trainings' bits, [side] that side's */
+	uint32_t maskA[5], maskB[5];
+	uint8_t first[5], last[5];
+	uint32_t needs[40];                /* a building's wants: bits (docs) */
+	uint8_t dep[150][30];              /* row side * 30 + step - first: column i = step first + i waits on it */
+	int8_t trainAt[WW2_UNIT_TYPES];    /* -1 none */
+	uint32_t research[WW2_UNIT_TYPES], buildings[WW2_UNIT_TYPES];
+	int16_t door[40][2];
+} Ww2AiTables;
+int ww2ExeAi(const char *exe, Ww2AiTables *t);
 #endif

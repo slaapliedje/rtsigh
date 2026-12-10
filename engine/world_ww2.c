@@ -276,6 +276,8 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	}
 	w->startX = m.startX; w->startY = m.startY; w->bring2 = m.bring;
 	memcpy(w->forbid2, m.forbid, sizeof w->forbid2);
+	memset(w->plan2, 0, sizeof w->plan2);
+	if (m.plan) { int j, k; for (j = 0; j < 36; j++) for (k = 0; k < 30; k++) { const uint8_t *q = m.plan + 4 * (30 * j + k); w->plan2[j][k] = (int32_t)((uint32_t)q[0] | (uint32_t)q[1] << 8 | (uint32_t)q[2] << 16 | (uint32_t)q[3] << 24); } }
 	w->markX = m.endX; w->markY = m.endY;                 /* the end marker: where a mission's leader, units or things are to be brought */
 	for (i = 0; i < 8; i++) {
 		w->slotStance[i + 1] = m.stance[i]; w->slotProduction[i + 1] = m.production[i]; w->slotType[i + 1] = m.type[i];

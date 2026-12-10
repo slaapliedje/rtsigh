@@ -11,7 +11,9 @@ Zoologist and two Boncas are put on the map (the bots' shortcut "set unit"): its
 Pacify and Tame; Pacify and a click make a Bonca evasive, Tame and a click make one the
 player's, after which Tame is not offered any more. (The rules' other cases are in the sweep:
 SWEEP_ANIMALS=1 build/sweep2.) Exits 1 if a step did not do what it should. The engine only
-gets mouse and key commands (engine/bot.h) and the shortcut. Settings go to OUT/home.
+gets mouse and key commands (engine/bot.h) and the shortcut. Settings go to OUT/home, with
+"Fix Computer" on: with the game's slips the creatures' routine of a campaign map sets a
+Bonca's stance again every game step, and a pacified one would not stay evasive.
 """
 import argparse, os, sys
 
@@ -29,7 +31,9 @@ PX = 24                              # a square on the screen
 
 class Play:
     def __init__(self, exe, ww2, out, level, bad):
-        os.makedirs(out, exist_ok=True)
+        os.makedirs(os.path.join(out, "home"), exist_ok=True)
+        with open(os.path.join(out, "home", "options.cfg"), "w") as f:
+            f.write("Fix Computer Players=1\n")
         self.g = Game(exe, ww2, out, level); self.bad = bad; self.out = out
 
     def check(self, ok, what):

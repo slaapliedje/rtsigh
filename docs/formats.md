@@ -1133,11 +1133,68 @@ nearest thing in sight stands for the first the game's search finds; map 26's ve
 the trader's player's first one, and any vehicle that is nobody's on that map wants the
 keys; that an emptied vehicle becomes nobody's is done for the keys' sale only.
 
-The mission's set-up call (0x47bbc0: player, kind, a number, attacks or not) gives each
-computer player one of the routines at 0x4c6d10 by its kind: 0 only moves its units (0x498390),
-1 is nobody's creatures (0x4989b0), 3 and up build as well (0x4983d0); only with the last
-argument 1 does it send its units at the person (0x4460d0). On six maps (14, 18, 21, 26, 33,
-40) player 4 has kind 3 without attacks; what the kinds build was not read.
+#### The computer players (WARWIND2.EXE 0x46fc10, 0x47bb40, 0x422a80, 0x48f4f0, 0x495b20, 0x4460d0, 0x406a10, 0x4989b0; read 2026-12-10)
+
+Every game step (16 a second) the game runs a routine for each of twelve blocks of 0x6400 bytes
+at 0x579460 whose player byte (+4) is not 0xff; the block's kind (+0) picks the routine from
+the table at 0x4c6d10: kind 0 its units only (0x498390), 1 the creatures (0x4989b0), 3-7 its
+units and a build plan (0x4983d0). Kinds 2 and 8 have routines but are never given.
+
+**Who gets what (0x422a80, 0x47bbc0).** Every player the map has gets a block: the person kind
+0, the others kind 4, 6, 5 or 7 by the map header's production number 0-3, without outings. A
+map played on its own (0x4c6174 set) gives every computer player the same again with outings,
+and the creatures no routine. A campaign map instead runs a case for its level that gives the
+creatures (player 0) kind 1 and names players 2-4 again; the engine has the cases as a table
+in ai2.c (`ai2Setup`) and the sweep writes them out a second way. The call also copies the
+map's plan numbers for the player's side and kind: block (4, 1080) right after the map's object
+list, 36 rows of 30, row = side-1 + 4 x kind, one number for each of the side's steps but its
+last. Only three maps have any (3RIVTEAM, ANCHLAKE, MELEE).
+
+**The plan (0x4983d0).** Each side has a range of steps in a table of 160 (0x4cc7a0: kind 1
+unit, 2 vehicle, 3 building, the type, and a bit). The player keeps three sets of wanted bits.
+Each game step it brings them up to date (0x48ff20): the unit step worth most for its price
+(what waits on it, from the table at 0x4cdefc, plus the plan numbers, over 1500 for a worker or
+basic unit, else the price), a worker while it has fewer than two free or wants no building,
+and the research its spell counters still miss. Then it picks one step (0x48f4f0): a farm
+when it uses all it makes; the first wanted building it may start; the first extended training
+it may start; the first wanted unit it may start. What it cannot start makes it want what that
+needs (the buildings, the skill, the unit it is made from). A step that starts clears its bit.
+
+**The steps (0x495b20).** Hire: the nearest townsperson of the type's start to its leader, at
+1500 whatever its influence. Train: the free unit of the type it is made from nearest the
+building. Build: the first free unit with Building skill (2 for four steps), the first place
+in rings of radius 0-20 around it where the building fits (the greater form's size for the
+four buildings that become greater). Greater: its first building of that type. Extended
+training: its most skilled free unit, to a town centre. A step's unit is held in a slot until
+it stands idle or dies; "free" is a unit standing or gathering and in no slot. About thirty
+steps do nothing and almost all research and extended training can never be picked.
+
+**Its units (0x406a10) and outings (0x4460d0).** A player of kind 3-7 sends its leaders out of
+vehicles and its workers to the nearest tree by its nearest store, and back with a load. With
+outings: its vehicles with nothing to do wander, and while it has more than three fighters
+standing (fewer than half its units wandering, for kinds 3-7) up to three of them within five
+squares of each other walk up to eight squares from its leader the way the leader looks, then
+wander on that way; two or three stay a group and are not sent again. No room that way: the
+leader looks a random way next time. The two ways the code has to go for a known enemy are
+never taken (the mode they need is never set).
+
+**Creatures (0x4989b0).** Each step: their stances by type, a 1 in 100 chance of a step to one
+side for the milling kinds, the fledgling and the Snipethorn wandering off, the Dinge Vermin
+for a town centre of a player without a routine (every player has one, so never).
+
+**The game's slips**, kept unless the option "Fix Computer" is on: with nothing to do and some
+research wanted it is given every discovery; the plan reads the waiting steps of side 1 for
+every side; a step it has no entry for comes back as another (type less 14); the Sec. Office's
+need looks at the Garage's step; the trainee nearest the building is measured with the
+building's y for its x; the creatures' stances are set again every step, so a pacified creature
+on a campaign map is evasive for one step only.
+
+**In the engine** (engine/ai2.c): the same, through the simulation's orders. Ours or assumed:
+the gift sets the 21 discoveries, not the whole word; a building place is one the builder can
+walk to (the game's 0x440b50 is taken as that); the tree search is a square ring, not the
+game's pattern; the Elder Bonca's grazing is not there (it mills); "busy" for a building means
+researching; the scatter of an outing is the engine's wander. Not read: the Lab size copy's
+effect in the build order. `SWEEP_GAMEAI=1 build/sweep2` checks it.
 
 #### What a map lets a side make (WARWIND2.EXE 0x47e620 the reader, 0x419160 and 0x4191c0 the questions, read 2026-12-09)
 
@@ -2249,11 +2306,8 @@ have none, the unit standing on the start marker (also one riding in a vehicle t
 nobody stands there the game makes one on it: on a campaign's first map the side's first leader
 type (12, 31, 49, 66), later the type the leader had on the map before.
 
-The mission's set-up (0x422a80) also says which other players are whole computer players, who
-build and attack as in a scenario; the others' units only act by their stances. Whole ones, by
-map: 5: player 3; 8: 3 and 4; 9: 2 and 3; 10, 12, 23, 29, 33, 34, 41: 2; 30, 32, 47: 3; 40 and
-46: 2 and 3; none on the other maps. The other arguments of that call (a plan and a production
-number) are not read.
+The mission's set-up (0x422a80) also gives each player its computer routine ("The computer
+players" above).
 
 After a won mission the game mostly goes to the next in the table; it skips one after some maps
 by how the mission ended (0x4601c0), and a campaign ends after its twelfth map or after maps 11,

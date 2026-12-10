@@ -27,8 +27,9 @@ enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON =
 static const short moreSize[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1366, 768 },
                                      { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 } };
 #define MORE_SIZES ((int)(sizeof moreSize / sizeof moreSize[0]))
-static const int moreOpt[3] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG };
-static const char *const moreLabel[4] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog" };
+static const int moreOpt[4] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX };
+static const char *const moreLabel[5] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer" };
+#define MORE_N 4                                    /* the off/on rows */
 #define MORE_ROW 2                                  /* the first off/on row */
 
 static int moreSizeAt(const int *v)                 /* the listed size nearest to the setting */
@@ -134,7 +135,7 @@ static int at(const OptPanel *p, int x, int y)
 			if (x >= 585 && x < 601) return OC_RIGHT;
 			if (x >= 521 && x < 585) return OC_DRAG;
 		}
-		for (k = 0; k < 3; k++) {
+		for (k = 0; k < MORE_N; k++) {
 			int by = Y0 + 32 + 32 * (MORE_ROW + k);
 			if (y < by || y >= by + 16) continue;
 			if (x >= 551 && x < 567) return OC_OFF + k;
@@ -218,8 +219,8 @@ int optPanelStep(OptPanel *p, Input *in)
 	if (p->more) {
 		if (in->pressed & 1) {
 			p->held = here; p->repeat = 0;
-			if (here >= OC_OFF && here < OC_OFF + 3) v[moreOpt[here - OC_OFF]] = 0;
-			else if (here >= OC_ON && here < OC_ON + 3) v[moreOpt[here - OC_ON]] = 1;
+			if (here >= OC_OFF && here < OC_OFF + MORE_N) v[moreOpt[here - OC_OFF]] = 0;
+			else if (here >= OC_ON && here < OC_ON + MORE_N) v[moreOpt[here - OC_ON]] = 1;
 		}
 		if ((in->buttons & 1) && (p->held == OC_LEFT || p->held == OC_RIGHT || p->held == OC_DRAG)) {
 			int k = moreSizeAt(v), was = k;
@@ -310,7 +311,7 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		if (held == OC_RIGHT && here == held) put(p->kit, out, 13, 505 + dx, y);
 		put(p->kit, out, 1, 521 + dx + at * 57 / (MORE_SIZES - 1), y);
 		text(p->font, out, 505 + dx + (96 - textWidth(p->font, size)) / 2, y + 18, size);
-		for (k = 0; k < 3; k++) {
+		for (k = 0; k < MORE_N; k++) {
 			int on = v[moreOpt[k]];
 			y = Y0 + 32 + 32 * (MORE_ROW + k);
 			text(p->font, out, p->x + 31, y + 2, moreLabel[1 + k]);

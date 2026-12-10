@@ -11,6 +11,21 @@
 #include "sim.h"
 
 #define AI_FERRIES 3
+/* War Wind II's computer players as WARWIND2.EXE runs them (ai2.c; docs/formats.md, "The computer
+ * players"). kind: 0 its units only (with attacks, also its outings), 1 the creatures' routine
+ * (player 0 in a campaign), 3-7 the build plan as well; 0xff no routine. */
+#define AI2_STEPS 160
+typedef struct {
+	uint8_t kind[12], attacks[12];
+	uint32_t want[9], wantR[9], wantS[9];   /* the plan's three sets of wanted bits (W, R, S in the docs) */
+	uint16_t slot[9][AI2_STEPS];       /* 1 + the unit doing a step, 0 none */
+	int32_t target[9][AI2_STEPS];      /* the map's plan numbers for the step */
+	uint8_t dir[9];                    /* where its outings go from its leader, 0-7 */
+	uint8_t fix;                       /* the game's slips put right (the option) */
+	uint32_t steps, runs;              /* 1 + the game step it last ran for (16 a second, 0 never); how many times it has run */
+	uint32_t rng;
+	int hires[9], trains[9], builds[9], greaters[9], extends[9], outings[9], gifts[9], gathers[9], explores[9];
+} Ai2;
 typedef struct {
 	int on[9];                         /* players run by the computer */
 	int race[9];
@@ -37,6 +52,7 @@ typedef struct {
 	int needAdv[9];                    /* it wants an advanced worker (to make a barge or drone) */
 	int ferried[9], drones[9];         /* units landed, drones sent, for tests and reports */
 	int capUnit;
+	Ai2 two;                           /* War Wind II's (ai2.c) */
 	/* counts for tests and reports */
 	int builds[9], hires[9], trains[9], researches[9], waves[9], upgrades[9], repairs[9], casts[9], learns[9];
 } Ai;
@@ -48,4 +64,7 @@ int  aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *product
 void aiFree(Ai *ai);
 void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
 void ai2Step(Ai *ai, Sim *s);          /* War Wind II's players (ai2.c); aiStep calls it */
+/* War Wind II: give each player its routine as the game does when a map starts (0x422a80):
+ * level 1-48 a campaign mission, 0 a map played on its own; fix 1 puts the game's slips right. */
+void ai2Setup(Ai *ai, const Sim *s, int human, int level, int fix);
 #endif

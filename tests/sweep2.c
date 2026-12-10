@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -2427,6 +2428,115 @@ static void lsSelect(Sim *s, int a, int b)                 /* only units a..b-1 
 	int i;
 	for (i = 0; i < s->nUnit; i++) SU(i)->selected = (uint8_t)(i >= a && i < b);
 }
+/* SWEEP_GAMEAI: War Wind II's computer players as the game runs them (ai2.c; docs/formats.md, "The
+ * computer players"). The set-up by the game's table for a campaign map (each mission's calls
+ * written out again here, from the notes), a map's plan numbers copied for each side and kind,
+ * then three minutes of play with player 1 the person's, checked every second: the person's
+ * units get nothing, a player without a plan makes nothing, one without outings sends none, a
+ * step's unit is that player's and at work, the creatures keep their stances, discoveries stay
+ * in the 21 bits and are given only with the slips kept (SWEEP_AIFIX: never). cnt: 0 maps with a
+ * campaign table, 1 players with a plan, 2 plan numbers copied, 3 steps done, 4 outings,
+ * 5 hires, 6 free discoveries, 7 creatures checked, 8 slots checked. */
+static long *gameAiTotal;              /* over all maps (shared between the maps' processes): trainings, buildings, made greater */
+static int gameAiCheck(Sim *s, Ai *ai, const char *map, int fix, int cnt[12])
+{
+	/* the game's set-up calls (0x422a80), as "player,kind,attacks"; K: the map's production for that player */
+	static const char *const calls[49] = { "",
+		"2,0,0", "2,0,0", "2,0,0 3,0,0", "2,0,0", "2,0,0 3,0,1", "2,0,0", "2,0,0 3,0,0", "2,0,0 3,K,1 4,K,1", "2,K,1 3,K,1", "2,K,1",
+		"2,0,0 3,0,0", "2,0,1", "2,0,0 3,0,0", "2,0,0 3,0,0 4,3,0", "2,0,0 3,0,0", "2,0,0 3,0,0", "2,0,0 3,0,0", "2,0,0 3,0,0 4,3,0", "2,0,0",
+		"2,0,0 3,0,0", "2,0,0 3,0,0 4,3,0", "2,0,0 3,0,0", "2,0,1 3,0,0", "2,0,0", "2,0,0", "2,0,0 4,3,0", "2,0,0 3,0,0", "2,0,0", "2,K,1",
+		"2,0,0 3,0,1", "3,0,0", "2,0,0 3,0,1", "2,0,1 4,3,0", "2,0,1", "2,0,0", "", "2,0,0", "2,0,0", "2,0,0 3,0,0", "2,K,1 3,0,1 4,3,0",
+		"2,0,1", "2,0,0 3,0,0", "", "2,0,0", "2,0,0 3,0,0", "2,K,1 3,K,1", "2,0,0 3,K,1", "2,0,0 3,0,0" };
+	static const uint8_t prodKind[4] = { 4, 6, 5, 7 };
+	static const int8_t stance[12] = { STANCE2_REACTIVE, -1, STANCE2_REACTIVE, STANCE2_EVASIVE, STANCE2_AGGRESSIVE, STANCE2_REACTIVE, -1, -1, STANCE2_REACTIVE, STANCE2_AGGRESSIVE, -1, STANCE2_AGGRESSIVE };
+	const World *w = s->world;
+	int lv = strstr(map, "LEVELS.DAT:") ? atoi(strrchr(map, ':') + 1) + 1 : 0, p, k, t, i, has[9] = { 0 };
+	uint8_t kind[9], att[9];
+	if (lv > WW2_LEVELS) lv = 0;
+	for (i = 0; i < s->nUnit; i++) if (SU(i)->owner <= 8 && SU(i)->state != UNIT_DEAD) has[SU(i)->owner] = 1;
+	for (i = 0; i < w->nThing; i++) if (w->thing[i].owner <= 8 && w->thing[i].kind == THING_BUILDING) has[w->thing[i].owner] = 1;
+	if (aiInit(ai, s, 1, NULL, NULL, NULL)) FL_FAIL("no memory");
+	for (p = 1; p <= 8; p++) ai->on[p] = p != 1;
+	ai2Setup(ai, s, 1, lv, fix);
+	/* what the game's table says */
+	for (p = 1; p <= 8; p++) { kind[p] = has[p] ? (p == 1 ? 0 : prodKind[w->slotProduction[p] & 3]) : 0xff; att[p] = has[p] && p != 1 && !lv; }
+	if (lv) {
+		const char *c = calls[lv];
+		cnt[0]++;
+		while (*c) {
+			int q = c[0] - '0', a = c[4] - '0';
+			kind[q] = (uint8_t)(c[2] == 'K' ? prodKind[w->slotProduction[q] & 3] : c[2] - '0'); att[q] = (uint8_t)a;
+			c += 5; while (*c == ' ') c++;
+		}
+		if (ai->two.kind[0] != 1) FL_FAIL("level %d: the creatures get kind %d", lv, ai->two.kind[0]);
+	} else if (ai->two.kind[0] != 0xff) FL_FAIL("a map on its own gives the creatures kind %d", ai->two.kind[0]);
+	for (p = 1; p <= 8; p++) {
+		if (ai->two.kind[p] != kind[p] || (kind[p] != 0xff && ai->two.attacks[p] != att[p]))
+			FL_FAIL("level %d player %d: kind %d attacks %d, the game's table %d %d", lv, p, ai->two.kind[p], ai->two.attacks[p], kind[p], att[p]);
+		if (ai->two.kind[p] >= 3 && ai->two.kind[p] <= 7) {
+			int side = simPlayerSide2(s, p), f = s->ai2t.first[side], l = s->ai2t.last[side];
+			cnt[1]++;
+			if (side < 1 || side > 4) { cnt[1]--; continue; }   /* named by the mission but not on the map, or with no side's units (maps 14 and 40: one unit of type 102): its plan never runs */
+			for (k = 0; k < AI2_STEPS; k++) {
+				int32_t want = k >= f && k < l ? w->plan2[side - 1 + 4 * ai->two.kind[p]][k - f] : 0;
+				if (ai->two.target[p][k] != want) FL_FAIL("player %d step %d: plan number %d, the map's %d", p, k, ai->two.target[p][k], want);
+				cnt[2] += want != 0;
+			}
+		} else for (k = 0; k < AI2_STEPS; k++) if (ai->two.target[p][k]) FL_FAIL("player %d without a plan has plan number %d at step %d", p, ai->two.target[p][k], k);
+	}
+	for (t = 0; t < 3 * 60 * SIM_HZ; t++) {
+		long res[9]; int was[9][5];
+		for (p = 1; p <= 8; p++) { const Ai2 *a = &ai->two; res[p] = s->resources[p]; was[p][0] = a->hires[p]; was[p][1] = a->trains[p]; was[p][2] = a->builds[p]; was[p][3] = a->greaters[p]; was[p][4] = a->extends[p]; }
+		aiStep(ai, s);
+		if (ai->two.runs != (uint32_t)((uint64_t)s->tick * 16 / SIM_HZ) + 1) FL_FAIL("at step %u the computer players ran %u times, not once a game step", (unsigned)s->tick, (unsigned)ai->two.runs);
+		for (p = 1; p <= 8; p++) {
+			const Ai2 *a = &ai->two;
+			if (a->hires[p] == was[p][0] + 1 && a->trains[p] == was[p][1] && a->builds[p] == was[p][2] && a->greaters[p] == was[p][3] && a->extends[p] == was[p][4] && res[p] - s->resources[p] != 1500)
+				FL_FAIL("player %d hired for %ld, not 1500", p, res[p] - s->resources[p]);
+			if (a->builds[p] == was[p][2] + 1) {         /* the builder it took can walk to the place */
+				for (k = 0; k < AI2_STEPS; k++) {
+					int u = a->slot[p][k] - 1, st = u >= 0 ? SU(u)->site - 1 : -1;
+					if (u < 0 || s->ai2t.kind[k] != 3 || st < 0) continue;
+					if (simPathLength(s, u, s->site[st].sx, s->site[st].sy) < 0) FL_FAIL("player %d's builder %d cannot walk to its site at %d,%d", p, u, s->site[st].sx, s->site[st].sy);
+				}
+			}
+		}
+		simStep(s);
+		for (p = 1; p <= 8; p++) {
+			if (s->discovered[p] >> SIM_RESEARCH2) FL_FAIL("player %d has discoveries %08x", p, (unsigned)s->discovered[p]);
+			if (fix && ai->two.gifts[p]) FL_FAIL("player %d was given its discoveries with the slips put right", p);
+		}
+		if (t % SIM_HZ) continue;
+		for (p = 1; p <= 8; p++) {
+			const Ai2 *a = &ai->two;
+			int made = a->hires[p] + a->trains[p] + a->builds[p] + a->greaters[p] + a->extends[p];
+			if ((p == 1 || a->kind[p] < 3 || a->kind[p] > 7) && (made || a->gifts[p])) FL_FAIL("player %d (kind %d) has a plan's doings: %d, %d gifts", p, a->kind[p], made, a->gifts[p]);
+			if ((p == 1 || !a->attacks[p]) && a->outings[p]) FL_FAIL("player %d without outings sent %d", p, a->outings[p]);
+			if ((p == 1 || !a->kind[p] || a->kind[p] == 0xff) && a->gathers[p]) FL_FAIL("player %d (kind %d) has its workers sent: %d", p, a->kind[p], a->gathers[p]);
+			if ((p == 1 || !a->attacks[p]) && a->explores[p]) FL_FAIL("player %d without outings has %d vehicles wandering", p, a->explores[p]);
+			for (k = 0; k < AI2_STEPS; k++) {
+				int u = a->slot[p][k] - 1;
+				if (u < 0) continue;
+				cnt[8]++;
+				if (u >= s->nUnit || SU(u)->owner != p) FL_FAIL("player %d step %d is held by unit %d of player %d", p, k, u, u < s->nUnit ? SU(u)->owner : -1);
+			}
+		}
+		if (lv)
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *u = SU(i);
+				if (u->owner || u->state != UNIT_ALIVE || u->type >= 12 || s->stats[u->type].cls != 1 || stance[u->type] < 0 || (fix && u->stance == STANCE2_EVASIVE)) continue;   /* with the slips put right a pacified (evasive) one keeps that */
+				cnt[7]++;
+				if (u->stance != stance[u->type]) FL_FAIL("creature %d (type %d) has stance %d, not %d", i, u->type, u->stance, stance[u->type]);
+			}
+	}
+	for (p = 1; p <= 8; p++) {
+		const Ai2 *a = &ai->two;
+		cnt[3] += a->hires[p] + a->trains[p] + a->builds[p] + a->greaters[p] + a->extends[p]; cnt[4] += a->outings[p]; cnt[5] += a->hires[p]; cnt[6] += a->gifts[p];
+		if (gameAiTotal) { __atomic_add_fetch(&gameAiTotal[0], a->trains[p], __ATOMIC_RELAXED); __atomic_add_fetch(&gameAiTotal[1], a->builds[p], __ATOMIC_RELAXED); __atomic_add_fetch(&gameAiTotal[2], a->greaters[p], __ATOMIC_RELAXED); }
+	}
+	return 0;
+}
+
 /* SWEEP_SPELLS2: the last seven spells and casters joining. Where a free 6 x 6 block of open land
  * is near a being of player 1's, the map's own units are held still and casters, a friend, a foe
  * and an animal of nobody's are put there; then Pathfinder, The Eye, Nature Seeing, Earth Form
@@ -3364,6 +3474,11 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (getenv("SWEEP_SEED")) s.rng += (uint32_t)atoi(getenv("SWEEP_SEED")) * 2654435761u;
 	if (getenv("SWEEP_FOOD")) s.food = 1;                   /* the game's "Use Food": supplies as a stock */
 	if (useAi && aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-34s out of memory\n", map); return 1; }
+	if (useAi) {                                            /* the game's own set-up: a campaign map's players as its mission has them */
+		int lv = strstr(map, "LEVELS.DAT:") ? atoi(strrchr(map, ':') + 1) + 1 : 0;
+		ai2Setup(&ai, &s, -1, lv >= 1 && lv <= WW2_LEVELS ? lv : 0, getenv("SWEEP_AIFIX") != NULL);
+		for (p = 1; p <= 8; p++) if (ai.two.kind[p] == 0xff) ai.on[p] = 0;
+	}
 	if (s.capUnit > 4096) { printf("%-34s too many units for the sweep\n", map); return 1; }
 	if (getenv("SWEEP_GOALS") && strstr(map, "LEVELS.DAT:") && atoi(strrchr(map, ':') + 1) < WW2_LEVELS) {   /* a campaign map: its goals, with player 1 the person's */
 		static unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], alt[4][WW2_GOAL_SIZE]; int lv[4][12], a;
@@ -3504,6 +3619,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (cnt[10]) printf("; %d wander, %d got somewhere", cnt[10], cnt[11]);
 		printf("\n");
 		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		return 0;
+	}
+	if (getenv("SWEEP_GAMEAI")) {                           /* the computer players as the game runs them */
+		int cnt[12] = { 0 };
+		if (gameAiCheck(&s, &ai, map, getenv("SWEEP_AIFIX") != NULL, cnt) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s answers 0; campaign table %d, players with a plan %d (%d plan numbers), steps %d, hires %d, outings %d, free discoveries %d; checked %d slots, %d creatures\n",
+		       map, cnt[0], cnt[1], cnt[2], cnt[3], cnt[5], cnt[4], cnt[6], cnt[8], cnt[7]);
 		return 0;
 	}
 	if (getenv("SWEEP_LAST")) {                             /* Berserk, Explore, way points */
@@ -3779,10 +3902,10 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			if (!ai.on[p]) continue;
 			printf("%-34s   player %d (side %d):", map, p, ai.race[p] + 1);
 			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == p) printf(" %d@%d,%d", w.thing[i].type, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
-			printf("; %d builds, %d hires, %d trainings, %d waves\n", ai.builds[p], ai.hires[p], ai.trains[p], ai.waves[p]);
+			printf("; kind %d attacks %d: %d builds, %d hires, %d trainings, %d outings\n", ai.two.kind[p], ai.two.attacks[p], ai.two.builds[p], ai.two.hires[p], ai.two.trains[p], ai.two.outings[p]);
 		}
-		for (p = 1; p <= 8; p++) { n += ai.on[p]; b += ai.builds[p]; h += ai.hires[p]; tr += ai.trains[p]; r += ai.researches[p]; g += ai.upgrades[p]; e += ai.learns[p]; wv += ai.waves[p]; }
-		printf("%-34s %-22.22s %d computer players: %2d buildings ordered, %2d hire orders (%d hired), %2d trainings (%d trained), %d researches, %d made greater, %d extended trainings, %2d waves; %6ld cut, %4u hits, %3u fell, %d of %d units left; %d stood a minute\n",
+		for (p = 1; p <= 8; p++) { n += ai.on[p]; b += ai.two.builds[p]; h += ai.two.hires[p]; tr += ai.two.trains[p]; r += ai.two.gifts[p]; g += ai.two.greaters[p]; e += ai.two.extends[p]; wv += ai.two.outings[p]; }
+		printf("%-34s %-22.22s %d computer players: %2d buildings ordered, %2d hires (%d hired), %2d trainings (%d trained), %d free discoveries, %d made greater, %d extended trainings, %2d outings; %6ld cut, %4u hits, %3u fell, %d of %d units left; %d stood a minute\n",
 		       map, w.title, n, b, h, hired, tr, trained, r, g, e, wv, cut, (unsigned)s.hits, (unsigned)s.deaths, left, start, stuck);
 		return 0;
 	}
@@ -3925,6 +4048,10 @@ int main(int argc, char **argv)
 	}
 	if (jobs < 1) jobs = 1;
 	if (getenv("SWEEP_GOALS") && orderCheck()) failed++;
+	if (getenv("SWEEP_GAMEAI")) {
+		void *m = mmap(NULL, 3 * sizeof(long), PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+		if (m != MAP_FAILED) { gameAiTotal = m; memset(m, 0, 3 * sizeof(long)); }
+	}
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	for (i = 0; i < n; i++) pid[i] = 0;
 	while (next < n || running) {
@@ -3949,6 +4076,9 @@ int main(int argc, char **argv)
 				if (pid[i] > 0 && time(NULL) - started[i] > HANG_SECONDS) { printf("%-34s HUNG (no end after %d s)\n", names[i], HANG_SECONDS); kill(pid[i], SIGKILL); }
 			{ struct timespec ts = { 0, 50000000L }; nanosleep(&ts, NULL); }
 		}
+	}
+	if (gameAiTotal && n >= 80 && (gameAiTotal[0] < 10 || gameAiTotal[1] < 50 || gameAiTotal[2] < 1)) {   /* all the maps: the plans train, build and make greater */
+		printf("all maps: the computer players ordered %ld trainings, %ld buildings, %ld greater (fewer than 10, 50, 1)\n", gameAiTotal[0], gameAiTotal[1], gameAiTotal[2]); failed++;
 	}
 	printf("sweep2: %d maps, %d failed\n", n, failed);
 	return failed ? 1 : 0;

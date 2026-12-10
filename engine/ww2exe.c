@@ -232,3 +232,45 @@ int ww2ExeCampaign(const char *exe, int level[4][12], unsigned char goal[WW2_LEV
 	if (readAt(exe, 0x4b3eb0u, goal[0], (size_t)WW2_LEVELS * WW2_GOAL_SIZE) || readAt(exe, 0x4b3a90u, alt[0], 4 * WW2_GOAL_SIZE)) return -1;
 	return goal[1][4] == 3 && goal[1][4 + 1] == 1 && goal[1][4 + 4] == 2 ? 0 : -2;   /* the second map: three Gardens, a House of Justice, two towers */
 }
+
+int ww2ExeAi(const char *exe, Ww2AiTables *t)
+{
+	static uint8_t b[WW2_AI_STEPS * 16 > 150 * 30 ? WW2_AI_STEPS * 16 : 150 * 30];
+	int k, j;
+	memset(t, 0, sizeof *t);
+	if (readAt(exe, 0x4cc7a0u, b, WW2_AI_STEPS * 16)) return -1;
+	for (k = 0; k < WW2_AI_STEPS; k++) {
+		int f0 = i32(b + 16 * k), kind = i32(b + 16 * k + 4), type = i32(b + 16 * k + 8);
+		if (f0 < 0 || f0 > 1 || kind < 0 || kind > 3 || type < 0 || type >= WW2_UNIT_TYPES) return -2;
+		t->f0[k] = (uint8_t)f0; t->kind[k] = (uint8_t)kind; t->type[k] = (uint8_t)type; t->bit[k] = (uint32_t)i32(b + 16 * k + 12);
+	}
+	if (t->type[0] != 14 || t->bit[0] != 0x400 || t->kind[13] != 3) return -2;
+	for (j = 0; j < 5; j++) {
+		if (readAt(exe, j ? 0x4c9b20u + 0x80u * (uint32_t)(j - 1) : 0x4c9d20u, b, 32 * 4)) return -1;
+		for (k = 0; k < 32; k++) { int v = i32(b + 4 * k); if (v < -1 || v >= WW2_AI_STEPS) return -2; t->bitStep[j][k] = (int16_t)v; }
+	}
+	if (readAt(exe, 0x4ca59cu, b, 40)) return -1;
+	for (j = 0; j < 5; j++) { t->maskA[j] = (uint32_t)i32(b + 4 * j); t->maskB[j] = (uint32_t)i32(b + 16 + 4 * j); }   /* by side; the second list starts at the first's fifth word */
+	if (readAt(exe, 0x4cf08cu, b, 40)) return -1;
+	for (j = 0; j < 5; j++) {
+		int f = i32(b + 4 * j), l = i32(b + 16 + 4 * j);
+		if (f < 0 || l < 0 || f > 102 || l > 102) return -2;
+		t->first[j] = (uint8_t)f; t->last[j] = (uint8_t)l;
+	}
+	if (t->first[2] != 27 || t->last[4] != 102) return -2;
+	if (readAt(exe, 0x4cb920u, b, 40 * 4)) return -1;
+	for (k = 0; k < 40; k++) t->needs[k] = (uint32_t)i32(b + 4 * k);
+	if (readAt(exe, 0x4cdefcu, b, 150 * 30)) return -1;
+	for (k = 0; k < 150; k++) for (j = 0; j < 30; j++) { if (b[30 * k + j] > 1) return -2; t->dep[k][j] = b[30 * k + j]; }
+	if (readAt(exe, 0x4cbd70u, b, WW2_UNIT_TYPES * 4)) return -1;
+	for (k = 0; k < WW2_UNIT_TYPES; k++) { int v = i32(b + 4 * k); if (v < -1 || v >= 40) return -2; t->trainAt[k] = (int8_t)v; }
+	for (k = 0; k < WW2_UNIT_TYPES; k++) {
+		if (readAt(exe, 0x4bc534u + 0xb8u * (uint32_t)k, b, 8)) return -1;
+		t->research[k] = (uint32_t)i32(b); t->buildings[k] = (uint32_t)i32(b + 4);
+	}
+	for (k = 0; k < 40; k++) {
+		if (readAt(exe, 0x4ca5d0u + 0x6eu * (uint32_t)k, b, 4)) return -1;
+		t->door[k][0] = (int16_t)(b[0] | b[1] << 8); t->door[k][1] = (int16_t)(b[2] | b[3] << 8);
+	}
+	return 0;
+}

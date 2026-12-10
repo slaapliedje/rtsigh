@@ -88,6 +88,7 @@ static int loadStats2(Sim *s, const char *exe)
 	int t, r;
 	if ((r = ww2ExeUnits(exe, un)) || (r = ww2ExeBuildings(exe, bd))) return r;
 	if ((r = ww2ExeResearchUnit(exe, s->researchUnit2))) return r;
+	if ((r = ww2ExeAi(exe, &s->ai2t))) return r;
 	{ int wl[32], rd[16], k; if ((r = ww2ExePieces(exe, wl, rd))) return r; for (k = 0; k < 32; k++) s->wallFrame2[k] = (int8_t)wl[k]; for (k = 0; k < 16; k++) s->roadFrame2[k] = (int16_t)rd[k]; }
 	{ Ww2Laid ld[WW2_LAID]; int k; if ((r = ww2ExeLaid(exe, ld))) return r;
 	  for (k = 0; k < WW2_LAID; k++) { s->laid2[k].ask = (uint16_t)ld[k].ask; s->laid2[k].price = (uint16_t)ld[k].price; s->laid2[k].butanium = (uint8_t)ld[k].butanium; s->laid2[k].steps = (uint16_t)(ld[k].time * SIM_HZ / 16); } }
@@ -3147,11 +3148,13 @@ int simCanHireDirect2(const Sim *s, int owner, int target)
 	return side == mine || (side == 3 && mine == 4);
 }
 
-int simHireDirect2(Sim *s, int owner, int target)
+int simHireDirect2(Sim *s, int owner, int target) { return simHireDirectFor2(s, owner, target, simHireDirectPrice2(s, owner)); }
+
+int simHireDirectFor2(Sim *s, int owner, int target, int price)
 {
-	Unit *v; int price;
+	Unit *v;
 	if (!simCanHireDirect2(s, owner, target)) return SIM_CANNOT;
-	v = &s->unit[target]; price = simHireDirectPrice2(s, owner);
+	v = &s->unit[target];
 	if (!s->food && simSuppliesMade2(s, owner) - simSuppliesUsed2(s, owner) < 1) return SIM_NEED_SUPPLIES;
 	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
 	if (s->butanium[owner] < s->stats[v->type].priceButanium) return SIM_NEED_BUTANIUM;
@@ -6203,6 +6206,15 @@ int simOrderFormation(Sim *s, int owner, int tx, int ty, int anchor, int *allowe
 /* ---- for the computer players ---- */
 
 int simFinished(const Sim *s, int thing) { return finished(s, thing); }
+int simStanding2(const Sim *s, int thing)               /* War Wind II: a building up and standing (simFinished counts War Wind 1's only) */
+{
+	const Thing *t; int j;
+	if (thing < 0 || thing >= s->world->nThing) return 0;
+	t = &s->world->thing[thing];
+	if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES || t->hidden || s->bhp[thing] <= 0) return 0;
+	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == thing) return 0;
+	return 1;
+}
 int simHasRole(const Sim *s, int owner, int role) { return hasRole(s, owner, role); }
 int simCountRank(const Sim *s, int owner, int race, int rank) { return countRank(s, owner, race, rank); }
 
@@ -7820,6 +7832,16 @@ int simOrderExplore2(Sim *s, int owner, int unit, int dir)
 	u = &s->unit[unit];
 	u->target = 0; u->targetB = 0; u->job = JOB_NONE; u->site = 0; u->cast = 0; u->wayN = 0; u->tame = 0; u->npath = 0;
 	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
+	u->roam = (uint8_t)(0x80 | (1 + dir)); u->routeAt = 0;
+	return 0;
+}
+
+int simRoam2(Sim *s, int unit, int dir)
+{
+	Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit || dir < 0 || dir > 7) return -1;
+	u = &s->unit[unit];
+	if (u->state != UNIT_ALIVE || !s->stats[u->type].speed || u->under || u->dig) return -1;
 	u->roam = (uint8_t)(0x80 | (1 + dir)); u->routeAt = 0;
 	return 0;
 }

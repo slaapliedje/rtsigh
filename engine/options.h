@@ -14,6 +14,7 @@ enum { OPT_SPEED, OPT_DIFFICULTY, OPT_SCROLL,      /* sliders, 0-5 */
        OPT_SMOOTHFOG,                               /* ours: the smooth fog (off: the original's) */
        OPT_WIDTH, OPT_HEIGHT,                       /* ours: the play screen's size (640 x 480: the original's) */
        OPT_VSYNC, OPT_FULLSCREEN,                   /* ours: pictures in step with the display; the whole display */
+       OPT_AIFIX,                                   /* ours: War Wind II's computer players without the game's slips (docs/formats.md) */
        OPT_COUNT };
 
 typedef struct { int v[OPT_COUNT]; char midiPort[64]; } Options;   /* midiPort: "client:port", part of a name, or empty for the first */

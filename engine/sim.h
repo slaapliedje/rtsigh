@@ -5,6 +5,7 @@
 #define SIM_H
 #include <stdint.h>
 #include "world.h"
+#include "ww2exe.h"
 
 #define SIM_HZ 30
 #define SIM_MAXPATH 512
@@ -324,6 +325,7 @@ typedef struct {
 	uint16_t *occ;                     /* gw x gh: 1 + the unit holding the square, 0 = none */
 	uint8_t *detect;                   /* 9 x gw x gh: per player, the highest stealth level found on each square (remade every step) */
 	struct { uint16_t price; uint8_t supplies, butanium; } make2[104];   /* War Wind II: what the order to make a machine pays, by unit type (ww2exe.h, Ww2Make); price 0: not a machine */
+	Ww2AiTables ai2t;                  /* War Wind II: the computer players' tables (ww2exe.h), for ai2.c */
 	struct { uint16_t ask, price, steps; uint8_t butanium; } laid2[9];   /* War Wind II: what a builder lays, by LAY2_ (ww2exe.h, Ww2Laid; steps: the simulation's) */
 	int8_t wallFrame2[32]; int16_t roadFrame2[16];   /* War Wind II: a wall or road piece's frame by its neighbours (ww2exe.h, ww2ExePieces) */
 	uint8_t researchUnit2[16];         /* War Wind II: the unit type each of the first 16 researches is for (0x4c6570) */
@@ -658,6 +660,7 @@ int  simPlayerSide2(const Sim *s, int owner);
 int  simHireDirectPrice2(const Sim *s, int owner);
 int  simCanHireDirect2(const Sim *s, int owner, int target);
 int  simHireDirect2(Sim *s, int owner, int target);
+int  simHireDirectFor2(Sim *s, int owner, int target, int price);   /* the same at a given price (the computer's, 0x495b20: always 1500) */
 int  simRepairs2(const Sim *s, int unit);
 int  simRepairAt2(const Sim *s, int unit, int sx, int sy, int *isUnit);
 int  simOrderRepair2(Sim *s, int owner, int unit, int sx, int sy);
@@ -697,6 +700,9 @@ int  simCanBerserk2(const Sim *s, int unit);
 int  simOrderBerserk2(Sim *s, int owner, int unit);
 int  simCanExplore2(const Sim *s, int unit);
 int  simOrderExplore2(Sim *s, int owner, int unit, int dir);
+/* The computer's way (WARWIND2.EXE 0x4460d0, 0x445b70): the instruction set directly, no
+ * command asked for; a unit with a way to go walks it first, then wanders. -1: it cannot move. */
+int  simRoam2(Sim *s, int unit, int dir);
 int  simExploring2(const Sim *s, int unit);              /* 0 no, else 1 + its direction now */
 int  simDir8(int dx, int dy);
 int  simOrderBurrow2(Sim *s, int owner, int unit, int sx, int sy);
@@ -736,6 +742,7 @@ int  simOrderResearch(Sim *s, int owner, int u);
  * (sx, sy) (seen: a click on a building sends units in). 1 if there is such a building. */
 int  simOrderEnter(Sim *s, int owner, int sx, int sy);
 int  simRank(int type);                          /* 1-10 for the race units 12-51, else 0 */
+int  simStanding2(const Sim *s, int thing);      /* War Wind II: a building up and standing, not a site going up */
 int  simFinished(const Sim *s, int thing);       /* a finished race building (not a site going up) */
 int  simHasRole(const Sim *s, int owner, int role);
 int  simCountRank(const Sim *s, int owner, int race, int rank);

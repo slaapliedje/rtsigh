@@ -303,14 +303,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       out when the player cannot pay. `make bot-ww2` plays them through the screen on
       Anchor Lake (tools/bot/ww2orders.py). Stances, the side's machines and the things laid
       on the ground came later (below). Not there: the grants, spells.
-      Computer players (engine/ai2.c; ours, the game's own is not read): the map's
-      header says who is the computer's (where it says nothing, every other player
-      with units). Each cuts trees, sends its Workbots to butanium, hires the
-      townspeople near it, builds its side's town (centre, farms as its units need
-      them, the buildings that train, the rest), sends a builder to extended training
-      when a building asks for more skill, trains what it can spare into fighters,
-      researches and makes buildings greater with 5000 to spare, defends its town and
-      from the fifth minute sends waves of six at the nearest enemy it can walk to.
+      Computer players (engine/ai2.c) as WARWIND2.EXE runs them: the routine each
+      player gets from the mission's set-up, the build plan with the map's plan numbers,
+      hiring, training, building, greater buildings, extended training, gathering, the
+      outings from the leader and the creatures, with the game's slips (the option "Fix
+      Computer" puts them right). `SWEEP_GAMEAI=1 build/sweep2` checks it. A smarter
+      player of our own (spells, mines, fliers) may come later as another option.
       `make sweep2-ai` plays every map with the computer on every side. A game ends
       for the player with the game's "Victory" or "Defeat" on the bottom line (when it
       has no units left or no enemy has; the game's own conditions are not read).
