@@ -193,6 +193,7 @@ typedef struct {
 	uint32_t diesAt;                   /* a summoned creature goes at this step, 0 never */
 	uint8_t illusion;                  /* Phantasm: its blows do nothing; Clairvoyance and Seer end it */
 	uint8_t rage;                      /* War Wind II: it has drunk a Rage Potion (and dies at diesAt) */
+	uint8_t berserk;                   /* War Wind II: a Raging Spirit gone berserk (and dies at diesAt) */
 	uint8_t magic;                     /* War Wind II: how far extended training has raised its magic skill */
 	uint16_t fx2;                      /* War Wind II: the spells on it, FX2_ bits (the game's own, object +0x48) */
 	uint32_t fx2Until[FX2_TIMED];      /* the step each timed one wears off (FX2T_) */
@@ -671,6 +672,17 @@ int  simCanUnload2(const Sim *s, int unit);
  * stand on, and comes up there with whoever is in it. Going under, under and coming up it takes
  * no orders and nothing reaches it. -1 when the order cannot be given. */
 int  simCanBurrow2(const Sim *s, int unit);
+/* War Wind II: Berserk, Explore (docs/formats.md, "Berserk, Explore, Waypoint and Unmorph").
+ * Berserk: the Raging Spirit (type 30), once: for 250 steps nothing hurts it, it hits twice as
+ * hard, a quarter faster and walks a speed number faster; then it dies. Explore: the unit
+ * wanders off in direction 0-7 (0 up, then clockwise; simDir8 makes one of a difference in
+ * squares) until its next order. -1 when the order cannot be given. */
+int  simCanBerserk2(const Sim *s, int unit);
+int  simOrderBerserk2(Sim *s, int owner, int unit);
+int  simCanExplore2(const Sim *s, int unit);
+int  simOrderExplore2(Sim *s, int owner, int unit, int dir);
+int  simExploring2(const Sim *s, int unit);              /* 0 no, else 1 + its direction now */
+int  simDir8(int dx, int dy);
 int  simOrderBurrow2(Sim *s, int owner, int unit, int sx, int sy);
 int  simBurrowed2(const Sim *s, int unit);               /* 0 no, 1 going under, 2 under, 3 coming up */
 /* War Wind II: Pacify, Tame and Mount (docs/formats.md, "Tame, Pacify and Mount").

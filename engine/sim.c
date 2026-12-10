@@ -359,6 +359,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (rules2) {
 		if (u->fx2 & FX2_SPIRIT) level++;                   /* Great Earth Spirit (0x425a50) */
+		if (u->berserk) level++;                            /* Berserk (the same routine) */
 		/* WARWIND2.EXE 0x432a70: the type's speed number, changed by the ground under the unit for
 		 * the three kinds of mover that walk or drive (exactly 1 normal, 2 roadster, 4 off-road):
 		 * in the trees normal -2, off-road +1; in the bush normal -1, roadster -2; in the open
@@ -387,6 +388,7 @@ static uint32_t rnd(Sim *s, uint32_t n);
 #define BRIDGE_HP 50                     /* a bridge piece (WW.EXE) */
 static void dropAll(Sim *s, Unit *u);
 static void scatter18(Sim *s, const Unit *leader);
+#define unroam(u) do { if ((u)->roam & 0x80) (u)->roam = 0; } while (0)   /* a new order ends Explore (not a map's own wander instruction) */
 static int needsKeys26(const Sim *s, const Unit *u, const Unit *v);
 static int putDown(Sim *s, int k, int sx, int sy, int facing);
 static void groundItem2(Sim *s, int x, int y, int kind, int amt);
@@ -1129,7 +1131,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 		int sx, sy, k, tries = 0;
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (simIsDrone(u->type)) { launch(s, u, tx, ty); continue; }   /* any order sends a drone off (WW.EXE) */
-		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
 		u->npath = 0; u->wait = 0;
 		for (k = next; k < MAXK && tries < 8; k++) {
@@ -1263,7 +1265,7 @@ void simOrderAttack(Sim *s, int owner, int target)
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (simIsDrone(u->type)) { launch(s, u, s->unit[target].sx, s->unit[target].sy); continue; }
 		if (!simHostile(s, u, &s->unit[target])) continue;      /* own side: not allowed (seen) */
-		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0; u->tame = 0;
+		u->target = (uint16_t)(target + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0; u->tame = 0;
 		u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 0;
 	}
 }
@@ -1282,7 +1284,7 @@ void simOrderStop(Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
-		u->target = 0; u->npath = 0; u->wait = 0; u->tame = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
+		u->target = 0; u->npath = 0; u->wait = 0; u->tame = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
 		if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
 	}
 }
@@ -1354,7 +1356,7 @@ static void strike2(Sim *s, Unit *u, Unit *v, int ranged)
 	for (k = 0; k < shots && max; k++) {
 		int dmg;
 		if ((int)rnd(s, 100) >= chance) continue;
-		dmg = (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1) - simArmour2(s, v);   /* a Rage Potion doubles it (0x4260d0); armour with what is held (0x425e30) */
+		dmg = (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1) * (u->berserk ? 2 : 1) - simArmour2(s, v);   /* a Rage Potion doubles it (0x4260d0); armour with what is held (0x425e30) */
 		total += dmg > 0 ? dmg : 0; hit = 1;
 	}
 	if (!hit) { s->misses++; return; }
@@ -1372,7 +1374,7 @@ static void strikeBuilding2(Sim *s, Unit *u, int k, int ranged)
 	u->struck = s->tick ? s->tick : 1;
 	for (i = 0; i < shots && max; i++) {
 		if ((int)rnd(s, 100) >= chance) continue;
-		total += (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1); hit = 1;
+		total += (lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0)) * (u->rage ? 2 : 1) * (u->berserk ? 2 : 1); hit = 1;
 	}
 	if (!hit) { s->misses++; return; }
 	s->hits++;
@@ -1417,6 +1419,7 @@ static void fired2(Sim *s, Unit *u, Unit *v);
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 {
 	if (v->state != UNIT_ALIVE) return;                /* a drone in the air is never hurt (WW.EXE 0x45abbd) */
+	if (rules2 && v->berserk) return;                   /* War Wind II: nothing hurts a Raging Spirit gone berserk (0x44fb30) */
 	if (v->dormant) {                                   /* anything that hurts it wakes it */
 		v->dormant = 0; v->waking = 1;
 		if (u) { v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }
@@ -1675,7 +1678,7 @@ void simOrderAttackBuilding(Sim *s, int owner, int k)
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit) continue;
 		if (simIsDrone(u->type)) { launch(s, u, s->world->thing[k].x / WORLD_SQ, s->world->thing[k].y / WORLD_SQ); continue; }
 		if (!simHostileBuilding(s, u, k)) continue;
-		u->target = 0; u->targetB = (uint16_t)(k + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0;
+		u->target = 0; u->targetB = (uint16_t)(k + 1); u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0;
 		u->tgx = u->tgy = -1; u->repath = 0;
 	}
 }
@@ -1773,7 +1776,7 @@ static void fight(Sim *s, Unit *u)
 			else strike(s, u, v, 0);
 			if (tamed) { u->target = 0; u->tame = 0; u->autoT = 0; if (v->state == UNIT_ALIVE && v->target == (uint16_t)(u - s->unit + 1)) v->target = 0; }   /* the blow landed all the same; the tamer stops (ours: and its animal does not turn on it) */
 		}
-		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; if (u->rage) u->cool = (uint16_t)(u->cool * 3 / 4); }   /* Blood Boil: twice as fast (WW.EXE) */
+		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; if (u->rage) u->cool = (uint16_t)(u->cool * 3 / 4); if (u->berserk) u->cool = (uint16_t)(u->cool * 3 / 4); }   /* Blood Boil: twice as fast (WW.EXE) */
 		return;
 	}
 	if (!u->target && u->targetB) { fightBuilding(s, u); return; }
@@ -1888,9 +1891,9 @@ static void moveOne(Sim *s, int unit, int x, int y)    /* a move order for one u
 	if (!sel) return;
 	for (j = 0; j < s->nUnit; j++) { sel[j] = s->unit[j].selected; s->unit[j].selected = j == unit; }
 	{
-		Unit *u = &s->unit[unit]; uint8_t job = u->job; uint16_t site = u->site;
+		Unit *u = &s->unit[unit]; uint8_t job = u->job, roam = u->roam; uint16_t site = u->site;
 		simOrderMove(s, u->owner, x, y);
-		u->job = job; u->site = site;
+		u->job = job; u->site = site; u->roam = roam;       /* the engine's own move: an explorer goes on exploring */
 	}
 	for (j = 0; j < s->nUnit; j++) s->unit[j].selected = sel[j];
 	free(sel);
@@ -3258,7 +3261,7 @@ int simOrderRepair2(Sim *s, int owner, int unit, int sx, int sy)
 	Unit *u; int isUnit = 0, k = simRepairAt2(s, unit, sx, sy, &isUnit);
 	if (k < 0 || s->unit[unit].owner != owner || s->unit[unit].air || s->unit[unit].lift) return -1;   /* not from the air (0x43c030, order 0x22) */
 	u = &s->unit[unit];
-	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->making = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; unroam(u); u->cast = 0; u->making = 0;
 	u->job = JOB_REPAIR; u->repairB = (uint16_t)(isUnit ? 0 : k + 1); u->takeT = (uint16_t)(isUnit ? k + 1 : 0);
 	u->jobt = 0; u->tries = 0; u->tgx = u->tgy = -1; u->repath = 0;
 	return 0;
@@ -3570,7 +3573,7 @@ int simOrderEnter(Sim *s, int owner, int sx, int sy)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
-		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; u->close = 0; u->targetB = 0;
+		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
 		if (!insideThing(s, u, k)) enter(s, u, k);
 	}
 	return 1;
@@ -5233,8 +5236,8 @@ static void roam2(Sim *s)
 	const World *w = s->world; int i;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i]; int d, x, y;
-		if (!u->roam || u->state != UNIT_ALIVE || (s->tick + (uint32_t)i) % 16 || busy(u) || !s->stats[u->type].speed) continue;
-		d = u->roam - 1;
+		if (!u->roam || u->state != UNIT_ALIVE || u->under || u->dig || (s->tick + (uint32_t)i) % 16 || busy(u) || !s->stats[u->type].speed) continue;
+		d = (u->roam & 0x7f) - 1;
 		if (!(d & 1)) { d = (d + (u->routeAt & 1 ? 7 : 1)) & 7; u->routeAt ^= 1; }   /* a straight direction: to either side of it in turn */
 		x = u->sx + 7 * dx[d]; y = u->sy + 7 * dy[d];
 		if (x < 0) x = 0;
@@ -5242,7 +5245,7 @@ static void roam2(Sim *s)
 		if (x >= w->gw) x = w->gw - 1;
 		if (y >= w->gh) y = w->gh - 1;
 		if (x != u->sx || y != u->sy) moveOne(s, i, x, y);
-		if (!u->npath && u->nx < 0) u->roam = (uint8_t)(1 + (u->roam & 7));   /* no way: the next direction */
+		if (!u->npath && u->nx < 0) u->roam = (uint8_t)((u->roam & 0x80) | (1 + (u->roam & 7)));   /* no way: the next direction */
 	}
 }
 
@@ -5735,7 +5738,7 @@ static int spellEffects(Sim *s, Unit *u)
 		if (e == EFF_BOIL) { hurt(s, NULL, u, u->hp + 1); return 1; }
 	}
 	if (u->effect == EFF_REGEN && s->tick % 16 == 0 && u->hp < s->stats[u->type].hp) u->hp++;
-	if (u->diesAt && s->tick >= u->diesAt) { hurt(s, NULL, u, u->hp + 1); return 1; }
+	if (u->diesAt && s->tick >= u->diesAt) { u->berserk = 0; hurt(s, NULL, u, u->hp + 1); return 1; }   /* a Rage Potion's and Berserk's end (0x432a70) */
 	if (u->stunUntil > s->tick) { u->npath = 0; u->target = 0; u->targetB = 0; u->cast = 0; return u->nx < 0; }
 	if (u->afraidUntil) {
 		if (s->tick >= u->afraidUntil) { u->afraidUntil = 0; u->afraidOf = 0; u->npath = 0; return 0; }
@@ -5931,7 +5934,7 @@ void simStep(Sim *s)
 	if (rules2) stances2(s);
 	if (rules2 && s->mission2 == 23 && !s->phase2) turn23(s);
 	if (rules2 && (s->mission2 == 24 || s->mission2 == 28)) routes2(s);
-	if (rules2 && s->mission2 == 18) roam2(s);
+	if (rules2) roam2(s);                                   /* map 18's scattered units and the player's explorers */
 	if (!s->creaturesListed) listCreatures(s);
 	meteors(s);
 	if (rules2) { supplies2(s); labs2(s); }
@@ -6078,6 +6081,7 @@ int simWayLimit(const Sim *s, int owner)
 		const Unit *u = &s->unit[i];
 		int g, n;
 		if (!ordered(u, owner)) continue;
+		if (rules2) return 4;                                 /* War Wind II: four for every type (0x472c20: five squares with the start) */
 		g = s->stats[u->type].group;
 		n = g == 1 || g == 5 || g == 6 ? 4 : g == 4 || (g >= 7 && g <= 10) || g == 12 || simIsVehicle(u->type) ? 3 : 2;
 		if (n > best) best = n;
@@ -6091,11 +6095,17 @@ int simWayCheck(const Sim *s, int owner)
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (!ordered(u, owner)) continue;
+		if (rules2) {                                        /* War Wind II (0x472c80, 0x472bf0): beings and vehicles, none on its way, sixteen at most */
+			if ((s->stats[u->type].cls != 1 && s->stats[u->type].cls != 2) || !s->stats[u->type].speed) return SIM_WAY_TYPES;
+			if (u->npath || u->nx >= 0) return SIM_WAY_MOVING;
+			if (++n > 16) return SIM_WAY_MANY;
+			continue;
+		}
 		if (simIsDrone(u->type) || s->stats[u->type].group == 11) return SIM_WAY_TYPES;   /* (which types the original refuses was not read: ours, drones and creatures) */
 		if (u->npath || u->nx >= 0) return SIM_WAY_MOVING;
 		n++;
 	}
-	return n > 4 ? SIM_WAY_MANY : n ? 0 : SIM_WAY_TYPES;
+	return n > (rules2 ? 16 : 4) ? SIM_WAY_MANY : n ? 0 : SIM_WAY_TYPES;
 }
 
 int simOrderWay(Sim *s, int owner, const int16_t (*pts)[2], int n, int loop)
@@ -6113,7 +6123,7 @@ int simOrderWay(Sim *s, int owner, const int16_t (*pts)[2], int n, int loop)
 		if (!ordered(u, owner)) continue;
 		u->target = 0; u->targetB = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->close = 0; u->npath = 0;
 		for (k = 0; k < n; k++) { u->way[k][0] = pts[k][0]; u->way[k][1] = pts[k][1]; }
-		u->wayN = (uint8_t)n; u->wayAt = 0; u->wayLoop = (uint8_t)(loop != 0);
+		u->wayN = (uint8_t)n; u->wayAt = 0; u->wayLoop = (uint8_t)(loop != 0); unroam(u);
 		if (loop) { u->way[n - 1][0] = u->sx; u->way[n - 1][1] = u->sy; }   /* a patrol ends where each began */
 	}
 	return 0;
@@ -6123,10 +6133,10 @@ int simOrderWay(Sim *s, int owner, const int16_t (*pts)[2], int n, int loop)
 static void wayStep(Sim *s, Unit *u)
 {
 	int gx, gy;
-	if (u->job != JOB_NONE || u->site || u->cast) { u->wayN = 0; return; }
+	if (u->job != JOB_NONE || u->site || u->cast) { u->wayN = 0; unroam(u); return; }
 	if (u->target || u->targetB || u->npath || u->nx >= 0 || u->swing) return;
 	if (u->wayAt >= u->wayN) {
-		if (!u->wayLoop) { u->wayN = 0; return; }
+		if (!u->wayLoop) { u->wayN = 0; unroam(u); return; }
 		u->wayAt = 0;
 	}
 	gx = u->way[u->wayAt][0]; gy = u->way[u->wayAt][1]; u->wayAt++;
@@ -6606,7 +6616,7 @@ int simOrderUse2(Sim *s, int owner, int ui, int slot, int tx, int ty)
 		spend2(s, u, slot);
 		u->hp = (uint16_t)(u->hp / 2 > 0 ? u->hp / 2 : 1);
 		release(s, u);
-		u->sx = (int16_t)tx; u->sy = (int16_t)ty; u->nx = u->ny = -1; u->npath = 0; u->wayN = 0;
+		u->sx = (int16_t)tx; u->sy = (int16_t)ty; u->nx = u->ny = -1; u->npath = 0; u->wayN = 0; unroam(u);
 		u->x = (int32_t)tx * WORLD_SQ << 8; u->y = (int32_t)ty * WORLD_SQ << 8;
 		u->target = 0; u->targetB = 0; u->site = 0; u->job = JOB_NONE; u->takeT = 0;
 		s->occ[sq] = (uint16_t)(ui + 1);
@@ -6619,7 +6629,7 @@ int simOrderUse2(Sim *s, int owner, int ui, int slot, int tx, int ty)
 		blast2(s, ui + 1, type, k, x, y);
 		return SIM_USE_HERE;
 	}
-	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; unroam(u);
 	u->job = JOB_USE; u->takeT = (uint16_t)(t + 1); u->castX = (int16_t)tx; u->castY = (int16_t)ty; u->tries = 0;
 	return 0;
 }
@@ -6778,7 +6788,7 @@ int simMayCast2(const Sim *s, int ui, int spell)
 	return 0;
 }
 
-static int fxCount2(const Unit *u) { int n = u->rage != 0, b; for (b = 0; b < 16; b++) n += u->fx2 >> b & 1; return n; }
+static int fxCount2(const Unit *u) { int n = (u->rage != 0) + (u->berserk != 0), b; for (b = 0; b < 16; b++) n += u->fx2 >> b & 1; return n; }
 static void spendMana2(Unit *u, int cost) { u->mana = (uint8_t)(u->mana > cost ? u->mana - cost : 0); }
 
 static Unit *beingAt2(Sim *s, int x, int y)             /* 0x408610 asked for class 1: the being on the square */
@@ -6792,7 +6802,7 @@ static void fxEnd2(Sim *s, Unit *v)                      /* 0x48a050 told to end
 {
 	if (v->fx2 & FX2_WILLED) giveUnit(s, v, 0);
 	if (v->fx2 & FX2_STUN) v->stunUntil = 0;
-	if (v->rage) { v->rage = 0; v->diesAt = 0; }
+	if (v->rage) { v->rage = 0; if (!v->berserk) v->diesAt = 0; }
 	v->fx2 = 0; memset(v->fx2Until, 0, sizeof v->fx2Until);
 }
 
@@ -6872,7 +6882,7 @@ static int spell2Do(Sim *s, Unit *u, int spell, int tx, int ty)   /* 1 cast and 
 		if (u->in[2] || w->blocked[sq] || s->occ[sq] || (w->ground[sq] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;   /* as the Teleport Device lands */
 		u->hp = (uint16_t)(u->hp / 2 > 0 ? u->hp / 2 : 1);
 		release(s, u);
-		u->sx = (int16_t)tx; u->sy = (int16_t)ty; u->nx = u->ny = -1; u->npath = 0; u->wayN = 0;
+		u->sx = (int16_t)tx; u->sy = (int16_t)ty; u->nx = u->ny = -1; u->npath = 0; u->wayN = 0; unroam(u);
 		u->x = (int32_t)tx * WORLD_SQ << 8; u->y = (int32_t)ty * WORLD_SQ << 8;
 		u->target = 0; u->targetB = 0; u->site = 0; u->job = JOB_NONE; u->takeT = 0;
 		s->occ[sq] = (uint16_t)(ui + 1);
@@ -6948,7 +6958,7 @@ int simOrderCast2(Sim *s, int owner, int ui, int spell, int tx, int ty)
 		return 0;
 	}
 	if (tx < 0 || ty < 0 || tx >= s->world->gw || ty >= s->world->gh) return SIM_CANNOT;
-	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->job = JOB_NONE; u->takeT = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; unroam(u); u->job = JOB_NONE; u->takeT = 0;
 	u->cast = (uint8_t)(spell + 1); u->castOn = 0; u->castX = (int16_t)tx; u->castY = (int16_t)ty; u->tries = 0;
 	return 0;
 }
@@ -7332,7 +7342,7 @@ int simOrderLayLine2(Sim *s, int owner, int ui, int what, int tx, int ty, int ex
 		if (abs(ex - tx) >= abs(ey - ty)) { dx = ex > tx ? 1 : ex < tx ? -1 : 0; n = abs(ex - tx); }
 		else { dy = ey > ty ? 1 : -1; n = abs(ey - ty); }
 	}
-	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->takeT = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; unroam(u); u->cast = 0; u->takeT = 0;
 	u->job = JOB_LAY; u->layKind = (uint8_t)what; u->layX = (int16_t)tx; u->layY = (int16_t)ty; u->jobt = 0; u->tries = 0;
 	u->layLeft = (uint8_t)(n > 255 ? 255 : n); u->layDx = (int8_t)dx; u->layDy = (int8_t)dy;
 	return 0;
@@ -7519,7 +7529,7 @@ int simOrderMake2(Sim *s, int owner, int ui, int type, int tx, int ty)
 		if (s->food && s->supplies[owner] < s->make2[type].supplies) return SIM_NEED_SUPPLIES;
 		if (!makeSpot2(s, type, tx, ty, &mx, &my)) return SIM_CANNOT;
 	}
-	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; u->cast = 0; u->takeT = 0; u->repairB = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->wayN = 0; unroam(u); u->cast = 0; u->takeT = 0; u->repairB = 0;
 	if (kind == MAKE2_SELF) { u->npath = 0; }
 	u->job = JOB_VEHICLE; u->vehType = (uint8_t)type; u->vehX = (int16_t)tx; u->vehY = (int16_t)ty; u->jobt = 0; u->tries = 0; u->making = 0;
 	return 0;
@@ -7588,6 +7598,60 @@ static int fly2(Sim *s, Unit *u)
 	return 0;
 }
 
+/* ---- War Wind II: Berserk and Explore (sim.h; WARWIND2.EXE 0x487e60, 0x4365f0, 0x40a590,
+ * 0x425a50, 0x4260d0, 0x425be0, 0x44fb30, 0x432a70; 0x472e60, 0x43c030 order 0xe5, 0x402bf0) ----
+ * Berserk is a Rage Potion's timer (250 steps on the same slot) under another status bit: twice
+ * the damage, the fire delay times 0.75, one speed number up, and nothing hurts the unit; when
+ * the time is up it dies. Explore gives the unit the wander instruction (roam2) in the
+ * direction of the click, with a mark that the next order takes it off again. */
+int simCanBerserk2(const Sim *s, int unit)
+{
+	const Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit];
+	return u->state == UNIT_ALIVE && u->type == 30 && u->owner && !u->berserk;
+}
+
+int simOrderBerserk2(Sim *s, int owner, int unit)
+{
+	Unit *u;
+	if (!simCanBerserk2(s, unit) || s->unit[unit].owner != owner) return -1;
+	u = &s->unit[unit];
+	u->berserk = 1; u->diesAt = s->tick + 250;
+	u->target = 0; u->targetB = 0; u->job = JOB_NONE; u->site = 0; u->cast = 0; u->wayN = 0; unroam(u); u->tame = 0; u->npath = 0;   /* it stands (state 0) */
+	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
+	return 0;
+}
+
+int simCanExplore2(const Sim *s, int unit)
+{
+	const Unit *u;
+	if (!rules2 || unit < 0 || unit >= s->nUnit) return 0;
+	u = &s->unit[unit];
+	return u->state == UNIT_ALIVE && u->owner && s->stats[u->type].speed && !simGrounded2(s, unit) && u->type != 28 && u->type != 29 && !u->under && !u->dig;
+}
+
+int simOrderExplore2(Sim *s, int owner, int unit, int dir)
+{
+	Unit *u;
+	if (!simCanExplore2(s, unit) || s->unit[unit].owner != owner || dir < 0 || dir > 7) return -1;
+	u = &s->unit[unit];
+	u->target = 0; u->targetB = 0; u->job = JOB_NONE; u->site = 0; u->cast = 0; u->wayN = 0; u->tame = 0; u->npath = 0;
+	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }
+	u->roam = (uint8_t)(0x80 | (1 + dir)); u->routeAt = 0;
+	return 0;
+}
+
+int simExploring2(const Sim *s, int unit) { return rules2 && unit >= 0 && unit < s->nUnit && (s->unit[unit].roam & 0x80) ? (s->unit[unit].roam & 0x7f) : 0; }
+
+int simDir8(int dx, int dy)                               /* 0 up, then clockwise, as roam2 counts */
+{
+	int ax = abs(dx), ay = abs(dy);
+	if (2 * ay < ax) return dx > 0 ? 2 : 6;
+	if (2 * ax < ay) return dy > 0 ? 4 : 0;
+	return dx > 0 ? (dy > 0 ? 3 : 1) : (dy > 0 ? 5 : 7);
+}
+
 /* ---- War Wind II: Burrow (sim.h; WARWIND2.EXE 0x487e60 bit 9, 0x43c030 orders 0xae and 0xaf,
  * 0x427f30 the two counters, 0x42fc60 and 0x42e0f0 state 0xad, 0x444cb0 and 0x42d770 the way
  * under anything, 0x453ae0 no target, 0x432a70 nothing on the ground touches it, 0x40b420 and
@@ -7631,7 +7695,7 @@ int simOrderBurrow2(Sim *s, int owner, int unit, int sx, int sy)
 		x += (u->sx > x) - (u->sx < x); y += (u->sy > y) - (u->sy < y);
 	}
 	u->digX = (int16_t)x; u->digY = (int16_t)y;
-	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; u->swing = 0; u->selected = 0;
+	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; unroam(u); u->swing = 0; u->selected = 0;
 	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; u->wish2 = 3; }   /* between two squares: from the next one */
 	else { u->dig = 1; u->wish2 = 0; }
 	return 0;
@@ -7647,7 +7711,7 @@ static int burrow2(Sim *s, Unit *u)
 		u->selected = 0;                                      /* no orders from here on (0x40b420, 0x487e60) */
 		if (++u->dig > 5 * LIFT2_STEP) {
 			u->dig = 0; u->under = 1; u->tries = 0; t->hidden = 1;
-			u->npath = 0; u->wayN = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0;   /* whatever it was told while it went under */
+			u->npath = 0; u->wayN = 0; unroam(u); u->job = JOB_NONE; u->target = 0; u->targetB = 0;   /* whatever it was told while it went under */
 			setMover2(s, u);
 			if (u->sx != u->digX || u->sy != u->digY) moveOne(s, ui, u->digX, u->digY);
 		}
@@ -7660,7 +7724,7 @@ static int burrow2(Sim *s, Unit *u)
 		return 1;
 	}
 	if (!u->under) return 0;
-	u->selected = 0; u->target = 0; u->targetB = 0; u->job = JOB_NONE; u->wayN = 0;   /* no orders, no fight (0x40b420, 0x487e60) */
+	u->selected = 0; u->target = 0; u->targetB = 0; u->job = JOB_NONE; u->wayN = 0; unroam(u);   /* no orders, no fight (0x40b420, 0x487e60) */
 	if (u->nx >= 0 || u->npath) return 0;                    /* on its way */
 	if ((u->sx != u->digX || u->sy != u->digY) && u->tries < 4) { u->tries++; moveOne(s, ui, u->digX, u->digY); return 0; }
 	if (upAt2(s, u, u->sx, u->sy)) {                         /* 0x42fc60, state 0xad: there, and it may stand: up (order 0xaf) */
@@ -7727,7 +7791,7 @@ int simOrderFly2(Sim *s, int owner, int unit)
 	Unit *u;
 	if (!simCanFly2(s, unit) || s->unit[unit].owner != owner) return -1;
 	u = &s->unit[unit];
-	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; u->swing = 0;
+	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; unroam(u); u->swing = 0;
 	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; u->wish2 = 1; }   /* between two squares: from the next one */
 	else rise2(s, u);
 	return 0;
@@ -7740,7 +7804,7 @@ int simOrderLand2(Sim *s, int owner, int unit)
 	Unit *u;
 	if (!simCanLand2(s, unit) || s->unit[unit].owner != owner) return -1;
 	u = &s->unit[unit];
-	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; u->swing = 0;
+	u->npath = 0; u->job = JOB_NONE; u->target = 0; u->targetB = 0; u->wayN = 0; unroam(u); u->swing = 0;
 	if (u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; u->wish2 = 2; }   /* on the next square, if it may land there */
 	else land2(s, u);
 	return 0;
@@ -7762,7 +7826,7 @@ static void dismounted2(Sim *s, Unit *v)
 	int old = v->wasOwner;
 	dropAll(s, v);
 	giveUnit(s, v, old);
-	v->wasOwner = 0; v->autoT = 0; v->wayN = 0; v->route = 0; v->tame = 0;
+	v->wasOwner = 0; v->autoT = 0; v->wayN = 0; unroam(v); v->route = 0; v->tame = 0;
 	becomes(s, v, 0);
 	setMover2(s, v); setFrame(s, v);
 }
@@ -7798,7 +7862,7 @@ static int ridersOut2(Sim *s, Unit *v)
 	if (out && !simPassengers(v) && v->type == WW2_MOUNT) dismounted2(s, v);
 	else if (out && !simPassengers(v)) {
 		v->owner = 0; w->thing[v->thing].owner = 0; v->selected = 0;
-		v->target = 0; v->targetB = 0; v->npath = 0; v->job = JOB_NONE; v->wayN = 0; v->route = 0;
+		v->target = 0; v->targetB = 0; v->npath = 0; v->job = JOB_NONE; v->wayN = 0; unroam(v); v->route = 0;
 		v->air = 0; v->lift = 0; v->wish2 = 0; setMover2(s, v); setFrame(s, v);
 	}
 	return out;
@@ -7809,7 +7873,7 @@ int simOrderUnload2(Sim *s, int owner, int vi, int sx, int sy)
 	Unit *v; const World *w = s->world;
 	if (!simCanUnload2(s, vi) || s->unit[vi].owner != owner || sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh) return -1;
 	v = &s->unit[vi];
-	v->target = 0; v->targetB = 0; v->wayN = 0; v->job = JOB_UNLOAD; v->tries = 0;
+	v->target = 0; v->targetB = 0; v->wayN = 0; unroam(v); v->job = JOB_UNLOAD; v->tries = 0;
 	if (cheb(v->sx, v->sy, sx, sy) <= 1) {                   /* next to it: it turns that way and they get out (order 0x10) */
 		v->npath = 0;
 		if (sx != v->sx || sy != v->sy) faceTo(v, sx - v->sx, sy - v->sy);
@@ -7856,7 +7920,7 @@ static int animalOrder2(Sim *s, int owner, int unit, int target, int job)
 	u = &s->unit[unit]; v = &s->unit[target];
 	if (u->owner != owner || v->state != UNIT_ALIVE || s->stats[v->type].cls != 1) return -1;   /* the click takes a being on the square (0x408610) */
 	if (job == JOB_MOUNT && v->type != 0) return -1;         /* only a Bonca (0x40b420) */
-	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->wayN = 0; u->tame = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->wayN = 0; unroam(u); u->tame = 0;
 	u->job = (uint8_t)job; u->takeT = (uint16_t)(target + 1); u->tries = 0;
 	return 0;
 }

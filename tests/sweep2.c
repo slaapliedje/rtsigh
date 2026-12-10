@@ -2415,6 +2415,201 @@ static int makesCheck(Sim *s, const char *map, int cnt[16], int made[104])
 	return 0;
 }
 
+/* SWEEP_LAST: Berserk, Explore and way points (sim.c, "Berserk and Explore"; simWayCheck). On
+ * every map: who is offered Berserk and Explore, and nobody starts berserk or exploring. Where a
+ * player is free and there is open ground: a Raging Spirit fights a unit, goes berserk, loses no
+ * life for 250 steps while the other still strikes at it, strikes harder and sooner itself, and
+ * dies when the time is up; a unit explores, keeps going leg after leg, and stops exploring at a
+ * move order, at Stop and at way points; way points are refused as the game's rules have it,
+ * walked in their order, and walked again as a patrol. */
+static void lsSelect(Sim *s, int a, int b)                 /* only units a..b-1 are selected */
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) SU(i)->selected = (uint8_t)(i >= a && i < b);
+}
+static int lastCheck(Sim *s, const char *map, int cnt[12])
+{
+	World *w = s->world; int i, k, x, y, q = 0, p, t, T, n0 = s->nUnit, gx = -1, gy = -1, hand = -1, R, E, X = -1, first;
+	for (i = 0; i < n0; i++) {
+		const Unit *u = SU(i); const UnitStats *st = &s->stats[u->type];
+		if (u->state == UNIT_DEAD) continue;
+		if (u->berserk || simExploring2(s, i)) FL_FAIL("unit %d starts berserk (%d) or exploring (%d)", i, u->berserk, simExploring2(s, i));
+		if (u->state != UNIT_ALIVE) continue;
+		if (simCanBerserk2(s, i) != (u->type == 30 && u->owner != 0)) FL_FAIL("unit %d (type %d, owner %d): offered Berserk %d", i, u->type, u->owner, simCanBerserk2(s, i));
+		if (simCanExplore2(s, i) != (u->owner != 0 && st->speed != 0 && !simGrounded2(s, i) && u->type != 28 && u->type != 29 && !simBurrowed2(s, i)))
+			FL_FAIL("unit %d (type %d, owner %d): offered Explore %d", i, u->type, u->owner, simCanExplore2(s, i));
+		if (simOrderBerserk2(s, u->owner == 1 ? 2 : 1, i) != -1 || simOrderExplore2(s, u->owner == 1 ? 2 : 1, i, 0) != -1) FL_FAIL("unit %d takes another player's Berserk or Explore", i);
+		if (u->type != 30 && simOrderBerserk2(s, u->owner, i) != -1) FL_FAIL("unit %d (type %d) takes Berserk", i, u->type);
+		if (simOrderExplore2(s, u->owner, i, 8) != -1 || simOrderExplore2(s, u->owner, i, -1) != -1) FL_FAIL("unit %d takes Explore in a ninth direction", i);
+		cnt[0] += 4; cnt[1] += u->type == 30;
+	}
+	for (p = 8; p >= 2 && !q; p--) {                        /* a player nobody plays */
+		int used = 0;
+		for (i = 0; i < s->nUnit && !used; i++) used = SU(i)->owner == p && SU(i)->state != UNIT_DEAD;
+		for (k = 0; k < w->nThing && !used; k++) used = w->thing[k].owner == p && (w->thing[k].kind == THING_BUILDING || w->thing[k].kind == THING_WALL);
+		if (!used) q = p;
+	}
+	if (!q) { cnt[2] = 1; return 0; }
+	s->human = q;
+	for (y = 5; y < w->gh - 5 && gx < 0; y++) for (x = 6; x < w->gw - 6 && gx < 0; x++) {   /* open ground, eleven by nine, with nothing and nobody near */
+		int ok = 1, dx, dy;
+		for (dy = -4; dy <= 4 && ok; dy++) for (dx = -5; dx <= 5 && ok; dx++) ok = flFree(s, x + dx, y + dy) && simItemAt(s, x + dx, y + dy) < 0 && !(w->ground[(y + dy) * w->gw + x + dx] & GROUND_MINE);
+		for (i = 0; i < s->nUnit && ok; i++)
+			if (SU(i)->state != UNIT_DEAD && abs(SU(i)->sx - x) <= 5 + 12 && abs(SU(i)->sy - y) <= 4 + 12) ok = 0;
+		if (ok) { gx = x; gy = y; }
+	}
+	if (gx < 0) { cnt[2] = 2; return 0; }
+	for (t = 12; t <= 85 && hand < 0; t++) {
+		const UnitStats *st = &s->stats[t];
+		if (t != 30 && st->cls == 1 && st->speed && st->move == WW2_MOVE_NORMAL && !(st->flags & 0x40000) && st->kind == 9 && st->melee) hand = t;
+	}
+	if (hand < 0) FL_FAIL("no type that fights by hand");
+	first = s->nUnit;
+
+	/* ---- Berserk: a Raging Spirit and a unit of another free-standing owner that fights back */
+	{
+		int foe = q == 2 ? 3 : 2, hits0 = 0, sum0 = 0, hits1 = 0, sum1 = 0, cool0 = 0, cool1 = 0, took = 0, swings = 0, was, start;
+		R = anNew(s, 30, q, gx - 1, gy, STANCE2_AGGRESSIVE); E = anNew(s, hand, foe, gx, gy, STANCE2_AGGRESSIVE);
+		if (R < 0 || E < 0) FL_FAIL("no room for the Raging Spirit (%d) or its enemy (%d)", R, E);
+		if (!simCanBerserk2(s, R) || simOrderBerserk2(s, foe, R) != -1 || SU(R)->berserk) FL_FAIL("a new Raging Spirit: offered Berserk %d, berserk %d, or it takes another player's order", simCanBerserk2(s, R), SU(R)->berserk);
+		{ int N = anNew(s, 30, 0, gx + 3, gy - 3, STANCE2_EVASIVE);   /* one that is nobody's is not offered it */
+		  if (N < 0 || simCanBerserk2(s, N) || simOrderBerserk2(s, 0, N) != -1) FL_FAIL("a Raging Spirit that is nobody's is offered Berserk");
+		  orGone(s, N); }
+		SU(E)->hp = 20000;
+		for (T = 0; T < 60 * SIM_HZ && (hits0 < 6 || !took); T++) {   /* before: both strike, both are hurt */
+			int eh = SU(E)->hp, rh = SU(R)->hp;
+			if (!SU(R)->target) simUnitAttack(s, R, E);
+			if (!SU(E)->target) simUnitAttack(s, E, R);
+			simStep(s);
+			if (SU(R)->state != UNIT_ALIVE || SU(E)->state != UNIT_ALIVE) FL_FAIL("the Raging Spirit or its enemy is gone before the test (%d, %d)", SU(R)->state, SU(E)->state);
+			if (SU(E)->hp < eh) { hits0++; sum0 += eh - SU(E)->hp; }
+			if (SU(R)->hp < rh) took++;
+			if (SU(R)->cool > cool0) cool0 = SU(R)->cool;
+			if (SU(R)->hp < 60) SU(R)->hp = 120;                /* the test's own hand: it lives to go berserk */
+		}
+		if (hits0 < 6 || !took || !cool0) FL_FAIL("before Berserk: the Spirit struck %d times (wait %d) and was hurt %d times in a minute", hits0, cool0, took);
+		if (simOrderBerserk2(s, q, R) != 0) FL_FAIL("Berserk is not taken");
+		start = (int)s->tick; was = SU(R)->hp;
+		if (!SU(R)->berserk || SU(R)->target || simCanBerserk2(s, R) || simOrderBerserk2(s, q, R) != -1) FL_FAIL("after Berserk: berserk %d, target %d, offered again %d", SU(R)->berserk, SU(R)->target, simCanBerserk2(s, R));
+		SU(R)->cool = 0;
+		for (T = 0; T < 249; T++) {
+			int eh = SU(E)->hp;
+			if (!SU(R)->target) simUnitAttack(s, R, E);
+			if (!SU(E)->target) simUnitAttack(s, E, R);
+			simStep(s);
+			if (SU(R)->state != UNIT_ALIVE) FL_FAIL("the berserk Spirit is gone after %d steps (250)", T + 1);
+			if (SU(R)->hp != was) FL_FAIL("the berserk Spirit's life goes from %d to %d", was, SU(R)->hp);
+			if (SU(E)->hp < eh) { hits1++; sum1 += eh - SU(E)->hp; }
+			if (SU(E)->swing) swings++;
+			if (SU(R)->cool > cool1) cool1 = SU(R)->cool;
+		}
+		if (!swings) FL_FAIL("nobody struck at the berserk Spirit");
+		if (hits1 < 3) FL_FAIL("the berserk Spirit struck %d times in 249 steps", hits1);
+		if (cool1 != cool0 * 3 / 4) FL_FAIL("the berserk Spirit waits %d between blows (%d before, so %d)", cool1, cool0, cool0 * 3 / 4);
+		if (sum1 * hits0 * 2 < sum0 * hits1 * 3) FL_FAIL("the berserk Spirit's blows: %d in %d, before %d in %d (not half as much again)", sum1, hits1, sum0, hits0);
+		for (T = 0; T < 3 && SU(R)->state == UNIT_ALIVE; T++) simStep(s);
+		if (SU(R)->state == UNIT_ALIVE) FL_FAIL("the berserk Spirit lives on after its time (%d steps)", (int)s->tick - start);
+		if ((int)s->tick - start < 250 || (int)s->tick - start > 251) FL_FAIL("the berserk Spirit dies after %d steps (250)", (int)s->tick - start);
+		orGone(s, E);
+		cnt[3]++;
+	}
+
+	/* ---- Explore */
+	{
+		int moved = 0, lx, ly, far = 0;
+		X = anNew(s, hand, q, gx, gy, STANCE2_EVASIVE);
+		if (X < 0) FL_FAIL("no room for the explorer");
+		if (!simCanExplore2(s, X) || simExploring2(s, X)) FL_FAIL("a new unit: offered Explore %d, exploring %d", simCanExplore2(s, X), simExploring2(s, X));
+		if (simOrderExplore2(s, q, X, 2) != 0 || simExploring2(s, X) != 3) FL_FAIL("Explore to the east: exploring %d", simExploring2(s, X));
+		lx = SU(X)->sx; ly = SU(X)->sy;
+		for (T = 0; T < 40 * SIM_HZ && moved < 12; T++) {
+			simStep(s);
+			if (SU(X)->state != UNIT_ALIVE) { cnt[6]++; goto ways; }   /* it met somebody: not this map */
+			if (!simExploring2(s, X)) FL_FAIL("the explorer stops exploring by itself after %d squares", moved);
+			if (SU(X)->sx != lx || SU(X)->sy != ly) { moved++; lx = SU(X)->sx; ly = SU(X)->sy; }
+			if (SU(X)->sx - gx > far) far = SU(X)->sx - gx;
+		}
+		if (moved < 12) FL_FAIL("the explorer went %d squares in 40 seconds", moved);
+		if (far < 4 && gx + 12 < w->gw) cnt[7]++;             /* the way east was shut: it turned */
+		simUnitMove(s, X, gx, gy);
+		if (simExploring2(s, X)) FL_FAIL("a move order leaves the unit exploring");
+		for (T = 0; T < 60 * SIM_HZ && (SU(X)->npath || SU(X)->nx >= 0); T++) simStep(s);
+		for (T = 0; T < 3 * SIM_HZ; T++) simStep(s);
+		if (SU(X)->state != UNIT_ALIVE) { cnt[6]++; goto ways; }
+		if (simExploring2(s, X) || abs(SU(X)->sx - gx) > 1 || abs(SU(X)->sy - gy) > 1) FL_FAIL("after the move order the unit is at %d,%d (sent to %d,%d), exploring %d", SU(X)->sx, SU(X)->sy, gx, gy, simExploring2(s, X));
+		if (simOrderExplore2(s, q, X, 7) != 0 || simExploring2(s, X) != 8) FL_FAIL("Explore to the north-west: exploring %d", simExploring2(s, X));
+		lsSelect(s, X, X + 1); simOrderStop(s, q); lsSelect(s, 0, 0);
+		if (simExploring2(s, X)) FL_FAIL("Stop leaves the unit exploring");
+		for (T = 0; T < 4 * SIM_HZ; T++) simStep(s);
+		if (SU(X)->npath || SU(X)->nx >= 0) FL_FAIL("the stopped explorer walks on");
+		cnt[4]++;
+	}
+ways:
+	/* ---- way points */
+	if (X >= 0 && SU(X)->state == UNIT_ALIVE) orGone(s, X);
+	{
+		int W, extra[16], n = 0, next, laps;
+		int16_t pts[4][2];
+		W = anNew(s, hand, q, gx - 4, gy - 3, STANCE2_EVASIVE);
+		if (W < 0) FL_FAIL("no room for the unit with way points");
+		lsSelect(s, 0, 0);
+		if (simWayLimit(s, q) != 0 || simWayCheck(s, q) != SIM_WAY_TYPES) FL_FAIL("way points with nobody selected: limit %d, answer %d", simWayLimit(s, q), simWayCheck(s, q));
+		lsSelect(s, W, W + 1);
+		if (simWayLimit(s, q) != 4 || simWayCheck(s, q) != 0) FL_FAIL("way points for one unit: limit %d (4), answer %d", simWayLimit(s, q), simWayCheck(s, q));
+		pts[0][0] = (int16_t)(gx + 4); pts[0][1] = (int16_t)(gy - 3); pts[1][0] = (int16_t)(gx + 4); pts[1][1] = (int16_t)(gy + 3);
+		pts[2][0] = (int16_t)(gx - 4); pts[2][1] = (int16_t)(gy + 3); pts[3][0] = (int16_t)(gx - 2); pts[3][1] = (int16_t)gy;
+		{ int16_t farp[2][2]; farp[0][0] = pts[0][0]; farp[0][1] = pts[0][1]; farp[1][0] = (int16_t)(pts[0][0] + (pts[0][0] + 51 < w->gw ? 51 : -51)); farp[1][1] = pts[0][1];
+		  if (farp[1][0] >= 0 && farp[1][0] < w->gw && simOrderWay(s, q, (const int16_t (*)[2])farp, 2, 0) != SIM_WAY_FAR) FL_FAIL("a way point 51 squares on is taken"); }
+		for (k = 0; k < 32 && n < 16; k++) {                   /* sixteen may, seventeen may not */
+			int ex = gx - 5 + k % 8, ey = gy + 1 + k / 8;
+			if (!flFree(s, ex, ey) || (extra[n] = anNew(s, hand, q, ex, ey, STANCE2_EVASIVE)) < 0) continue;   /* somebody of the map's has come by */
+			n++;
+			lsSelect(s, W, s->nUnit);
+			for (i = 0; i < W; i++) SU(i)->selected = 0;
+			if (simWayCheck(s, q) != (n < 16 ? 0 : SIM_WAY_MANY)) FL_FAIL("way points for %d units: answer %d", n + 1, simWayCheck(s, q));
+		}
+		if (n < 16) FL_FAIL("no room for the seventeen (%d)", n + 1);
+		for (k = 0; k < n; k++) orGone(s, extra[k]);
+		lsSelect(s, W, W + 1);
+		simUnitMove(s, W, gx - 3, gy - 3); lsSelect(s, W, W + 1);
+		if (simWayCheck(s, q) != SIM_WAY_MOVING || simOrderWay(s, q, (const int16_t (*)[2])pts, 4, 0) != SIM_WAY_MOVING) FL_FAIL("way points for a unit on its way: answer %d", simWayCheck(s, q));
+		for (T = 0; T < 10 * SIM_HZ && (SU(W)->npath || SU(W)->nx >= 0); T++) simStep(s);
+		if (simOrderExplore2(s, q, W, 0) != 0) FL_FAIL("Explore is refused before the way points");
+		lsSelect(s, W, W + 1);
+		if (SU(W)->npath || SU(W)->nx >= 0) { for (T = 0; T < 3 * SIM_HZ && SU(W)->nx >= 0; T++) simStep(s); lsSelect(s, W, W + 1); simOrderStop(s, q); for (T = 0; T < SIM_HZ; T++) simStep(s); simOrderExplore2(s, q, W, 0); }
+		if (simOrderWay(s, q, (const int16_t (*)[2])pts, 4, 0) != 0) FL_FAIL("four way points are refused (%d)", simWayCheck(s, q));
+		if (simExploring2(s, W) || SU(W)->wayN != 4) FL_FAIL("after four way points: exploring %d, way points %d", simExploring2(s, W), SU(W)->wayN);
+		lsSelect(s, 0, 0);
+		for (T = 0, next = 0; T < 120 * SIM_HZ && next < 4; T++) {
+			simStep(s);
+			if (SU(W)->state != UNIT_ALIVE) { cnt[6]++; return 0; }   /* the map's own troops came by: not this map */
+			for (k = 0; k < 4; k++)
+				if (SU(W)->nx < 0 && SU(W)->sx == pts[k][0] && SU(W)->sy == pts[k][1] && !SU(W)->npath) { if (k == next) next++; else if (k > next) FL_FAIL("way point %d is reached before way point %d", k + 1, next + 1); }
+		}
+		if (next < 4) FL_FAIL("only %d of four way points are reached in two minutes (at %d,%d)", next, SU(W)->sx, SU(W)->sy);
+		for (T = 0; T < 2 * SIM_HZ; T++) simStep(s);
+		if (SU(W)->state != UNIT_ALIVE) { cnt[6]++; return 0; }   /* the map's own troops came by */
+		if (SU(W)->wayN || SU(W)->npath || SU(W)->nx >= 0 || SU(W)->sx != pts[3][0] || SU(W)->sy != pts[3][1]) FL_FAIL("after its last way point the unit is at %d,%d with %d way points left", SU(W)->sx, SU(W)->sy, SU(W)->wayN);
+		lsSelect(s, W, W + 1);                                 /* a patrol: three points, the last its own square */
+		{ int r = simOrderWay(s, q, (const int16_t (*)[2])pts, 3, 1); if (r || !SU(W)->wayLoop) FL_FAIL("a patrol is refused (%d; at %d,%d, next %d,%d, way %d, target %d, hp %d)", r, SU(W)->sx, SU(W)->sy, SU(W)->nx, SU(W)->ny, SU(W)->npath, SU(W)->target, SU(W)->hp); }
+		lsSelect(s, 0, 0);
+		for (T = 0, next = 0, laps = 0; T < 240 * SIM_HZ && laps < 2; T++) {
+			simStep(s);
+			if (SU(W)->state != UNIT_ALIVE) { cnt[6]++; return 0; }
+			if (!SU(W)->wayN) FL_FAIL("the patrol ends by itself in lap %d", laps + 1);
+			if (SU(W)->nx < 0 && !SU(W)->npath) {
+				int ax = next == 2 ? pts[3][0] : pts[next][0], ay = next == 2 ? pts[3][1] : pts[next][1];
+				if (SU(W)->sx == ax && SU(W)->sy == ay) { if (++next == 3) { next = 0; laps++; } }
+			}
+		}
+		if (laps < 2) FL_FAIL("the patrol made %d laps in four minutes (next point %d, at %d,%d)", laps, next + 1, SU(W)->sx, SU(W)->sy);
+		simUnitMove(s, W, gx, gy);
+		if (SU(W)->wayN) FL_FAIL("a move order leaves the patrol's way points");
+		cnt[5]++;
+	}
+	(void)first;
+	return 0;
+}
 /* The game as it stands, saved and read back over the same map started afresh: every thing
  * where it was, of the same kind, type, owner, frame, drawing offsets and life, and the land
  * shut and marked the same. (Things made during play have offsets no fresh map gives them.) */
@@ -3080,6 +3275,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (cnt[10]) printf("; %d wander, %d got somewhere", cnt[10], cnt[11]);
 		printf("\n");
 		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		return 0;
+	}
+	if (getenv("SWEEP_LAST")) {                             /* Berserk, Explore, way points */
+		int cnt[12] = { 0 };
+		if (lastCheck(&s, map, cnt) < 0) return 1;
+		if (savedBack(dir, map, exe, &w, &s)) return 1;
+		printf("%-34s answers %d, Raging Spirits on the map %d;%s%s Berserk %d, Explore %d (turned %d), way points %d; a test unit lost %d\n",
+		       map, cnt[0], cnt[1], cnt[2] == 1 ? " no free player;" : "", cnt[2] == 2 ? " no open ground;" : "", cnt[3], cnt[4], cnt[7], cnt[5], cnt[6]);
 		return 0;
 	}
 	if (getenv("SWEEP_BURROW")) {                           /* Burrow */

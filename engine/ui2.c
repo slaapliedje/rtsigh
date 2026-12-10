@@ -340,6 +340,11 @@ unsigned ui2Commands(const Sim *s, int unit, int player)
 	if (v->sells) m |= 1u << U2_PURCHASE;                   /* a trader, whoever's it is (bit 26) */
 	if (simCanHireDirect2(s, player, unit)) m |= 1u << U2_HIRE;   /* nobody's, and it may join (bit 12) */
 	if (v->owner != player) return m;
+	if (simCanExplore2(s, unit)) {                          /* with Move (0x487e60): Explore, and Waypoint when the selection may have way points (0x472c80) */
+		m |= 1u << U2_EXPLORE;
+		if (v->selected && !simWayCheck(s, player)) m |= 1u << U2_WAYPOINT;
+	}
+	if (simCanBerserk2(s, unit)) m |= 1u << U2_BERSERK;     /* bit 27: the Raging Spirit, once */
 	if (st->speed && !simGrounded2(s, unit) && v->type != 28 && v->type != 29) m |= 1u << U2_MOVE | 1u << U2_GROUP;   /* not one that only flies while it is down, nor the two drones (0x487e60) */
 	if (simCanFly2(s, unit)) m |= 1u << U2_FLY;             /* bit 7: a flier on the ground */
 	else if (simCanLand2(s, unit)) m |= 1u << U2_LAND;      /* bit 8: in the air over a square it can stand on */

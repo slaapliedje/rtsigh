@@ -532,6 +532,24 @@ fliers"). In the engine (engine/sim.c, `simOrderFly2`, `simOrderLand2`, `simOrde
   Troop, a Bio-Droid and a satellite through every rule above); `make bot-ww2-fly` through
   the screen.
 
+## Berserk, Explore, Waypoint
+
+Read from the game's code (formats.md, "Berserk, Explore, Waypoint and Unmorph").
+
+- **Berserk** (the Raging Spirit, once): for 250 steps nothing hurts it, its blows do twice
+  the damage and come a quarter sooner, and it walks faster. Then it dies.
+- **Explore** waits for a click; the unit wanders off that way in legs of seven squares,
+  turning where it cannot go on, until its next order. It still fights by its stance.
+- **Waypoint** makes the next left clicks way points, as ALT does: four at most, each within
+  50 squares of the one before, for up to sixteen beings and vehicles that are standing. A
+  second click on the last point sends them off; a click on a selected unit makes it a patrol.
+- Our own or assumed: formats.md lists them.
+- Not there: Unmorph, which needs the Earth Form spell.
+- Checks: `SWEEP_LAST=1 build/sweep2` (every map: who is offered Berserk and Explore; on open
+  ground a Raging Spirit's whole 250 steps in a fight, an explorer and what ends it, the way
+  point limits, four points walked in order and a patrol's two laps); `make bot-ww2-last`
+  through the screen.
+
 ## Burrow
 
 Read from the game's code (formats.md, "Burrow").

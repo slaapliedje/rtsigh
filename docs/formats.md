@@ -1882,9 +1882,8 @@ In the engine (engine/sim.c: `simRepairs2`, `simRepairAt2`, `simOrderRepair2`, `
 - Take resources needs a free hand and an owner with resources; the game makes the thing even
   with both hands full.
 - Not there: the game's sounds for these, a flag (0x100000) the game sets on what is being
-  repaired, repair of walls and bridges, computer players using any of the four, and the
-  commands Burrow, Tame, Mount, Pacify, Explore, Waypoint, Unmorph and Berserk (Fly, Land and
-  Unload: the next section).
+  repaired, repair of walls and bridges, computer players using any of the four. (The other
+  commands have their own sections below; only Unmorph is not in the engine.)
 
 #### Fly, Land and Unload; the pictures of vehicles and fliers (WARWIND2.EXE 0x49bad0, 0x428670, 0x477620, 0x427f30, 0x409360, 0x409230, 0x40e730, 0x43c030, 0x42fc60, 0x42e0f0, 0x434da0, 0x4319d0, 0x49ca40, 0x44fb30, 0x49c510, 0x49c070, 0x4533f0, 0x487e60, 0x488de0, read 2026-12-09)
 
@@ -1983,6 +1982,55 @@ target in the air, as above. Ours or assumed:
   an airborne unit always has; flag 0x4000; a flier set upon taking off unless its stance makes
   it fight back; computer players giving any of the three
   orders; the sounds.
+
+#### Berserk, Explore, Waypoint and Unmorph (WARWIND2.EXE 0x487e60, 0x472760, 0x4365f0, 0x40a590, 0x40d6b0, 0x425a50, 0x4260d0, 0x425be0, 0x44fb30, 0x432a70, 0x472e60, 0x46e8e0, 0x43c030, 0x402bf0, 0x472c80, 0x472bf0, 0x472c20, 0x472c30, 0x472df0, 0x47a310, read 2026-12-09)
+
+The last four of the bar's 28 commands.
+
+**Berserk** (27, bit 0x8000000). Offered to type 30, the Raging Spirit, while status bit 0x800
+(record +0x48) is clear. The bar gives order 0xe3 at once to everybody selected (0x472760).
+The order (0x4365f0) sets the bit, works the unit's numbers out again, puts a 250-step timer
+on slot 0x11 (0x40a590: the Rage Potion's slot) and makes the unit stand. With the bit set:
+- the damage it does is doubled (0x4260d0), its fire delay is times 0.75 (0x425be0, the
+  factor the Rage Potion uses), its speed number is one higher, 7 at most (0x425a50);
+- a hit on it does nothing (0x44fb30 leaves at once).
+When the timer runs out (0x40d6b0 sets bit 0x20000 of the word at +0x5a) the unit's own step
+(0x432a70) kills it, as it does after a Rage Potion.
+
+**Explore** (22, bit 0x400000). Offered with Move. The pointer (mode 7) is one of eight arrows
+by where it is from the unit (0x46e8e0); the click (0x472e60) gives every selected unit order
+0xe5 with instruction 5 and that direction. Order 0xe5 (0x43c030) keeps the unit's old
+instruction, sets the new one and starts the first leg. Instruction 5 is the wander
+instruction ("What the code does for single maps"): legs of seven squares, the four straight
+directions in a zigzag, a turn where it cannot go on. The unit still fights by its stance.
+Stop (0x69) clears the instruction.
+
+**Waypoint** (23, bit 0x800000). Offered with Move when 0x472c80 says the selection may have
+way points: every unit a being or a vehicle (0x472bf0; else line 1009), none on its way (flag
+2 of the word at +0x56; line 1006), and no more than sixteen (line 1007). The bar sets a
+flag (0x4c6198) that does what holding ALT does: the following left clicks are way points
+(0x47a310). Five squares are kept, the first the unit's own, so four way points for every
+type (0x472c20 gives 5 for all). A point more than 50 from the one before is refused (0x472df0,
+line 1008). A click on the last point again sends the way off; so does the fourth point.
+This is War Wind 1's rubber band with other limits.
+
+**Unmorph** (24, bit 0x1000000). Offered to a unit with flag 0x200 of the word at +0x14e (it
+is in Earth Form) and not in state 100; it gives order 0x69 (as Stop) and then 100.
+
+In the engine (engine/sim.c: `simCanBerserk2`, `simOrderBerserk2`, `simCanExplore2`,
+`simOrderExplore2`, `simExploring2`, `simDir8`, `roam2`, `unroam`, the War Wind II cases of
+`simWayCheck` and `simWayLimit`; engine/ui2.c `ui2Commands`; engine/main.c `command2`,
+`wayBarAt`, the waiting click 2009): Berserk, Explore and Waypoint. Ours or assumed:
+- Nothing at all hurts a berserk unit (blasts, mines, fences and spells too; the code read
+  is the hit routine's).
+- The speed is one of the engine's levels up.
+- Any order ends Explore, not Stop alone (how the game's other orders treat the instruction
+  was not read). The wandering is the engine's simplified one.
+- The direction is taken from the unit's square to the square clicked, in eight sectors.
+- After Waypoint in the bar a right click gives the way up; a click on a selected unit makes
+  the way a patrol, as with ALT in War Wind 1.
+Not there: Unmorph (Earth Form is not in the engine); the eight arrow pointers; the flash and
+sound of Berserk; computer players using any of them.
 
 #### Burrow (WARWIND2.EXE 0x487e60, 0x488de0, 0x40b420, 0x43c030, 0x427f30, 0x42fc60, 0x42e0f0, 0x444cb0, 0x42d770, 0x453ae0, 0x432a70, 0x49bad0, 0x481c50, read 2026-12-09)
 
@@ -2256,7 +2304,8 @@ Pacify animal, 22 Explore map, 23 Waypoint move, 24 Unmorph, 25 Talk to, 26 Purc
 Berserk. Which a unit is offered:
 
 - Move, Group move and Explore: its type moves (and a flyer's kind only in one of its two
-  states); Waypoint move with them when 0x472c80 says so (not read).
+  states); Waypoint move with them when 0x472c80 says so ("Berserk, Explore, Waypoint and
+  Unmorph").
 - Attack: the type's kind of attack is not 13 (none), and the player's flags 0x90000000 (two of
   the leader's songs, it seems) are off.
 - Stop: it has an order.

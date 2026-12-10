@@ -77,6 +77,7 @@ static int thePlayer = 1;
 #define PEND2_PACIFY   2006            /* on the creature to pacify, */
 #define PEND2_MOUNT    2007            /* on the Bonca the Cavalier is to mount (caster), */
 #define PEND2_BURROW   2008            /* on the square the selected Burrowers are to come up on, */
+#define PEND2_EXPLORE  2009            /* on a square in the direction the selected units are to explore, */
 #define PEND2_USE      2002            /* on the square a bomb is thrown at or a Teleport Device takes its holder to (caster, useSlot), */
 #define PEND2_LAY      2010            /* + LAY2_: on the square a mine, an alarm or a bomb is laid on (builder), */
 #define PEND2_CAST     2050            /* + the spell (SPELL2_): on the square it is cast at (caster), */
@@ -130,6 +131,7 @@ typedef struct {
 	int fogWas, wonAll;                /* cheats: the fog style before the map was shown; the campaign won outright */
 	int paused;                        /* the tactical pause (ours): the game waits, orders are still taken */
 	int ctrl, alt, space;              /* the keys held with this frame's click */
+	int wayBar;                        /* War Wind II: Waypoint was clicked in the bar: the next clicks are way points, as with ALT held (0x4c6198) */
 	char say[48]; int saying;          /* the message line (Enter): what is typed so far */
 	int group[10][32], ngroup[10];     /* the number keys' groups: unit indices */
 	int battleX, battleY;              /* the square of the last fight near the player's units, -1 none */
@@ -713,6 +715,12 @@ static int firstSelected(Game *g);
 /* Why an order was refused, in the game's words (RES.000 1034-1037). */
 static int wayRefused(Game *g, int r)
 {
+	if (r && g->two) {                                      /* War Wind II's own four lines */
+		char buf[96];
+		uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)(r == SIM_WAY_MOVING ? 1006 : r == SIM_WAY_MANY ? 1007 : r == SIM_WAY_FAR ? 1008 : 1009), buf, sizeof buf));
+		g->nway = 0;
+		return r;
+	}
 	if (r == SIM_WAY_MOVING) uiMessageString(&g->ui, 1034);       /* "Can't rubber band when units are moving" */
 	else if (r == SIM_WAY_MANY) uiMessageString(&g->ui, 1035);    /* "... with a group larger than four units" */
 	else if (r == SIM_WAY_FAR) uiMessageString(&g->ui, 1036);     /* "Too far for a rubber band way point" */
@@ -770,6 +778,21 @@ static int butaniumAt(Game *g, int mx, int my)      /* War Wind II: the selected
 	for (i = 0; i < g->sim.nUnit; i++)
 		if (g->sim.unit[i].selected && g->sim.unit[i].type == 83 && simOrderButanium2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ) == 0) n++;
 	return n > 0;
+}
+
+/* War Wind II, after Waypoint in the bar (0x4c6198, 0x47a310): a left click on the map is a way
+ * point. The way goes off at its fourth point, on a second click on the last one, or on a
+ * selected unit (a patrol). A right click gives it up. */
+static void wayBarAt(Game *g, int x, int y)
+{
+	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0, t, sx, sy, sel;
+	const Unit *v;
+	if (!inView(g, x, y)) return;
+	t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
+	v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
+	sx = mx / WORLD_SQ; sy = my / WORLD_SQ; sel = v && v->selected && v->owner == PLAYER;
+	wayPoint(g, sx, sy, g->nway && (sel || (g->way[g->nway - 1][0] == sx && g->way[g->nway - 1][1] == sy)), sel);
+	if (!g->nway) g->wayBar = 0;
 }
 
 static void orderAt(Game *g, int x, int y)
@@ -1032,6 +1055,12 @@ static void command2(Game *g, int cmd)
 	if (cmd == U2_PURCHASE) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; if (simShop2(&g->sim, unit, kd, pr)) g->shop2 = unit + 1; return; }   /* its list (message 0x7d, the game's state 10) */
 	if (cmd == U2_TALK) { if (g->sim.unit[unit].note) { g->note2 = unit + 1; simNoteRead2(&g->sim, unit); } return; }   /* what it has to say (message 0x7c) */
 	if (cmd == U2_INFLUENCE) { report2(g, simOrderInfluence2(&g->sim, PLAYER, unit)); return; }   /* the leader, at once (order 0x6e) */
+	if (cmd == U2_BERSERK) {                                 /* at once, for everybody selected (order 0xe3) */
+		int i;
+		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == unit) simOrderBerserk2(&g->sim, PLAYER, i);
+		return;
+	}
+	if (cmd == U2_WAYPOINT) { g->wayBar = 1; g->nway = 0; return; }   /* the next clicks on the map are way points */
 	if (cmd == U2_FLY || cmd == U2_LAND) {                   /* at once, for everybody selected (orders 0xab, 0xac) */
 		int i;
 		for (i = 0; i < g->sim.nUnit; i++)
@@ -1051,7 +1080,7 @@ static void command2(Game *g, int cmd)
 		return;
 	}
 	g->caster = unit;
-	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : cmd == U2_TAME ? PEND2_TAME : cmd == U2_PACIFY ? PEND2_PACIFY : cmd == U2_MOUNT ? PEND2_MOUNT : cmd == U2_BURROW ? PEND2_BURROW : -1;
+	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : cmd == U2_TAME ? PEND2_TAME : cmd == U2_PACIFY ? PEND2_PACIFY : cmd == U2_MOUNT ? PEND2_MOUNT : cmd == U2_BURROW ? PEND2_BURROW : cmd == U2_EXPLORE ? PEND2_EXPLORE : -1;
 	if (g->pending >= 0) g->hint2 = 102 + cmd;
 }
 
@@ -1135,6 +1164,14 @@ static void pendingAt(Game *g, int x, int y)
 			int i, t = v ? (int)(v - g->sim.unit) : -1;
 			for (i = 0; i < g->sim.nUnit && t >= 0; i++)
 				if (g->sim.unit[i].selected || i == g->caster) { if (g->pending == PEND2_TAME) simOrderTame2(&g->sim, PLAYER, i, t); else simOrderPacify2(&g->sim, PLAYER, i, t); }
+			goto done;
+		}
+		if (g->pending == PEND2_EXPLORE) {                  /* everybody selected, each in the direction from where it stands (order 0xe5) */
+			int i;
+			for (i = 0; i < g->sim.nUnit; i++) {
+				const Unit *u = &g->sim.unit[i]; int dx = mx / WORLD_SQ - u->sx, dy = my / WORLD_SQ - u->sy;
+				if ((u->selected || i == g->caster) && (dx || dy)) simOrderExplore2(&g->sim, PLAYER, i, simDir8(dx, dy));
+			}
 			goto done;
 		}
 		if (g->pending == PEND2_BURROW) {                   /* everybody selected that may (order 0xae) */
@@ -1663,6 +1700,7 @@ static void step(Game *g, Input *in)
 		g->lx0 = (g->view.x + in->pmx - g->view.screen.x0) / WORLD_SQ; g->ly0 = (g->view.y + in->pmy - g->view.screen.y0) / WORLD_SQ;
 	}
 	if ((pressed & 1) && g->pending >= 0) { pendingAt(g, in->pmx, in->pmy); pressed &= ~1u; }
+	if ((pressed & 1) && g->wayBar) { wayBarAt(g, in->pmx, in->pmy); pressed &= ~1u; }
 	if ((pressed & 3) && in->pmx - ox >= 531 && in->pmx - ox < 591 && in->pmy >= 27 && in->pmy < 101) {   /* the leader's portrait (help): right centres on the leader, left on the last fight */
 		int x = -1, y = -1;
 		if (pressed & 2) leaderSquare(g, &x, &y);
@@ -1674,7 +1712,7 @@ static void step(Game *g, Input *in)
 		if (g->ui2.bar.open && ui2BarAt(&g->ui2, in->pmx, in->pmy) < 0) g->ui2.bar.open = 0;
 		if ((g->ui2.build >= 0 || g->ui2.spells >= 0) && g->pending < 0) { g->ui2.build = g->ui2.spells = -1; pressed &= ~2u; }
 	}
-	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; g->hint2 = -1; pressed &= ~2u; } }
+	if (pressed & 2) { g->ui.bar.open = 0; if (g->pending >= 0) { g->pending = -1; g->ui.hint = -1; g->hint2 = -1; pressed &= ~2u; } if (g->wayBar) { g->wayBar = 0; g->nway = 0; pressed &= ~2u; } }
 	if (pressed & 1) {
 		int mx, my;
 		if (minimapToMap(&g->minimap, &g->world, in->pmx - ox, in->pmy, &mx, &my)) g->mapDrag = 1;
@@ -2042,6 +2080,7 @@ static void botReportGame(Game *g)
 	if (g->ui.info) printf(" info=1");
 	if (g->ui.list) printf(" list=%d", g->ui.list);
 	if (g->nway) printf(" way=%d", g->nway);
+	if (g->wayBar) printf(" waybar=1");
 	printf(" plan=%d", g->sim.recruitPlan[PLAYER]);
 	if (botMovie[0]) { printf(" movie=%s", botMovie); botMovie[0] = 0; }
 	if (g->ui.helpOn) printf(" page=%d lines=%d links=%d", g->ui.helpPage, g->ui.helpLines, g->ui.nHelpLink);
@@ -2182,7 +2221,7 @@ static void botReportGame(Game *g)
 			const Unit *u = &g->sim.unit[i];
 			if (u->owner != PLAYER || (u->state != UNIT_ALIVE && u->state != UNIT_ABOARD && u->state != UNIT_FLYING)) continue;
 			printf("%s%d:%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, u->type, u->sx, u->sy, u->job, u->hp, u->mana,
-			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0) | (u->air ? 128 : 0) | (u->lift ? 256 : 0) | (simBurrowed2(&g->sim, i) ? 512 : 0));
+			       (u->recruit ? 1 : 0) | (u->in[2] ? 2 : 0) | (u->state == UNIT_ABOARD ? 4 : 0) | (u->npath ? 8 : 0) | (u->target || u->targetB ? 16 : 0) | (u->state == UNIT_FLYING ? 32 : 0) | (u->cast || u->job == JOB_LEARN ? 64 : 0) | (u->air ? 128 : 0) | (u->lift ? 256 : 0) | (simBurrowed2(&g->sim, i) ? 512 : 0) | (u->berserk ? 1024 : 0) | (simExploring2(&g->sim, i) ? 2048 : 0) | (u->wayN ? 4096 : 0));
 		}
 		printf(" mine=");
 		for (i = 0, n = 0; i < g->world.nThing; i++) {
@@ -2225,7 +2264,7 @@ static int startMap(Game *g, char *err, int errlen)
 	const char *dir = g->dir, *map = g->map;
 	g->level2 = 0;
 	g->note2 = 0; g->shop2 = 0; g->ask2 = 0; g->nextLevel2 = 0; g->carryUp = 0; g->brief2 = 0;
-	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
+	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->wayBar = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (g->world.game == 2) thePlayer = 1;              /* War Wind II: the player is slot 1; its computer players are ai2.c's */

@@ -178,6 +178,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [x] Tactical pause for single-player games (the user's wish, 2026-12): pause the game and
       still select units, open their bars and give orders, which start when play resumes.
       Off in network games. The original has no such pause.
+- [ ] Ideas from players on the Steam forum (2026-12), not decided; each one optional, with
+      the original's way always there:
+      - a new skirmish / multiplayer set-up screen (the original's is old and awkward);
+      - quality-of-life changes in play;
+      - defensive towers, and easier road and wall building;
+      - new graphics (the user is not sure about this; PixelLab would be the tool, see 10).
 - [x] Selection (click, drag box, groups), orders (right-click context, hotkeys).
 - [x] Load/save (engine format), options.
 
@@ -425,8 +431,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Burrow: the Burrower goes under, travels under anything to the square
       (or the nearest one back towards itself it can stand on) and comes up,
       untouchable and without orders meanwhile. `SWEEP_BURROW=1 build/sweep2`
-      and `make bot-ww2-burrow` check it. Not there: Explore, Waypoint,
-      Unmorph, Berserk.
+      and `make bot-ww2-burrow` check it. Berserk (the Raging Spirit: 250
+      steps unhurt and stronger, then dead), Explore (wanders off the way
+      clicked until its next order) and Waypoint (the bar's way into War
+      Wind 1's way points, with this game's limits): `SWEEP_LAST=1
+      build/sweep2`, `make bot-ww2-last`. With these, 27 of the bar's 28
+      commands are in. Not there: Unmorph, which waits for Earth Form.
       Not there: the films, the game's own screen between maps, the
       tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
@@ -586,6 +596,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 ### 10. Our own game (after the engine plays both War Winds)
 - World, races, story and campaign: the user's design. Original names, art, units, sound.
 - Art pipeline: engine sprite format from PNG sheets; tools to build tilesets and units.
+- Making new maps and campaigns is a goal from the start (the user's plan): the engine is meant
+  for people to make their own. War Wind II's own scenario editor (Editor/SCNEDIT.EXE) writes
+  maps the engine already loads; our own editor and a campaign format come later.
+- New art: the user has PixelLab for generating pixel art.
 - Uses the engine formats directly; can go past War Wind's limits (more colours, bigger maps,
   more factions) where the V4 has room.
 
