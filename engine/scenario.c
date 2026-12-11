@@ -1,5 +1,6 @@
 #include "scenario.h"
 #include <dirent.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -107,6 +108,46 @@ int scenarioList(const char *dir, char (*title)[64], char (*map)[32], char (*tag
 	}
 	closedir(d);
 	for (i = 1; i < n; i++)                               /* by title */
+		for (j = i; j > 0 && strcasecmp(title[j - 1], title[j]) > 0; j--) {
+			char t[64], m[32], g[16];
+			memcpy(g, tag[j], 16); memcpy(tag[j], tag[j - 1], 16); memcpy(tag[j - 1], g, 16);
+			memcpy(t, title[j], 64); memcpy(title[j], title[j - 1], 64); memcpy(title[j - 1], t, 64);
+			memcpy(m, map[j], 32); memcpy(map[j], map[j - 1], 32); memcpy(map[j - 1], m, 32);
+		}
+	return n;
+}
+
+/* War Wind II: the map's own header (docs/formats.md, "War Wind II levels"): title at 0x0a,
+ * description at 0x4a, the game type at 0x14a and a type byte a slot at 0x17a. */
+int scenarioRead2(const char *dir, const char *file, Scenario *sc)
+{
+	char path[1024]; uint8_t h[0x182]; FILE *f; int p; size_t n;
+	memset(sc, 0, sizeof *sc);
+	snprintf(path, sizeof path, "%s/DATA/NETWORK/%s", dir, file);
+	if (!(f = fopen(path, "rb"))) return 0;
+	n = fread(h, 1, sizeof h, f); fclose(f);
+	if (n != sizeof h || memcmp(h, "WARMAP", 6)) return 0;
+	memcpy(sc->title, h + 0x0a, 63); sc->title[63] = 0;
+	memcpy(sc->description, h + 0x4a, 255); sc->description[255] = 0;
+	snprintf(sc->tag, sizeof sc->tag, "%.15s", file);
+	sc->gameType = h[0x14a] | h[0x14b] << 8;
+	for (p = 1; p <= 8; p++) { sc->type[p] = h[0x179 + p] <= 3 ? h[0x179 + p] : 0; sc->race[p] = 4; }
+	return sc->title[0] != 0;
+}
+
+int scenarioList2(const char *dir, char (*title)[64], char (*map)[32], char (*tag)[16], int max)
+{
+	char path[1024]; DIR *d; struct dirent *e; int n = 0, i, j; Scenario sc;
+	snprintf(path, sizeof path, "%s/DATA/NETWORK", dir);
+	if (!(d = opendir(path))) return 0;
+	while (n < max && (e = readdir(d))) {
+		size_t len = strlen(e->d_name);
+		if (len < 5 || len > 15 || strcasecmp(e->d_name + len - 4, ".LVL") || !scenarioRead2(dir, e->d_name, &sc)) continue;
+		snprintf(title[n], 64, "%s", sc.title); snprintf(tag[n], 16, "%.15s", e->d_name); snprintf(map[n], 32, "NETWORK/%.20s", e->d_name);
+		n++;
+	}
+	closedir(d);
+	for (i = 1; i < n; i++)
 		for (j = i; j > 0 && strcasecmp(title[j - 1], title[j]) > 0; j--) {
 			char t[64], m[32], g[16];
 			memcpy(g, tag[j], 16); memcpy(tag[j], tag[j - 1], 16); memcpy(tag[j - 1], g, 16);

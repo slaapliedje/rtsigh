@@ -2318,6 +2318,12 @@ static void botReportGame(Game *g)
 	}
 	if (g->mapOn && !g->briefing && g->hallState < 0) {        /* what is on the map view, in screen pixels (the middle of each) */
 		int x0 = v->screen.x0 - v->x, y0 = v->screen.y0 - v->y;
+		{                                                   /* every player's living units, the whole map: owner 0 to 10 */
+			int cnt[11] = { 0 };
+			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].state == UNIT_ALIVE && g->sim.unit[i].owner <= 10) cnt[g->sim.unit[i].owner]++;
+			printf(" owners=");
+			for (i = 0; i <= 10; i++) printf("%s%d", i ? "," : "", cnt[i]);
+		}
 		printf(" own=");
 		for (i = 0, n = 0; i < g->sim.nUnit && n < 32; i++) {
 			const Unit *u = &g->sim.unit[i];
@@ -2396,7 +2402,10 @@ static int startMap(Game *g, char *err, int errlen)
 	g->ended = 0; g->next = 0; g->newPalette = 1; g->wonAll = 0; g->nway = 0; g->wayBar = 0; g->fogWas = g->fogMode != FOG_OFF ? g->fogMode : FOG_SMOOTH; g->paused = 0; g->saying = 0; memset(g->ngroup, 0, sizeof g->ngroup); g->battleX = g->battleY = -1; g->heroesIn = 0; g->hallState = -1;
 	if (worldLoad(&g->world, dir, map, err, (size_t)errlen)) return -1;
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
-	if (g->world.game == 2) thePlayer = 1;              /* War Wind II: the player is slot 1; its computer players are ai2.c's */
+	if (g->world.game == 2) {                           /* War Wind II: the player is slot 1, or the one taken on the set-up screen; its computer players are ai2.c's */
+		if (!g->setup) thePlayer = 1;
+		else for (i = 1; i <= 8; i++) if (g->who[i] == MENU_WHO_CLOSED && g->world.slotType[i]) worldDropPlayer(&g->world, "", i);   /* ours: a closed slot's side is not on the map, as War Wind 1 does (seen there) */
+	}
 	else if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
 		found = g->tag[0] ? scenarioRead(dir, g->tag, &sc) : scenarioFind(dir, map, &sc);
 		if (found && g->setup)                            /* the setup screen's choices over the scenario's */
@@ -2440,6 +2449,7 @@ static int startMap(Game *g, char *err, int errlen)
 		if (g->two) {                                       /* War Wind II: the map's header says who plays what; where it says nothing (most campaign maps) every other player with units is the computer's */
 			for (i = 1; i <= 8; i++) {
 				sc.type[i] = g->world.slotType[i] == 1 && i != PLAYER ? 2 : g->world.slotType[i];
+				if (g->setup && g->world.slotType[i]) sc.type[i] = g->who[i] == MENU_WHO_CLOSED ? 0 : g->who[i] == MENU_WHO_YOU ? 1 : 2;   /* the set-up screen's choices */
 				sc.production[i] = g->world.slotProduction[i]; sc.stance[i] = g->world.slotStance[i];
 				if (g->world.slotType[i]) said = 1;
 			}

@@ -136,7 +136,7 @@ void worldDropPlayer(World *w, const char *exe, int player)
 	for (i = 0; i < w->nThing; i++) {
 		Thing *t = &w->thing[i];
 		if (t->owner != player || (t->kind != THING_UNIT && t->kind != THING_BUILDING && t->kind != THING_VEHICLE)) continue;
-		if (t->kind == THING_BUILDING) {                  /* its squares are free again (the load blocked them) */
+		if (t->kind == THING_BUILDING && w->game == 1) {  /* its squares are free again (the load blocked them; War Wind II's loader does not) */
 			int bw = have && t->type < WW1_BUILDING_TYPES ? b[t->type * WW1_BUILDING_SIZE + 4] : 3, bh = have && t->type < WW1_BUILDING_TYPES ? b[t->type * WW1_BUILDING_SIZE + 3] : 3;
 			for (y = t->y / WORLD_SQ; y < t->y / WORLD_SQ + bh && y < w->gh; y++)
 				for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + bw && x < w->gw; x++)

@@ -440,8 +440,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       six counts), its films (the opening, after each map won or lost, a campaign's films won;
       our own Smacker decoder, `make smktest`): `make bot-ww2-menu`.
       The screen between maps (the Hall of Heroes, the next map's places, the leader): `make bot-ww2-carry`.
+      Custom games from the main menu's multi-player button: our own list and set-up on the campaign panel
+      (any slot, You / Computer / Closed; the race lists not in): `make bot-ww2-skirmish`.
       Not there: saving on the screen between maps, the menu's
-      multi-player and editor buttons (the campaign screen's options and sound open the in-play panels, not its own), the end screen's music and reason
+      editor button, network play (the campaign screen's options and sound open the in-play panels, not its own), the end screen's music and reason
       for a loss, the tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 - [ ] Bot testing to the real goals. `make campaign2-check` plays every War Wind II campaign map

@@ -3292,6 +3292,19 @@ player 1's building and units were Tha'Roon, and player 3's building and units w
 map at all. The Race lists keep what the scenario shown before set when the new one says 4
 (Confluence showed Circle of Four's races); whether those stale races are used was not checked.
 
+**War Wind II's** wizard is the same kind of Windows dialog (RES.000 716-769; the race lists
+0x463760). Its Race list offers None, S.U.N., Overlord, Marine, Descendant (RES.000 459-463) only
+on slots whose record says Map Default, and at most two players a side; otherwise it shows the
+side the slot has. The engine's own set-up (ours) is drawn on the campaign screen's panel,
+behind the main menu's multi-player button: the maps of DATA/NETWORK by their header's title
+(0x00a), then the one picked with its description, game type (RES.000 2303 + the type) and a
+line a slot the header's type byte opens (0x17a). Each slot cycles You, Computer, Closed (You
+only where the type is 1 or 3); as in War Wind 1, Start wants the player in a slot and a
+computer opponent. Not in yet: the race lists (every slot keeps the map's side). Ours too: a
+slot made for a person (type 1) may be the computer's, which the wizard does not offer (17 of
+the 31 maps have only such slots); a closed slot's units are taken off the map, as War Wind 1
+does (not checked in War Wind II); the player may take any slot, not only the first.
+
 Seven maps are shared by two scenarios each (LEVEL57, 71, 77, 78, 82, 83, 87: TAG57 and 98, 71
 and 97, 77 and 31, 78 and 99, 82 and 96, 83 and 30, 87 and 33), so a scenario is known by its
 TAG file, not by its map. The engine's scenarioFind (a map given on the command line) takes the

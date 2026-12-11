@@ -240,7 +240,7 @@ void menuPageOpen(Menu *m, int page)
 	}
 }
 
-const uint8_t *menuPalette(const Menu *m) { return m->page >= MENU_PAGE_CREDITS ? m->creditPal : m->two && m->screen == MENU_RACE ? m->pal2 : m->pal; }
+const uint8_t *menuPalette(const Menu *m) { return m->page >= MENU_PAGE_CREDITS ? m->creditPal : m->two && m->screen != MENU_MAIN ? m->pal2 : m->pal; }
 
 static int pageAt(int x, int y)
 {
@@ -461,6 +461,7 @@ static int menu2Open(Menu *m, const char *dir)
 	m->two = 1;
 	if (!m->fontOk || !m->kitOk || picture(m, MAIN2_PICTURE)) return -1;
 	m->pressed = -1; m->scenPick = -1;
+	m->nscen = scenarioList2(dir, m->scenTitle, m->scenMap, m->scenTag, MENU_MAX_SCENARIOS);
 	return 0;
 }
 
@@ -512,7 +513,7 @@ static int listAt(const Menu *m, int x, int y)
 void menuSetupOpen(Menu *m, int pick)
 {
 	int p;
-	if (pick < 0 || pick >= m->nscen || !scenarioRead(m->dir, m->scenTag[pick], &m->sc)) return;
+	if (pick < 0 || pick >= m->nscen || !(m->two ? scenarioRead2(m->dir, m->scenTag[pick], &m->sc) : scenarioRead(m->dir, m->scenTag[pick], &m->sc))) return;
 	m->me = 0;
 	for (p = 1; p <= 8; p++) {
 		int t = m->sc.type[p];
@@ -521,7 +522,7 @@ void menuSetupOpen(Menu *m, int pick)
 		else if (!m->me && (t == 1 || t == 3)) { m->who[p] = MENU_WHO_YOU; m->me = p; }
 		else m->who[p] = MENU_WHO_COMPUTER;            /* ours: a slot meant for another person is the computer's */
 	}
-	m->setupDescLines = wrap(&m->font, m->sc.description, 520, m->setupDesc, sizeof m->setupDesc);
+	m->setupDescLines = wrap(&m->font, m->sc.description, m->two ? CAMP2_W : 520, m->setupDesc, sizeof m->setupDesc);
 	snprintf(m->map, sizeof m->map, "%s", m->scenMap[pick]);
 	m->screen = MENU_SETUP;
 }
@@ -584,6 +585,109 @@ static void setupDraw(Menu *m, Surface *out, int here)
 #undef ROW
 }
 
+/* War Wind II's custom games (ours: the original sets them up in a Windows wizard, WARWIND2.EXE
+ * 0x463760 and its pages, RES.000 716-769). Drawn on the campaign screen's panel: the maps of
+ * DATA/NETWORK by title in its middle box, then the one picked with a slot for each player.
+ * Its start, quit, scroll and "main menu" buttons work as on the campaign screen; the main menu
+ * button goes back one screen. The race stays the map's (the wizard's race lists are not in). */
+#define SETUP2_HEAD 731                /* "Player:" */
+#define SETUP2_RACE 761                /* "Race:" */
+#define SETUP2_PLAYER 746              /* + slot - 1 */
+#define SETUP2_CLOSED 763
+#define SETUP2_COMPUTER 765
+#define SETUP2_DEFAULT 719             /* "Map Default" */
+#define SETUP2_KIND 2303               /* + the game type */
+#define SETUP2_DESC 6                  /* description lines shown */
+#define SETUP2_ROW 9                   /* the headings' line; slot p on line SETUP2_ROW + p */
+#define SETUP2_WHO_X (CAMP2_X + 80)
+#define SETUP2_RACE_X (CAMP2_X + 165)
+
+static int list2At(const Menu *m, int x, int y)
+{
+	int k = camp2At(x, y), row = y >= CAMP2_Y ? (y - CAMP2_Y) / 12 : -1;
+	if (k == 0 || k == 15 || k == 18 || k == 31 || k == 32) return k;
+	if (x < CAMP2_X - 2 || x >= CAMP2_X + CAMP2_W || row < 0 || row >= CAMP2_LINES) return -1;
+	if (m->screen == MENU_SCENARIOS) return m->scenTop + row < m->nscen ? 1000 + m->scenTop + row : -1;
+	row -= SETUP2_ROW;
+	if (row < 1 || row > 8 || !m->sc.type[row] || x < SETUP2_WHO_X || x >= SETUP2_RACE_X - 4) return -1;
+	return S_WHO + row;
+}
+
+static int list2Step(Menu *m, Input *in, int here)
+{
+	int r = MENU_STAY, most = m->nscen > CAMP2_LINES ? m->nscen - CAMP2_LINES : 0;
+	if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; m->screen = m->screen == MENU_SETUP ? MENU_SCENARIOS : MENU_MAIN; m->palChanged = 1; return r; }
+	if (m->screen == MENU_SCENARIOS) {
+		if (in->hit[KEY_UP] && m->scenPick > 0) m->scenPick--;
+		if (in->hit[KEY_DOWN] && m->scenPick < m->nscen - 1) m->scenPick++;
+		if (m->scenPick >= 0 && m->scenPick < m->scenTop) m->scenTop = m->scenPick;
+		if (m->scenPick >= m->scenTop + CAMP2_LINES) m->scenTop = m->scenPick - CAMP2_LINES + 1;
+	}
+	in->hit[KEY_UP] = in->hit[KEY_DOWN] = 0;
+	if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
+	if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
+		if (here == 15) r = MENU_QUIT;
+		else if (here == 18) { m->screen = m->screen == MENU_SETUP ? MENU_SCENARIOS : MENU_MAIN; m->palChanged = 1; }
+		else if (m->screen == MENU_SCENARIOS) {
+			if (here >= 1000) m->scenPick = here - 1000;
+			else if (here == 31 && m->scenTop > 0) m->scenTop--;
+			else if (here == 32 && m->scenTop < most) m->scenTop++;
+			else if (here == 0 && m->scenPick >= 0) menuSetupOpen(m, m->scenPick);
+		} else {
+			if (here == 0) { if (setupReady(m)) r = MENU_SCENARIO; }
+			else if (here >= S_WHO + 1 && here <= S_WHO + 8) setupClick(m, here);
+		}
+	}
+	if (in->hit[KEY_RETURN]) {
+		if (m->screen == MENU_SETUP && setupReady(m)) r = MENU_SCENARIO;
+		else if (m->screen == MENU_SCENARIOS && m->scenPick >= 0) menuSetupOpen(m, m->scenPick);
+	}
+	in->hit[KEY_RETURN] = 0;
+	if (in->released & 1) m->pressed = -1;
+	return r;
+}
+
+static void list2Draw(Menu *m, Surface *out, int here, int held)
+{
+	Rect all = { 0, 0, out->w, out->h };
+	const D3grFrame *f = m->kit.frame; char s[128]; int k, p;
+	gfxBlit(out, all, &f[0], f[0].x, f[0].y, 1);
+	for (k = 0; k < 5; k++) {
+		const short *b = camp2Button[k == 0 ? 3 : k == 1 ? 8 : k == 2 ? 9 : k == 3 ? 10 : 11];
+		int fr = b[5] + (b[4] == here && held);
+		if (fr < m->kit.count && f[fr].pixels) gfxBlit(out, all, &f[fr], f[fr].x, f[fr].y, 0);
+	}
+	for (k = 0; k < 18; k++)                           /* the labels of the buttons that work: quit, start, main menu */
+		if ((k < 2 || k == 8 || k == 9) && (string(m, camp2LabelText[k], s, sizeof s), s[0])) text(&m->font, out, camp2Label[k][0], camp2Label[k][1], s);
+#define ROW2(k) (CAMP2_Y + 12 * (k))
+	if (m->screen == MENU_SCENARIOS) {
+		for (k = 0; k < CAMP2_LINES && m->scenTop + k < m->nscen; k++) {
+			int i = m->scenTop + k;
+			text(i == m->scenPick || 1000 + i == here ? &m->fontHi : &m->font, out, CAMP2_X, ROW2(k), m->scenTitle[i]);
+		}
+		return;
+	}
+	{
+		const char *d = m->setupDesc;
+		text(&m->fontHi, out, CAMP2_X, ROW2(0), m->sc.title);
+		for (k = 0; k < m->setupDescLines && k < SETUP2_DESC; k++, d += strlen(d) + 1) text(&m->font, out, CAMP2_X, ROW2(1 + k), d);
+		if (m->sc.gameType >= 0 && m->sc.gameType <= 4) { string(m, SETUP2_KIND + (unsigned)m->sc.gameType, s, sizeof s); text(&m->fontHi, out, CAMP2_X, ROW2(SETUP2_DESC + 1), s); }
+	}
+	string(m, SETUP2_HEAD, s, sizeof s); text(&m->font, out, SETUP2_WHO_X, ROW2(SETUP2_ROW), s);
+	string(m, SETUP2_RACE, s, sizeof s); text(&m->font, out, SETUP2_RACE_X, ROW2(SETUP2_ROW), s);
+	for (p = 1; p <= 8; p++) {
+		if (!m->sc.type[p]) continue;
+		string(m, SETUP2_PLAYER + (unsigned)p - 1, s, sizeof s); text(&m->font, out, CAMP2_X, ROW2(SETUP2_ROW + p), s);
+		if (m->who[p] == MENU_WHO_YOU) snprintf(s, sizeof s, "You");   /* ours: the wizard shows the player's own name */
+		else string(m, m->who[p] == MENU_WHO_COMPUTER ? SETUP2_COMPUTER : SETUP2_CLOSED, s, sizeof s);
+		text(here == S_WHO + p ? &m->fontHi : &m->font, out, SETUP2_WHO_X, ROW2(SETUP2_ROW + p), s);
+		if (m->who[p] == MENU_WHO_CLOSED) continue;
+		string(m, SETUP2_DEFAULT, s, sizeof s); text(&m->font, out, SETUP2_RACE_X, ROW2(SETUP2_ROW + p), s);
+	}
+	if (!setupReady(m)) text(&m->fontHi, out, CAMP2_X, ROW2(CAMP2_LINES - 1), m->me ? "A computer opponent is needed." : "Choose your slot.");   /* ours */
+#undef ROW2
+}
+
 int menuButtons(const Menu *m, int out[][5], int max)
 {
 	int k, n = 0;
@@ -593,7 +697,18 @@ int menuButtons(const Menu *m, int out[][5], int max)
 		return n;
 	}
 	if (m->page) return 0;                             /* the credits: any click leaves */
-	if (m->two && m->screen == MENU_RACE) {
+	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) {   /* 0 start, 15 quit, 18 back, 31 and 32 scroll; 1000 + a map; S_WHO + a slot */
+		static const unsigned char rows[5] = { 3, 8, 9, 10, 11 };
+		for (k = 0; k < 5 && n < max; k++, n++) { const short *b = camp2Button[rows[k]]; out[n][0] = b[4]; out[n][1] = b[0]; out[n][2] = b[1]; out[n][3] = b[2]; out[n][4] = b[3]; }
+		for (k = 0; k < CAMP2_LINES && n < max; k++) {
+			int y = CAMP2_Y + 12 * k, id = -1;
+			if (m->screen == MENU_SCENARIOS) { if (m->scenTop + k < m->nscen) id = 1000 + m->scenTop + k; }
+			else if (k - SETUP2_ROW >= 1 && k - SETUP2_ROW <= 8 && m->sc.type[k - SETUP2_ROW]) id = S_WHO + k - SETUP2_ROW;
+			if (id < 0) continue;
+			out[n][0] = id; out[n][2] = y; out[n][4] = y + 11;
+			out[n][1] = id >= 1000 ? CAMP2_X - 2 : SETUP2_WHO_X; out[n][3] = id >= 1000 ? CAMP2_X + CAMP2_W - 1 : SETUP2_RACE_X - 5; n++;
+		}
+	} else if (m->two && m->screen == MENU_RACE) {
 		for (k = 0; k < 12 && n < max; k++, n++) { out[n][0] = camp2Button[k][4]; out[n][1] = camp2Button[k][0]; out[n][2] = camp2Button[k][1]; out[n][3] = camp2Button[k][2]; out[n][4] = camp2Button[k][3]; }
 	} else if (m->two) {
 		for (k = 0; k < 11 && n < max; k++, n++) { out[n][0] = main2Button[k][4]; out[n][1] = main2Button[k][0]; out[n][2] = main2Button[k][1]; out[n][3] = main2Button[k][2]; out[n][4] = main2Button[k][3]; }
@@ -629,7 +744,7 @@ int menuButtons(const Menu *m, int out[][5], int max)
 
 static int at(const Menu *m, int x, int y)
 {
-	return m->two ? (m->screen == MENU_RACE ? camp2At(x, y) : main2At(x, y)) : m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
+	return m->two ? (m->screen == MENU_RACE ? camp2At(x, y) : m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP ? list2At(m, x, y) : main2At(x, y)) : m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
 }
 
 int menuStep(Menu *m, Input *in)
@@ -675,6 +790,7 @@ int menuStep(Menu *m, Input *in)
 		in->hit[KEY_RETURN] = 0;
 		return r;
 	}
+	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) return list2Step(m, in, here);
 	if (m->two) {                                      /* War Wind II's main menu: a click is a button pressed and let go on it (0x424ee0, 0x424610) */
 		if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; return MENU_QUIT; }
 		if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
@@ -685,7 +801,8 @@ int menuStep(Menu *m, Input *in)
 			else if (here == 8) r = MENU_QUIT;
 			else if (here == 6) menuPageOpen(m, MENU_PAGE_CREDITS);
 			else if (here == 5) m->wantMovie = 1;           /* the opening film (0x424610 case 5) */
-			else m->notYet = platMillis() + 2000;       /* multi-player and the editor: not in yet */
+			else if (here == 0) { m->screen = MENU_SCENARIOS; m->palChanged = 1; }   /* multi-player: our own list of the custom games, for one person against the computer */
+			else m->notYet = platMillis() + 2000;       /* the editor: not in yet */
 		}
 		if (in->released & 1) m->pressed = -1;
 		in->hit[KEY_RETURN] = 0;
@@ -759,6 +876,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	char s[128];
 	if (m->page >= MENU_PAGE_CREDITS) { pageDraw(m, out, in); return; }
 	if (m->page) here = -1;
+	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) { list2Draw(m, out, here, held); return; }
 	if (m->two && m->screen == MENU_RACE) {
 		const D3grFrame *f = m->kit.frame;
 		gfxBlit(out, all, &f[0], f[0].x, f[0].y, 1);
