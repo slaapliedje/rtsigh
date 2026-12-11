@@ -527,11 +527,23 @@ void menuSetupOpen(Menu *m, int pick)
 	m->screen = MENU_SETUP;
 }
 
+/* Network play (ours): the host goes to the list of custom games, a joined machine to an empty
+ * set-up screen that the host's set-up fills. */
+void menuLobbyOpen(Menu *m, int joined)
+{
+	m->net = joined ? 2 : 1;
+	m->screen = MENU_SCENARIOS;
+	if (!m->two) picture(m, LIST_PICTURE);
+	m->palChanged = 1;
+	if (joined) { memset(&m->sc, 0, sizeof m->sc); m->map[0] = 0; m->setupDescLines = 0; m->me = 0; m->screen = MENU_SETUP; }
+}
+
 /* Play needs the player in a slot and a computer opponent (the wizard's rule). */
 static int setupReady(const Menu *m)
 {
 	int p, computers = 0;
-	for (p = 1; p <= 8; p++) computers += m->who[p] == MENU_WHO_COMPUTER;
+	if (m->net == 2) return 0;                         /* joined: the host starts */
+	for (p = 1; p <= 8; p++) computers += m->who[p] == MENU_WHO_COMPUTER || m->who[p] == MENU_WHO_REMOTE;   /* an opponent: the computer, or a person at another machine */
 	return m->me > 0 && computers > 0;
 }
 
@@ -551,7 +563,7 @@ static void setupClick(Menu *m, int here)
 	if (here >= S_RACE + 1 && here <= S_RACE + 8) {
 		int p = here - S_RACE;
 		m->srace[p] = m->srace[p] == 4 ? 0 : m->srace[p] == 3 ? 4 : m->srace[p] + 1;
-	} else if (here >= S_WHO + 1 && here <= S_WHO + 8) {
+	} else if (here >= S_WHO + 1 && here <= S_WHO + 8 && m->who[here - S_WHO] != MENU_WHO_REMOTE) {   /* another machine's slot is theirs */
 		int p = here - S_WHO, human = m->sc.type[p] == 1 || m->sc.type[p] == 3, q;
 		int next = m->who[p] == MENU_WHO_YOU ? MENU_WHO_COMPUTER : m->who[p] == MENU_WHO_COMPUTER ? MENU_WHO_CLOSED : human ? MENU_WHO_YOU : MENU_WHO_COMPUTER;
 		if (m->who[p] == MENU_WHO_YOU) m->me = 0;
@@ -575,13 +587,15 @@ static void setupDraw(Menu *m, Surface *out, int here)
 		if (!m->sc.type[p]) continue;
 		string(m, SETUP_PLAYER + (unsigned)p - 1, s, sizeof s); text(&m->font, out, LIST_X, ROW(SETUP_ROW + p), s);
 		if (m->who[p] == MENU_WHO_YOU) snprintf(s, sizeof s, "You");
+		else if (m->who[p] == MENU_WHO_REMOTE) snprintf(s, sizeof s, "%s", m->remoteName[p]);
 		else string(m, m->who[p] == MENU_WHO_COMPUTER ? SETUP_COMPUTER : SETUP_CLOSED, s, sizeof s);
 		text(here == S_WHO + p ? &m->fontHi : &m->font, out, SETUP_WHO_X, ROW(SETUP_ROW + p), s);
 		if (m->who[p] == MENU_WHO_CLOSED) continue;
 		string(m, m->srace[p] == 4 ? SETUP_DEFAULT : SETUP_RACE + (unsigned)m->srace[p], s, sizeof s);
 		text(here == S_RACE + p ? &m->fontHi : &m->font, out, SETUP_RACE_X, ROW(SETUP_ROW + p), s);
 	}
-	if (!setupReady(m)) text(&m->fontHi, out, LIST_X, ROW(14), m->me ? "A computer opponent is needed." : "Choose your slot.");
+	if (m->netLine[0]) text(&m->fontHi, out, LIST_X, ROW(14), m->netLine);
+	else if (!setupReady(m)) text(&m->fontHi, out, LIST_X, ROW(14), m->me ? "A computer opponent is needed." : "Choose your slot.");
 #undef ROW
 }
 
@@ -679,13 +693,31 @@ static void list2Draw(Menu *m, Surface *out, int here, int held)
 		if (!m->sc.type[p]) continue;
 		string(m, SETUP2_PLAYER + (unsigned)p - 1, s, sizeof s); text(&m->font, out, CAMP2_X, ROW2(SETUP2_ROW + p), s);
 		if (m->who[p] == MENU_WHO_YOU) snprintf(s, sizeof s, "You");   /* ours: the wizard shows the player's own name */
+		else if (m->who[p] == MENU_WHO_REMOTE) snprintf(s, sizeof s, "%s", m->remoteName[p]);
 		else string(m, m->who[p] == MENU_WHO_COMPUTER ? SETUP2_COMPUTER : SETUP2_CLOSED, s, sizeof s);
 		text(here == S_WHO + p ? &m->fontHi : &m->font, out, SETUP2_WHO_X, ROW2(SETUP2_ROW + p), s);
 		if (m->who[p] == MENU_WHO_CLOSED) continue;
 		string(m, SETUP2_DEFAULT, s, sizeof s); text(&m->font, out, SETUP2_RACE_X, ROW2(SETUP2_ROW + p), s);
 	}
-	if (!setupReady(m)) text(&m->fontHi, out, CAMP2_X, ROW2(CAMP2_LINES - 1), m->me ? "A computer opponent is needed." : "Choose your slot.");   /* ours */
+	if (m->netLine[0]) text(&m->fontHi, out, CAMP2_X, ROW2(CAMP2_LINES - 1), m->netLine);
+	else if (!setupReady(m)) text(&m->fontHi, out, CAMP2_X, ROW2(CAMP2_LINES - 1), m->me ? "A computer opponent is needed." : "Choose your slot.");   /* ours */
 #undef ROW2
+}
+
+/* Joined to another machine's game (network play, ours): its set-up is shown, a click on a slot
+ * asks the host for it, Back or Escape leaves; nothing else is ours to change. */
+static int joinedStep(Menu *m, Input *in, int here)
+{
+	if (in->hit[KEY_ESCAPE]) m->leave = 1;
+	if ((in->pressed & 1)) m->pressed = here;
+	if ((in->released & 1) && m->pressed == here && here >= 0) {
+		if (here >= S_WHO + 1 && here <= S_WHO + 8) m->askSlot = here - S_WHO;
+		else if (here == (m->two ? 18 : L_BACK)) m->leave = 1;
+		else if (m->two && here == 15) return MENU_QUIT;
+	}
+	if (in->released & 1) m->pressed = -1;
+	in->hit[KEY_ESCAPE] = in->hit[KEY_RETURN] = in->hit[KEY_UP] = in->hit[KEY_DOWN] = 0;
+	return MENU_STAY;
 }
 
 int menuButtons(const Menu *m, int out[][5], int max)
@@ -790,6 +822,7 @@ int menuStep(Menu *m, Input *in)
 		in->hit[KEY_RETURN] = 0;
 		return r;
 	}
+	if (m->net == 2 && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) return joinedStep(m, in, here);
 	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) return list2Step(m, in, here);
 	if (m->two) {                                      /* War Wind II's main menu: a click is a button pressed and let go on it (0x424ee0, 0x424610) */
 		if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; return MENU_QUIT; }
@@ -951,6 +984,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 
 void menuShowScreen(Menu *m)
 {
+	if (m->two && m->net) { if (m->screen == MENU_MAIN) picture(m, MAIN2_PICTURE); m->palChanged = 1; return; }   /* network play's lobby stays where it is */
 	if (m->two) { m->screen = MENU_MAIN; picture(m, MAIN2_PICTURE); return; }   /* War Wind II comes back to its main menu (0x41d810, button 7) */
 	picture(m, m->screen == MENU_MAIN ? MAIN_PICTURE : m->screen == MENU_RACE ? RACE_PICTURE + m->race : LIST_PICTURE);
 	if (m->screen == MENU_RACE) names(m);

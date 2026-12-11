@@ -1758,7 +1758,7 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
 	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
 	if (rules2 && (v->under || v->dig)) return 0;       /* nor anything the Burrower while it is going under, under or coming up (0x453ae0) */
-	return !s->human || u->owner == s->human || v->owner == s->human || u->owner == 9 || u->owner == 11;
+	return !simPersons(s) || simPerson(s, u->owner) || simPerson(s, v->owner) || u->owner == 9 || u->owner == 11;
 }
 
 /* The Bonca and the Bonca Fledgling wander [seen]: a Bonca watched in the game moved about within a
@@ -2044,7 +2044,7 @@ static void buildSites(Sim *s)
 				else if (simPathLength(s, t->builder - 1, cx, cy) < 0) {
 					s->resources[t->owner] += b->price;
 					t->state = SITE_FREE; t->builder = 0; u->site = 0;
-					if (t->owner == s->human) event(s, SIM_EV_NOWAY, t->owner, u->x, u->y);
+					if (simPerson(s, t->owner)) event(s, SIM_EV_NOWAY, t->owner, u->x, u->y);
 				}
 				else { moveOne(s, t->builder - 1, cx, cy); u->site = (uint16_t)(i + 1); }
 			}
@@ -3094,7 +3094,7 @@ int simMayResearch2(const Sim *s, int owner, int thing, int bit)
 {
 	const World *w = s->world;
 	if (!rules2 || owner < 1 || owner > 8 || thing < 0 || thing >= w->nThing || bit < 0 || bit >= SIM_RESEARCH2_ALL) return -1;
-	if (owner == s->human && bit < 16 && simForbidden2(s, s->researchUnit2[bit])) return -1;   /* the map does not have that unit */
+	if (simPerson(s, owner) && bit < 16 && simForbidden2(s, s->researchUnit2[bit])) return -1;   /* the map does not have that unit */
 	if (w->thing[thing].owner != owner || !standing2(s, thing) || !(s->bstats[w->thing[thing].type].offers >> bit & 1)) return -1;
 	if (bit >= SIM_RESEARCH2 ? !simSpellResearch2(s, owner, bit) : (int)(s->discovered[owner] >> bit & 1)) return -1;
 	if ((bit == 17 || bit == 18) && !(s->discovered[owner] >> (bit - 1) & 1)) return SIM_NEED_RESEARCH - (bit - 1);
@@ -4216,7 +4216,7 @@ static Unit *conjure(Sim *s, int owner, int x, int y)
 
 static void say(Sim *s, const Unit *u, int string)   /* a message for the human player about their unit */
 {
-	if (u->owner == s->human) event(s, SIM_EV_SAY, string, u->x, u->y);
+	if (simPerson(s, u->owner)) event(s, SIM_EV_SAY, string | u->owner << 24, u->x, u->y);   /* the string, and whose unit says it */
 }
 
 /* Insight: one discovery the caster's race may still make, from what its research buildings
@@ -5037,7 +5037,7 @@ static int mayBuild2(const Sim *s, const Unit *u, int type)
 {
 	int k, side = simBuildingSide2(type);
 	if (!side || side != simSide2(u->type) || !rule2[type].build) return -1;
-	if (u->owner == s->human && simBuildingForbidden2(s, type)) return -1;   /* not in the person's list on this map */
+	if (simPerson(s, u->owner) && simBuildingForbidden2(s, type)) return -1;   /* not in the person's list on this map */
 	if (simSkill2(s, u, 2) < rule2[type].build) return SIM_NEED_BUILDER - rule2[type].build;
 	if (simSkill2(s, u, 3) < rule2[type].construct) return SIM_NEED_BUILDER - 4 - rule2[type].construct;
 	for (k = 0; k < 3; k++) {
@@ -5079,7 +5079,7 @@ int simMayGreater2(const Sim *s, int owner, int thing)
 	if (!rules2 || thing < 0 || thing >= s->world->nThing) return -1;
 	t = &s->world->thing[thing];
 	if (t->owner != owner || !standing2(s, thing) || !(to = s->bstats[t->type].greater) || to >= 40) return -1;
-	if (owner == s->human && (simBuildingForbidden2(s, t->type) || simBuildingForbidden2(s, to))) return -1;   /* the map forbids one of the two */
+	if (simPerson(s, owner) && (simBuildingForbidden2(s, t->type) || simBuildingForbidden2(s, to))) return -1;   /* the map forbids one of the two */
 	for (k = 0; k < 3; k++) {
 		int a = rule2[to].need[k][0], b = rule2[to].need[k][1];
 		if (a >= 0 && !owns2(s, owner, a, b >= 0 ? b : a)) return SIM_NEED_BUILDING - a;
@@ -6453,7 +6453,7 @@ static void newItem(Sim *s, int x, int y, int kind, int amt)
 static void pickUp2(Sim *s, Unit *u)
 {
 	int k, kind, j;
-	if (u->owner < 1 || u->owner > 8 || u->owner != s->human || s->stats[u->type].cls != 1 || u->type < 12) return;
+	if (u->owner < 1 || u->owner > 8 || !simPerson(s, u->owner) || s->stats[u->type].cls != 1 || u->type < 12) return;
 	if ((k = simItemAt(s, u->sx, u->sy)) < 0 || simFreeSlots(s, u) <= 0) return;
 	kind = s->item[k] - 1;
 	if (kind == ITEM2_RESOURCES && u->job == JOB_MINE) return;
@@ -7279,7 +7279,7 @@ static void cast2(Sim *s, Unit *u)                       /* 0x48c880: on its way
  * Not done: a strike at a bridge (only blasts hurt one), the fence pushing a creature on, the
  * builder being uncovered, computer players laying or working a control bridge. ---- */
 
-static int person2(const Sim *s, int owner) { return !s->human || owner == s->human; }
+static int person2(const Sim *s, int owner) { return !simPersons(s) || simPerson(s, owner); }
 
 static int pieceAt2(const World *w, int x, int y, int type)
 {

@@ -28,6 +28,7 @@
 #include "view.h"
 #include "sim.h"
 #include "order.h"
+#include "net.h"
 #include "fog.h"
 #include "scene.h"
 #include "options.h"
@@ -132,6 +133,8 @@ typedef struct {
 	int builtIn;                       /* WW.EXE's "Built In Scenarios" value: which of the three comes next (0 or 7, 1, 3) */
 	int fogWas, wonAll;                /* cheats: the fog style before the map was shown; the campaign won outright */
 	int paused;                        /* the tactical pause (ours): the game waits, orders are still taken */
+	Net net;                           /* network play (net.h): the lobby, then the game every machine runs */
+	char netName[16];                  /* this machine's player's name there (--name) */
 	char recPath[1024]; FILE *rec; uint32_t recNext;   /* --record: the file, open from the first step, and the step of the next sum */
 	FILE *play; int playState; uint8_t playKind; Order playOrder; uint32_t playTick, playSum;   /* --replay: the file, 1 playing, 2 same, 3 not the same; the record read next */
 	int ctrl, alt, space;              /* the keys held with this frame's click */
@@ -310,7 +313,7 @@ static void eventSounds(Game *g)
 	int i;
 	for (i = 0; i < g->sim.nev; i++) {                  /* the last fight by the player's units, for the leader's portrait */
 		int k = g->sim.ev[i].kind, j;
-		if (k == SIM_EV_SAY) { uiMessageString(&g->ui, g->sim.ev[i].a); continue; }
+		if (k == SIM_EV_SAY) { if (g->sim.ev[i].a >> 24 == PLAYER || !(g->sim.ev[i].a >> 24)) uiMessageString(&g->ui, g->sim.ev[i].a & 0xffffff); continue; }   /* the words of this machine's player's unit */
 		if (k == SIM_EV_ALARM && g->two) {                  /* one of the player's alarms has begun to ring: its name on the message line (ours, until the game's sound for it, 0x800200db, is played) */
 			int a = g->sim.ev[i].a; char buf[96];
 			if (a >= 0 && a < g->world.nThing && g->world.thing[a].owner == PLAYER) uiMessageText(&g->ui, ui2Text(&g->ui2, 236, buf, sizeof buf));
@@ -321,6 +324,7 @@ static void eventSounds(Game *g)
 			if (a >= 0 && a < g->sim.nUnit && g->sim.unit[a].owner == PLAYER) uiMessageText(&g->ui, ui2Text(&g->ui2, 1051, buf, sizeof buf));
 			continue;
 		}
+		if (k == SIM_EV_NOWAY && g->sim.ev[i].a != PLAYER) continue;
 		if (k == SIM_EV_NOWAY) { uiMessageText(&g->ui, "No way to the building site: the plan is dropped."); continue; }   /* our own words */
 		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT && k != SIM_EV_MINE) continue;
 		for (j = 0; j < g->sim.nUnit; j++) {
@@ -546,7 +550,9 @@ static void centreView(Game *g, int mx, int my);
 static void applySight(Game *g);
 static int cheat(Game *g, int which)                    /* a cheat that changes the game is an order too (a replay) */
 {
-	Order o; orderStart(g, &o, ORD_CHEAT, -1); o.a[0] = which;
+	Order o;
+	if (g->net.role != NET_OFF) { uiMessageText(&g->ui, "No cheats in a network game."); return -1; }   /* ours */
+	orderStart(g, &o, ORD_CHEAT, -1); o.a[0] = which;
 	return give(g, &o, REP_NONE);
 }
 
@@ -626,7 +632,7 @@ static void playKeys(Game *g, Input *in)
 	if (in->hit[KEY_F11]) recruitPlan(g, RECRUIT_BALANCED);
 	if (in->hit[KEY_F12]) recruitPlan(g, RECRUIT_HERO);
 	in->hit[KEY_F9] = in->hit[KEY_F10] = in->hit[KEY_F11] = in->hit[KEY_F12] = 0;
-	if (in->hit[KEY_PAUSE] || in->hit[KEY_TAB]) g->paused = !g->paused;   /* ours: the tactical pause (Pause or Tab) */
+	if ((in->hit[KEY_PAUSE] || in->hit[KEY_TAB]) && g->net.role == NET_OFF) g->paused = !g->paused;   /* ours: the tactical pause (Pause or Tab) */
 	in->hit[KEY_PAUSE] = in->hit[KEY_TAB] = 0;
 	if (in->hit[KEY_PLUS] && g->opt.v[OPT_SPEED] < 5) { g->opt.v[OPT_SPEED]++; uiMessageText(&g->ui, "Faster"); }   /* the words seen in the game */
 	if (in->hit[KEY_MINUS] && g->opt.v[OPT_SPEED] > 0) { g->opt.v[OPT_SPEED]--; uiMessageText(&g->ui, "Slower"); }
@@ -977,6 +983,11 @@ static int give(Game *g, Order *o, int report)
 	OrderOut out;
 	o->report = (uint8_t)report;
 	if (g->play && g->playState == 1) return -1;         /* a replay: its orders are the record's */
+	if (g->net.role != NET_OFF && g->mapOn) {           /* a network game: to the host, applied (and answered) at the step it gives it */
+		if (g->net.state != NET_PLAYING) return -1;
+		netGive(&g->net, o);
+		return 0;
+	}
 	if (g->rec) {                                       /* (before the first step there is no record yet: the order is in its saved game) */
 		uint8_t b[ORDER_WIRE_MAX];
 		recordPut(g, 'O', b, orderPack(o, b));
@@ -1097,8 +1108,18 @@ static void gameStep(Game *g)
 {
 	if (g->recPath[0]) recordStart(g);
 	replayDue(g);
+	if (g->net.state == NET_PLAYING) {                  /* a network game: the orders the host gave this step, in its order */
+		Order o; OrderOut out;
+		while (netTake(&g->net, g->sim.tick, &o)) {
+			int mine = o.player == PLAYER;
+			if (g->rec) { uint8_t b[ORDER_WIRE_MAX]; recordPut(g, 'O', b, orderPack(&o, b)); }
+			orderApply(&g->sim, &o, mine, &out);
+			if (mine) answered(g, &o, &out);
+		}
+	}
 	aiStep(&g->ai, &g->sim);
 	simStep(&g->sim);
+	if (g->net.state == NET_PLAYING) netStepped(&g->net, g->sim.tick, g->sim.tick % NET_SUMS == 0 ? orderSum(&g->sim) : 0);
 	if (g->rec && g->sim.tick >= g->recNext) { recordSum(g, 'S'); g->recNext += RECORD_SUMS; }
 	replayDue(g);
 }
@@ -1610,6 +1631,40 @@ static void hallStep(Game *g, Input *in, unsigned pressed)
 	}
 }
 
+/* The game's steps this frame: as Game Speed has it, or in a network game one step a frame as
+ * the host grants them (a few more when this machine is behind), whatever is open on the screen. */
+static void runSteps(Game *g)
+{
+	/* Game Speed (WW.EXE divides its delays by setting + 1; we measured at the default, 4):
+	 * setting + 1 quarter-steps a frame, so 7.5 to 45 simulation steps a second */
+	int p, differ = 0; Order o;
+	if (g->net.role != NET_CLIENT) {                    /* the difficulty setting, as an order when it changes (a replay, every machine); a network game's is the host's */
+		orderStart(g, &o, ORD_HIT, -1);
+		for (p = 0; p < 9; p++) { int h = optionsHitChance(&g->opt, g->net.role ? simPerson(&g->sim, p) : p == PLAYER); o.a[p / 4] |= (int32_t)((uint32_t)(uint8_t)h << 8 * (p % 4)); differ |= h != g->sim.hitChance[p]; }
+		if (differ && g->mapOn) give(g, &o, REP_NONE);
+	}
+	if (g->net.role != NET_OFF) {
+		int n;
+		if (g->net.saidNew) { uiMessageText(&g->ui, g->net.said); g->net.saidNew = 0; }
+		if (g->net.role == NET_HOST) netAdvance(&g->net, g->sim.tick);
+		n = netBehind(&g->net, g->sim.tick) > NET_DELAY + 2 ? 3 : 1;
+		while (n-- > 0 && g->mapOn && netMayStep(&g->net, g->sim.tick)) {   /* (also on the end screen: the others play on) */
+			gameStep(g);
+			if (g->sim.tick % FOG_EVERY == 0) { lap(0); fogUpdate(&g->fog, &g->sim); applySight(g); lap(9); }
+		}
+	} else {
+		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
+		if (g->paused) g->speedAcc = 0;
+		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->shop2 && !g->carryUp && !g->brief2) {
+			g->speedAcc -= 4;
+			gameStep(g);
+			if (g->sim.tick % FOG_EVERY == 0) { lap(0); fogUpdate(&g->fog, &g->sim); applySight(g); lap(9); }
+		}
+	}
+	eventSounds(g);
+	loopSounds(g, !g->paused && !g->ended);
+}
+
 static void step(Game *g, Input *in)
 {
 	int dx = 0, dy = 0, ox = g->W - SCREEN_W;           /* ox: how far right the sidebar has moved */
@@ -1617,6 +1672,7 @@ static void step(Game *g, Input *in)
 	unsigned pressed = in->pressed, released = in->released;
 	if (in->hit[KEY_ESCAPE]) { in->key[KEY_ESCAPE] = 1; in->hit[KEY_ESCAPE] = 0; }   /* a quick tap counts as held */
 	in->pressed = in->released = 0;
+	if (g->net.role != NET_OFF && g->mapOn) runSteps(g);   /* a network game: every frame, whatever this player has open (it waits for nobody's panels) */
 	if (g->briefing && g->reviewing) {                 /* the goal again: any button or Escape goes back */
 		int at = (pressed & 1) ? uiBriefingAt(&g->ui, in->pmx, in->pmy) : BRIEF_NONE;
 		if (at == BRIEF_UP || in->key[KEY_UP]) uiBriefingScroll(&g->ui, -1);
@@ -1655,7 +1711,7 @@ static void step(Game *g, Input *in)
 		if (g->gask) {
 			if (at == GM_NO) g->gask = 0;
 			else if (at == GM_YES) {
-				if (g->gask == 1055) g->next = 4;           /* restart: the same map again */
+				if (g->gask == 1055) { if (g->net.role == NET_OFF) g->next = 4; }   /* restart: the same map again (not a network game's) */
 				else { g->quit = 1; g->exitAll = g->gask == 1054; }
 				g->gask = g->gmenu = 0;
 			}
@@ -1961,19 +2017,7 @@ static void step(Game *g, Input *in)
 	{
 		/* Game Speed (WW.EXE divides its delays by setting + 1; we measured at the default, 4):
 		 * setting + 1 quarter-steps a frame, so 7.5 to 45 simulation steps a second */
-		int p, differ = 0; Order o;
-		orderStart(g, &o, ORD_HIT, -1);                 /* the difficulty setting, as an order when it changes (a replay, every machine) */
-		for (p = 0; p < 9; p++) { int h = optionsHitChance(&g->opt, p == PLAYER); o.a[p / 4] |= (int32_t)((uint32_t)(uint8_t)h << 8 * (p % 4)); differ |= h != g->sim.hitChance[p]; }
-		if (differ && g->mapOn) give(g, &o, REP_NONE);
-		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
-		if (g->paused) g->speedAcc = 0;
-		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->shop2 && !g->carryUp && !g->brief2) {
-			g->speedAcc -= 4;
-			gameStep(g);
-			if (g->sim.tick % FOG_EVERY == 0) { lap(0); fogUpdate(&g->fog, &g->sim); applySight(g); lap(9); }
-		}
-		eventSounds(g);
-		loopSounds(g, !g->paused && !g->ended);
+		if (g->net.role == NET_OFF) runSteps(g);
 	}
 	if (g->ui.msgTicks) g->ui.msgTicks--;
 	if (in->key[KEY_ESCAPE] && (g->ui.bar.open || g->pending >= 0 || g->placing >= 0 || (g->two && (g->ui2.bar.open || g->ui2.build >= 0 || g->ui2.spells >= 0)))) {   /* Escape cancels first */
@@ -2228,6 +2272,7 @@ static void botReportMenu(const Menu *m)
 	       m->page == MENU_PAGE_IDEOLOGY ? "+ideology" : m->page == MENU_PAGE_CREDITS ? "+credits" : m->page == MENU_PAGE_TEAM ? "+team" : "", m->race);
 	if (m->page) printf("page=%d,%d,%d ", m->pageTop, m->pageLines, m->creditY);
 	if (m->screen == MENU_SETUP) { int p; printf("setup=%d:", m->me); for (p = 1; p <= 8; p++) printf("%d", m->who[p]); printf(":"); for (p = 1; p <= 8; p++) printf("%d", m->srace[p]); printf(":%s ", m->sc.tag); }
+	if (m->net) { printf("lobby=%d netline=", m->net); quoted(stdout, m->netLine); printf(" "); }
 	printf("leader=");
 	quoted(stdout, m->leader); printf(" clan="); quoted(stdout, m->clan);
 	printf(" editing=%d scen=%d pick=%d top=%d btn=", m->editing, m->nscen, m->scenPick, m->scenTop);
@@ -2253,6 +2298,7 @@ static void botReportGame(Game *g)
 	       g->mapOn ? (long)g->sim.resources[PLAYER] : 0L, g->mapOn ? (long)g->sim.influence[PLAYER] : 0L, v->x, v->y, sel);
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
+	if (g->net.role) printf(" net=%s:%d granted=%u", g->net.state == NET_LOBBY ? "lobby" : g->net.state == NET_PLAYING ? "play" : "over", g->net.me, g->net.granted);
 	if (g->playState) printf(" replay=%s", g->playState == 1 ? "on" : g->playState == 2 ? "same" : "differs");
 	if (g->gmenu) printf(" ask=%d", g->gask);
 	if (g->gmenu || g->ui.opt.open) {                    /* whose pictures the panel is drawn with: War Wind II's own (two), War Wind 1's (one), or something else */
@@ -2506,7 +2552,7 @@ static int startMap(Game *g, char *err, int errlen)
 	else if (g->slot < 0) {                                /* a scenario: every side's units and buildings become its race's */
 		found = g->tag[0] ? scenarioRead(dir, g->tag, &sc) : scenarioFind(dir, map, &sc);
 		if (found && g->setup)                            /* the setup screen's choices over the scenario's */
-			for (i = 1; i <= 8; i++) { sc.race[i] = g->srace[i]; sc.type[i] = g->who[i] == MENU_WHO_CLOSED ? 0 : g->who[i] == MENU_WHO_YOU ? 1 : 2; }
+			for (i = 1; i <= 8; i++) { sc.race[i] = g->srace[i]; sc.type[i] = g->who[i] == MENU_WHO_CLOSED ? 0 : g->who[i] == MENU_WHO_YOU || g->who[i] == MENU_WHO_REMOTE ? 1 : 2; }
 		else if (found && !g->loaded) {                   /* none made: the first slot a person may take (Make Way's player 1 is the computer's) */
 			thePlayer = 1;
 			for (i = 8; i >= 1; i--) if (sc.type[i] == 1 || sc.type[i] == 3) thePlayer = i;
@@ -2538,23 +2584,27 @@ static int startMap(Game *g, char *err, int errlen)
 	if (g->big.px) uiDraw(&g->ui, &g->world, &g->sim, -1, -1, 0, &g->chrome);   /* the interface with nothing selected, for the stretches */
 	{
 		if (found) for (i = 1; i <= 8; i++) { g->sim.resources[i] = sc.resources[i]; g->sim.influence[i] = sc.influence[i]; }
-		if (g->resources >= 0) g->sim.resources[PLAYER] = g->resources;
+		if (g->resources >= 0 && g->net.role == NET_OFF) g->sim.resources[PLAYER] = g->resources;
 		/* computer players: those the scenario marks computer or either (campaign maps: every
 		 * other player with units, active), unless --no-ai */
 		g->sim.human = PLAYER;
-		if (found) for (i = 1; i <= 8; i++) { if (i != PLAYER && sc.type[i] == 1) sc.type[i] = 2; g->sim.ally[i] = (uint8_t)(sc.alliance[i] & ~(1u << (i - 1))); }   /* one person at the machine: the other human slots are the computer's */
+		if (g->net.role != NET_OFF) {                       /* a network game: every person's slot, the same on every machine */
+			g->sim.humans = 0; g->sim.human = 0;
+			for (i = 8; i >= 1; i--) if (g->who[i] == MENU_WHO_YOU || g->who[i] == MENU_WHO_REMOTE) { g->sim.humans |= (uint16_t)(1u << i); g->sim.human = i; }
+		}
+		if (found) for (i = 1; i <= 8; i++) { if (i != PLAYER && sc.type[i] == 1 && !(g->setup && g->who[i] == MENU_WHO_REMOTE)) sc.type[i] = 2; g->sim.ally[i] = (uint8_t)(sc.alliance[i] & ~(1u << (i - 1))); }   /* one person at the machine: the other human slots are the computer's */
 		if (g->two) {                                       /* War Wind II: the map's header says who plays what; where it says nothing (most campaign maps) every other player with units is the computer's */
 			for (i = 1; i <= 8; i++) {
 				sc.type[i] = g->world.slotType[i] == 1 && i != PLAYER ? 2 : g->world.slotType[i];
-				if (g->setup && g->world.slotType[i]) sc.type[i] = g->who[i] == MENU_WHO_CLOSED ? 0 : g->who[i] == MENU_WHO_YOU ? 1 : 2;   /* the set-up screen's choices */
+				if (g->setup && g->world.slotType[i]) sc.type[i] = g->who[i] == MENU_WHO_CLOSED ? 0 : g->who[i] == MENU_WHO_YOU || g->who[i] == MENU_WHO_REMOTE ? 1 : 2;   /* the set-up screen's choices */
 				sc.production[i] = g->world.slotProduction[i]; sc.stance[i] = g->world.slotStance[i];
 				if (g->world.slotType[i]) said = 1;
 			}
 		}
-		if (aiInit(&g->ai, &g->sim, g->noAi ? -1 : PLAYER, found || said ? sc.type : NULL, found || said ? sc.production : NULL, found || said ? sc.stance : NULL)) {
+		if (aiInit(&g->ai, &g->sim, g->noAi && g->net.role == NET_OFF ? -1 : PLAYER, found || said ? sc.type : NULL, found || said ? sc.production : NULL, found || said ? sc.stance : NULL)) {
 			snprintf(err, (size_t)errlen, "out of memory"); return -1;
 		}
-		if (g->noAi) memset(g->ai.on, 0, sizeof g->ai.on);
+		if (g->noAi && g->net.role == NET_OFF) memset(g->ai.on, 0, sizeof g->ai.on);
 		if (g->slot >= 0) {
 			static uint8_t objectives[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
 			long res[9], inf[9];
@@ -2616,6 +2666,7 @@ static void endMap(Game *g)
 	if (bot) auditFree(&botAudit);                     /* another map: other units */
 	if (!g->mapOn) return;                              /* nothing loaded, or already freed */
 	recordEnd(g);
+	if (g->net.role != NET_OFF && g->net.state != NET_LOBBY) netLeave(&g->net);   /* ours: leaving the map leaves the network game */
 	g->mapOn = 0;
 	g->view.dark = g->view.darkGround = g->view.shade = NULL; aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); if (g->two) { ui2Free(&g->ui2); g->two = 0; } free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
 	simFree(&g->sim); worldFree(&g->world);
@@ -2639,6 +2690,88 @@ static void ourSettings(Game *g, int vsyncArg, int *noVsync)
 	}
 }
 
+/* ---- Network play's lobby (net.h; ours): the set-up screen is shared ----
+ * The host's set-up screen goes to every machine as it changes; the slots other machines have
+ * taken show their players' names. A joined machine shows the host's set-up and asks for a
+ * slot by clicking it. */
+static void lobbyPublish(Game *g, Menu *m)              /* the host: its set-up screen as NetSetup, sent when it changed */
+{
+	Net *n = &g->net; NetSetup s = n->setup; int p;
+	memset(s.map, 0, sizeof s.map); memset(s.tag, 0, sizeof s.tag);
+	s.game = (uint8_t)(m->two ? 2 : 1);
+	if (m->screen == MENU_SETUP) { snprintf(s.map, sizeof s.map, "%s", m->map); snprintf(s.tag, sizeof s.tag, "%s", m->sc.tag); }
+	for (p = 1; p <= 8; p++) {
+		int remote = n->setup.who[p] > NET_MACHINE && strcmp(s.map, n->setup.map) == 0;   /* another machine's, on this same map */
+		if (m->who[p] == MENU_WHO_REMOTE && !remote) m->who[p] = MENU_WHO_COMPUTER;   /* it left, or another map */
+		if (remote && m->screen == MENU_SETUP) { m->who[p] = MENU_WHO_REMOTE; snprintf(m->remoteName[p], sizeof m->remoteName[p], "%s", n->setup.name[n->setup.who[p] - NET_MACHINE]); continue; }
+		s.who[p] = (uint8_t)(m->screen != MENU_SETUP || !m->sc.type[p] || m->who[p] == MENU_WHO_CLOSED ? NET_CLOSED : m->who[p] == MENU_WHO_YOU ? NET_MACHINE + 0 : NET_COMPUTER);
+		s.race[p] = (uint8_t)m->srace[p];
+	}
+	if (memcmp(&s, &n->setup, sizeof s)) netSetSetup(n, &s);
+}
+
+static void lobbyJoined(Game *g, Menu *m)               /* a joined machine: the host's set-up onto the screen */
+{
+	Net *n = &g->net; int p, k;
+	n->changed = 0;
+	if (n->setup.game != (m->two ? 2 : 1)) { snprintf(m->netLine, sizeof m->netLine, "The host plays the other War Wind."); return; }
+	if (strcmp(n->setup.map, m->map) || m->screen != MENU_SETUP) {
+		for (k = 0; k < m->nscen && (strcmp(m->scenMap[k], n->setup.map) || strcmp(m->scenTag[k], n->setup.tag)); k++) ;
+		if (n->setup.map[0] && k < m->nscen) menuSetupOpen(m, k);
+		else { memset(&m->sc, 0, sizeof m->sc); snprintf(m->map, sizeof m->map, "%s", n->setup.map); m->setupDescLines = 0; m->screen = MENU_SETUP; m->me = 0; }
+		m->palChanged = 1;
+	}
+	m->me = 0;
+	for (p = 1; p <= 8; p++) {
+		int w = n->setup.who[p];
+		m->who[p] = w == NET_CLOSED ? MENU_WHO_CLOSED : w == NET_COMPUTER ? MENU_WHO_COMPUTER : w == NET_MACHINE + n->me ? MENU_WHO_YOU : MENU_WHO_REMOTE;
+		if (m->who[p] == MENU_WHO_YOU) m->me = p;
+		if (m->who[p] == MENU_WHO_REMOTE) snprintf(m->remoteName[p], sizeof m->remoteName[p], "%s", n->setup.name[w - NET_MACHINE]);
+		m->srace[p] = n->setup.race[p];
+	}
+}
+
+/* Every frame of the menus: 1 when a joined machine's game begins. */
+static int lobbyFrame(Game *g, Menu *m)
+{
+	Net *n = &g->net; int k, others = 0;
+	if (n->role == NET_OFF) { m->net = 0; m->netLine[0] = 0; return 0; }
+	netPoll(n);
+	if (n->role == NET_HOST) {
+		m->net = 1;
+		if (n->state == NET_LOBBY) lobbyPublish(g, m);
+		for (k = 1; k < NET_MACHINES; k++) others += n->setup.name[k][0] != 0;
+		if (n->saidNew) { snprintf(m->netLine, sizeof m->netLine, "%s", n->said); n->saidNew = 0; }
+		else if (!m->netLine[0] || (!others && m->screen == MENU_SETUP)) snprintf(m->netLine, sizeof m->netLine, others ? "Players here: %d. Start when ready." : "Waiting for players to join...", others + 1);
+		return 0;
+	}
+	m->net = 2;
+	if (m->leave || n->state == NET_OVER) {             /* back to this machine's own menus */
+		snprintf(m->netLine, sizeof m->netLine, "%s", n->state == NET_OVER ? n->error : "");
+		netLeave(n); m->leave = 0; m->net = 0; m->screen = MENU_MAIN; m->palChanged = 1;
+		printf("network: %s\n", m->netLine[0] ? m->netLine : "left the lobby");
+		return 0;
+	}
+	if (m->askSlot) { netAskSlot(n, m->askSlot); m->askSlot = 0; }
+	if (n->changed) lobbyJoined(g, m);
+	if (n->saidNew) { snprintf(m->netLine, sizeof m->netLine, "%s", n->said); n->saidNew = 0; }
+	else if (!m->netLine[0] || strncmp(m->netLine, "The host", 8)) snprintf(m->netLine, sizeof m->netLine, n->me < 0 ? "Joining..." : !n->setup.map[0] ? "Waiting for the host to choose a map." : m->me ? "Waiting for the host to start." : "Click a slot to take it.");
+	if (n->started) { n->started = 0; return 1; }
+	return 0;
+}
+
+/* What every machine of a network game must have the same: the map as loaded and the game's tables. */
+static uint32_t gameData(const Game *g)
+{
+	uint32_t h = orderSum(&g->sim) ^ (uint32_t)g->world.gw << 16 ^ (uint32_t)g->world.gh;
+	const uint8_t *b = (const uint8_t *)g->sim.stats; size_t k;
+	for (k = 0; k < sizeof g->sim.stats; k++) h = (h ^ b[k]) * 16777619u;
+	b = (const uint8_t *)g->sim.bstats;
+	for (k = 0; k < sizeof g->sim.bstats; k++) h = (h ^ b[k]) * 16777619u;
+	for (k = 0; k < (size_t)g->world.gw * (size_t)g->world.gh; k++) h = (h ^ g->world.ground[k] ^ (uint32_t)g->world.blocked[k] << 8) * 16777619u;
+	return h;
+}
+
 int main(int argc, char **argv)
 {
 	int builtR = -1, builtK = 0;
@@ -2646,7 +2779,7 @@ int main(int argc, char **argv)
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
-	const char *loadFile = NULL, *menuShot = NULL, *replayFile = NULL; static char replaySave[1100];
+	const char *loadFile = NULL, *menuShot = NULL, *replayFile = NULL, *netJoinArg = NULL; int netHostArg = 0, netPort = NET_PORT; static char replaySave[1100];
 	int fromMenu; static Menu menu;
 	int sizeW = 0, sizeH = 0, fullArg = 0, vsyncArg = -1, noVsync = 0;
 	int i, ax = -1, ay = -1, scale = 0, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
@@ -2688,6 +2821,10 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
 		else if (!strcmp(argv[a], "--menu") && a + 1 < argc) menuShot = argv[a + 1], a += 2;   /* with --shot: main, race:N or list, and --mouse */
 		else if (!strcmp(argv[a], "--load") && a + 1 < argc) loadFile = argv[a + 1], a += 2;
+		else if (!strcmp(argv[a], "--host")) netHostArg = 1, a++;                     /* network play: host a game (the menus' custom games are its lobby) */
+		else if (!strcmp(argv[a], "--join") && a + 1 < argc) netJoinArg = argv[a + 1], a += 2;   /* network play: join the game at ADDRESS[:PORT] */
+		else if (!strcmp(argv[a], "--port") && a + 1 < argc) netPort = atoi(argv[a + 1]), a += 2;
+		else if (!strcmp(argv[a], "--name") && a + 1 < argc) { snprintf(g.netName, sizeof g.netName, "%s", argv[a + 1]); a += 2; }
 		else if (!strcmp(argv[a], "--record") && a + 1 < argc) { snprintf(g.recPath, sizeof g.recPath, "%s", argv[a + 1]); a += 2; }   /* the game's orders, from its first step, and FILE.sav (ours) */
 		else if (!strcmp(argv[a], "--replay") && a + 1 < argc) { replayFile = argv[a + 1]; snprintf(replaySave, sizeof replaySave, "%s.sav", replayFile); loadFile = replaySave; a += 2; }   /* plays a record back, checking it is the same game */   /* a saved game (F5 writes quick.sav in the user's data folder) */
 		else if (!strcmp(argv[a], "--hall") && a + 1 < argc) { briefShot = 1; hallShot = atoi(argv[a + 1]); if (strchr(argv[a + 1], ':')) hallAdds = atoi(strchr(argv[a + 1], ':') + 1); a += 2; }   /* STATE[:ADDED]: the Hall before a campaign mission, from the last one's units */
@@ -2709,7 +2846,7 @@ int main(int argc, char **argv)
 		else break;
 	}
 	if (a >= argc || argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
+		fprintf(stderr, "usage: rtsigh [--host [--port N] | --join ADDRESS[:PORT]] [--name NAME] [--record FILE | --replay FILE] [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
 		return 1;
 	}
 	dir = argv[a];
@@ -2717,6 +2854,23 @@ int main(int argc, char **argv)
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
 	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+	if (netHostArg || netJoinArg) {                     /* network play: from the menus */
+		if (!fromMenu) { fprintf(stderr, "rtsigh: network play starts from the menus: name no map\n"); return 1; }
+		if (!g.netName[0]) snprintf(g.netName, sizeof g.netName, "%s", netHostArg ? "Host" : "Player");
+		if (netHostArg) {
+			NetSetup none; memset(&none, 0, sizeof none);
+			if (netHost(&g.net, netPort, g.netName, &none)) { fprintf(stderr, "rtsigh: cannot host a game: %s\n", g.net.error); return 1; }
+			printf("network: hosting on port %d\n", netPort);
+		} else {
+			char host[256]; const char *c = strrchr(netJoinArg, ':'); int port = netPort;
+			snprintf(host, sizeof host, "%s", netJoinArg);
+			if (c && !strchr(c + 1, ']')) { host[c - netJoinArg] = 0; port = atoi(c + 1); }
+			if (netJoin(&g.net, host, port, g.netName)) { fprintf(stderr, "rtsigh: cannot join %s: %s\n", netJoinArg, g.net.error); return 1; }
+			printf("network: joining %s port %d\n", host, port);
+		}
+		menuLobbyOpen(&menu, netJoinArg != NULL);
+		noIntro = 1;
+	}
 	menu.opt = &g.opt; g.menu = &menu;
 	menu.lockStep = bot != NULL;
 	if (!shot) {                                       /* shots use the defaults and save nothing */
@@ -2912,6 +3066,7 @@ int main(int argc, char **argv)
 		if (fromMenu && g.exitAll) break;
 		if (fromMenu) {                                 /* the menus, until a game is chosen */
 			int r = MENU_STAY;
+			if (g.net.role == NET_OFF) menu.net = 0;          /* a network game ended: this machine's own menus again */
 			menuShowScreen(&menu);
 			setPalette(menuPalette(&menu));
 			if (g.snd) { int e; for (e = 0; e < 21; e++) soundStop(g.snd, 86 + e); g.loops = 0; }   /* nothing of the game sounds on in the menus */
@@ -2919,6 +3074,7 @@ int main(int argc, char **argv)
 			while (r == MENU_STAY) {
 				if (bot) { if (botPoll(bot, &in)) botOwed = 1; } else platPoll(&in);
 				r = menuStep(&menu, &in);
+				if (r == MENU_STAY && lobbyFrame(&g, &menu)) r = MENU_SCENARIO;   /* network play: the host began the game */
 				if (menu.sfx) { if (g.snd) soundPlay(g.snd, menu.sfx); menu.sfx = 0; }
 				if (menu.wantMovie) {
 					if (menu.wantMovie == 1 && menu.two) { snprintf(g.movie[0], sizeof g.movie[0], "VIDS/CINE/WW2OPEN.SMK"); g.nmovie = 1; }   /* 0x424610 case 5 */
@@ -2967,7 +3123,10 @@ int main(int argc, char **argv)
 					snprintf(g.tag, sizeof g.tag, "%s", menu.sc.tag); g.setup = 1; thePlayer = menu.me;
 					memcpy(g.who, menu.who, sizeof g.who); memcpy(g.srace, menu.srace, sizeof g.srace);
 				}
+				if (g.net.role == NET_HOST) lobbyPublish(&g, &menu);   /* the set-up as started */
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); continue; }
+				if (g.net.role == NET_HOST) { netStart(&g.net, gameData(&g)); printf("network: the game begins\n"); }
+				else if (g.net.role == NET_CLIENT && netCheckData(&g.net, gameData(&g))) { printf("network: %s\n", g.net.error); snprintf(menu.netLine, sizeof menu.netLine, "%s", g.net.error); endMap(&g); continue; }
 				fogUpdate(&g.fog, &g.sim); applySight(&g); centreOnPlayer(&g);
 			}
 		}
@@ -2976,6 +3135,7 @@ int main(int argc, char **argv)
 		if (bot && botOwed) botAfterFrame(&g, NULL, draw(&g, &screen, &in));   /* a command that started this game ends here */
 		while (!g.quit) {
 			uint32_t now;
+			if (g.net.role != NET_OFF) netPoll(&g.net);
 			if (bot) {
 				if (!botPlayFrames++) { botPlayStart = lapAt = platMillis(); lapOn = getenv("RTSIGH_TIME") != NULL; }
 				lap(5);
@@ -3012,6 +3172,7 @@ int main(int argc, char **argv)
 			if (g.nmovie) { moviesPlay(&g, &screen, &in); g.newPalette = 1; next = platMillis(); }
 			soundFollow(&g, 0);
 			in.ntext = 0;
+			if (g.wantLoad && g.net.role != NET_OFF) { g.wantLoad = 0; uiMessageText(&g.ui, "No loading in a network game."); }   /* ours */
 			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
 				SaveInfo info; static Hall probe;
 				g.wantLoad = 0;
@@ -3066,6 +3227,7 @@ int main(int argc, char **argv)
 		if (!fromMenu || in.quit || g.exitAll) break;
 		g.quit = 0;
 	}
+	if (g.net.role != NET_OFF) netLeave(&g.net);
 	midiClose(&g.midi);
 	if (bot && botPlayFrames && getenv("RTSIGH_TIME"))      /* what a frame of play costs here (game step and picture, nothing shown) */
 	{

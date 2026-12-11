@@ -301,7 +301,8 @@ typedef struct {
 	uint32_t nature2[9], world2[9];    /* War Wind II, per player: the step until which it sees through nobody's animals (Nature Seeing) and sees the whole map (Worldly Sight) */
 	uint8_t magic2[9][2];              /* per player: the spell level reached by research, [0] for side5 1, 2 and 4, [1] for 0 and 3 */
 	struct { int32_t thing; uint16_t left; uint8_t bit, owner; } lab[SIM_LABS];   /* War Wind II: research under way in a building; left 0 = free */
-	int human;                         /* the player at this machine, 0 none: only its units win over sides 9-12 (WW.EXE) */
+	int human;                         /* the person's player in a campaign or a game alone, 0 none (the campaign's rules: units given over, its script's "human") */
+	uint16_t humans;                   /* bit p: player p is a person (at this or another machine; network play); 0: only human is. Only a person's units take on sides 9-12 by themselves (WW.EXE); the map's lists of what may be built are a person's */
 	int32_t leaderUnit;                /* War Wind II's campaign: the person's leader, a unit + 1 (simLeaderStart2); 0: whoever is of a leader's type */
 	uint8_t side2[9];                  /* War Wind II: each player's side, 1-4, 0 none (the game: the player's record; here from what it has as the map starts, or simLeaderStart2) */
 	uint8_t ally[9];
@@ -556,6 +557,8 @@ int  simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, in
 int  simIsVehicle(int type);
 int  simIsDrone(int type);
 int  simAlive(const Unit *u);
+static inline unsigned simPersons(const Sim *s) { return s->humans ? s->humans : s->human >= 1 && s->human <= 12 ? 1u << s->human : 0; }   /* Sim.humans, or else the one human */
+static inline int simPerson(const Sim *s, int player) { return player >= 1 && player <= 12 && (simPersons(s) >> player & 1); }   /* a person plays it */
 int  simPassengers(const Unit *v);
 int  simOrderBoard(Sim *s, int owner, int unit, int vehicle);
 int  simOrderUnload(Sim *s, int owner, int vehicle);

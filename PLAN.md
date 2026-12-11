@@ -449,9 +449,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [x] Orders as commands, record and replay (2026-12-11; docs/network.md): every change a
       player makes is an order (engine/order.h) applied at a step; `--record` and `--replay`;
       `make bot-replay` replays monkeys' games of both War Winds as the same game.
-- [ ] Network play: lockstep over TCP (the host gives each order its step), a lobby on the
-      set-up screen, sums to catch machines that drift apart; more than one person on a map;
-      nothing that stands the game still for one player.
+- [x] Network play on the PC (2026-12-11; docs/network.md): `--host` and `--join`, the set-up
+      screen as the lobby, lockstep over TCP (the host gives each order its step), sums every
+      ten seconds that stop a game that has drifted apart; several persons on a map (Sim.humans);
+      nothing stands the game still for one player. `make nettest`, `make bot-net`.
+- [ ] Network play, still to do: hosting and joining from the menus; the computer taking over a
+      side whose machine left; the V4 (bsdsocket.library) and Windows (Winsock).
 - [ ] Bot testing to the real goals. `make campaign2-check` plays every War Wind II campaign map
       with tests/plan2.h on the person's side (the game's computer player runs its economy;
       QUICK=1 for building at once): 4 of 48 won (1, 6, 13, 43; 37 with quick building), 15
@@ -636,7 +639,7 @@ WW2 → 9 (V4, then PC release) → 9b (Falcon). Checkpoints to show the user: a
 (early 8), a full WW1 mission won (6), first campaign complete, WW2 campaign complete.
 
 ## Open questions
-- Network play (IPX originally): TCP, being built (docs/network.md); on the V4 through
-  bsdsocket.library.
+- Network play (IPX originally): TCP (docs/network.md); on the V4 through bsdsocket.library,
+  still to do.
 - How much of WW2's engine differs from WW1's (resolution, colour depth, rules)?
 - Where WW1 keeps its campaign missions (RES.000 or elsewhere).

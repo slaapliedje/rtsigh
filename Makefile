@@ -14,13 +14,20 @@ SDL_LIBS   += $(shell pkg-config --libs alsa)
 else
 MIDI_SRC   := platform/midi_none.c
 endif
-ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/order.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/smacker.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
+ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/order.c engine/net.c platform/net_posix.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/smacker.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
              src/warmap.c src/warmap2.c src/d3gr.c src/res.c tools/png.c
-ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/order.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h engine/smacker.h
+ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/order.h engine/net.h platform/net.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h engine/smacker.h
 
 all: $(B)/rtsigh $(TOOLS)
 
 SIM_SRC = engine/script.c engine/sim.c engine/order.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/fog.c engine/scenario.c engine/ww1exe.c engine/ww2exe.c engine/world_ww1.c engine/world_ww2.c src/warmap.c src/warmap2.c src/d3gr.c src/res.c
+# Network play without a screen: a host and a machine that joins it, over this computer's own network
+$(B)/nettest: tests/nettest.c engine/net.c engine/net.h platform/net_posix.c platform/net.h $(SIM_SRC) engine/sim.h engine/order.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tests/nettest.c engine/net.c platform/net_posix.c $(SIM_SRC)
+nettest: $(B)/nettest
+	$(B)/nettest "$(WW)" NETWORK/LEVEL50.LVL 6000 3
+	$(B)/nettest "$(WW2)" NETWORK/KINGMNTN.LVL 6000 2
+
 $(B)/simtest: tests/simtest.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/simtest.c $(SIM_SRC)
 
@@ -38,7 +45,7 @@ $(B)/v4/v4bench: tests/v4bench.c $(SIM_SRC) engine/sim.h engine/world.h engine/a
 	@if grep -q '__mulsf3\|__divsf3\|__addsf3\|__muldf3\|__adddf3' $@.map; then echo "soft float linked in"; exit 1; fi
 	@if $(V4CC:gcc=objdump) -d $@ | grep -E 'btst #-[0-9]+,-?[0-9]+\((a5|a7|sp)\)'; then echo "miscompiled btst found"; exit 1; fi
 # The engine itself for the V4 (platform/amiga.c): no SDL, no zlib (pictures for tests are written unpacked)
-V4_SRC = $(filter-out platform/sdl.c $(MIDI_SRC),$(ENGINE_SRC)) platform/amiga.c platform/midi_none.c
+V4_SRC = $(filter-out platform/sdl.c platform/net_posix.c $(MIDI_SRC),$(ENGINE_SRC)) platform/amiga.c platform/midi_none.c platform/net_none.c
 $(B)/v4/rtsigh: $(V4_SRC) $(ENGINE_HDR) | $(B)
 	mkdir -p $(B)/v4
 	$(V4CC) $(V4CFLAGS) -DRTSIGH_SHOT -DPNG_STORED -Dmain=rtsighMain -c -o $(B)/v4/main.o engine/main.c
@@ -109,6 +116,7 @@ campaign-odds: $(B)/sweep
 
 # make test WW="path to your War Wind folder"
 WW ?= data-gog/War Wind
+WW2 ?= data-gog/War Wind II - Human Onslaught
 test: $(B)/simtest
 	$(B)/simtest "$(WW)"
 	$(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:0
@@ -168,6 +176,9 @@ bot-ww2-skirmish: $(B)/rtsigh-asan
 # record must replay as the same game at every sum; WWDIR=, WW2DIR= the games' folders
 bot-replay: $(B)/rtsigh-asan
 	python3 -I tools/bot/rtbot.py replay --asan --rounds 12 --steps 500 --seed 11 $(if $(WWDIR),--ww "$(WWDIR)") $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-replay
+# Network play with two engines on this computer, bots at both (engine/net.h): the lobby, the game, one leaving
+bot-net: $(B)/rtsigh-asan
+	python3 -I tools/bot/nettwo.py --asan $(if $(WWDIR),--ww "$(WWDIR)") $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-net
 bot-ww2-burrow: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2burrow.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-burrow
 bot-ww2-use: $(B)/rtsigh-asan
@@ -210,7 +221,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
+.PHONY: nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

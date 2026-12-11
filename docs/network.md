@@ -64,15 +64,62 @@ next sum.
 `make bot-replay` has monkeys play twelve maps of both games with `--record`, then replays
 each record under the memory checker; every one must be the same game.
 
+## Playing over the network (--host, --join)
+
+    rtsigh --host [--port N] [--name NAME] DIR          hosts a game (port 47112 unless --port)
+    rtsigh --join ADDRESS[:PORT] [--name NAME] DIR      joins it
+
+The host goes to the list of custom games and picks a map as for a game alone; its set-up
+screen is the lobby. Every machine that joins sees the host's set-up as it changes, says what
+it is waiting for under the slots, and takes a slot by clicking it (one slot a machine; a slot
+another machine has shows its player's name on every screen). The host starts when it likes:
+a person at another machine counts as an opponent. Both War Winds play over the network; the
+two must be the same game (a machine with the other War Wind is told so).
+
+The protocol (engine/net.c, over platform/net.h's TCP):
+
+- Each message is a length, a kind byte and its data. A machine says hello with the protocol's
+  version and its name; the host answers with the machine's number, or why not (another version,
+  a game already begun, full: eight machines at most).
+- The lobby: the host sends the set-up (the map, its scenario, who has each slot: closed, the
+  computer or a machine, and the race) whenever it changes; a machine asks for a slot.
+- The start: every machine loads the map, and checks a sum of what it loaded (the map's ground
+  and units, the game's tables) against the host's. A machine whose files differ leaves.
+- The game: a machine sends each order to the host. The host gives the orders a step four ahead
+  of its own (133 ms) and sends every machine, as it goes, the steps it may run with the orders
+  for them, in the one order every machine applies them in. It grants no more than twelve
+  steps past the slowest machine, so a slow machine slows the game rather than falling behind;
+  a machine that is behind runs three steps a frame until it has caught up. A step's orders
+  are applied before it, the answer to an order going to the player who gave it.
+- Every ten game seconds each machine sends the host the sum of its game (orderSum). If one
+  differs, the host stops the game on every machine and says whose differed, and at which step.
+
+In a network game (all ours):
+
+- The game runs at 30 steps a second whatever Game Speed says, and does not wait for anyone:
+  the game menu, the options, the help, a trader's list or a unit's words leave the others
+  playing, and there is no tactical pause.
+- No cheats, no loading a saved game, no restarting the map.
+- Only the host's difficulty setting counts, and it counts for every person.
+- A unit's words, and "no way to the building site", show only to its own player.
+- The sim keeps which players are persons (Sim.humans): only a person's units take on the
+  creatures by themselves, and the map's lists of what may be built are a person's. Saved
+  games are version 36 for it.
+- A machine that leaves (its player quits, or loses and leaves the end screen) leaves its side
+  standing on the map, doing nothing; the others play on. The host leaving ends the game for
+  everyone.
+
+`make nettest` plays the game on a host and a machine that joins it, in two processes without a
+screen, with random orders on both and the joining machine running slower; the two must be the
+same game at the end, and a game changed on one machine must be found out at the next sum.
+`make bot-net` does it with two engines and bots at both: the lobby, taking a slot, the start,
+4000 steps of play with random orders on both sides in both War Winds, and one machine leaving.
+
 ## Still to come
 
-- Two or more machines: the host gathers the orders, gives each a step a little ahead, and
-  sends every step's orders to every machine, which runs a step only when it has them
-  (lockstep, over TCP). Every machine sends its sum now and then; a difference stops the game.
-  A lobby on the set-up screen: hosting, joining by address, who plays which slot.
-- What a network game must not do: stand still for one player (the tactical pause, a trader's
-  list, a unit's words), cheat, or take the hit chance from each machine's own setting.
-- More than one person on a map: the sim's `human` is one player; the rules that treat the
-  person's units apart (which units fight back by themselves, what a map forbids) must take
-  every person.
-- The V4: TCP through bsdsocket.library.
+- A way to host and join from the menus (now the command line), typing the address.
+- A side whose machine has left: the computer could take it over.
+- The host leaving: another machine could carry on as host.
+- Saving a network game, and taking it up again on the same machines.
+- The V4: TCP through bsdsocket.library (it builds with no network for now: platform/net_none.c).
+- Windows: Winsock in place of platform/net_posix.c.
