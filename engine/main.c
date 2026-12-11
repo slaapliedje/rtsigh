@@ -27,6 +27,7 @@
 #include "world.h"
 #include "view.h"
 #include "sim.h"
+#include "order.h"
 #include "fog.h"
 #include "scene.h"
 #include "options.h"
@@ -131,6 +132,8 @@ typedef struct {
 	int builtIn;                       /* WW.EXE's "Built In Scenarios" value: which of the three comes next (0 or 7, 1, 3) */
 	int fogWas, wonAll;                /* cheats: the fog style before the map was shown; the campaign won outright */
 	int paused;                        /* the tactical pause (ours): the game waits, orders are still taken */
+	char recPath[1024]; FILE *rec; uint32_t recNext;   /* --record: the file, open from the first step, and the step of the next sum */
+	FILE *play; int playState; uint8_t playKind; Order playOrder; uint32_t playTick, playSum;   /* --replay: the file, 1 playing, 2 same, 3 not the same; the record read next */
 	int ctrl, alt, space;              /* the keys held with this frame's click */
 	int wayBar;                        /* War Wind II: Waypoint was clicked in the bar: the next clicks are way points, as with ALT held (0x4c6198) */
 	char say[48]; int saying;          /* the message line (Enter): what is typed so far */
@@ -169,6 +172,11 @@ typedef struct {
 	int lining, lx0, ly0;              /* War Wind II: the button went down for a road, barricade or fence: the square the line starts on */
 	uint8_t selColour, dragColour;
 } Game;
+
+/* How the answer to an order is told to the player who gave it (Order.report; order.h). */
+enum { REP_NONE, REP_1, REP_2, REP_CAST2, REP_WAY, REP_GROUP, REP_HIRE1, REP_USE2, REP_BUY2 };
+static void orderStart(Game *g, Order *o, int op, int extra);
+static int give(Game *g, Order *o, int report);
 
 static uint8_t nearestColour(const uint8_t *pal, int r, int g, int b)
 {
@@ -459,9 +467,11 @@ static void selectAt(Game *g, int x0, int y0, int x1, int y1, int add)
 		}
 		if (add) return;
 		if (g->two) {                                       /* War Wind II (0x472e60): a click on one's own Remote Mine sets it off (the game wants nothing selected for it, its help a unit: here either) */
-			int cx = (g->view.x + x1 - g->view.screen.x0) / WORLD_SQ, cy = (g->view.y + y1 - g->view.screen.y0) / WORLD_SQ, m = simSetAt2(&g->sim, cx, cy);
-			if (m >= 0 && !simDetonate2(&g->sim, PLAYER, m)) return;
-			if ((m = simBridgeAt2(&g->sim, cx, cy)) >= 0 && !simToggleBridge2(&g->sim, PLAYER, m)) return;   /* and on one's own control bridge draws it in, or out again (0x472e60 case 5, order 0xdd) */
+			int cx = (g->view.x + x1 - g->view.screen.x0) / WORLD_SQ, cy = (g->view.y + y1 - g->view.screen.y0) / WORLD_SQ;
+			if (simSetAt2(&g->sim, cx, cy) >= 0 || simBridgeAt2(&g->sim, cx, cy) >= 0) {   /* and on one's own control bridge draws it in, or out again (0x472e60 case 5, order 0xdd) */
+				Order o; orderStart(g, &o, ORD_SETOFF2, -1); o.a[0] = cx; o.a[1] = cy;
+				if (!give(g, &o, REP_NONE)) return;
+			}
 		}
 		if ((t = viewThingAt(&g->view, &g->world, x1, y1, THING_BUILDING)) >= 0 && g->world.thing[t].type < (g->two ? 40 : 24)) {
 			const Thing *b = &g->world.thing[t];
@@ -494,33 +504,6 @@ static int sourceAt(Game *g, int mx, int my, int *sx, int *sy)
 		if (simIsSource(&g->sim, cx + d[k][0], cy + d[k][1]) && g->fog.explored[(cy + d[k][1]) * g->fog.gw + cx + d[k][0]]) {
 			*sx = cx + d[k][0]; *sy = cy + d[k][1]; return 1;
 		}
-	return 0;
-}
-
-static int mineAt(Game *g, int mx, int my)          /* selected workers mine there; 1 if any did */
-{
-	int sx, sy, i, n = 0;
-	if (!sourceAt(g, mx, my, &sx, &sy)) return 0;
-	for (i = 0; i < g->sim.nUnit; i++)
-		if (g->sim.unit[i].selected && simOrderMine(&g->sim, PLAYER, i, sx, sy) == 0) n++;
-	return n > 0;
-}
-
-/* The building covering map pixel (mx, my) that the selected workers may repair (an own damaged
- * one, or a ruin), ordering them to; 1 if there was one. */
-static int repairAt(Game *g, int mx, int my, int ruinsOnly)
-{
-	int i, k, sx = mx / WORLD_SQ, sy = my / WORLD_SQ, any = 0;
-	for (k = 0; k < g->world.nThing; k++) {
-		const Thing *t = &g->world.thing[k];
-		const BuildingStats *b;
-		if (t->kind != THING_BUILDING || t->type >= 24 || (ruinsOnly && !simRuin(&g->sim, k))) continue;
-		b = &g->sim.bstats[t->type];
-		if (sx < t->x / WORLD_SQ || sy < t->y / WORLD_SQ || sx >= t->x / WORLD_SQ + b->w || sy >= t->y / WORLD_SQ + b->h) continue;
-		for (i = 0; i < g->sim.nUnit; i++)
-			if (g->sim.unit[i].selected && simOrderRepair(&g->sim, PLAYER, i, k) == 0) any = 1;
-		return any;
-	}
 	return 0;
 }
 
@@ -561,6 +544,12 @@ static void answerSound(Game *g)
  * else would go to the other players; here it is only shown. */
 static void centreView(Game *g, int mx, int my);
 static void applySight(Game *g);
+static int cheat(Game *g, int which)                    /* a cheat that changes the game is an order too (a replay) */
+{
+	Order o; orderStart(g, &o, ORD_CHEAT, -1); o.a[0] = which;
+	return give(g, &o, REP_NONE);
+}
+
 /* The message line's cheats, as WW.EXE takes them (docs/formats.md): a line starting with "!",
  * the rest in capitals hashed, and the hash chooses. Anything else is shown as a message. */
 static void said(Game *g)
@@ -572,15 +561,15 @@ static void said(Game *g)
 		h += c * (uint32_t)i; h ^= c; h |= (uint32_t)i;
 	}
 	switch (h) {
-	case 0xf7e: g->sim.resources[PLAYER] += 5000; g->sim.gathered[PLAYER] += 5000; break;   /* golden boy */
-	case 0x145d: g->sim.influence[PLAYER] = 5000; break;
+	case 0xf7e: cheat(g, CHEAT_RESOURCES); break;      /* golden boy */
+	case 0x145d: cheat(g, CHEAT_INFLUENCE); break;
 	case 0x2f3a:                                         /* the sun also rises: the map shown, or back */
 		if (g->fog.style != FOG_OFF) { g->fogWas = g->fog.style; g->fog.style = FOG_OFF; on = 1; }
 		else { g->fog.style = g->fogWas; on = 0; }
 		fogUpdate(&g->fog, &g->sim); applySight(g);
 		break;
-	case 0x44f7: on = g->sim.quickWork = !g->sim.quickWork; break;   /* building, training and research in no time */
-	case 0x495f: on = g->sim.innFast = !g->sim.innFast; break;       /* the Inns fill fast */
+	case 0x44f7: on = cheat(g, CHEAT_QUICK); break;   /* building, training and research in no time */
+	case 0x495f: on = cheat(g, CHEAT_INN); break;     /* the Inns fill fast */
 	case 0x2cdb: g->wonAll = 1;                          /* the great pumpkin: the campaign won */
 		/* fall through */
 	case 0x549d: victoryWin(&g->victory, &g->sim); break;    /* i am the bishop of battle */
@@ -795,18 +784,20 @@ static void wayPoint(Game *g, int sx, int sy, int last, int onSelected)
 	if ((long)(sx - px) * (sx - px) + (long)(sy - py) * (sy - py) > 50L * 50) { wayRefused(g, SIM_WAY_FAR); return; }
 	if (g->nway < 4) { g->way[g->nway][0] = (int16_t)sx; g->way[g->nway][1] = (int16_t)sy; g->nway++; }
 	if (last || g->nway >= limit) {
-		wayRefused(g, simOrderWay(&g->sim, PLAYER, (const int16_t (*)[2])g->way, g->nway, onSelected));
+		Order o; orderStart(g, &o, ORD_WAY, -1);
+		o.a[0] = g->nway; o.a[5] = onSelected;
+		for (i = 0; i < g->nway; i++) o.a[1 + i] = (int32_t)((uint16_t)g->way[i][0] | (uint32_t)(uint16_t)g->way[i][1] << 16);
+		give(g, &o, REP_WAY);
 		g->nway = 0;
 	}
 }
 
-/* The group move to square (sx, sy): the selection keeps its shape (WW.EXE). 1 when it was one. */
-static int groupMove(Game *g, int sx, int sy, int anchor)
+/* The group move to square (sx, sy): the selection keeps its shape (WW.EXE). */
+static void groupMove(Game *g, int sx, int sy, int anchor)
 {
-	int allowed = 0, had = 0, r = simOrderFormation(&g->sim, PLAYER, sx, sy, anchor, &allowed, &had);
-	if (r) return 0;
-	if (had > allowed) uiMessageNumbers(&g->ui, 1033, allowed, had);   /* "%d units allowed / %d current" */
-	return 1;
+	Order o; orderStart(g, &o, ORD_FORMATION, -1);
+	o.a[0] = sx; o.a[1] = sy; o.a[2] = anchor;
+	give(g, &o, REP_GROUP);
 }
 
 static int inView(const Game *g, int x, int y) { return x >= g->view.screen.x0 && y >= g->view.screen.y0 && x < g->view.screen.x1 && y < g->view.screen.y1; }
@@ -823,14 +814,6 @@ static void reportCast2(Game *g, int r)             /* the game's two lines: not
 {
 	char buf[96];
 	if (r) uiMessageText(&g->ui, ui2Text(&g->ui2, r == SIM_NEED_MANA ? 1004u : 1051u, buf, sizeof buf));
-}
-
-static int butaniumAt(Game *g, int mx, int my)      /* War Wind II: the selected Workbots go to work at that butanium; 1 if any did */
-{
-	int i, n = 0;
-	for (i = 0; i < g->sim.nUnit; i++)
-		if (g->sim.unit[i].selected && g->sim.unit[i].type == 83 && simOrderButanium2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ) == 0) n++;
-	return n > 0;
 }
 
 /* War Wind II, after Waypoint in the bar (0x4c6198, 0x47a310): a left click on the map is a way
@@ -872,66 +855,57 @@ static void orderAt(Game *g, int x, int y)
 		if (g->two && v && (v->owner == 9 || v->owner == 11)) {           /* War Wind II: on someone who belongs to nobody, a selected unit that can hire does (ours: the game's way is the Persuade command) */
 			int i;
 			for (i = 0; i < g->sim.nUnit; i++)
-				if (g->sim.unit[i].selected && simHirePrice2(&g->sim, i) >= 0) { report2(g, simOrderHire2(&g->sim, PLAYER, i, (int)(v - g->sim.unit))); return; }
+				if (g->sim.unit[i].selected && simHirePrice2(&g->sim, i) >= 0) {
+					Order o; orderStart(g, &o, ORD_UNIT, -1); o.a[0] = UNIT_HIRE2; o.a[1] = i; o.a[2] = (int)(v - g->sim.unit);
+					give(g, &o, REP_2); return;
+				}
 		}
 		if (g->two && v && v->selected && v->owner != PLAYER && ui2Commands(&g->sim, (int)(v - g->sim.unit), PLAYER)) {   /* War Wind II: another's unit that is selected and has something to say: its row (Talk to) */
 			ui2BarOpen(&g->ui2, &g->sim, (int)(v - g->sim.unit), g->view.screen, g->view.x, g->view.y);
 			return;
 		}
 		if (v && v->owner != PLAYER && !(v->owner == 0 && simIsVehicle(v->type))) {
-			if (g->space) simOrderAttackClose(&g->sim, PLAYER, (int)(v - g->sim.unit));   /* SPACE: hand to hand */
-			else simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit));
+			Order o; orderStart(g, &o, g->space ? ORD_ATTACK_CLOSE : ORD_ATTACK, -1);   /* SPACE: hand to hand */
+			o.a[0] = (int)(v - g->sim.unit);
+			give(g, &o, REP_NONE);
 			return;
 		}
-		if (g->ctrl && !(v && v->selected) && groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, -1)) return;   /* CTRL on ground: the group move */
-		if (v && !v->selected && simIsVehicle(v->type)) {                  /* an own vehicle: the selected units get in */
-			int i, any = 0;
-			for (i = 0; i < g->sim.nUnit; i++)
-				if (g->sim.unit[i].selected && simOrderBoard(&g->sim, PLAYER, i, (int)(v - g->sim.unit)) == 0) any = 1;
-			if (any) return;
-		}
-		if (v && v->selected && g->two) {                                 /* War Wind II: its row of commands */
-			ui2BarOpen(&g->ui2, &g->sim, (int)(v - g->sim.unit), g->view.screen, g->view.x, g->view.y);
-			return;
-		}
-		if (g->two && butaniumAt(g, mx, my)) return;                      /* War Wind II: Workbots to butanium */
-		if (v && v->selected) {                                           /* own selected unit: its bar */
-			Thing *th = &g->world.thing[v->thing];
-			uiBarOpen(&g->ui, &g->sim, (int)(v - g->sim.unit), g->view.screen.x0 - g->view.x + th->x,
-			          g->view.screen.y0 - g->view.y + th->y, g->view.screen);
-			if (g->ctrl) uiBarShare(&g->ui, &g->sim);
-			return;
-		}
-		if ((t = enemyBuildingAt(g, mx, my, 0)) >= 0 && g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ]) { simOrderAttackBuilding(&g->sim, PLAYER, t); return; }   /* another's building: attack it */
-		{	/* on an item: the nearest selected unit with a free slot walks over and picks it up */
-			int k = simItemAt(&g->sim, mx / WORLD_SQ, my / WORLD_SQ), i, best = -1, bd = 1 << 30;
-			if (k >= 0 && g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ]) {
-				for (i = 0; i < g->sim.nUnit; i++) {
-					const Unit *u = &g->sim.unit[i];
-					int d = abs(u->sx - mx / WORLD_SQ) + abs(u->sy - my / WORLD_SQ);
-					if (u->selected && u->owner == PLAYER && simFreeSlots(&g->sim, u) > 0 && d < bd) { bd = d; best = i; }
-				}
-				if (best >= 0 && simOrderTake(&g->sim, PLAYER, best, k) == 0) return;
+		if (v && v->selected) {                                           /* own selected unit: its bar (War Wind II: its row of commands) */
+			if (g->two) ui2BarOpen(&g->ui2, &g->sim, (int)(v - g->sim.unit), g->view.screen, g->view.x, g->view.y);
+			else {
+				Thing *th = &g->world.thing[v->thing];
+				uiBarOpen(&g->ui, &g->sim, (int)(v - g->sim.unit), g->view.screen.x0 - g->view.x + th->x,
+				          g->view.screen.y0 - g->view.y + th->y, g->view.screen);
+				if (g->ctrl) uiBarShare(&g->ui, &g->sim);
 			}
+			return;
 		}
-		if (mineAt(g, mx, my)) return;                                    /* on crystals or forest: workers mine */
-		if (repairAt(g, mx, my, 1)) return;                               /* on a ruin: workers repair it, taking it over */
-		{	/* on an own unfinished building: the first selected worker carries on building it */
-			int site = simSiteAt(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ), i;
-			if (site >= 0) {
-				for (i = 0; i < g->sim.nUnit; i++)
-					if (g->sim.unit[i].selected && g->sim.unit[i].owner == PLAYER && simOrderResume(&g->sim, PLAYER, i, site) == 0) return;
-			}
+		{	/* the rest is the selection's business, decided as the order is applied (order.c): the group
+			 * move with CTRL, into a vehicle, Workbots to butanium, another's building, a thing to
+			 * pick up, a source to mine, a ruin to repair, a site to carry on with, a building to go
+			 * into, else there; what this player has explored is decided here */
+			Order o; int sx, sy;
+			orderStart(g, &o, ORD_GROUND, -1);
+			o.a[0] = mx / WORLD_SQ; o.a[1] = my / WORLD_SQ;
+			o.a[2] = (g->ctrl ? GROUND_CTRL : 0) | (g->two ? GROUND_TWO : 0) | (g->fog.explored[(my / WORLD_SQ) * g->fog.gw + mx / WORLD_SQ] ? GROUND_EXPLORED : 0);
+			o.a[3] = v && simIsVehicle(v->type) ? (int)(v - g->sim.unit) : -1;
+			if (sourceAt(g, mx, my, &sx, &sy)) { o.a[2] |= GROUND_SOURCE; o.a[4] = sx; o.a[5] = sy; }
+			give(g, &o, REP_GROUP);
+			return;
 		}
-		if (simOrderEnter(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ)) return;   /* on an own building: in */
 	}
-	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
+	{
+		Order o; orderStart(g, &o, ORD_MOVE, -1);              /* on the minimap: there */
+		o.a[0] = mx / WORLD_SQ; o.a[1] = my / WORLD_SQ;
+		give(g, &o, REP_NONE);
+	}
 }
 
 /* The Inns' package: "'War' recruiting package selected." (RES.000 946 + package). */
 static void recruitPlan(Game *g, int plan)
 {
-	simSetRecruitPlan(&g->sim, PLAYER, plan);
+	Order o; orderStart(g, &o, ORD_RECRUIT_PLAN, -1); o.a[0] = plan;
+	give(g, &o, REP_NONE);
 	uiMessageString(&g->ui, 946 + plan);
 }
 
@@ -957,6 +931,176 @@ static void report(Game *g, int r)
 	else if (r <= SIM_NEED_BUILDER && r > SIM_NEED_BUILDER - 11 && (k = byRank[SIM_NEED_BUILDER - r]) >= 0) uiMessage(&g->ui, UI_MSG_BUILDER + k);
 	else if (r <= SIM_NEED_UNIT && r > SIM_NEED_UNIT - 11 && (k = byRank[SIM_NEED_UNIT - r]) >= 0) uiMessage(&g->ui, UI_MSG_UNIT + k);
 	else if (r <= SIM_NEED_BUILDING && r > SIM_NEED_BUILDING - 6) uiMessage(&g->ui, UI_MSG_BUILD + SIM_NEED_BUILDING - r);
+}
+
+/* ---- Orders (order.h): every change the player makes to the game is one, given here ---- */
+
+/* An order of the player's: the units now selected, and one more (-1 none) that the order is
+ * for as well (the bar's unit). */
+static void orderStart(Game *g, Order *o, int op, int extra)
+{
+	int i;
+	memset(o, 0, sizeof *o);
+	o->op = (uint8_t)op; o->player = (uint8_t)PLAYER; o->tick = g->sim.tick;
+	for (i = 0; i < g->sim.nUnit && o->n < ORDER_UNITS; i++)
+		if (g->sim.unit[i].selected || i == extra) o->unit[o->n++] = (uint16_t)i;
+}
+
+/* The answer to an order of this machine's player, in the game's words. */
+static void answered(Game *g, const Order *o, const OrderOut *out)
+{
+	char buf[96]; int r = out->r, i;
+	switch (o->report) {
+	case REP_1: report(g, r); break;
+	case REP_2: report2(g, r); break;
+	case REP_CAST2: reportCast2(g, r); break;
+	case REP_WAY: wayRefused(g, r); break;
+	case REP_GROUP: if (out->any && out->had > out->allowed) uiMessageNumbers(&g->ui, 1033, out->allowed, out->had); break;   /* "%d units allowed / %d current" */
+	case REP_HIRE1:
+		if (r == SIM_NEED_HOME) uiMessage(&g->ui, UI_MSG_BUILD + 2);      /* "You need to build a Shelter" (seen) */
+		else if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
+		else if (r == 0) for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = i == o->a[1];   /* the one hired, selected */
+		break;
+	case REP_USE2: if (r == SIM_USE_HERE) uiMessageText(&g->ui, ui2Text(&g->ui2, 1727, buf, sizeof buf)); break;   /* no bomb skill: the game's words for it */
+	case REP_BUY2:
+		if (r == SIM_NEED_RESOURCES) { ui2Text(&g->ui2, 1000u, g->ui.msg, sizeof g->ui.msg); g->ui.msgTicks = UI_MSG_TICKS; }   /* 0x478ed0 */
+		else if (!r) g->shop2 = 0;                       /* bought: back to the map */
+		break;
+	}
+}
+
+static void recordPut(Game *g, int kind, const uint8_t *b, int len);
+
+/* Gives an order: kept in the record, and applied at once (before the next step). Its answer. */
+static int give(Game *g, Order *o, int report)
+{
+	OrderOut out;
+	o->report = (uint8_t)report;
+	if (g->play && g->playState == 1) return -1;         /* a replay: its orders are the record's */
+	if (g->rec) {                                       /* (before the first step there is no record yet: the order is in its saved game) */
+		uint8_t b[ORDER_WIRE_MAX];
+		recordPut(g, 'O', b, orderPack(o, b));
+	}
+	orderApply(&g->sim, o, 1, &out);
+	answered(g, o, &out);
+	return out.r;
+}
+
+/* One unit's order (order.h's UNIT_): its answer. */
+static int unitOrder(Game *g, int what, int unit, int a2, int a3, int a4, int a5, int report)
+{
+	Order o; orderStart(g, &o, ORD_UNIT, -1);
+	o.a[0] = what; o.a[1] = unit; o.a[2] = a2; o.a[3] = a3; o.a[4] = a4; o.a[5] = a5;
+	return give(g, &o, report);
+}
+
+/* Every selected unit (and `extra`) does EACH_ what, at square or unit (x, y). */
+static void eachOrder(Game *g, int what, int extra, int x, int y)
+{
+	Order o; orderStart(g, &o, ORD_EACH, extra);
+	o.a[0] = what; o.a[1] = x; o.a[2] = y;
+	give(g, &o, REP_NONE);
+}
+
+/* ---- Record and replay (--record FILE, --replay FILE; ours) ----
+ * FILE.sav is the game as it stands at the record's start (its first step), FILE then
+ * holds, in order: "RTSR", a version; and records of a kind byte: 'O' an order (two bytes of
+ * length, then orderPack's bytes), 'S' the step and orderSum every ten game seconds, 'E' the
+ * same at the end. A replay loads FILE.sav and applies each order before the step it was given
+ * at; at each sum it checks the game is still the one recorded. */
+#define RECORD_SUMS (10 * SIM_HZ)
+
+static void saveTo(Game *g, int stage, const char *path, int quiet);
+
+static void recordPut(Game *g, int kind, const uint8_t *b, int len)
+{
+	uint8_t h[3] = { (uint8_t)kind, (uint8_t)len, (uint8_t)(len >> 8) };
+	if (!g->rec) return;
+	fwrite(h, 1, kind == 'O' ? 3 : 1, g->rec);
+	fwrite(b, 1, (size_t)len, g->rec);
+}
+
+static void recordSum(Game *g, int kind)
+{
+	uint8_t b[8]; uint32_t t = g->sim.tick, h = orderSum(&g->sim); int k;
+	for (k = 0; k < 4; k++) { b[k] = (uint8_t)(t >> 8 * k); b[4 + k] = (uint8_t)(h >> 8 * k); }
+	recordPut(g, kind, b, 8);
+}
+
+static void recordStart(Game *g)
+{
+	char path[1100];
+	if (g->rec || !g->recPath[0] || !g->mapOn) return;
+	snprintf(path, sizeof path, "%s.sav", g->recPath);
+	saveTo(g, SAVE_PLAYING, path, 1);
+	if (!(g->rec = fopen(g->recPath, "wb"))) { printf("could not write %s\n", g->recPath); g->recPath[0] = 0; return; }
+	fwrite("RTSR\1\0\0\0", 1, 8, g->rec);
+	g->recNext = g->sim.tick + RECORD_SUMS;
+	printf("recording to %s from step %u\n", g->recPath, g->sim.tick);
+}
+
+static void recordEnd(Game *g)                         /* the map is over: the last sum, and the record is closed */
+{
+	if (!g->rec) return;
+	recordSum(g, 'E');
+	fclose(g->rec); g->rec = NULL; g->recPath[0] = 0;
+}
+
+static void replayRead(Game *g)                        /* the next record into playKind ... (0: none left) */
+{
+	uint8_t h[3], b[ORDER_WIRE_MAX]; int len;
+	g->playKind = 0;
+	if (fread(h, 1, 1, g->play) != 1) return;
+	if (h[0] == 'O') {
+		if (fread(h + 1, 1, 2, g->play) != 2) return;
+		len = h[1] | h[2] << 8;
+		if (len > (int)sizeof b || fread(b, 1, (size_t)len, g->play) != (size_t)len || orderUnpack(&g->playOrder, b, len) < 0) return;
+		g->playTick = g->playOrder.tick;
+	} else if (h[0] == 'S' || h[0] == 'E') {
+		if (fread(b, 1, 8, g->play) != 8) return;
+		g->playTick = (uint32_t)b[0] | (uint32_t)b[1] << 8 | (uint32_t)b[2] << 16 | (uint32_t)b[3] << 24;
+		g->playSum = (uint32_t)b[4] | (uint32_t)b[5] << 8 | (uint32_t)b[6] << 16 | (uint32_t)b[7] << 24;
+	} else return;
+	g->playKind = h[0];
+}
+
+/* Before a step (and after one): the records that are due. Steps also go on after a replay. */
+static void replayDue(Game *g)
+{
+	while (g->play && g->playState == 1 && g->playKind && g->playTick <= g->sim.tick) {
+		if (g->playKind == 'O') orderApply(&g->sim, &g->playOrder, 0, NULL);
+		else if (orderSum(&g->sim) != g->playSum || g->playTick != g->sim.tick) {
+			printf("replay: not the same game at step %u (sum %08lx, recorded %08lx at %u)\n", g->sim.tick, (unsigned long)orderSum(&g->sim), (unsigned long)g->playSum, g->playTick);
+			g->playState = 3; break;
+		} else if (g->playKind == 'E') { printf("replay: the same game to step %u\n", g->sim.tick); g->playState = 2; break; }
+		replayRead(g);
+	}
+	if (g->play && g->playState == 1 && !g->playKind) { printf("replay: the record ends without its last sum\n"); g->playState = 3; }
+	if (g->play && g->playState != 1) { fclose(g->play); g->play = NULL; }
+}
+
+static int replayOpen(Game *g, const char *path)
+{
+	char head[8];
+	if (!(g->play = fopen(path, "rb")) || fread(head, 1, 8, g->play) != 8 || memcmp(head, "RTSR\1", 5)) {
+		if (g->play) fclose(g->play);
+		g->play = NULL; return -1;
+	}
+	g->playState = 1;
+	replayRead(g);
+	return 0;
+}
+
+/* One step of the game, as every way of running it takes it: the orders due, the computer
+ * players, the sim, and the record's sum. */
+static void gameStep(Game *g)
+{
+	if (g->recPath[0]) recordStart(g);
+	replayDue(g);
+	aiStep(&g->ai, &g->sim);
+	simStep(&g->sim);
+	if (g->rec && g->sim.tick >= g->recNext) { recordSum(g, 'S'); g->recNext += RECORD_SUMS; }
+	replayDue(g);
 }
 
 static void command(Game *g, int cmd)
@@ -1015,7 +1159,7 @@ static void command(Game *g, int cmd)
 		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g);
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
 		if (u < 0) return;
-		report(g, cmd == CMD_TREAT ? simOrderTreat(&g->sim, PLAYER, u) : simOrderUpgrade(&g->sim, PLAYER, u, cmd - CMD_UPGRADES));
+		unitOrder(g, cmd == CMD_TREAT ? UNIT_TREAT : UNIT_UPGRADE, u, cmd - CMD_UPGRADES, 0, 0, 0, REP_1);
 		return;
 	}
 	if (cmd == CMD_TRAIN) {                             /* the row of "train" choices */
@@ -1041,52 +1185,32 @@ static void command(Game *g, int cmd)
 		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g), learn = g->ui.bar.open && g->ui.bar.sub && g->ui.bar.from == CMD_LEARN;
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
 		if (u < 0) return;
-		if (learn) { report(g, simOrderLearn(&g->sim, PLAYER, u, cmd - CMD_SPELLS)); return; }
+		if (learn) { unitOrder(g, UNIT_LEARN, u, cmd - CMD_SPELLS, 0, 0, 0, REP_1); return; }
 		if (simSpellTarget(cmd - CMD_SPELLS) < 0) { uiMessageString(&g->ui, 1068); return; }   /* not in the engine yet: "Can't cast spell." */
 		if (g->sim.unit[u].mana < g->sim.spell[cmd - CMD_SPELLS].cost) { report(g, SIM_NEED_MANA); return; }
-		if (simSpellTarget(cmd - CMD_SPELLS) == TARGET_SELF) { report(g, simOrderCast(&g->sim, PLAYER, u, cmd - CMD_SPELLS, -1, 0, 0)); return; }   /* cast at once */
+		if (simSpellTarget(cmd - CMD_SPELLS) == TARGET_SELF) { unitOrder(g, UNIT_CAST, u, cmd - CMD_SPELLS, -1, 0, 0, REP_1); return; }   /* cast at once */
 		g->pending = cmd; g->caster = u; g->ui.hint = cmd;              /* then a click on its target */
 		return;
 	}
 	if ((cmd >= CMD_TRAINWARRIOR && cmd <= CMD_TRAINADV) || cmd == CMD_RESEARCH) {
-		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g), r;
+		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g);
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
 		if (u < 0) return;
-		r = cmd == CMD_RESEARCH ? simOrderResearch(&g->sim, PLAYER, u) : simOrderTrain(&g->sim, PLAYER, u, cmd - CMD_TRAINWARRIOR);
-		report(g, r);
+		unitOrder(g, cmd == CMD_RESEARCH ? UNIT_RESEARCH : UNIT_TRAIN, u, cmd - CMD_TRAINWARRIOR, 0, 0, 0, REP_1);
 		return;
 	}
 	if (cmd == CMD_HIRE || cmd == CMD_SENDAWAY) {        /* the recruit whose bar it is */
-		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g), r;
+		int u = g->ui.bar.open ? g->ui.bar.unit : firstSelected(g);
 		g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
 		if (u < 0) return;
-		if (cmd == CMD_SENDAWAY) { simSendAway(&g->sim, PLAYER, u); return; }
-		r = simHire(&g->sim, PLAYER, u);
-		if (r == SIM_NEED_HOME) uiMessage(&g->ui, UI_MSG_BUILD + 2);      /* "You need to build a Shelter" (seen) */
-		else if (r == SIM_NEED_RESOURCES) uiMessage(&g->ui, UI_MSG_RESOURCES);
-		else if (r == 0) { int i; for (i = 0; i < g->sim.nUnit; i++) g->sim.unit[i].selected = i == u; }
+		if (cmd == CMD_SENDAWAY) { unitOrder(g, UNIT_SENDAWAY, u, 0, 0, 0, 0, REP_NONE); return; }
+		unitOrder(g, UNIT_HIRE, u, 0, 0, 0, 0, REP_HIRE1);   /* the one hired becomes the selection */
 		return;
 	}
 	g->ui.bar.open = 0;
-	if (cmd == CMD_STOP) { simOrderStop(&g->sim, PLAYER); g->pending = -1; g->ui.hint = -1; return; }
-	if (cmd == CMD_UNLOAD) {                                              /* vehicles let everyone out */
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderUnload(&g->sim, PLAYER, i);
-		g->pending = -1; g->ui.hint = -1; return;
-	}
-	if (cmd == CMD_DROP) {                                                /* put down what it carries */
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderDrop(&g->sim, PLAYER, i);
-		g->pending = -1; g->ui.hint = -1; return;
-	}
-	if (cmd == CMD_TAKERES) {
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderSteal(&g->sim, PLAYER, i);
-		g->pending = -1; g->ui.hint = -1; return;
-	}
-	if (cmd == CMD_RETURN) {
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) simOrderReturn(&g->sim, PLAYER, i);
+	if (cmd == CMD_STOP) { Order o; orderStart(g, &o, ORD_STOP, -1); give(g, &o, REP_NONE); g->pending = -1; g->ui.hint = -1; return; }
+	if (cmd == CMD_UNLOAD || cmd == CMD_DROP || cmd == CMD_TAKERES || cmd == CMD_RETURN) {   /* vehicles let everyone out; what is carried put down; resources taken; carried home */
+		eachOrder(g, cmd == CMD_UNLOAD ? EACH_UNLOAD : cmd == CMD_DROP ? EACH_DROP : cmd == CMD_TAKERES ? EACH_STEAL : EACH_RETURN, -1, 0, 0);
 		g->pending = -1; g->ui.hint = -1; return;
 	}
 	if (cmd == CMD_GROUP) g->caster = g->ui.bar.unit;                     /* the unit whose bar it was is the anchor */
@@ -1102,41 +1226,22 @@ static void command2(Game *g, int cmd)
 	int unit = g->ui2.bar.open ? g->ui2.bar.unit : firstSelected(g);
 	g->ui2.bar.open = 0; g->pending = -1; g->ui.hint = -1; g->hint2 = -1;
 	if (unit < 0) return;
-	if (cmd == U2_STOP) { simOrderStop(&g->sim, PLAYER); return; }
+	if (cmd == U2_STOP) { Order o; orderStart(g, &o, ORD_STOP, -1); give(g, &o, REP_NONE); return; }
 	if (cmd == U2_BUILD) { g->ui2.build = unit; g->ui2.spells = -1; return; }
 	if (cmd == U2_CAST) { g->ui2.spells = unit; g->ui2.build = -1; return; }   /* its list of spells in the panel (0x46a820) */
 	if (cmd == U2_PURCHASE) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; if (simShop2(&g->sim, unit, kd, pr)) g->shop2 = unit + 1; return; }   /* its list (message 0x7d, the game's state 10) */
-	if (cmd == U2_TALK) { if (g->sim.unit[unit].note) { g->note2 = unit + 1; simNoteRead2(&g->sim, unit); } return; }   /* what it has to say (message 0x7c) */
-	if (cmd == U2_INFLUENCE) { report2(g, simOrderInfluence2(&g->sim, PLAYER, unit)); return; }   /* the leader, at once (order 0x6e) */
-	if (cmd == U2_BERSERK) {                                 /* at once, for everybody selected (order 0xe3) */
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == unit) simOrderBerserk2(&g->sim, PLAYER, i);
-		return;
-	}
-	if (cmd == U2_WAYPOINT) { g->wayBar = 1; g->nway = 0; return; }
-	if (cmd == U2_UNMORPH) {                                 /* back from the tree, for everybody selected (order 0x69) */
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == unit) simOrderUnmorph2(&g->sim, PLAYER, i);
-		return;
-	}   /* the next clicks on the map are way points */
-	if (cmd == U2_FLY || cmd == U2_LAND) {                   /* at once, for everybody selected (orders 0xab, 0xac) */
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++)
-			if (g->sim.unit[i].selected || i == unit) { if (cmd == U2_FLY) simOrderFly2(&g->sim, PLAYER, i); else simOrderLand2(&g->sim, PLAYER, i); }
-		return;
-	}
+	if (cmd == U2_TALK) { if (g->sim.unit[unit].note) { g->note2 = unit + 1; unitOrder(g, UNIT_NOTE2, unit, 0, 0, 0, 0, REP_NONE); } return; }   /* what it has to say (message 0x7c) */
+	if (cmd == U2_INFLUENCE) { unitOrder(g, UNIT_INFLUENCE2, unit, 0, 0, 0, 0, REP_2); return; }   /* the leader, at once (order 0x6e) */
+	if (cmd == U2_BERSERK) { eachOrder(g, EACH_BERSERK2, unit, 0, 0); return; }   /* at once, for everybody selected (order 0xe3) */
+	if (cmd == U2_WAYPOINT) { g->wayBar = 1; g->nway = 0; return; }   /* the next clicks on the map are way points */
+	if (cmd == U2_UNMORPH) { eachOrder(g, EACH_UNMORPH2, unit, 0, 0); return; }   /* back from the tree, for everybody selected (order 0x69) */
+	if (cmd == U2_FLY || cmd == U2_LAND) { eachOrder(g, cmd == U2_FLY ? EACH_FLY2 : EACH_LAND2, unit, 0, 0); return; }   /* at once, for everybody selected (orders 0xab, 0xac) */
 	if (cmd == U2_HIRE || cmd == U2_TAKE) {                  /* at once, for everybody selected (orders 0x71, 0x6f) */
-		int i, r = 0, any = 0;
-		for (i = 0; i < g->sim.nUnit; i++)
-			if (g->sim.unit[i].selected || i == unit) { int q = cmd == U2_HIRE ? simHireDirect2(&g->sim, PLAYER, i) : simOrderTake2(&g->sim, PLAYER, i); if (!q) any = 1; else if (!r || q != SIM_CANNOT) r = q; }
-		if (!any || r != SIM_CANNOT) report2(g, r);
+		Order o; orderStart(g, &o, ORD_HIRE_TAKE2, unit); o.a[0] = cmd == U2_TAKE;
+		give(g, &o, REP_2);
 		return;
 	}
-	if (cmd == U2_DROP || cmd == U2_STORE) {                 /* at once, for everybody selected */
-		int i;
-		for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected) { if (cmd == U2_DROP) simOrderDrop(&g->sim, PLAYER, i); else simOrderReturn(&g->sim, PLAYER, i); }
-		return;
-	}
+	if (cmd == U2_DROP || cmd == U2_STORE) { eachOrder(g, cmd == U2_DROP ? EACH_DROP : EACH_STORE2, -1, 0, 0); return; }   /* at once, for everybody selected */
 	g->caster = unit;
 	g->pending = cmd == U2_MOVE ? CMD_MOVE : cmd == U2_ATTACK ? CMD_ATTACK : cmd == U2_GROUP ? CMD_GROUP : cmd == U2_HARVEST ? CMD_WORKLAND : cmd == U2_PERSUADE ? PEND2_PERSUADE : cmd == U2_REPAIR ? PEND2_REPAIR : cmd == U2_UNLOAD ? PEND2_UNLOAD : cmd == U2_TAME ? PEND2_TAME : cmd == U2_PACIFY ? PEND2_PACIFY : cmd == U2_MOUNT ? PEND2_MOUNT : cmd == U2_BURROW ? PEND2_BURROW : cmd == U2_EXPLORE ? PEND2_EXPLORE : -1;
 	if (g->pending >= 0) g->hint2 = 102 + cmd;
@@ -1150,27 +1255,27 @@ static void button2(Game *g, const Ui2Button *b)
 	g->pending = -1; g->hint2 = -1;
 	if (b->no == UI2_NOT_YET) { uiMessageText(&g->ui, "This spell is not in the engine yet."); return; }   /* our own words */
 	if (b->no) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, (unsigned)b->no, buf, sizeof buf)); return; }
-	if (b->kind == U2B_STANCE) { simOrderStance2(&g->sim, PLAYER, b->value); return; }   /* for everybody selected */
+	if (b->kind == U2B_STANCE) { Order o; orderStart(g, &o, ORD_STANCE2, -1); o.a[0] = b->value; give(g, &o, REP_NONE); return; }   /* for everybody selected */
 	if (b->kind == U2B_ITEM) {                              /* a held thing (0x4712f0): used at once, or it waits for a click on the map */
 		int how = simItemUse2(&g->sim, g->ui2.shown, b->value);
-		if (how == SIM_USE_NOW) simOrderUse2(&g->sim, PLAYER, g->ui2.shown, b->value, -1, -1);
+		if (how == SIM_USE_NOW) unitOrder(g, UNIT_USE2, g->ui2.shown, b->value, -1, -1, 0, REP_NONE);
 		else if (how) { g->caster = g->ui2.shown; g->useSlot = b->value; g->pending = PEND2_USE; g->hint2 = b->hint; }
 		return;
 	}
 	if (b->kind == U2B_SPELL) {                             /* 0x489ce0, 0x48c740: done where the caster stands, or it waits for a click on the map */
 		if (g->ui2.spells < 0) return;
-		if (g->sim.spell2[b->value].self) { reportCast2(g, simOrderCast2(&g->sim, PLAYER, g->ui2.spells, b->value, -1, -1)); g->ui2.spells = -1; }
+		if (g->sim.spell2[b->value].self) { unitOrder(g, UNIT_CAST2, g->ui2.spells, b->value, -1, -1, 0, REP_CAST2); g->ui2.spells = -1; }
 		else { g->caster = g->ui2.spells; g->pending = PEND2_CAST + b->value; g->hint2 = b->hint; }
 		return;
 	}
 	if (b->kind == U2B_LAY && g->ui2.build >= 0) { g->builder = g->ui2.build; g->pending = PEND2_LAY + b->value; g->hint2 = b->hint; }
 	else if (b->kind == U2B_MAKE && g->ui2.build >= 0) {    /* 0x4896f0: a place on the map next, but for the one a unit turns into */
-		if (simMakeKind2(&g->sim, b->value) == MAKE2_SELF) report2(g, simOrderMake2(&g->sim, PLAYER, g->ui2.build, b->value, -1, -1));
+		if (simMakeKind2(&g->sim, b->value) == MAKE2_SELF) unitOrder(g, UNIT_MAKE2, g->ui2.build, b->value, -1, -1, 0, REP_2);
 		else { g->builder = g->ui2.build; g->pending = PEND2_MAKE + b->value; g->hint2 = b->hint; }
 	}
 	else if (b->kind == U2B_BUILD && g->ui2.build >= 0) { g->placing = b->value; g->builder = g->ui2.build; g->hint2 = b->hint; }
-	else if (b->kind == U2B_RESEARCH && g->selB >= 0) report2(g, simOrderResearch2(&g->sim, PLAYER, g->selB, b->value));
-	else if (b->kind == U2B_GREATER && g->selB >= 0) report2(g, simOrderGreater2(&g->sim, PLAYER, g->selB));
+	else if (b->kind == U2B_RESEARCH && g->selB >= 0) unitOrder(g, UNIT_RESEARCH2, g->selB, b->value, 0, 0, 0, REP_2);
+	else if (b->kind == U2B_GREATER && g->selB >= 0) unitOrder(g, UNIT_GREATER2, g->selB, 0, 0, 0, 0, REP_2);
 	else if (b->kind == U2B_TRAIN) { g->pending = PEND2_TRAIN + b->value; g->hint2 = b->hint; }
 	else if (b->kind == U2B_EXTEND) { g->pending = PEND2_EXTEND; g->hint2 = b->hint; }
 }
@@ -1198,67 +1303,54 @@ static void pendingAt(Game *g, int x, int y)
 	if (!minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) {
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
-		if (g->pending == CMD_ATTACK && v && v->owner != PLAYER) { simOrderAttack(&g->sim, PLAYER, (int)(v - g->sim.unit)); goto done; }
-		if (g->pending == CMD_ATTACK && !v && (t = enemyBuildingAt(g, mx, my, 1)) >= 0) { simOrderAttackBuilding(&g->sim, PLAYER, t); goto done; }
+		int sx = mx / WORLD_SQ, sy = my / WORLD_SQ, vi = v ? (int)(v - g->sim.unit) : -1;
+		Order o;
+		if (g->pending == CMD_ATTACK && v && v->owner != PLAYER) { orderStart(g, &o, ORD_ATTACK, -1); o.a[0] = vi; give(g, &o, REP_NONE); goto done; }
+		if (g->pending == CMD_ATTACK && !v && (t = enemyBuildingAt(g, mx, my, 1)) >= 0) { orderStart(g, &o, ORD_ATTACK_BUILDING, -1); o.a[0] = t; give(g, &o, REP_NONE); goto done; }
 		if (g->pending >= CMD_SPELLS && g->pending < CMD_SPELLS + SIM_SPELLS) {
 			int spell = g->pending - CMD_SPELLS;
-			if (simSpellTarget(spell) == TARGET_GROUND) report(g, simOrderCast(&g->sim, PLAYER, g->caster, spell, -1, mx / WORLD_SQ, my / WORLD_SQ));
-			else if (v) report(g, simOrderCast(&g->sim, PLAYER, g->caster, spell, (int)(v - g->sim.unit), 0, 0));
+			if (simSpellTarget(spell) == TARGET_GROUND) unitOrder(g, UNIT_CAST, g->caster, spell, -1, sx, sy, REP_1);
+			else if (v) unitOrder(g, UNIT_CAST, g->caster, spell, vi, 0, 0, REP_1);
 			goto done;                                  /* no target there: nothing happens */
 		}
-		if (g->pending == CMD_GROUP) { groupMove(g, mx / WORLD_SQ, my / WORLD_SQ, g->caster); goto done; }
-		if (g->pending == CMD_WORKLAND && g->two && butaniumAt(g, mx, my)) goto done;
-		if (g->pending == PEND2_UNLOAD) {                   /* every selected vehicle with riders (order 0x10) */
-			int i;
-			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderUnload2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
+		if (g->pending == CMD_GROUP) { groupMove(g, sx, sy, g->caster); goto done; }
+		if (g->pending == CMD_WORKLAND) {                  /* War Wind II's Workbots to butanium, else the workers mine; nothing there: nothing happens */
+			int qx, qy;
+			orderStart(g, &o, ORD_WORK, -1); o.a[0] = sx; o.a[1] = sy; o.a[2] = g->two ? GROUND_TWO : 0;
+			if (sourceAt(g, mx, my, &qx, &qy)) { o.a[2] |= GROUND_SOURCE; o.a[4] = qx; o.a[5] = qy; }
+			give(g, &o, REP_NONE);
 			goto done;
 		}
-		if (g->pending == PEND2_REPAIR) {                   /* everybody selected that may (0x40b420, order 0x22); nothing to repair there: nothing happens */
-			int i;
-			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderRepair2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
-			goto done;
-		}
+		if (g->pending == PEND2_UNLOAD) { eachOrder(g, EACH_UNLOAD2, g->caster, sx, sy); goto done; }   /* every selected vehicle with riders (order 0x10) */
+		if (g->pending == PEND2_REPAIR) { eachOrder(g, EACH_REPAIR2, g->caster, sx, sy); goto done; }   /* everybody selected that may (0x40b420, order 0x22); nothing to repair there: nothing happens */
 		if (g->pending == PEND2_TAME || g->pending == PEND2_PACIFY) {   /* everybody selected that may (0x40b420, orders 5 and 0xdf); no being there: nothing happens */
-			int i, t = v ? (int)(v - g->sim.unit) : -1;
-			for (i = 0; i < g->sim.nUnit && t >= 0; i++)
-				if (g->sim.unit[i].selected || i == g->caster) { if (g->pending == PEND2_TAME) simOrderTame2(&g->sim, PLAYER, i, t); else simOrderPacify2(&g->sim, PLAYER, i, t); }
+			if (vi >= 0) eachOrder(g, g->pending == PEND2_TAME ? EACH_TAME2 : EACH_PACIFY2, g->caster, vi, 0);
 			goto done;
 		}
-		if (g->pending == PEND2_EXPLORE) {                  /* everybody selected, each in the direction from where it stands (order 0xe5) */
-			int i;
-			for (i = 0; i < g->sim.nUnit; i++) {
-				const Unit *u = &g->sim.unit[i]; int dx = mx / WORLD_SQ - u->sx, dy = my / WORLD_SQ - u->sy;
-				if ((u->selected || i == g->caster) && (dx || dy)) simOrderExplore2(&g->sim, PLAYER, i, simDir8(dx, dy));
-			}
-			goto done;
-		}
-		if (g->pending == PEND2_BURROW) {                   /* everybody selected that may (order 0xae) */
-			int i;
-			for (i = 0; i < g->sim.nUnit; i++) if (g->sim.unit[i].selected || i == g->caster) simOrderBurrow2(&g->sim, PLAYER, i, mx / WORLD_SQ, my / WORLD_SQ);
-			goto done;
-		}
-		if (g->pending == PEND2_MOUNT) { if (v) simOrderMount2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit)); goto done; }   /* 0xe0: only on a Bonca */
-		if (g->pending == PEND2_PERSUADE) { if (v && v != &g->sim.unit[g->caster]) report2(g, simOrderHire2(&g->sim, PLAYER, g->caster, (int)(v - g->sim.unit))); goto done; }
-		if (g->pending == PEND2_USE) {
-			if (simOrderUse2(&g->sim, PLAYER, g->caster, g->useSlot, mx / WORLD_SQ, my / WORLD_SQ) == SIM_USE_HERE) { char buf[96]; uiMessageText(&g->ui, ui2Text(&g->ui2, 1727, buf, sizeof buf)); }   /* no bomb skill: the game's words for it */
-			goto done;
-		}
-		if (g->pending >= PEND2_LAY && g->pending < PEND2_LAY + LAY2_KINDS) { report2(g, simOrderLay2(&g->sim, PLAYER, g->builder, g->pending - PEND2_LAY, mx / WORLD_SQ, my / WORLD_SQ)); goto done; }
+		if (g->pending == PEND2_EXPLORE) { eachOrder(g, EACH_EXPLORE2, g->caster, sx, sy); goto done; }   /* everybody selected, each in the direction from where it stands (order 0xe5) */
+		if (g->pending == PEND2_BURROW) { eachOrder(g, EACH_BURROW2, g->caster, sx, sy); goto done; }   /* everybody selected that may (order 0xae) */
+		if (g->pending == PEND2_MOUNT) { if (v) unitOrder(g, UNIT_MOUNT2, g->caster, vi, 0, 0, 0, REP_NONE); goto done; }   /* 0xe0: only on a Bonca */
+		if (g->pending == PEND2_PERSUADE) { if (v && v != &g->sim.unit[g->caster]) unitOrder(g, UNIT_HIRE2, g->caster, vi, 0, 0, 0, REP_2); goto done; }
+		if (g->pending == PEND2_USE) { unitOrder(g, UNIT_USE2, g->caster, g->useSlot, sx, sy, 0, REP_USE2); goto done; }
+		if (g->pending >= PEND2_LAY && g->pending < PEND2_LAY + LAY2_KINDS) { unitOrder(g, UNIT_LAY2, g->builder, g->pending - PEND2_LAY, sx, sy, 0, REP_2); goto done; }
 		if (g->pending >= PEND2_MAKE) {                     /* where the outline says no, the click does nothing and the order goes on waiting (0x46e0d5) */
-			if (!simMakeRoom2(&g->sim, g->pending - PEND2_MAKE, mx / WORLD_SQ, my / WORLD_SQ)) return;
-			report2(g, simOrderMake2(&g->sim, PLAYER, g->builder, g->pending - PEND2_MAKE, mx / WORLD_SQ, my / WORLD_SQ)); goto done;
+			if (!simMakeRoom2(&g->sim, g->pending - PEND2_MAKE, sx, sy)) return;
+			unitOrder(g, UNIT_MAKE2, g->builder, g->pending - PEND2_MAKE, sx, sy, 0, REP_2); goto done;
 		}
 		if (g->pending >= PEND2_CAST && g->pending < PEND2_CAST + SIM_SPELLS2) {
-			reportCast2(g, simOrderCast2(&g->sim, PLAYER, g->caster, g->pending - PEND2_CAST, mx / WORLD_SQ, my / WORLD_SQ));
+			unitOrder(g, UNIT_CAST2, g->caster, g->pending - PEND2_CAST, sx, sy, 0, REP_CAST2);
 			if (g->two) g->ui2.spells = -1;
 			goto done;
 		}
-		if (g->pending == PEND2_EXTEND) { if (v && v->owner == PLAYER) report2(g, simOrderExtend2(&g->sim, PLAYER, (int)(v - g->sim.unit))); goto done; }
-		if (g->pending >= PEND2_TRAIN) { if (v && v->owner == PLAYER) report2(g, simOrderTrain(&g->sim, PLAYER, (int)(v - g->sim.unit), g->pending - PEND2_TRAIN)); goto done; }
-		if (g->pending == CMD_WORKLAND) { mineAt(g, mx, my); goto done; }   /* nothing to mine: nothing happens */
-		if (g->pending == CMD_REPAIR) { repairAt(g, mx, my, 0); goto done; }
+		if (g->pending == PEND2_EXTEND) { if (v && v->owner == PLAYER) unitOrder(g, UNIT_EXTEND2, vi, 0, 0, 0, 0, REP_2); goto done; }
+		if (g->pending >= PEND2_TRAIN) { if (v && v->owner == PLAYER) unitOrder(g, UNIT_TRAIN, vi, g->pending - PEND2_TRAIN, 0, 0, 0, REP_2); goto done; }
+		if (g->pending == CMD_REPAIR) { orderStart(g, &o, ORD_REPAIR_AT, -1); o.a[0] = sx; o.a[1] = sy; o.a[2] = 0; give(g, &o, REP_NONE); goto done; }
 	}
-	simOrderMove(&g->sim, PLAYER, mx / WORLD_SQ, my / WORLD_SQ);
+	{
+		Order o; orderStart(g, &o, ORD_MOVE, -1);
+		o.a[0] = mx / WORLD_SQ; o.a[1] = my / WORLD_SQ;
+		give(g, &o, REP_NONE);
+	}
 done:
 	g->pending = -1; g->ui.hint = -1; g->hint2 = -1;
 }
@@ -1395,9 +1487,9 @@ static void quickPath(char *out, int size)
 	snprintf(out, (size_t)size, "%squick.sav", dir);
 }
 
-static void saveNow(Game *g, int stage)
+static void saveTo(Game *g, int stage, const char *path, int quiet)
 {
-	SaveInfo info; char path[512];
+	SaveInfo info;
 	memset(&info, 0, sizeof info);
 	info.stage = stage; info.slot = g->slot; info.carried = g->carried; info.heroesIn = g->heroesIn; info.carry2 = g->carry2;
 	info.viewX = g->view.x; info.viewY = g->view.y;
@@ -1405,11 +1497,18 @@ static void saveNow(Game *g, int stage)
 	snprintf(info.clan, sizeof info.clan, "%s", g->clan);
 	snprintf(info.tag, sizeof info.tag, "%s", g->tag); info.player = PLAYER; info.setup = g->setup;
 	memcpy(info.who, g->who, sizeof info.who); memcpy(info.race, g->srace, sizeof info.race);
-	quickPath(path, sizeof path);
 	if (saveWrite(path, &info, &g->hall, &g->world, &g->sim, &g->fog, &g->ai, &g->victory, g->ghost, (size_t)g->sim.capUnit * sizeof *g->ghost)) {
 		snprintf(g->ui.msg, sizeof g->ui.msg, "Could not save the game."); printf("could not write %s\n", path);
-	} else { snprintf(g->ui.msg, sizeof g->ui.msg, "Game saved."); printf("saved %s\n", path); }
+	} else if (quiet) return;
+	else { snprintf(g->ui.msg, sizeof g->ui.msg, "Game saved."); printf("saved %s\n", path); }
 	g->ui.msgTicks = UI_MSG_TICKS;
+}
+
+static void saveNow(Game *g, int stage)
+{
+	char path[512];
+	quickPath(path, sizeof path);
+	saveTo(g, stage, path, 0);
 }
 
 static int startMap(Game *g, char *err, int errlen);
@@ -1688,11 +1787,7 @@ static void step(Game *g, Input *in)
 		for (k = 0; k <= n && (pressed & 1); k++)
 			if (in->pmx >= g->shopAt[k].x0 && in->pmx < g->shopAt[k].x1 && in->pmy >= g->shopAt[k].y0 && in->pmy < g->shopAt[k].y1) pick = k;
 		if (!n || in->key[KEY_ESCAPE] || (pressed & 2) || pick == n) g->shop2 = 0;
-		else if (pick >= 0) {
-			int r = simOrderBuy2(&g->sim, PLAYER, g->shop2 - 1, kd[pick]);
-			if (r == SIM_NEED_RESOURCES) { ui2Text(&g->ui2, 1000u, g->ui.msg, sizeof g->ui.msg); g->ui.msgTicks = UI_MSG_TICKS; }   /* 0x478ed0 */
-			else if (!r) g->shop2 = 0;                  /* bought: back to the map */
-		}
+		else if (pick >= 0) unitOrder(g, UNIT_BUY2, g->shop2 - 1, kd[pick], 0, 0, 0, REP_BUY2);   /* bought: back to the map */
 		in->ntyped = 0; in->key[KEY_ESCAPE] = 0;
 		return;
 	}
@@ -1798,8 +1893,8 @@ static void step(Game *g, Input *in)
 	if ((pressed & 1) && g->placing >= 0 && inView(g, in->pmx, in->pmy)) {
 		int sx, sy;
 		if (placeAt(g, in->pmx, in->pmy, &sx, &sy) &&
-		    (g->placing >= PLACE_VEHICLE ? simOrderVehicle(&g->sim, PLAYER, g->builder, g->placing - PLACE_VEHICLE, sx, sy) :
-		     g->placing >= PLACE_PIECE ? simOrderLay(&g->sim, PLAYER, g->builder, g->placing - PLACE_PIECE, sx, sy) : simOrderBuild(&g->sim, PLAYER, g->builder, g->placing, sx, sy)) == 0) {
+		    (g->placing >= PLACE_VEHICLE ? unitOrder(g, UNIT_VEHICLE, g->builder, g->placing - PLACE_VEHICLE, sx, sy, 0, REP_NONE) :
+		     g->placing >= PLACE_PIECE ? unitOrder(g, UNIT_LAY, g->builder, g->placing - PLACE_PIECE, sx, sy, 0, REP_NONE) : unitOrder(g, UNIT_BUILD, g->builder, g->placing, sx, sy, 0, REP_NONE)) == 0) {
 			g->placing = -1; g->ui.hint = -1; g->hint2 = -1; if (g->two) g->ui2.build = g->ui2.spells = -1;
 		}
 		pressed &= ~1u;
@@ -1842,7 +1937,7 @@ static void step(Game *g, Input *in)
 		int ex, ey;
 		lineEnd(g, in->rmx, in->rmy, &ex, &ey);
 		g->lining = 0; answerSound(g);
-		report2(g, simOrderLayLine2(&g->sim, PLAYER, g->builder, g->pending - PEND2_LAY, g->lx0, g->ly0, ex, ey));
+		{ Order o; orderStart(g, &o, ORD_UNIT, -1); o.a[0] = UNIT_LAYLINE2; o.a[1] = g->builder; o.a[2] = g->pending - PEND2_LAY; o.a[3] = g->lx0; o.a[4] = g->ly0; o.a[5] = ex; o.a[6] = ey; give(g, &o, REP_2); }
 		g->pending = -1; g->ui.hint = -1; g->hint2 = -1;
 	}
 	if ((released & 1) && g->dragging) {
@@ -1866,14 +1961,15 @@ static void step(Game *g, Input *in)
 	{
 		/* Game Speed (WW.EXE divides its delays by setting + 1; we measured at the default, 4):
 		 * setting + 1 quarter-steps a frame, so 7.5 to 45 simulation steps a second */
-		int p;
-		for (p = 0; p < 9; p++) g->sim.hitChance[p] = (uint8_t)optionsHitChance(&g->opt, p == PLAYER);
+		int p, differ = 0; Order o;
+		orderStart(g, &o, ORD_HIT, -1);                 /* the difficulty setting, as an order when it changes (a replay, every machine) */
+		for (p = 0; p < 9; p++) { int h = optionsHitChance(&g->opt, p == PLAYER); o.a[p / 4] |= (int32_t)((uint32_t)(uint8_t)h << 8 * (p % 4)); differ |= h != g->sim.hitChance[p]; }
+		if (differ && g->mapOn) give(g, &o, REP_NONE);
 		g->speedAcc += g->opt.v[OPT_SPEED] + 1;
 		if (g->paused) g->speedAcc = 0;
 		while (g->speedAcc >= 4 && !g->ended && !g->note2 && !g->shop2 && !g->carryUp && !g->brief2) {
 			g->speedAcc -= 4;
-			aiStep(&g->ai, &g->sim);
-			simStep(&g->sim);
+			gameStep(g);
 			if (g->sim.tick % FOG_EVERY == 0) { lap(0); fogUpdate(&g->fog, &g->sim); applySight(g); lap(9); }
 		}
 		eventSounds(g);
@@ -2157,6 +2253,7 @@ static void botReportGame(Game *g)
 	       g->mapOn ? (long)g->sim.resources[PLAYER] : 0L, g->mapOn ? (long)g->sim.influence[PLAYER] : 0L, v->x, v->y, sel);
 	if (first >= 0) printf(" selu=%d:%d", first, g->sim.unit[first].type);
 	if (g->selB >= 0) printf(" selb=%d:%d", g->selB, g->world.thing[g->selB].type);
+	if (g->playState) printf(" replay=%s", g->playState == 1 ? "on" : g->playState == 2 ? "same" : "differs");
 	if (g->gmenu) printf(" ask=%d", g->gask);
 	if (g->gmenu || g->ui.opt.open) {                    /* whose pictures the panel is drawn with: War Wind II's own (two), War Wind 1's (one), or something else */
 		const OptPanel *p = &g->ui.opt;
@@ -2518,6 +2615,7 @@ static void endMap(Game *g)
 {
 	if (bot) auditFree(&botAudit);                     /* another map: other units */
 	if (!g->mapOn) return;                              /* nothing loaded, or already freed */
+	recordEnd(g);
 	g->mapOn = 0;
 	g->view.dark = g->view.darkGround = g->view.shade = NULL; aiFree(&g->ai); fogFree(&g->fog); minimapFree(&g->minimap); uiFree(&g->ui); if (g->two) { ui2Free(&g->ui2); g->two = 0; } free(g->ghost); g->ghost = NULL; free(g->realSet); g->realSet = NULL;
 	simFree(&g->sim); worldFree(&g->world);
@@ -2548,7 +2646,7 @@ int main(int argc, char **argv)
 	static Game g; Surface screen; Input in; char err[256];
 	const char *shot = NULL, *dir, *map = "NETWORK/LEVEL50.LVL";
 	int briefShot = 0, shotMx = -1, shotMy = -1, hallShot = -1, hallAdds = 0;
-	const char *loadFile = NULL, *menuShot = NULL;
+	const char *loadFile = NULL, *menuShot = NULL, *replayFile = NULL; static char replaySave[1100];
 	int fromMenu; static Menu menu;
 	int sizeW = 0, sizeH = 0, fullArg = 0, vsyncArg = -1, noVsync = 0;
 	int i, ax = -1, ay = -1, scale = 0, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
@@ -2589,7 +2687,9 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--clan") && a + 1 < argc) g.clan = argv[a + 1], a += 2;
 		else if (!strcmp(argv[a], "--briefing")) briefShot = 1, a++;
 		else if (!strcmp(argv[a], "--menu") && a + 1 < argc) menuShot = argv[a + 1], a += 2;   /* with --shot: main, race:N or list, and --mouse */
-		else if (!strcmp(argv[a], "--load") && a + 1 < argc) loadFile = argv[a + 1], a += 2;   /* a saved game (F5 writes quick.sav in the user's data folder) */
+		else if (!strcmp(argv[a], "--load") && a + 1 < argc) loadFile = argv[a + 1], a += 2;
+		else if (!strcmp(argv[a], "--record") && a + 1 < argc) { snprintf(g.recPath, sizeof g.recPath, "%s", argv[a + 1]); a += 2; }   /* the game's orders, from its first step, and FILE.sav (ours) */
+		else if (!strcmp(argv[a], "--replay") && a + 1 < argc) { replayFile = argv[a + 1]; snprintf(replaySave, sizeof replaySave, "%s.sav", replayFile); loadFile = replaySave; a += 2; }   /* plays a record back, checking it is the same game */   /* a saved game (F5 writes quick.sav in the user's data folder) */
 		else if (!strcmp(argv[a], "--hall") && a + 1 < argc) { briefShot = 1; hallShot = atoi(argv[a + 1]); if (strchr(argv[a + 1], ':')) hallAdds = atoi(strchr(argv[a + 1], ':') + 1); a += 2; }   /* STATE[:ADDED]: the Hall before a campaign mission, from the last one's units */
 		else if (!strcmp(argv[a], "--mouse") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &shotMx, &shotMy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--resources") && a + 1 < argc) g.resources = atol(argv[a + 1]), a += 2;
@@ -2689,6 +2789,7 @@ int main(int argc, char **argv)
 		}
 	}
 	if (loadFile ? loadGame(&g, loadFile, err, sizeof err) : startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); return 1; }
+	if (replayFile && replayOpen(&g, replayFile)) { fprintf(stderr, "rtsigh: %s is not a record\n", replayFile); return 1; }
 	if (hallShot >= 0 && g.briefing && g.ck && g.ck < 7) g.hallState = hallShot;
 	fogUpdate(&g.fog, &g.sim); applySight(&g);
 	if (ax >= 0) { g.view.x = ax; g.view.y = ay; viewScroll(&g.view, &g.world, 0, 0); }
@@ -2728,8 +2829,7 @@ int main(int argc, char **argv)
 				printf("game %s at tick %u (%u.%u min)\n", g.ended == GAME_WON ? "won" : "lost", g.victory.endTick, (g.victory.endTick + 3 * SIM_HZ) / (60 * SIM_HZ), (g.victory.endTick + 3 * SIM_HZ) / (6 * SIM_HZ) % 10);   /* no floats: the V4's C library prints none without a maths library */
 				break;
 			}
-			aiStep(&g.ai, &g.sim);
-			simStep(&g.sim);
+			gameStep(&g);
 			if (g.sim.tick % FOG_EVERY == 0) { fogUpdate(&g.fog, &g.sim); applySight(&g); }
 		}
 		fogUpdate(&g.fog, &g.sim); applySight(&g);
@@ -2881,24 +2981,18 @@ int main(int argc, char **argv)
 				lap(5);
 				if (botPoll(bot, &in)) botOwed = 1;
 				if (bot->set[0] && g.mapOn) {                /* the bots' shortcuts (bot.h) */
-					if (!strcmp(bot->set, "res")) g.sim.resources[PLAYER] = bot->setTo;
-					else if (!strcmp(bot->set, "inf")) g.sim.influence[PLAYER] = bot->setTo < 0 ? 0 : bot->setTo > INFLUENCE_MAX ? INFLUENCE_MAX : bot->setTo;
-					else if (!strcmp(bot->set, "quick")) g.sim.quickWork = bot->setTo != 0;
-					else if (!strcmp(bot->set, "inn")) g.sim.innFast = bot->setTo != 0;
-					else if (!strcmp(bot->set, "disc")) g.sim.discovered[PLAYER] = 0x3ffff;
+					static const char *const tests[] = { "res", "inf", "quick", "inn", "disc", "but", "unit", "magic", "hp", "harm", "give", "hurt" };   /* order.h's TEST_, in order */
+					static const int testOf[] = { TEST_RES, TEST_INF, TEST_QUICK, TEST_INN, TEST_DISC, TEST_BUT, TEST_UNIT, TEST_MAGIC, TEST_HP, TEST_HARM, TEST_GIVE, TEST_HURT };
+					int k, done = 0;
+					for (k = 0; k < (int)(sizeof tests / sizeof *tests) && !done; k++)
+						if (!strcmp(bot->set, tests[k])) {          /* the game's state: an order, so a record of the bots' game replays */
+							Order o; orderStart(&g, &o, ORD_TEST, -1); o.a[0] = testOf[k]; o.a[1] = (int32_t)bot->setTo; done = 1;
+							if (give(&g, &o, REP_NONE) < 0 && (testOf[k] == TEST_GIVE || testOf[k] == TEST_UNIT)) snprintf(bot->error, sizeof bot->error, "%s %ld", tests[k], bot->setTo);
+						}
+					if (done) ;
 					else if (!strcmp(bot->set, "pause")) g.paused = bot->setTo != 0;
 					else if (!strcmp(bot->set, "time")) { botPlayFrames = 0; memset(lapMs, 0, sizeof lapMs); }   /* RTSIGH_TIME counts from the next frame */
 					else if (!strcmp(bot->set, "seen")) { memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh); g.fog.seen++; }   /* the whole map explored: buildings may be placed anywhere open */
-					else if (!strcmp(bot->set, "give")) { int f = firstSelected(&g); if (f < 0 || simGiveItem2(&g.sim, f, (int)bot->setTo, 3) < 0) snprintf(bot->error, sizeof bot->error, "give %ld", bot->setTo); }   /* War Wind II: a thing of that kind into the first selected unit's hands */
-					else if (!strcmp(bot->set, "but")) g.sim.butanium[PLAYER] = bot->setTo;
-					else if (!strcmp(bot->set, "unit")) {             /* another of the first selected unit's type on the square x + 256 * y: for places only a long way round leads to; + 65536 * (1 + a type): of that type, and + 16777216: nobody's */
-						int f = firstSelected(&g), ty = (int)(bot->setTo >> 16 & 255);
-						if ((f < 0 && !ty) || simAddUnit(&g.sim, ty ? ty - 1 : g.sim.unit[f].type, bot->setTo >> 24 & 1 ? 0 : PLAYER, (int)(bot->setTo & 255), (int)(bot->setTo >> 8 & 255)) < 0) snprintf(bot->error, sizeof bot->error, "unit %ld", bot->setTo);
-					}
-					else if (!strcmp(bot->set, "magic")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo >= 0 && bot->setTo <= 6) { g.sim.unit[f].magic = (uint8_t)bot->setTo; g.sim.unit[f].mana = g.sim.stats[g.sim.unit[f].type].mana; } }
-					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
-					else if (!strcmp(bot->set, "harm")) { int f = firstSelected(&g); if (f >= 0) simHurtUnit(&g.sim, f, bot->setTo); }   /* the first selected unit takes N harm from nobody, as a blow would */
-					else if (!strcmp(bot->set, "hurt")) { int k; for (k = 0; k < g.world.nThing; k++) if (g.world.thing[k].kind == THING_BUILDING && g.world.thing[k].owner == PLAYER && g.sim.bhp[k] > bot->setTo) g.sim.bhp[k] = (uint16_t)(g.sim.bhp[k] - bot->setTo); }   /* every building of the player's loses that much life, none its last */
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
 					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);
 				}

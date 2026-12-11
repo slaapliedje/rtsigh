@@ -142,7 +142,7 @@ class Engine:
         if os.environ.get("RTBOT_TRACE"):
             print("  %-28s -> f=%s scr=%s slot=%s tick=%s bar=%s row=%s pending=%s placing=%s" % (cmd, self.rep.get("f"), self.rep.get("scr"), self.rep.get("slot"),
                   self.rep.get("tick"), self.rep.get("bar"), self.rep.get("row"), self.rep.get("pending"), self.rep.get("placing")), flush=True)
-        if frames > 0 and self.elapsed / frames > SLOW_FRAME and cmd not in ("key f8", "key f9"):   # loading a game is a change of screen (about 20 ms, four times that under the memory checker)
+        if frames > 0 and prev > 0 and self.elapsed / frames > SLOW_FRAME and cmd not in ("key f8", "key f9"):   # loading a game is a change of screen (about 20 ms, four times that under the memory checker); the first report includes the engine's start
             self.log.issue(self, "slow", "%.2f s a frame over %d frames for '%s'" % (self.elapsed / frames, frames, cmd))
         for bad in ("ERROR: AddressSanitizer", "runtime error:"):
             hits = [e for e in self.err if bad in e]
@@ -230,7 +230,7 @@ class Bot:
         exe = os.path.join(ROOT, "build", "rtsigh-asan" if args.asan else "rtsigh")
         if not os.path.exists(exe):
             sys.exit("build it first: make %s" % os.path.relpath(exe, ROOT))
-        self.exe, self.ww, self.out = exe, args.ww, args.out
+        self.exe, self.ww, self.out, self.args = exe, args.ww, args.out, args
         self.log = Log(args.out)
         self.rng = random.Random(args.seed)
         self.eng = None
@@ -1161,9 +1161,51 @@ class Bot:
                     print("monkey2: restarting after a crash at step %d on %s" % (done, mp), flush=True)
 
 
+    # ---- record and replay: the same orders must make the same game (engine/order.h) ----
+    def replay(self, rounds, steps):
+        """a monkey plays a map with --record; the engine replays the record and must find the same game at every sum."""
+        ww1 = sorted(f for f in os.listdir(os.path.join(self.args.ww, "Data", "NETWORK")) if f.upper().endswith(".LVL"))
+        for k in range(rounds):
+            two = k % 2 == 1
+            self.ww = self.args.ww2 if two else self.args.ww
+            mp = self.rng.choice(self.monkey2_maps() if two else ["NETWORK/" + f for f in ww1] + ["SCENARIO/LEVELS.DAT:%d" % n for n in range(28)])
+            path = os.path.join(self.out, "rec%d" % k)
+            for f in (path, path + ".sav"):
+                if os.path.exists(f):
+                    os.remove(f)
+            try:
+                r = self.start(more=("--record", path), after=(mp,))
+                tick = 0
+                for _ in range(steps):
+                    r = self.send(self.monkey2_step(r) if two else self.monkey_step(r))
+                    if r.get("map") != mp:
+                        break                            # another map, or the menus: the record has ended
+                    tick = int(r.get("tick", 0))
+                self.eng.close()
+            except Died as e:
+                if self.died("%s (recording %s)" % (e, mp)):
+                    continue                             # a crash; quitting the game on purpose still leaves the record
+            if not os.path.exists(path + ".sav"):
+                print("replay %d: %s ended before its first step" % (k, mp), flush=True)
+                continue
+            try:
+                r = self.start(more=("--replay", path))
+                for _ in range(2000):
+                    if r.get("replay", "on") != "on":
+                        break
+                    r = self.send("wait 300")
+                got = r.get("replay", "?")
+                print("replay %d: %s to step %d: %s" % (k, mp, tick, got), flush=True)
+                if got != "same":
+                    self.log.issue(self.eng, "replay", "the record of %s (%s) replays as: %s\n\n```\n%s\n```" % (mp, path, got, "\n".join(self.eng.lines[-20:])), key=("replay", mp, got))
+                self.eng.close()
+            except Died as e:
+                self.died("%s (replaying %s)" % (e, mp))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=["walk", "monkey", "monkey2", "scenarios", "tour"])
+    ap.add_argument("mode", choices=["walk", "monkey", "monkey2", "scenarios", "tour", "replay"])
     ap.add_argument("--minutes", type=int, default=1, help="scenarios: game minutes each")
     ap.add_argument("--ww", default=os.path.join(ROOT, "data-gog", "War Wind"))
     ap.add_argument("--ww2", default=os.path.join(ROOT, "data-gog", "War Wind II - Human Onslaught"))
@@ -1171,6 +1213,7 @@ def main():
     ap.add_argument("--asan", action="store_true", help="use build/rtsigh-asan (make build/rtsigh-asan)")
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--rounds", type=int, default=4, help="replay: maps recorded and replayed")
     args = ap.parse_args()
     bot = Bot(args)
     t = time.time()
@@ -1180,6 +1223,8 @@ def main():
         bot.scenarios(args.minutes)
     elif args.mode == "tour":
         bot.tour()
+    elif args.mode == "replay":
+        bot.replay(args.rounds, args.steps)
     elif args.mode == "monkey2":
         bot.ww = args.ww2
         bot.monkey2(args.steps)
