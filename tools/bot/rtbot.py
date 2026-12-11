@@ -695,6 +695,10 @@ class Bot:
             if r.get("scr") != "play":
                 self.log.issue(self.eng, "campaign", "walking the bars left race %d mission %d (%s)" % (race, m + 1, r.get("scr")))
                 return r
+            r = self.walk_save()                          # a quick save and load on every campaign map
+            if r.get("scr") != "play" or int(r.get("slot", -1)) != race * 7 + m:
+                self.log.issue(self.eng, "save", "quick load on race %d mission %d left slot %s (%s)" % (race, m + 1, r.get("slot"), r.get("scr")))
+                return r
             self.send("key return")
             self.send("type " + CHEAT)
             r = self.send("key return")
@@ -771,6 +775,32 @@ class Bot:
                             got = got or r.get("selname", "")
                 if got != "Bot_Hero":
                     self.log.issue(self.eng, "hall", "the named hero is not in race %d mission %d under its name (%s)" % (race, m + 2, got))
+        return r
+
+    def walk_lose(self, race):
+        """the first mission lost (every unit of the player's killed by a blow from nobody, the bots'
+        "set harm"); a click must bring the same mission again, neither won nor lost."""
+        r = self.start_campaign(race)
+        r = self.send("census")
+        for f in entries(r.get("all")):
+            r = self.send("look %d %d" % (f[2], f[3]))
+            for o in entries(r.get("own")):
+                if o[0] == f[0]:
+                    self.send("click %d %d" % (o[2], o[3]))
+                    self.send("set harm 30000")
+        r = self.send("wait 80")
+        if r.get("scr") != "lost":
+            self.log.issue(self.eng, "campaign", "with all its units killed race %d mission 1 is %s, not lost" % (race, r.get("scr")))
+            return r
+        r = self.send("click 320 240")
+        for _ in range(6):
+            if r.get("scr") == "play" and not r.get("movie"):
+                break
+            r = self.send("key return" if r.get("scr", "").startswith("briefing") else "key esc")
+            r = self.send("wait 3")
+        r = self.send("wait 30")
+        if r.get("scr") != "play" or r.get("slot") != str(race * 7):
+            self.log.issue(self.eng, "campaign", "after losing race %d mission 1 a click gave %s, slot %s" % (race, r.get("scr"), r.get("slot")))
         return r
 
     def walk_big(self, w, h):
@@ -879,6 +909,10 @@ class Bot:
                 r = self.walk_bars(r) if r.get("scr") == "play" else r
                 print("campaign race %d: %s" % (race, "won all 7 missions" if r.get("scr", "").startswith("menu") else "stopped at slot %s (%s)" % (r.get("slot"), r.get("scr"))), flush=True)
                 self.eng.close()
+            self.start()
+            r = self.walk_lose(0)
+            print("campaign race 0 lost: %s, slot %s" % (r.get("scr"), r.get("slot")), flush=True)
+            self.eng.close()
         except Died as e:
             self.died(str(e))
 

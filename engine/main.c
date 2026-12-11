@@ -2775,6 +2775,7 @@ int main(int argc, char **argv)
 					}
 					else if (!strcmp(bot->set, "magic")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo >= 0 && bot->setTo <= 6) { g.sim.unit[f].magic = (uint8_t)bot->setTo; g.sim.unit[f].mana = g.sim.stats[g.sim.unit[f].type].mana; } }
 					else if (!strcmp(bot->set, "hp")) { int f = firstSelected(&g); if (f >= 0 && bot->setTo > 0) g.sim.unit[f].hp = (uint16_t)bot->setTo; }
+					else if (!strcmp(bot->set, "harm")) { int f = firstSelected(&g); if (f >= 0) simHurtUnit(&g.sim, f, bot->setTo); }   /* the first selected unit takes N harm from nobody, as a blow would */
 					else if (!strcmp(bot->set, "hurt")) { int k; for (k = 0; k < g.world.nThing; k++) if (g.world.thing[k].kind == THING_BUILDING && g.world.thing[k].owner == PLAYER && g.sim.bhp[k] > bot->setTo) g.sim.bhp[k] = (uint16_t)(g.sim.bhp[k] - bot->setTo); }   /* every building of the player's loses that much life, none its last */
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
 					else snprintf(bot->error, sizeof bot->error, "set %.100s", bot->set);
