@@ -11,9 +11,16 @@ about at random, and both are run in turns so that neither gets far ahead. The h
 sum of the game from the other machine every ten game seconds and would stop the game if it
 differed: it must still be on at the end, past at least N steps (default 4000), with both
 machines on the same map as the players they chose. Then the joined machine quits, and the
-host must say so and play on. Exits 1 if a step did not do what it should.
+host must say so and play on.
+
+Before that, for each War Wind, the menus' way in (network play's screen, menu.c): both engines
+open it from the list of custom games, the joining one types the address, joins before anyone
+hosts and must be told it cannot; the other hosts, the first joins, leaves the lobby and joins
+again; then the host goes back past its list, and both must be on the network screen again, the
+joined one told the host left. The address typed must be kept (network.cfg).
+Exits 1 if a step did not do what it should.
 """
-import argparse, os, random, subprocess, sys
+import argparse, os, random, shutil, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,6 +33,7 @@ class Eng:
     def __init__(self, exe, data, out, name, extra):
         os.makedirs(out, exist_ok=True)
         env = dict(os.environ, RTSIGH_HOME=os.path.join(out, "home"), SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+        shutil.rmtree(env["RTSIGH_HOME"], ignore_errors=True)       # nothing kept from an earlier run (network.cfg)
         os.makedirs(env["RTSIGH_HOME"], exist_ok=True)
         self.out, self.name = out, name
         self.p = subprocess.Popen([exe, "--bot", "--fog", "off", "--name", name] + extra + [data], stdin=subprocess.PIPE,
@@ -115,6 +123,62 @@ def play(e, rng, two):
         e.send(rng.choice(["set res 5000", "set quick 1", "set quick 0"]))
 
 
+N_NAME, N_ADDR, N_HOST, N_JOIN, N_OPEN = 500, 501, 502, 503, 504
+
+
+def menus(exe, data, two, out, port):
+    tag = ("WW2" if two else "WW1") + "-menus"
+    host = Eng(exe, data, os.path.join(out, tag + "-host"), "Host", ["--port", str(port)])
+    guest = Eng(exe, data, os.path.join(out, tag + "-guest"), "Guest", ["--port", str(port)])
+    try:
+        for e in (host, guest):
+            e.send("report")
+            e.click(0)                                  # War Wind 1's centre figure, War Wind II's multi-player button
+            ok = N_OPEN in e.buttons()
+            e.shot("list")
+            if ok:
+                e.click(N_OPEN)
+            check(ok and e.s.get("scr") == "menu:net" and e.s.get("netname") == e.name,
+                  "%s: %s opens network play's screen from the list (%s, name %s)" % (tag, e.name, e.s.get("scr"), e.s.get("netname")), e)
+        guest.click(N_JOIN)
+        check("address first" in guest.s.get("netline", ""), "%s: Join with no address says so (%s)" % (tag, guest.s.get("netline")), guest)
+        guest.click(N_ADDR)
+        guest.send("type 127.0.0.1:%d" % port); guest.send("key return"); guest.send("wait 2"); guest.send("report")
+        check(guest.s.get("netaddr") == "127.0.0.1:%d" % port and guest.s.get("editing") == "0", "%s: the address is typed (%s)" % (tag, guest.s.get("netaddr")), guest)
+        guest.shot("net-typed")
+        guest.click(N_JOIN)
+        check(pump(host, guest, lambda: guest.s.get("scr") == "menu:net" and guest.s.get("lobby") == "0" and "join" in guest.s.get("netline", "").lower() and "Joining" not in guest.s.get("netline", ""), most=100),
+              "%s: joining before anyone hosts says it cannot (%s)" % (tag, guest.s.get("netline")), guest)
+        guest.shot("net-refused")
+        host.click(N_HOST)
+        check(host.s.get("scr") == "menu:scenarios" and host.s.get("lobby") == "1", "%s: Host a game goes to the list as the lobby (%s, %s)" % (tag, host.s.get("scr"), host.s.get("netline")), host)
+        for attempt in (1, 2):
+            guest.click(N_JOIN)
+            check(pump(host, guest, lambda: guest.s.get("lobby") == "2" and "choose a map" in guest.s.get("netline", "")),
+                  "%s: join %d: the joined machine waits for the host (%s)" % (tag, attempt, guest.s.get("netline")), host, guest)
+            check(pump(host, guest, lambda: "Players here: 2" in host.s.get("netline", "") or "joined" in host.s.get("netline", "")),
+                  "%s: join %d: the host sees Guest (%s)" % (tag, attempt, host.s.get("netline")), host)
+            if attempt == 1:
+                guest.click(18 if two else 103)        # Back: leaves the lobby
+                check(pump(host, guest, lambda: guest.s.get("scr") == "menu:net" and "left" in guest.s.get("netline", "")),
+                      "%s: Back leaves the lobby for the network screen (%s, %s)" % (tag, guest.s.get("scr"), guest.s.get("netline")), guest)
+                check(pump(host, guest, lambda: "Waiting" in host.s.get("netline", "") or "left" in host.s.get("netline", "")),
+                      "%s: the host sees Guest go (%s)" % (tag, host.s.get("netline")), host)
+        host.click(18 if two else 103)                 # the host goes back past its list
+        check(pump(host, guest, lambda: host.s.get("scr") == "menu:net" and "stopped" in host.s.get("netline", "")),
+              "%s: the host going back stops hosting (%s, %s)" % (tag, host.s.get("scr"), host.s.get("netline")), host)
+        check(pump(host, guest, lambda: guest.s.get("scr") == "menu:net" and guest.s.get("lobby") == "0" and guest.s.get("netline")),
+              "%s: the joined machine is told and back on the network screen (%s)" % (tag, guest.s.get("netline")), guest)
+        guest.shot("net-hostgone")
+        cfg = os.path.join(out, tag + "-guest", "home", "network.cfg")
+        txt = open(cfg).read() if os.path.exists(cfg) else ""
+        check("address=127.0.0.1:%d" % port in txt and "name=Guest" in txt, "%s: the name and address are kept (%r)" % (tag, txt), guest)
+    finally:
+        host.close(); guest.close()
+        for e in (host, guest):
+            print("  %s said: %s" % (e.name, "; ".join(e.said[-6:])))
+
+
 def game(exe, data, two, out, port, steps, rng):
     tag = "WW2" if two else "WW1"
     host = Eng(exe, data, os.path.join(out, tag + "-host"), "Host", ["--host", "--port", str(port)])
@@ -201,6 +265,8 @@ def main():
     exe = os.path.join(ROOT, "build", "rtsigh-asan" if a.asan else "rtsigh")
     rng = random.Random(a.seed)
     port = 47300 + os.getpid() % 400
+    menus(exe, a.ww, False, os.path.abspath(a.out), port + 2)
+    menus(exe, a.ww2, True, os.path.abspath(a.out), port + 3)
     game(exe, a.ww, False, os.path.abspath(a.out), port, a.steps, rng)
     game(exe, a.ww2, True, os.path.abspath(a.out), port + 1, a.steps, rng)
     print("nettwo: %d failed" % len(bad))

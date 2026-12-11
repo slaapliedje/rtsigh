@@ -8,10 +8,10 @@
 #include "gfx.h"
 #include "../platform/plat.h"
 
-enum { MENU_MAIN, MENU_RACE, MENU_SCENARIOS, MENU_SETUP };
+enum { MENU_MAIN, MENU_RACE, MENU_SCENARIOS, MENU_SETUP, MENU_NET };   /* MENU_NET: network play's screen (ours): a name, an address, host or join */
 enum { MENU_WHO_CLOSED, MENU_WHO_YOU, MENU_WHO_COMPUTER, MENU_WHO_REMOTE };   /* a slot on the setup screen (REMOTE: a person at another machine, network play) */
 enum { MENU_PAGE_NONE, MENU_PAGE_IDEOLOGY, MENU_PAGE_CREDITS, MENU_PAGE_TEAM };   /* shown over a menu */
-enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO, MENU_BUILTIN, MENU_TUTORIAL };   /* menuStep's answer (MENU_TUTORIAL: War Wind II's first tutorial) */
+enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO, MENU_BUILTIN, MENU_TUTORIAL, MENU_NET_HOST, MENU_NET_JOIN };   /* menuStep's answer (MENU_TUTORIAL: War Wind II's first tutorial) */
 #define MENU_MAX_SCENARIOS 64
 
 #include "optpanel.h"
@@ -26,7 +26,7 @@ typedef struct {
 	uint8_t pal[768];
 	int screen, race;
 	char leader[32], clan[32];
-	int editing;                       /* 0 none, 1 the leader's name, 2 the clan's name */
+	int editing;                       /* 0 none, 1 the leader's name, 2 the clan's name, 3 netName, 4 netAddr */
 	int nscen, scenTop, scenPick;
 	char scenTitle[MENU_MAX_SCENARIOS][64], scenMap[MENU_MAX_SCENARIOS][32], scenTag[MENU_MAX_SCENARIOS][16];
 	/* the setup screen (ours, with the original wizard's choices): the scenario picked and who plays it */
@@ -40,6 +40,7 @@ typedef struct {
 	char netLine[160];                 /* what the lobby has to say, under the slots */
 	int askSlot;                       /* joined: the slot clicked, for the caller to ask the host for (0 none) */
 	int leave;                         /* joined: the player left the lobby (Back, Escape), for the caller */
+	char netName[16], netAddr[64];     /* the network screen's: the player's name, the host's address (ADDRESS[:PORT]) */
 	int pressed;                       /* the button the left button went down on, -1 none */
 	char map[64];                      /* MENU_SCENARIO: the map to play */
 	Options *opt;                      /* the settings the options panel changes (set by the caller) */
@@ -77,7 +78,8 @@ void menuShowScreen(Menu *m);
 const uint8_t *menuPalette(const Menu *m);   /* the palette of what is shown now */
 void menuPageOpen(Menu *m, int page);       /* MENU_PAGE_IDEOLOGY or MENU_PAGE_CREDITS */
 void menuSetupOpen(Menu *m, int pick);      /* the setup screen for scenario pick of the list */
-void menuLobbyOpen(Menu *m, int joined);   /* network play: the host to the list of custom games, a joined machine to the host's set-up */
+void menuLobbyOpen(Menu *m, int joined);
+void menuNetOpen(Menu *m, const char *line);   /* network play's screen, saying line (may be empty) */   /* network play: the host to the list of custom games, a joined machine to the host's set-up */
 /* The buttons on the screen now, for the bot: id (main: what it does; race: R_*; list: 100 Accept,
  * 101 up, 102 down, 103 Back, else the scenario number), then x0, y0, x1, y1 inclusive. */
 int  menuButtons(const Menu *m, int out[][5], int max);

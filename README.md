@@ -35,8 +35,10 @@ Needs a C compiler, SDL2 and zlib. `make` builds `build/rtsigh` and the tools.
     build/rtsigh --join ADDRESS [--name NAME] WARWIND_DIR    network play: join it
     build/rtsigh --record FILE ... / --replay FILE WARWIND_DIR   record a game's orders, play them back
 
-Network play (docs/network.md): the host picks a custom map as usual, and its set-up screen is
-the lobby; a machine that joins sees it and clicks a slot to take it. TCP port 47112 (`--port`).
+Network play (docs/network.md): "Network game" on the list of custom games opens a screen to
+host, or to type the host's address and join. The host picks a custom map as usual, and its
+set-up screen is the lobby; a machine that joins sees it and clicks a slot to take it. TCP port
+47112 (`--port`).
 
 WARWIND_DIR is your War Wind folder (the one with `Data/`). With no map the game starts at the
 original's main menu: a race's emblem opens its menu (leader's and clan's names, Begin new

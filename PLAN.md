@@ -453,8 +453,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       screen as the lobby, lockstep over TCP (the host gives each order its step), sums every
       ten seconds that stop a game that has drifted apart; several persons on a map (Sim.humans);
       nothing stands the game still for one player. `make nettest`, `make bot-net`.
-- [ ] Network play, still to do: hosting and joining from the menus; the computer taking over a
-      side whose machine left; the V4 (bsdsocket.library) and Windows (Winsock).
+- [x] Hosting and joining from the menus: network play's screen from each list of custom games,
+      the name and address typed and kept.
+- [ ] Network play, still to do: the computer taking over a side whose machine left; the V4
+      (bsdsocket.library) and Windows (Winsock).
 - [ ] Bot testing to the real goals. `make campaign2-check` plays every War Wind II campaign map
       with tests/plan2.h on the person's side (the game's computer player runs its economy;
       QUICK=1 for building at once): 4 of 48 won (1, 6, 13, 43; 37 with quick building), 15

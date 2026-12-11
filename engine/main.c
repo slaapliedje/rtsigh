@@ -2267,12 +2267,12 @@ static void botHeard(void)
 
 static void botReportMenu(const Menu *m)
 {
-	static const char *const scr[4] = { "main", "race", "scenarios", "setup" };
-	printf("@S f=%lu scr=menu:%s%s%s race=%d ", bot->frame, m->screen >= 0 && m->screen < 4 ? scr[m->screen] : "?", m->optOpen ? "+options" : "",
+	static const char *const scr[5] = { "main", "race", "scenarios", "setup", "net" };
+	printf("@S f=%lu scr=menu:%s%s%s race=%d ", bot->frame, m->screen >= 0 && m->screen < 5 ? scr[m->screen] : "?", m->optOpen ? "+options" : "",
 	       m->page == MENU_PAGE_IDEOLOGY ? "+ideology" : m->page == MENU_PAGE_CREDITS ? "+credits" : m->page == MENU_PAGE_TEAM ? "+team" : "", m->race);
 	if (m->page) printf("page=%d,%d,%d ", m->pageTop, m->pageLines, m->creditY);
 	if (m->screen == MENU_SETUP) { int p; printf("setup=%d:", m->me); for (p = 1; p <= 8; p++) printf("%d", m->who[p]); printf(":"); for (p = 1; p <= 8; p++) printf("%d", m->srace[p]); printf(":%s ", m->sc.tag); }
-	if (m->net) { printf("lobby=%d netline=", m->net); quoted(stdout, m->netLine); printf(" "); }
+	if (m->net || m->screen == MENU_NET) { printf("lobby=%d netline=", m->net); quoted(stdout, m->netLine); printf(" netname="); quoted(stdout, m->netName); printf(" netaddr="); quoted(stdout, m->netAddr); printf(" "); }
 	printf("leader=");
 	quoted(stdout, m->leader); printf(" clan="); quoted(stdout, m->clan);
 	printf(" editing=%d scen=%d pick=%d top=%d btn=", m->editing, m->nscen, m->scenPick, m->scenTop);
@@ -2735,9 +2735,14 @@ static void lobbyJoined(Game *g, Menu *m)               /* a joined machine: the
 static int lobbyFrame(Game *g, Menu *m)
 {
 	Net *n = &g->net; int k, others = 0;
-	if (n->role == NET_OFF) { m->net = 0; m->netLine[0] = 0; return 0; }
+	if (n->role == NET_OFF) { m->net = 0; if (m->screen != MENU_NET) m->netLine[0] = 0; return 0; }   /* the network screen keeps what it says */
 	netPoll(n);
 	if (n->role == NET_HOST) {
+		if (m->screen == MENU_MAIN) {                  /* the host went back past the list: it hosts no more */
+			netLeave(n); menuNetOpen(m, "You stopped hosting.");
+			printf("network: stopped hosting\n");
+			return 0;
+		}
 		m->net = 1;
 		if (n->state == NET_LOBBY) lobbyPublish(g, m);
 		for (k = 1; k < NET_MACHINES; k++) others += n->setup.name[k][0] != 0;
@@ -2746,10 +2751,11 @@ static int lobbyFrame(Game *g, Menu *m)
 		return 0;
 	}
 	m->net = 2;
-	if (m->leave || n->state == NET_OVER) {             /* back to this machine's own menus */
-		snprintf(m->netLine, sizeof m->netLine, "%s", n->state == NET_OVER ? n->error : "");
-		netLeave(n); m->leave = 0; m->net = 0; m->screen = MENU_MAIN; m->palChanged = 1;
-		printf("network: %s\n", m->netLine[0] ? m->netLine : "left the lobby");
+	if (m->leave || n->state == NET_OVER) {             /* back to network play's screen, saying why */
+		char why[160];
+		snprintf(why, sizeof why, "%s", n->state == NET_OVER ? n->error : "You left the game.");
+		netLeave(n); m->leave = 0; menuNetOpen(m, why);
+		printf("network: %s\n", why);
 		return 0;
 	}
 	if (m->askSlot) { netAskSlot(n, m->askSlot); m->askSlot = 0; }
@@ -2758,6 +2764,53 @@ static int lobbyFrame(Game *g, Menu *m)
 	else if (!m->netLine[0] || strncmp(m->netLine, "The host", 8)) snprintf(m->netLine, sizeof m->netLine, n->me < 0 ? "Joining..." : !n->setup.map[0] ? "Waiting for the host to choose a map." : m->me ? "Waiting for the host to start." : "Click a slot to take it.");
 	if (n->started) { n->started = 0; return 1; }
 	return 0;
+}
+
+/* Network play's screen (menu.c, ours): Host or Join as asked; the name and address are kept in
+ * network.cfg beside the options. */
+static char netCfgPath[420];
+static void netCfgSave(const Menu *m)
+{
+	FILE *f;
+	if (!netCfgPath[0] || !(f = fopen(netCfgPath, "w"))) return;
+	fprintf(f, "name=%s\naddress=%s\n", m->netName, m->netAddr);
+	fclose(f);
+}
+static void netCfgLoad(Menu *m)
+{
+	char line[128]; FILE *f;
+	if (!netCfgPath[0] || !(f = fopen(netCfgPath, "r"))) return;
+	while (fgets(line, sizeof line, f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		if (!strncmp(line, "name=", 5)) snprintf(m->netName, sizeof m->netName, "%.15s", line + 5);
+		else if (!strncmp(line, "address=", 8)) snprintf(m->netAddr, sizeof m->netAddr, "%.63s", line + 8);
+	}
+	fclose(f);
+}
+
+/* ADDRESS[:PORT] into its address and port (port the default when not given). */
+static void netSplit(const char *s, char *host, size_t size, int *port)
+{
+	const char *c = strrchr(s, ':');
+	snprintf(host, size, "%s", s);
+	if (c && !strchr(c + 1, ']') && atoi(c + 1) > 0) { if ((size_t)(c - s) < size) host[c - s] = 0; *port = atoi(c + 1); }
+}
+
+static void netFromMenu(Game *g, Menu *m, int r, int port)
+{
+	NetSetup none; char host[128];
+	netCfgSave(m);
+	memset(&none, 0, sizeof none);
+	if (r == MENU_NET_HOST) {
+		if (netHost(&g->net, port, m->netName, &none)) { snprintf(m->netLine, sizeof m->netLine, "Cannot host: %.140s", g->net.error); return; }
+		printf("network: hosting on port %d\n", port);
+		m->netLine[0] = 0; menuLobbyOpen(m, 0);
+		return;
+	}
+	netSplit(m->netAddr, host, sizeof host, &port);
+	if (netJoin(&g->net, host, port, m->netName)) { snprintf(m->netLine, sizeof m->netLine, "Cannot join %.40s: %.100s", m->netAddr, g->net.error); return; }
+	printf("network: joining %s port %d\n", host, port);
+	m->netLine[0] = 0; menuLobbyOpen(m, 1);
 }
 
 /* What every machine of a network game must have the same: the map as loaded and the game's tables. */
@@ -2862,9 +2915,8 @@ int main(int argc, char **argv)
 			if (netHost(&g.net, netPort, g.netName, &none)) { fprintf(stderr, "rtsigh: cannot host a game: %s\n", g.net.error); return 1; }
 			printf("network: hosting on port %d\n", netPort);
 		} else {
-			char host[256]; const char *c = strrchr(netJoinArg, ':'); int port = netPort;
-			snprintf(host, sizeof host, "%s", netJoinArg);
-			if (c && !strchr(c + 1, ']')) { host[c - netJoinArg] = 0; port = atoi(c + 1); }
+			char host[256]; int port = netPort;
+			netSplit(netJoinArg, host, sizeof host, &port);
 			if (netJoin(&g.net, host, port, g.netName)) { fprintf(stderr, "rtsigh: cannot join %s: %s\n", netJoinArg, g.net.error); return 1; }
 			printf("network: joining %s port %d\n", host, port);
 		}
@@ -2878,7 +2930,11 @@ int main(int argc, char **argv)
 		platSaveDir(od, sizeof od);
 		snprintf(menu.optPath, sizeof menu.optPath, "%soptions.cfg", od);
 		optionsLoad(&g.opt, menu.optPath);
+		snprintf(netCfgPath, sizeof netCfgPath, "%snetwork.cfg", od);
+		netCfgLoad(&menu);
 	} else optionsDefault(&g.opt);
+	if (g.netName[0]) snprintf(menu.netName, sizeof menu.netName, "%s", g.netName);   /* --name */
+	if (!menu.netName[0]) snprintf(menu.netName, sizeof menu.netName, "Player");
 	if (midiArg) { g.opt.v[OPT_MIDI] = 1; snprintf(g.opt.midiPort, sizeof g.opt.midiPort, "%s", midiArg); }
 	/* the play screen's size: --size, else the setting; shots and bots keep the original's unless told */
 	g.W = sizeW ? sizeW : shot || bot ? SCREEN_W : g.opt.v[OPT_WIDTH];
@@ -3074,6 +3130,7 @@ int main(int argc, char **argv)
 			while (r == MENU_STAY) {
 				if (bot) { if (botPoll(bot, &in)) botOwed = 1; } else platPoll(&in);
 				r = menuStep(&menu, &in);
+				if (r == MENU_NET_HOST || r == MENU_NET_JOIN) { netFromMenu(&g, &menu, r, netPort); r = MENU_STAY; }
 				if (r == MENU_STAY && lobbyFrame(&g, &menu)) r = MENU_SCENARIO;   /* network play: the host began the game */
 				if (menu.sfx) { if (g.snd) soundPlay(g.snd, menu.sfx); menu.sfx = 0; }
 				if (menu.wantMovie) {

@@ -64,10 +64,22 @@ next sum.
 `make bot-replay` has monkeys play twelve maps of both games with `--record`, then replays
 each record under the memory checker; every one must be the same game.
 
-## Playing over the network (--host, --join)
+## Playing over the network
+
+From the menus (ours): each War Wind's list of custom games has a way to network play's screen,
+War Wind 1's "NETWORK GAME" under the list, War Wind II's last line of the list. The screen has
+the player's name and an address to click and type in, "Host a game" and "Join the game at the
+address" (Accept or Start, or Enter, join too); Back goes back to the list. The name and the
+address are kept in network.cfg beside the options. What goes wrong (no one hosting there, the
+host gone, the host's machine with another War Wind) is said on that screen, which a joined
+machine comes back to when it leaves a lobby; the host going back past its list stops hosting.
+
+Or from the command line, straight to the lobby:
 
     rtsigh --host [--port N] [--name NAME] DIR          hosts a game (port 47112 unless --port)
     rtsigh --join ADDRESS[:PORT] [--name NAME] DIR      joins it
+
+`--port` also sets the port the menus' Host uses, and Join's when the address names none.
 
 The host goes to the list of custom games and picks a map as for a game alone; its set-up
 screen is the lobby. Every machine that joins sees the host's set-up as it changes, says what
@@ -112,12 +124,13 @@ In a network game (all ours):
 `make nettest` plays the game on a host and a machine that joins it, in two processes without a
 screen, with random orders on both and the joining machine running slower; the two must be the
 same game at the end, and a game changed on one machine must be found out at the next sum.
-`make bot-net` does it with two engines and bots at both: the lobby, taking a slot, the start,
+`make bot-net` does it with two engines and bots at both: first through the menus (opening the
+network screen, typing the address, joining where no one hosts, hosting, joining, leaving and
+joining again, the host stopping), then the lobby, taking a slot, the start,
 4000 steps of play with random orders on both sides in both War Winds, and one machine leaving.
 
 ## Still to come
 
-- A way to host and join from the menus (now the command line), typing the address.
 - A side whose machine has left: the computer could take it over.
 - The host leaving: another machine could carry on as host.
 - Saving a network game, and taking it up again on the same machines.

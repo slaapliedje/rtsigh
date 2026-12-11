@@ -92,6 +92,14 @@ enum { MENU_SFX_ROW = 487, MENU_SFX_TICK = 488, MENU_SFX_BACK = 489, MENU_SFX_AR
 #define SETUP_DESC_LINES 4
 #define SETUP_ROW 5                    /* the headings' line; slot p on line SETUP_ROW + p */
 enum { S_WHO = 300, S_RACE = 320 };    /* + slot */
+enum { N_NAME = 500, N_ADDR, N_HOST, N_JOIN, N_OPEN };   /* the network screen's lines, and the lists' way to it (ours) */
+#define NET_ROW_NAME 2                 /* the network screen's lines: the name, the address, host, join, then what it says */
+#define NET_ROW_ADDR 3
+#define NET_ROW_HOST 5
+#define NET_ROW_JOIN 6
+#define NET_ROW_SAY 8
+#define NET_OPEN_X 22                  /* War Wind 1's list: "NETWORK GAME" under "CUSTOM SCENARIOS" */
+#define NET_OPEN_Y 392
 
 /* A name box, 9 x 3 pieces of RES.001 201 (seen on the race menu); -1 none. */
 static const signed char boxTile[3][9] = {
@@ -506,7 +514,68 @@ static int listAt(const Menu *m, int x, int y)
 		int k = m->scenTop + (y - LIST_Y) / LIST_LINE;
 		return k < m->nscen ? k : L_NONE;
 	}
+	if (!m->net && x >= NET_OPEN_X - 4 && x < 200 && y >= NET_OPEN_Y - 2 && y < NET_OPEN_Y + 14) return N_OPEN;
 	return L_NONE;
+}
+
+/* ---- Network play's screen (ours): the player's name, the host's address, Host or Join ----
+ * War Wind 1 draws it in the list's box, War Wind II in the campaign screen's middle; both by
+ * lines, as their lists. Accept (Start) joins, Back goes back to the list. */
+static int netRowY(const Menu *m, int k) { return m->two ? CAMP2_Y + 12 * k : LIST_Y + k * LIST_LINE + 2; }
+static int netValueX(const Menu *m) { return m->two ? CAMP2_X + 80 : LIST_X + 150; }
+
+static int netAt(const Menu *m, int x, int y)
+{
+	int k, x0 = m->two ? CAMP2_X - 2 : LIST_X - 4, x1 = m->two ? CAMP2_X + CAMP2_W : 604, h = m->two ? 12 : LIST_LINE;
+	static const int rows[4][2] = { { N_NAME, NET_ROW_NAME }, { N_ADDR, NET_ROW_ADDR }, { N_HOST, NET_ROW_HOST }, { N_JOIN, NET_ROW_JOIN } };
+	if (x < x0 || x >= x1) return -1;
+	for (k = 0; k < 4; k++) { int ry = netRowY(m, rows[k][1]) - (m->two ? 0 : 2); if (y >= ry && y < ry + h) return rows[k][0]; }
+	return -1;
+}
+
+void menuNetOpen(Menu *m, const char *line)
+{
+	m->screen = MENU_NET; m->editing = 0; m->net = 0;
+	snprintf(m->netLine, sizeof m->netLine, "%s", line ? line : "");
+	if (!m->two) picture(m, LIST_PICTURE);
+	m->palChanged = 1;
+}
+
+static int netStep(Menu *m, Input *in, int here)
+{
+	int r = MENU_STAY, join = m->two ? 0 : L_ACCEPT, back = m->two ? 18 : L_BACK;
+	if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; menuNetOpen(m, ""); m->screen = MENU_SCENARIOS; return r; }
+	if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = here == join ? MENU_SFX_TICK : here == back ? MENU_SFX_BACK : MENU_SFX_ROW; }
+	if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
+		if (here == back) { m->screen = MENU_SCENARIOS; m->netLine[0] = 0; m->palChanged = 1; }
+		else if (m->two && here == 15) r = MENU_QUIT;
+		else if (here == N_NAME) m->editing = 3;
+		else if (here == N_ADDR) m->editing = 4;
+		else if (here == N_HOST) r = m->netName[0] ? MENU_NET_HOST : (snprintf(m->netLine, sizeof m->netLine, "Type your name first."), MENU_STAY);
+		else if (here == N_JOIN || here == join) r = MENU_NET_JOIN;
+	}
+	if (in->hit[KEY_RETURN]) r = MENU_NET_JOIN;
+	if (r == MENU_NET_JOIN && (!m->netAddr[0] || !m->netName[0])) { snprintf(m->netLine, sizeof m->netLine, !m->netName[0] ? "Type your name first." : "Type the host's address first."); r = MENU_STAY; }
+	if (r == MENU_NET_HOST || r == MENU_NET_JOIN) snprintf(m->netLine, sizeof m->netLine, r == MENU_NET_HOST ? "Hosting..." : "Joining...");
+	in->hit[KEY_RETURN] = in->hit[KEY_UP] = in->hit[KEY_DOWN] = 0;
+	if (in->released & 1) m->pressed = -1;
+	return r;
+}
+
+static void netDraw(Menu *m, Surface *out, int here)
+{
+	char s[96], lines[512]; int k, n, w = m->two ? CAMP2_W : 520, x = m->two ? CAMP2_X : LIST_X;
+	text(&m->fontHi, out, x, netRowY(m, 0), "Network game");
+	text(&m->font, out, x, netRowY(m, NET_ROW_NAME), "Your name:");
+	snprintf(s, sizeof s, "%s%s", m->netName, m->editing == 3 ? "_" : "");
+	text(here == N_NAME || m->editing == 3 ? &m->fontHi : &m->font, out, netValueX(m), netRowY(m, NET_ROW_NAME), s);
+	text(&m->font, out, x, netRowY(m, NET_ROW_ADDR), "Address:");
+	snprintf(s, sizeof s, "%s%s", m->netAddr, m->editing == 4 ? "_" : "");
+	text(here == N_ADDR || m->editing == 4 ? &m->fontHi : &m->font, out, netValueX(m), netRowY(m, NET_ROW_ADDR), s);
+	text(here == N_HOST ? &m->fontHi : &m->font, out, x, netRowY(m, NET_ROW_HOST), "Host a game");
+	text(here == N_JOIN ? &m->fontHi : &m->font, out, x, netRowY(m, NET_ROW_JOIN), "Join the game at the address");
+	n = wrap(&m->font, m->netLine[0] ? m->netLine : "Click a line to type in it. Hosting, the others join this machine's address (TCP port 47112 unless given as ADDRESS:PORT).", w, lines, sizeof lines);
+	{ const char *l = lines; for (k = 0; k < n && k < 6; k++, l += strlen(l) + 1) text(m->netLine[0] ? &m->fontHi : &m->font, out, x, netRowY(m, NET_ROW_SAY + k), l); }
 }
 
 
@@ -616,11 +685,15 @@ static void setupDraw(Menu *m, Surface *out, int here)
 #define SETUP2_WHO_X (CAMP2_X + 80)
 #define SETUP2_RACE_X (CAMP2_X + 165)
 
+static int list2Rows(const Menu *m) { return m->net ? CAMP2_LINES : CAMP2_LINES - 1; }   /* the list's; the last line, alone, leads to network play */
+
 static int list2At(const Menu *m, int x, int y)
 {
 	int k = camp2At(x, y), row = y >= CAMP2_Y ? (y - CAMP2_Y) / 12 : -1;
 	if (k == 0 || k == 15 || k == 18 || k == 31 || k == 32) return k;
+	if (m->screen == MENU_NET) return netAt(m, x, y);
 	if (x < CAMP2_X - 2 || x >= CAMP2_X + CAMP2_W || row < 0 || row >= CAMP2_LINES) return -1;
+	if (m->screen == MENU_SCENARIOS && row >= list2Rows(m)) return m->net ? -1 : N_OPEN;
 	if (m->screen == MENU_SCENARIOS) return m->scenTop + row < m->nscen ? 1000 + m->scenTop + row : -1;
 	row -= SETUP2_ROW;
 	if (row < 1 || row > 8 || !m->sc.type[row] || x < SETUP2_WHO_X || x >= SETUP2_RACE_X - 4) return -1;
@@ -629,13 +702,13 @@ static int list2At(const Menu *m, int x, int y)
 
 static int list2Step(Menu *m, Input *in, int here)
 {
-	int r = MENU_STAY, most = m->nscen > CAMP2_LINES ? m->nscen - CAMP2_LINES : 0;
+	int r = MENU_STAY, rows = list2Rows(m), most = m->nscen > rows ? m->nscen - rows : 0;
 	if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; m->screen = m->screen == MENU_SETUP ? MENU_SCENARIOS : MENU_MAIN; m->palChanged = 1; return r; }
 	if (m->screen == MENU_SCENARIOS) {
 		if (in->hit[KEY_UP] && m->scenPick > 0) m->scenPick--;
 		if (in->hit[KEY_DOWN] && m->scenPick < m->nscen - 1) m->scenPick++;
 		if (m->scenPick >= 0 && m->scenPick < m->scenTop) m->scenTop = m->scenPick;
-		if (m->scenPick >= m->scenTop + CAMP2_LINES) m->scenTop = m->scenPick - CAMP2_LINES + 1;
+		if (m->scenPick >= m->scenTop + rows) m->scenTop = m->scenPick - rows + 1;
 	}
 	in->hit[KEY_UP] = in->hit[KEY_DOWN] = 0;
 	if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
@@ -644,6 +717,7 @@ static int list2Step(Menu *m, Input *in, int here)
 		else if (here == 18) { m->screen = m->screen == MENU_SETUP ? MENU_SCENARIOS : MENU_MAIN; m->palChanged = 1; }
 		else if (m->screen == MENU_SCENARIOS) {
 			if (here >= 1000) m->scenPick = here - 1000;
+			else if (here == N_OPEN) menuNetOpen(m, "");
 			else if (here == 31 && m->scenTop > 0) m->scenTop--;
 			else if (here == 32 && m->scenTop < most) m->scenTop++;
 			else if (here == 0 && m->scenPick >= 0) menuSetupOpen(m, m->scenPick);
@@ -674,11 +748,13 @@ static void list2Draw(Menu *m, Surface *out, int here, int held)
 	for (k = 0; k < 18; k++)                           /* the labels of the buttons that work: quit, start, main menu */
 		if ((k < 2 || k == 8 || k == 9) && (string(m, camp2LabelText[k], s, sizeof s), s[0])) text(&m->font, out, camp2Label[k][0], camp2Label[k][1], s);
 #define ROW2(k) (CAMP2_Y + 12 * (k))
+	if (m->screen == MENU_NET) { netDraw(m, out, here); return; }
 	if (m->screen == MENU_SCENARIOS) {
-		for (k = 0; k < CAMP2_LINES && m->scenTop + k < m->nscen; k++) {
+		for (k = 0; k < list2Rows(m) && m->scenTop + k < m->nscen; k++) {
 			int i = m->scenTop + k;
 			text(i == m->scenPick || 1000 + i == here ? &m->fontHi : &m->font, out, CAMP2_X, ROW2(k), m->scenTitle[i]);
 		}
+		if (!m->net) text(here == N_OPEN ? &m->fontHi : &m->font, out, CAMP2_X, ROW2(CAMP2_LINES - 1), "Network game...");   /* ours */
 		return;
 	}
 	{
@@ -729,12 +805,24 @@ int menuButtons(const Menu *m, int out[][5], int max)
 		return n;
 	}
 	if (m->page) return 0;                             /* the credits: any click leaves */
-	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) {   /* 0 start, 15 quit, 18 back, 31 and 32 scroll; 1000 + a map; S_WHO + a slot */
+	if (m->screen == MENU_NET) {                       /* network play's: N_NAME ... N_JOIN, and Accept (Start) and Back; War Wind II's Quit */
+		static const short ww1[2][5] = { { L_ACCEPT, 222, 368, 277, 423 }, { L_BACK, 398, 368, 455, 423 } };
+		static const unsigned char rows2[3] = { 3, 8, 11 };
+		static const int ids[4] = { N_NAME, N_ADDR, N_HOST, N_JOIN }, at[4] = { NET_ROW_NAME, NET_ROW_ADDR, NET_ROW_HOST, NET_ROW_JOIN };
+		if (m->two) for (k = 0; k < 3 && n < max; k++, n++) { const short *b = camp2Button[rows2[k]]; out[n][0] = b[4]; out[n][1] = b[0]; out[n][2] = b[1]; out[n][3] = b[2]; out[n][4] = b[3]; }
+		else for (k = 0; k < 2 && n < max; k++, n++) { int j; for (j = 0; j < 5; j++) out[n][j] = ww1[k][j]; }
+		for (k = 0; k < 4 && n < max; k++, n++) {
+			int y = netRowY(m, at[k]) - (m->two ? 0 : 2);
+			out[n][0] = ids[k]; out[n][1] = m->two ? CAMP2_X - 2 : LIST_X - 4; out[n][2] = y; out[n][3] = m->two ? CAMP2_X + CAMP2_W - 1 : 603; out[n][4] = y + (m->two ? 11 : LIST_LINE - 1);
+		}
+		return n;
+	}
+	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) {   /* 0 start, 15 quit, 18 back, 31 and 32 scroll; 1000 + a map; S_WHO + a slot; N_OPEN */
 		static const unsigned char rows[5] = { 3, 8, 9, 10, 11 };
 		for (k = 0; k < 5 && n < max; k++, n++) { const short *b = camp2Button[rows[k]]; out[n][0] = b[4]; out[n][1] = b[0]; out[n][2] = b[1]; out[n][3] = b[2]; out[n][4] = b[3]; }
 		for (k = 0; k < CAMP2_LINES && n < max; k++) {
 			int y = CAMP2_Y + 12 * k, id = -1;
-			if (m->screen == MENU_SCENARIOS) { if (m->scenTop + k < m->nscen) id = 1000 + m->scenTop + k; }
+			if (m->screen == MENU_SCENARIOS) { if (k >= list2Rows(m)) id = m->net ? -1 : N_OPEN; else if (m->scenTop + k < m->nscen) id = 1000 + m->scenTop + k; }
 			else if (k - SETUP2_ROW >= 1 && k - SETUP2_ROW <= 8 && m->sc.type[k - SETUP2_ROW]) id = S_WHO + k - SETUP2_ROW;
 			if (id < 0) continue;
 			out[n][0] = id; out[n][2] = y; out[n][4] = y + 11;
@@ -766,6 +854,7 @@ int menuButtons(const Menu *m, int out[][5], int max)
 	} else {
 		static const short fixed[4][5] = { { L_ACCEPT, 222, 368, 277, 423 }, { L_UP, 315, 376, 357, 396 }, { L_DOWN, 315, 397, 357, 418 }, { L_BACK, 398, 368, 455, 423 } };
 		for (k = 0; k < 4 && n < max; k++) { out[n][0] = fixed[k][0]; out[n][1] = fixed[k][1]; out[n][2] = fixed[k][2]; out[n][3] = fixed[k][3]; out[n][4] = fixed[k][4]; n++; }
+		if (!m->net && n < max) { out[n][0] = N_OPEN; out[n][1] = NET_OPEN_X - 4; out[n][2] = NET_OPEN_Y - 2; out[n][3] = 199; out[n][4] = NET_OPEN_Y + 13; n++; }
 		for (k = m->scenTop; k < m->nscen && k < m->scenTop + LIST_LINES && n < max; k++) {
 			int y = LIST_Y + (k - m->scenTop) * LIST_LINE;
 			out[n][0] = k; out[n][1] = LIST_X - 4; out[n][2] = y; out[n][3] = 603; out[n][4] = y + LIST_LINE - 1; n++;
@@ -776,17 +865,19 @@ int menuButtons(const Menu *m, int out[][5], int max)
 
 static int at(const Menu *m, int x, int y)
 {
-	return m->two ? (m->screen == MENU_RACE ? camp2At(x, y) : m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP ? list2At(m, x, y) : main2At(x, y)) : m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
+	if (!m->two && m->screen == MENU_NET) { int k = listAt(m, x, y); return k == L_ACCEPT || k == L_BACK ? k : netAt(m, x, y); }
+	return m->two ? (m->screen == MENU_RACE ? camp2At(x, y) : m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP || m->screen == MENU_NET ? list2At(m, x, y) : main2At(x, y)) : m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
 }
 
 int menuStep(Menu *m, Input *in)
 {
 	int k, here = at(m, in->mx, in->my), r = MENU_STAY;
 	if (m->editing) {                                  /* typing a name: letters, space, backspace; Enter or a click ends it */
-		char *s = m->editing == 1 ? m->leader : m->clan;
+		char *s = m->editing == 1 ? m->leader : m->editing == 2 ? m->clan : m->editing == 3 ? m->netName : m->netAddr;
+		size_t most = m->editing <= 2 ? 20 : m->editing == 3 ? sizeof m->netName - 1 : sizeof m->netAddr - 1;
 		for (k = 0; k < in->ntext; k++) {
 			size_t n = strlen(s);
-			if (n < 20) { s[n] = in->text[k]; s[n + 1] = 0; }
+			if (n < most && (m->editing != 4 || in->text[k] != ' ')) { s[n] = in->text[k]; s[n + 1] = 0; }
 		}
 		if (in->hit[KEY_BACKSPACE] && *s) s[strlen(s) - 1] = 0;
 		if (in->hit[KEY_RETURN] || in->hit[KEY_ESCAPE]) m->editing = 0;
@@ -822,6 +913,7 @@ int menuStep(Menu *m, Input *in)
 		in->hit[KEY_RETURN] = 0;
 		return r;
 	}
+	if (m->screen == MENU_NET) return netStep(m, in, here);
 	if (m->net == 2 && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) return joinedStep(m, in, here);
 	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) return list2Step(m, in, here);
 	if (m->two) {                                      /* War Wind II's main menu: a click is a button pressed and let go on it (0x424ee0, 0x424610) */
@@ -889,6 +981,7 @@ int menuStep(Menu *m, Input *in)
 			else setupClick(m, here);
 		} else {
 			if (here >= 0 && here < m->nscen) m->scenPick = here;
+			else if (here == N_OPEN) menuNetOpen(m, "");
 			else if (here == L_UP && m->scenTop > 0) m->scenTop--;
 			else if (here == L_DOWN && m->scenTop + LIST_LINES < m->nscen) m->scenTop++;
 			else if (here == L_BACK) { m->screen = MENU_MAIN; picture(m, MAIN_PICTURE); }
@@ -909,7 +1002,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	char s[128];
 	if (m->page >= MENU_PAGE_CREDITS) { pageDraw(m, out, in); return; }
 	if (m->page) here = -1;
-	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP)) { list2Draw(m, out, here, held); return; }
+	if (m->two && (m->screen == MENU_SCENARIOS || m->screen == MENU_SETUP || m->screen == MENU_NET)) { list2Draw(m, out, here, held); return; }
 	if (m->two && m->screen == MENU_RACE) {
 		const D3grFrame *f = m->kit.frame;
 		gfxBlit(out, all, &f[0], f[0].x, f[0].y, 1);
@@ -973,18 +1066,23 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	} else if (m->screen == MENU_SETUP) {
 		setupDraw(m, out, here);
 		text(&m->font, out, 22, 366, "CUSTOM SCENARIOS");
+	} else if (m->screen == MENU_NET) {
+		netDraw(m, out, here);
+		text(&m->font, out, 22, 366, "NETWORK GAME");
 	} else {
 		for (k = 0; k < LIST_LINES && m->scenTop + k < m->nscen; k++) {
 			int i = m->scenTop + k;
 			text(i == m->scenPick || i == here ? &m->fontHi : &m->font, out, LIST_X, LIST_Y + k * LIST_LINE + 2, m->scenTitle[i]);
 		}
 		text(&m->font, out, 22, 366, "CUSTOM SCENARIOS");
+		if (!m->net) text(here == N_OPEN ? &m->fontHi : &m->font, out, NET_OPEN_X, NET_OPEN_Y, "NETWORK GAME");   /* ours */
 	}
 }
 
 void menuShowScreen(Menu *m)
 {
 	if (m->two && m->net) { if (m->screen == MENU_MAIN) picture(m, MAIN2_PICTURE); m->palChanged = 1; return; }   /* network play's lobby stays where it is */
+	if (m->two && m->screen == MENU_NET) { m->palChanged = 1; return; }   /* network play's screen, after a network game or a failed join */
 	if (m->two) { m->screen = MENU_MAIN; picture(m, MAIN2_PICTURE); return; }   /* War Wind II comes back to its main menu (0x41d810, button 7) */
 	picture(m, m->screen == MENU_MAIN ? MAIN_PICTURE : m->screen == MENU_RACE ? RACE_PICTURE + m->race : LIST_PICTURE);
 	if (m->screen == MENU_RACE) names(m);

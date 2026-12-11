@@ -66,7 +66,7 @@ def main():
     check(g, g.s.get("scr") == "menu:main", "Escape goes back to the main menu (%s)" % g.s.get("scr"))
     press(g, 0)
     b = buttons(g)
-    check(g, all(1000 + k in b for k in range(20)) and 1020 not in b, "twenty maps show at a time")
+    check(g, all(1000 + k in b for k in range(19)) and 1019 not in b and 504 in b, "nineteen maps show at a time, and the way to network play under them")
     click(g, 32); click(g, 32)
     check(g, g.s.get("top") == "2", "the lower arrow scrolls down (top %s)" % g.s.get("top"))
     click(g, 31)
