@@ -2339,7 +2339,7 @@ static void botReportGame(Game *g)
 			if (t->kind != THING_BUILDING || t->type >= SIM_BUILDING_TYPES || t->hidden) continue;
 			x = x0 + t->x + g->sim.bstats[t->type].w * WORLD_SQ / 2; y = y0 + t->y + g->sim.bstats[t->type].h * WORLD_SQ / 2;
 			if (x < v->screen.x0 || y < v->screen.y0 || x >= v->screen.x1 || y >= v->screen.y1) continue;
-			printf("%s%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, t->type, t->owner, x, y, simFinished(&g->sim, i), g->sim.bhp[i]);
+			printf("%s%d:%d:%d:%d:%d:%d:%d", n++ ? ";" : "", i, t->type, t->owner, x, y, g->two ? simStanding2(&g->sim, i) : simFinished(&g->sim, i), g->sim.bhp[i]);
 		}
 	}
 	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }

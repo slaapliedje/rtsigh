@@ -67,7 +67,7 @@ $(B)/movietest: tests/movietest.c engine/movie.c engine/movie.h | $(B)
 $(B)/sweep: tests/sweep.c tests/check.h tests/plan.h tests/plans.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/sweep.c $(SIM_SRC)
 
-$(B)/sweep2: tests/sweep2.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ww2exe.h | $(B)
+$(B)/sweep2: tests/sweep2.c tests/plan2.h tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ww2exe.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/sweep2.c $(SIM_SRC)
 
 # make sweep2 WW2="..." [MINUTES=3]: every War Wind II map, every side's fighters at the nearest enemy
@@ -79,6 +79,18 @@ sweep2-ai: $(B)/sweep2
 	SWEEP_AI=1 SWEEP_AUDIT=1 $(B)/sweep2 "$(WW2)" $(or $(MINUTES),20)
 
 # make sweep2-gameai WW2="...": the computer players' set-up and rules as the game has them, both ways (the slips kept, put right)
+# make campaign2-check: every War Wind II campaign map played to its goals by tests/plan2.h, the game's computer player
+# running the person's economy, up to MINUTES (QUICK=1: building, training and research done at once); won, lost or open
+campaign2-check: $(B)/sweep2
+	SWEEP_PLAY=1 $(if $(QUICK),SWEEP_QUICK=1) $(B)/sweep2 "$(or $(WW2),data-gog/War Wind II - Human Onslaught)" $(or $(MINUTES),40) $(foreach i,$(shell seq 0 47),SCENARIO/LEVELS/LEVELS.DAT:$(i)) | grep -E 'level|broken|stuck|failed'
+
+# make play2-check: maps the goal player wins, whose wins have to stay: 1 (rescue), 6 (rescue, the leader alone), 13 (no building of
+# player 2's left) and 37 with quick building (buildings to have)
+play2-check: $(B)/sweep2
+	@SWEEP_PLAY=1 $(B)/sweep2 "$(or $(WW2),data-gog/War Wind II - Human Onslaught)" 30 SCENARIO/LEVELS/LEVELS.DAT:0 SCENARIO/LEVELS/LEVELS.DAT:5 SCENARIO/LEVELS/LEVELS.DAT:12 | grep -E 'level' | tee $(B)/play2.txt
+	@SWEEP_PLAY=1 SWEEP_QUICK=1 $(B)/sweep2 "$(or $(WW2),data-gog/War Wind II - Human Onslaught)" 30 SCENARIO/LEVELS/LEVELS.DAT:36 | grep -E 'level' | tee -a $(B)/play2.txt
+	@n=$$(grep -cE 'level +(1|6|13|37): WON' $(B)/play2.txt); echo "play2-check: $$n of 4 won"; test $$n = 4
+
 sweep2-gameai: $(B)/sweep2
 	SWEEP_GAMEAI=1 $(B)/sweep2 "$(WW2)" 1
 	SWEEP_GAMEAI=1 SWEEP_AIFIX=1 $(B)/sweep2 "$(WW2)" 1
@@ -192,7 +204,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: sweep2 sweep2-ai sweep2-gameai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
+.PHONY: sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

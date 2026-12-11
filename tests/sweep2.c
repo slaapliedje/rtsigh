@@ -19,6 +19,7 @@
 #include "../engine/save.h"
 #include "../engine/fog.h"
 #include "check.h"
+#include "plan2.h"
 #include "../engine/audit.h"
 #include <dirent.h>
 #include <signal.h>
@@ -3464,7 +3465,7 @@ static int allowCheck(Sim *s, World *w, const char *map)
 
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
-	static World w; static Sim s; static Ai ai; static Victory v; int useAi = getenv("SWEEP_AI") != NULL, level = 0;
+	static World w; static Sim s; static Ai ai; static Victory v; int useAi = getenv("SWEEP_AI") != NULL || getenv("SWEEP_PLAY") != NULL, level = 0, play = getenv("SWEEP_PLAY") != NULL;
 	static Audit aud; int audit = getenv("SWEEP_AUDIT") != NULL;   /* the rules the bots check as they play (audit.h), every step */
 	static uint8_t waiting[SIM_MAXSITES];
 	static int sx[4096], sy[4096]; static uint32_t moved[4096]; static uint8_t owner0[4096], type0[4096];
@@ -3488,7 +3489,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		for (p = 1; p <= 8; p++) if (ai.two.kind[p] == 0xff) ai.on[p] = 0;
 	}
 	if (s.capUnit > 4096) { printf("%-34s too many units for the sweep\n", map); return 1; }
-	if (getenv("SWEEP_GOALS") && strstr(map, "LEVELS.DAT:") && atoi(strrchr(map, ':') + 1) < WW2_LEVELS) {   /* a campaign map: its goals, with player 1 the person's */
+	if ((getenv("SWEEP_GOALS") || getenv("SWEEP_PLAY")) && strstr(map, "LEVELS.DAT:") && atoi(strrchr(map, ':') + 1) < WW2_LEVELS) {   /* a campaign map: its goals, with player 1 the person's */
 		static unsigned char goal[WW2_LEVELS][WW2_GOAL_SIZE], alt[4][WW2_GOAL_SIZE]; int lv[4][12], a;
 		level = atoi(strrchr(map, ':') + 1) + 1; a = level == 5 ? 0 : level == 10 ? 1 : level == 42 ? 2 : level == 44 ? 3 : -1;
 		if (ww2ExeCampaign(exe, lv, goal, alt)) { printf("%-34s no campaign tables in WARWIND2.EXE\n", map); return 1; }
@@ -3726,6 +3727,10 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	for (t = 0; t < steps; t++) {
 		if (useAi) aiStep(&ai, &s);
 		if (level && v.state == GAME_ON && t % SIM_HZ == 0) victoryStep(&v, &s, 1);
+		if (play && level) {                                /* SWEEP_PLAY: the goal player on the human's side, until the map ends */
+			if (v.state != GAME_ON) break;
+			p2Step(&s, &v, 1);
+		}
 		if (!useAi && t % SIM_HZ == 0)
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i]; int best = -1, bd = 0;
@@ -3879,6 +3884,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		printf("%-34s level %2d: %s", map, level, v.state == GAME_ON ? "open" : v.state == GAME_WON ? "WON" : "lost");
 		if (v.state != GAME_ON) printf(" after %u s", (unsigned)(v.endTick / SIM_HZ));
 		printf("%s; end marker %d,%d; player 1 has %d units, %d wait to be rescued\n", v.playable2 ? "" : " (cannot be won yet)", w.markX, w.markY, own, held);
+		if (play) {                                         /* where a win leads, by either answer to the map's question; why it was lost */
+			int ask = 0, n0 = v.state == GAME_WON ? victoryNext2(&v, &s, 0, &ask) : 0;
+			if (v.state == GAME_LOST) printf("%-34s level %2d: lost with %d units, the leader %s, events %s%s\n", map, level, own, simLeader2(&s, 1) >= 0 ? "alive" : "gone",
+			                                 s.ev2 & EV2_MUST ? "must-live-died " : "", s.ev2 & EV2_LEFT ? "one-got-away" : "");
+			if (v.state == GAME_WON && n0 < 0) printf("%-34s level %2d: next map %d or %d (question %d)\n", map, level, victoryNext2(&v, &s, 1, NULL), victoryNext2(&v, &s, 2, NULL), ask);
+			else if (v.state == GAME_WON) printf("%-34s level %2d: next map %d%s\n", map, level, n0, v.end2 ? " (the second way)" : "");
+			return 0;
+		}
 		if (level == 23 && v.state == GAME_ON) {            /* its two parts: with players 2 and 3 taken off the map the person's Obblinox change sides */
 			int turn = 0, left = 0, k;
 			if (s.phase2) { printf("%-34s level 23 is in its second part by itself\n", map); return 1; }

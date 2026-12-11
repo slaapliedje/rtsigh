@@ -444,6 +444,15 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       multi-player and editor buttons (the campaign screen's options and sound open the in-play panels, not its own), the end screen's music and reason
       for a loss, the tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
+- [ ] Bot testing to the real goals. `make campaign2-check` plays every War Wind II campaign map
+      with tests/plan2.h on the person's side (the game's computer player runs its economy;
+      QUICK=1 for building at once): 4 of 48 won (1, 6, 13, 43; 37 with quick building), 15
+      lost, 29 open after 40 minutes. It found that no War Wind II building goal could ever be met
+      (the goal counted War Wind 1's buildings only; maps 2, 14, 25, 37 and the two that want a
+      building at the marker). `make play2-check` keeps the four wins. War Wind 1's
+      `make campaign-check`: 7 won (4.5 now: a leader on its own heads for the mark at once).
+      Open: the goal player's tactics (losses are leaders walking into enemies, unreachable
+      targets on other islands), and the maps only other ways of winning reach (6, 12, 22, 32, 42, 44).
 
 ### 7. Sound, music, video
 - [x] Sound effects and speech (WAV): positional volume/pan, voice priorities, on Arne.

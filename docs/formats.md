@@ -962,7 +962,7 @@ by map number - 1, the four second ones at 0x4b3a90, the tutorials' ten at 0x4b3
 | offset | size | meaning |
 |---|---|---|
 | 0 | u32 | resources to have (0 in every campaign record) |
-| 4 | 45 | finished buildings to own, a count for each building type |
+| 4 | 45 | finished buildings to own, a count for each building type. The game compares a count it keeps in the player's record (+0x0c), filled where not traced; the engine counts the player's buildings that stand and are not a site still rising (ours) |
 | 49 | 4 | races no enemy unit may be left of: 0 Eaggra, 1 Shama'Li, 2 Tha'Roon, 3 Obblinox, 4 the rest; 255 unused. The race is in the unit table's flags (0x427c10) |
 | 53 | 3 | sides no enemy unit may be left of, 1-4 (255 unused). The side is by type (0x465460): units 12-30, 31-48, 49-65, 66-85; the townspeople 86-95 have one each |
 | 56 | 104 | own units to have, a count for each unit type |

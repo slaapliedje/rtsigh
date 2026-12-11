@@ -211,7 +211,7 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 		if (t->kind != THING_BUILDING || t->type >= 45 || s->bhp[i] <= 0) continue;
 		for (k = 0; k < 3; k++) if (r[160 + 2 * k] == 3 && r[161 + 2 * k] == t->type) return 0;
 		if (r[261] != 255 && t->owner == 10) return 0;
-		if (t->owner == human && simFinished(s, i)) built[t->type]++;
+		if (t->owner == human && simStanding2(s, i)) built[t->type]++;   /* up, not a site still rising (ours: the game's own count, at +0x0c of the player's record, is filled where not traced; simFinished knows War Wind 1's buildings only) */
 		if (level == 15 && t->type == 0) return 0;      /* the Gardens of level 15, whoever's they are */
 	}
 	for (k = 0; k < 45; k++) if (built[k] < r[4 + k]) return 0;
@@ -277,7 +277,7 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 		for (i = 0; i < w->nThing && kind == 3; i++) {
 			const Thing *t = &w->thing[i];
 			int x, y, x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ;
-			if (t->kind != THING_BUILDING || t->type != e[1] || t->type >= 45 || !simFinished(s, i)) continue;   /* a finished one (assumed: the game counts whatever stands there) */
+			if (t->kind != THING_BUILDING || t->type != e[1] || t->type >= 45 || !simStanding2(s, i)) continue;   /* a finished one (assumed: the game counts whatever stands there) */
 			for (y = y0; y < y0 + s->bstats[t->type].h; y++)
 				for (x = x0; x < x0 + s->bstats[t->type].w; x++) got += inBox2(x, y, cx, cy, e[8]);
 		}

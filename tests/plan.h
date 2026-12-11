@@ -60,13 +60,14 @@ static int planGatherAt(const Sim *s, const Victory *v, int *cx, int *cy)
 static void planStep(Sim *s, const Victory *v, int p)
 {
 	const Goals *g = &v->goals;
-	int i, j, leader = -1, nf = 0, lx = -1, ly = -1, cx, cy, hunt = 0, k, threat;
+	int i, j, leader = -1, nf = 0, lx = -1, ly = -1, cx, cy, hunt = 0, k, threat, others = 0;
 	if (s->tick % (2 * SIM_HZ)) return;
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (u->owner != p || !simAlive(u) || u->recruit) continue;
 		if (!simIsVehicle(u->type) && s->stats[u->type].group == 1 && leader < 0) { leader = i; lx = u->sx; ly = u->sy; }
 		if (planFighter(s, u)) nf++;
+		others++;
 	}
 	for (k = 0; k < 3; k++) hunt |= g->race[k] >= 0 || g->killClass[k] == 2;
 	hunt |= g->keyWins;
@@ -98,8 +99,8 @@ static void planStep(Sim *s, const Victory *v, int p)
 			if (u->owner == p && simAlive(u) && !u->recruit && i != leader && !simIsVehicle(u->type) && planIdle(u) &&
 			    (s->stats[u->type].melee || s->stats[u->type].ranged)) simUnitAttack(s, i, threat);
 		}
-	/* the leader to the mark, once it has an escort (or after ten minutes) */
-	if (g->reach && leader >= 0 && v->markX >= 0 && planIdle(&s->unit[leader]) && threat < 0 && (nf >= 4 || s->tick > 10u * 60 * SIM_HZ))
+	/* the leader to the mark: at once when it is on its own, else once it has an escort (or after ten minutes) */
+	if (g->reach && leader >= 0 && v->markX >= 0 && planIdle(&s->unit[leader]) && (others <= 1 || (threat < 0 && (nf >= 4 || s->tick > 10u * 60 * SIM_HZ))))
 		simUnitMove(s, leader, v->markX, v->markY);
 	/* things to gather */
 	if (g->gatherKind >= 0 && planGatherAt(s, v, &cx, &cy)) {
