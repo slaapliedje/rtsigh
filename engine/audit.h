@@ -71,10 +71,11 @@ static const char *auditStep(Audit *a, const Sim *s)
 		if (u->sx < 0 || u->sy < 0 || u->sx >= w->gw || u->sy >= w->gh) AUDIT_FAIL("unit %d (type %d) stands off the map at %d,%d", i, u->type, u->sx, u->sy);
 		if (u->nx >= 0 && (u->nx >= w->gw || u->ny < 0 || u->ny >= w->gh)) AUDIT_FAIL("unit %d (type %d) steps off the map to %d,%d", i, u->type, u->nx, u->ny);
 		if (s->occ[u->sy * w->gw + u->sx] != me && s->tick > 0) {
-			/* units placed on one square by the map share it until one walks away */
-			int j, shared = 0;
-			for (j = 0; j < s->nUnit; j++) if (j != i && s->unit[j].state == UNIT_ALIVE && s->unit[j].sx == u->sx && s->unit[j].sy == u->sy && !s->unit[j].npath) shared = 1;
-			if (!shared || u->npath) AUDIT_FAIL("unit %d (type %d owner %d) is at %d,%d but the square is held by unit %d", i, u->type, u->owner, u->sx, u->sy, s->occ[u->sy * w->gw + u->sx] - 1);
+			/* units placed on one square by the map share it until one walks away: the holder alive and
+			 * on it too (a unit stepping claims the square first, below; tests/check.h has the same) */
+			int h = s->occ[u->sy * w->gw + u->sx] - 1;
+			int shared = h >= 0 && h < s->nUnit && s->unit[h].state == UNIT_ALIVE && s->unit[h].sx == u->sx && s->unit[h].sy == u->sy;
+			if (!shared) AUDIT_FAIL("unit %d (type %d owner %d) is at %d,%d but the square is held by unit %d", i, u->type, u->owner, u->sx, u->sy, s->occ[u->sy * w->gw + u->sx] - 1);
 		}
 		if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] != me) AUDIT_FAIL("unit %d (type %d) steps into %d,%d held by unit %d", i, u->type, u->nx, u->ny, s->occ[u->ny * w->gw + u->nx] - 1);
 		inside = u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3];

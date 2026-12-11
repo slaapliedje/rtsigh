@@ -453,8 +453,14 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       (the goal counted War Wind 1's buildings only; maps 2, 14, 25, 37 and the two that want a
       building at the marker). `make play2-check` keeps the four wins. War Wind 1's
       `make campaign-check`: 7 won (4.5 now: a leader on its own heads for the mark at once).
-      Open: the goal player's tactics (losses are leaders walking into enemies, unreachable
-      targets on other islands), and the maps only other ways of winning reach (6, 12, 22, 32, 42, 44).
+      Its tactics now (2026-12-11): fighters guard every unit, the leader and convoy hit back but
+      never chase and fall back when hurt, units to bring travel as a convoy behind one lead, the
+      army attacks only when it is as many as the enemies there, sites left without a builder are
+      finished. That found War Wind II's corner steps (an engine fault: our walk wanted War Wind's
+      both-sides rule, which shut map 11's start). Now 3 won (1, 6, 13; 43 is open, 6 enemies left; 37 with quick
+      building), 15 lost, 30 open: what is left is mostly strength (armies of 20-90 enemies), not
+      wandering. Open: map 48's end place lies in rock by the game's own tables; the maps only
+      other ways of winning reach (6, 12, 22, 32, 42, 44).
 
 ### 7. Sound, music, video
 - [x] Sound effects and speech (WAV): positional volume/pan, voice priorities, on Arne.

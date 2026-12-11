@@ -20,10 +20,13 @@ static int check(const Sim *s, uint32_t tick)
 		}
 		if (!u->hp) { printf("tick %u: unit %d alive with no hit points\n", tick, i); return 1; }
 		if (s->occ[u->sy * w->gw + u->sx] != me && s->tick > 0) {
-			/* units placed on one square by the map share it until one walks away */
-			int j, shared = 0;
-			for (j = 0; j < s->nUnit; j++) if (j != i && s->unit[j].state == UNIT_ALIVE && s->unit[j].sx == u->sx && s->unit[j].sy == u->sy && !s->unit[j].npath) shared = 1;
-			if (!shared || u->npath) { printf("tick %u: unit %d at %d,%d but the square is held by %d\n", tick, i, u->sx, u->sy, s->occ[u->sy * w->gw + u->sx]); return 1; }
+			/* units placed on one square by the map share it until one walks away; a unit stepping
+			 * claims the square it steps into first (below), so one on another's square was put
+			 * there, and may already have a way to walk off it (War Wind II's corner steps let two
+			 * creatures leave 3 Rivers Team's corner) */
+			int h = s->occ[u->sy * w->gw + u->sx] - 1;      /* the holder: alive and on this square too */
+			int shared = h >= 0 && h < s->nUnit && s->unit[h].state == UNIT_ALIVE && s->unit[h].sx == u->sx && s->unit[h].sy == u->sy;
+			if (!shared) { printf("tick %u: unit %d at %d,%d but the square is held by %d\n", tick, i, u->sx, u->sy, s->occ[u->sy * w->gw + u->sx]); return 1; }
 		}
 		if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] != me) { printf("tick %u: unit %d steps into %d,%d held by %d\n", tick, i, u->nx, u->ny, s->occ[u->ny * w->gw + u->nx]); return 1; }
 		int inside = u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3];

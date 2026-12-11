@@ -1585,6 +1585,21 @@ A mine spares its owner's units, buildings, walls and bridges ("Roads, walls and
 damage). An alarm can be struck like a wall piece. Not done: status bit 8, the scorched tile,
 the sound, the halved time.
 
+#### Walking past corners (WARWIND2.EXE 0x4319d0, 0x40e940, 0x40e730, 0x409410, 0x47c6e0, read 2026-12-11)
+
+A unit's step (0x4319d0) picks a direction and asks only whether the square ahead can be stood on
+(0x40e730, which for a walker is 0x409410: the ground's value by 0x47c6e0, 0 rock, 1 land, 2
+water, then the feature on the square and whatever stands there). The routine that walks round
+something in the way (0x40e940) asks the same of each square it tries. Neither looks at the two
+squares beside a diagonal step, so a unit goes corner to corner between two rocks. War Wind's own
+rule in our path finder (a diagonal step needs both squares beside it) had been used for War
+Wind II too; it shut map 11's start in among rock spires, which its briefing has the diplomats
+walk out of. The engine now lets War Wind II step past corners, and its pieces of land join
+corner to corner. War Wind 1 keeps its rule, which nothing marks as read from WW.EXE.
+
+Map 48's end place (the leader within x 97-102, y 99-104, 0x4012c0) lies in land shut off by rock
+by the game's own tables as well; how a person gets there is not found yet.
+
 #### Roads, walls and bridges (WARWIND2.EXE 0x454260, 0x42fc60, 0x42f300, 0x4122a0, 0x47cbe0, 0x42c740, 0x455a60, 0x455d70, 0x4553f0, 0x42d1a0, 0x465460, 0x432a70, 0x4328d0, 0x4877a0, 0x44fb30, 0x44e890, 0x4548f0, 0x456020, 0x472e60, 0x43c030 order 0xdd, read 2026-12-09)
 
 **On the maps.** 89 maps bring 2538 barricades and 1019 fence pieces (class 6, types 29 and

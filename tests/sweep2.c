@@ -1190,7 +1190,10 @@ static int cmdsCheck(Sim *s, const char *map, int cnt[12])
 		if ((r2 = cmRing(s, b, bt, q, 4)) >= 0) {
 			s->bhp[b] = (uint16_t)(full - 10); s->resources[q] = 1000;
 			if (simOrderRepair2(s, q, r2, x + s->bstats[w->thing[b].type].w - 1, y + s->bstats[w->thing[b].type].h - 1)) OR_FAIL("unit %d was not let repair building %d from afar (by its far corner)", r2, b);
-			if ((g = cmWatch(s, map, r2, b, -1, q, per, 40, full, &res)) < 0) return -1;
+			/* 40 s and a second a square of its way: the sides it can stand on may lie in a pocket it
+			 * walks a long way round to (map 9: through a corner step, War Wind II's walk) */
+			int way = simPathLength(s, r2, x + s->bstats[w->thing[b].type].w - 1, y + s->bstats[w->thing[b].type].h - 1);
+			if ((g = cmWatch(s, map, r2, b, -1, q, per, 40 + (way > 0 ? way : 0), full, &res)) < 0) return -1;
 			if (!g && res && (s->bhp[b] != full || res != 10 || s->resources[q] != 988)) OR_FAIL("building %d 10 short, repairer walking up: now %d of %d, %d gained, %ld of 1000 left (12 to pay)", b, s->bhp[b], full, res, (long)s->resources[q]);
 			if (g) cnt[4]++; else if (res) cnt[8]++;
 			s->bhp[b] = (uint16_t)full;
@@ -3888,6 +3891,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			int ask = 0, n0 = v.state == GAME_WON ? victoryNext2(&v, &s, 0, &ask) : 0;
 			if (v.state == GAME_LOST) printf("%-34s level %2d: lost with %d units, the leader %s, events %s%s\n", map, level, own, simLeader2(&s, 1) >= 0 ? "alive" : "gone",
 			                                 s.ev2 & EV2_MUST ? "must-live-died " : "", s.ev2 & EV2_LEFT ? "one-got-away" : "");
+			if (v.state != GAME_WON) p2Left(&s, &v, 1, map);
 			if (v.state == GAME_WON && n0 < 0) printf("%-34s level %2d: next map %d or %d (question %d)\n", map, level, victoryNext2(&v, &s, 1, NULL), victoryNext2(&v, &s, 2, NULL), ask);
 			else if (v.state == GAME_WON) printf("%-34s level %2d: next map %d%s\n", map, level, n0, v.end2 ? " (the second way)" : "");
 			return 0;

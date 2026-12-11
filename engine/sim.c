@@ -753,10 +753,11 @@ static int searchRoom(const World *w)
 }
 
 /* The pieces of land: every square that is not blocked gets the number of the piece it lies in
- * (squares joined side to side; a diagonal step needs both squares beside it, so it joins nothing
- * more). Made again when the map's blocked squares are not what they were (compared, so nothing
+ * (squares joined side to side; in War Wind a diagonal step needs both squares beside it, so it joins nothing
+ * more; War Wind II steps corner to corner past anything, so there corners join too). Made again
+ * when the map's blocked squares are not what they were (compared, so nothing
  * has to remember to say so). NULL without memory or with more than 65535 pieces. Uses S.q. */
-static struct { uint8_t *was; uint16_t *part; int n, gw, ok; } land;
+static struct { uint8_t *was; uint16_t *part; int n, gw, ok, diag; } land;
 
 static const uint16_t *landParts(const World *w)
 {
@@ -768,8 +769,8 @@ static const uint16_t *landParts(const World *w)
 		land.n = n; land.gw = w->gw; land.ok = 0;
 		land.was[0] = (uint8_t)!w->blocked[0];             /* not what it is: made below */
 	}
-	if (!memcmp(land.was, w->blocked, (size_t)n)) return land.ok ? land.part : NULL;
-	memcpy(land.was, w->blocked, (size_t)n);
+	if (land.diag == rules2 && !memcmp(land.was, w->blocked, (size_t)n)) return land.ok ? land.part : NULL;
+	memcpy(land.was, w->blocked, (size_t)n); land.diag = rules2;
 	memset(land.part, 0, sizeof *land.part * (size_t)n);
 	land.ok = 0;
 	for (k = 0; k < n; k++) {
@@ -783,6 +784,14 @@ static const uint16_t *landParts(const World *w)
 			if (x < w->gw - 1 && !land.part[q + 1] && !w->blocked[q + 1]) { land.part[q + 1] = (uint16_t)next; S.q[tail++] = q + 1; }
 			if (y > 0 && !land.part[q - w->gw] && !w->blocked[q - w->gw]) { land.part[q - w->gw] = (uint16_t)next; S.q[tail++] = q - w->gw; }
 			if (y < w->gh - 1 && !land.part[q + w->gw] && !w->blocked[q + w->gw]) { land.part[q + w->gw] = (uint16_t)next; S.q[tail++] = q + w->gw; }
+			if (rules2) {                                   /* War Wind II steps corner to corner past anything */
+				int d;
+				for (d = 0; d < 4; d++) {
+					int ax = x + (d & 1 ? 1 : -1), ay = y + (d & 2 ? 1 : -1), a = ay * w->gw + ax;
+					if (ax < 0 || ay < 0 || ax >= w->gw || ay >= w->gh || land.part[a] || w->blocked[a]) continue;
+					land.part[a] = (uint16_t)next; S.q[tail++] = a;
+				}
+			}
 		}
 	}
 	land.ok = 1;
@@ -1033,7 +1042,7 @@ floor:
 						for (k = 0; k < 8 && !open; k++) {
 							int px = qx + dx[k], py = qy + dy[k], pq;
 							if (px < 0 || py < 0 || px >= w->gw || py >= w->gh) continue;
-							if (k >= 4 && (!STAND(px, qy) || !STAND(qx, py))) continue;
+							if (k >= 4 && !rules2 && (!STAND(px, qy) || !STAND(qx, py))) continue;
 							pq = py * w->gw + px;
 							if ((px == sx && py == sy) || pk[pq] == mine + 3) { open = 1; break; }
 							if (pk[pq] == mine + 1 || pk[pq] == mine + 2 || !OPEN(px, py)) continue;
@@ -1081,7 +1090,7 @@ floored:
 			nb = ny * w->gw + nx;
 			if (S.state[nb] == 2) continue;                   /* done with: no way there is cheaper than the one it was reached by */
 			if (!OPEN(nx, ny)) continue;
-			if (k >= 4 && (!STAND(nx, cy) || !STAND(cx, ny))) continue;
+			if (k >= 4 && !rules2 && (!STAND(nx, cy) || !STAND(cx, ny))) continue;   /* War Wind II: a diagonal step past two rocks too (the step 0x4319d0 and the walk round 0x40e940 test only the square stepped onto, by 0x40e730) */
 			g = S.g[cur] + (k < 4 ? 10 : 14);
 			if (w->ground[nb] & GROUND_OFFWALL) {             /* another side's offensive wall: worth a long way round (ours, not WW.EXE's: not looked for) */
 				int pc = rules2 ? -1 : pieceAt(w, nx, ny);       /* War Wind II: a fence's square costs everybody more (0x4877a0: 400 times; here the same 200 on top) */
