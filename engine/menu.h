@@ -60,6 +60,7 @@ typedef struct {
 	/* War Wind II's campaign screen (screen MENU_RACE; WARWIND2.EXE 0x420000, 0x41ad80): RES.001 892 in kit, palette RES.001 0 */
 	uint8_t pal2[768];
 	char brief2[8192]; int brief2Lines, brief2Top;   /* the campaign's first briefing, wrapped */
+	Res r5; D3gr box2, opt2; int box2Ok, opt2Ok;      /* War Wind II's box pieces (RES.005 75) and panels' kit (RES.004 11), for the options panels */
 } Menu;
 
 int  menuOpen(Menu *m, const char *dir);  /* 0 on success */

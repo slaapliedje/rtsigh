@@ -3023,8 +3023,8 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   A button counts when it is both pressed (0x424ee0) and let go (0x424610) on it. While the mouse
   is on one, its hint (RES.000 786 + button) stands centred in 0-630 at y 438 (0x4244b0) in font
   RES.001 876. A campaign's button sets the game's campaign and goes to its state 3, the
-  campaign screen below. The tutorial starts map 49. Multi-player, the film, credits and the
-  editor are not in; their buttons say so on the hint line.
+  campaign screen below. The tutorial starts map 49; credits roll the credits (below).
+  Multi-player, the film and the editor are not in; their buttons say so on the hint line.
 - War Wind II's campaign screen (state 3: the buttons made at 0x420000, drawn by 0x41ad80, a
   click at 0x41d810, the window 0x41a9d0 sets palette RES.001 0 on opening): RES.001 892, whose
   frame 0 is the panel and frames 1-26 a frame at rest and a lit one for each button, at their own
@@ -3039,8 +3039,18 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   campaign's first briefing, RES.000 1200 + its first map, wrapped to 265 from 187,115, 12 a line,
   20 lines from the one scrolled to (0x41a930). Start (0x41d810 case 0) begins the first map; the
   main menu button goes back to the main menu. There are no names to type here, unlike War Wind
-  1's race menu. The engine does not have its options, sound, films or credits buttons yet (ours:
-  "NOT IN YET" under the scroll buttons), nor the lit frames' other uses.
+  1's race menu. Its options and sound buttons open smaller panels of their own (0x41f6e0,
+  0x41fd60) inside the middle box, which the engine does not have: it opens War Wind II's in-play
+  panels there instead (ours), with frame 27 over the scroll buttons and the briefing hidden, as
+  the game does while a panel is open. Its credits button rolls the credits. The earned films are
+  not in (ours: "NOT IN YET" under the scroll buttons), nor the lit frames' other uses.
+- War Wind II's credits (0x420600, 0x420710): DATA/CREDITS.TXT up to its ESC, a line at each LF,
+  CR as a space, on black, each line centred in 0-640 in the font of the screen they came from
+  (876), 13 apart. The first line starts at y 480 and moves up 2 a frame; once y / 14 is no more
+  than 35 - lines the text stands with its first line at 488 - 14 x lines, and when y / 14 is
+  below 12 - lines it is over and the screen it came from comes back. There is no team picture
+  after them as in War Wind 1. The palette stays the screen's own (taken; the code sets none).
+  Ours: a click or a key leaves at once.
 - War Wind II's end screen (0x46ccd0 once the map is won or lost, the words 0x41a0a0): the screen
   cleared, the palette RES.004 15 + side (won) or 23 + side (lost) and the picture 19 + side or
   27 + side (sides 1 S.U.N., 2 Overlord, 3 Marines, 4 Descendants). "Victory" or "Defeat"

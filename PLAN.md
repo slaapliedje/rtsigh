@@ -439,8 +439,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       quit), each campaign's screen (its opening briefing, Start) and its end screen (the side's Victory or Defeat picture and the
       six counts): `make bot-ww2-menu`.
       Not there: the films, the game's own screen between maps, the menu's
-      multi-player, film, credits and editor buttons, the campaign screen's
-      options, sound, films and credits, the end screen's music and reason
+      multi-player, film and editor buttons, the campaign screen's earned
+      films (its options and sound open the in-play panels, not its own), the end screen's music and reason
       for a loss, the tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 

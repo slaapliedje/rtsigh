@@ -185,7 +185,7 @@ static void pageClose(Menu *m)
 static int creditsLoad(Menu *m)
 {
 	char path[1400], data[1100]; DIR *d; struct dirent *e; FILE *f = NULL; long n; int i;
-	snprintf(data, sizeof data, "%s/Data", m->dir);
+	snprintf(data, sizeof data, "%s/%s", m->dir, m->two ? "DATA" : "Data");   /* War Wind II: DATA/CREDITS.TXT */
 	if (!(d = opendir(data))) return -1;
 	while ((e = readdir(d)))
 		if (!strcasecmp(e->d_name, "credits.txt")) { snprintf(path, sizeof path, "%s/%s", data, e->d_name); f = fopen(path, "rb"); break; }
@@ -215,6 +215,13 @@ void menuPageOpen(Menu *m, int page)
 		if (!(m->pageText = malloc(8192))) { pageClose(m); return; }
 		m->pageLines = wrap(&m->pageFont, raw, PAGE_WIDTH, m->pageText, 8192);
 		m->page = page;
+	} else if (page == MENU_PAGE_CREDITS && m->two) {   /* War Wind II (0x420600): on black, in the screen's own colours and font 876 */
+		memcpy(m->creditPal, menuPalette(m), sizeof m->creditPal);
+		if (!(p = resEntry(&m->r1, 876, &n)) || d3grParse(&m->pageFont, p, n)) return;   /* MAIN2_FONT */
+		m->pageFontOk = 1;
+		if (creditsLoad(m)) { pageClose(m); return; }
+		m->creditY = 480; m->creditStart = platMillis();
+		m->page = page; m->palChanged = 1; m->optOpen = 0;
 	} else if (page == MENU_PAGE_CREDITS) {
 		D3gr pal;
 		if (!(p = resEntry(&m->r1, CREDIT_FONT, &n)) || d3grParse(&m->pageFont, p, n)) return;
@@ -264,7 +271,15 @@ static int pageStep(Menu *m, Input *in)
 		if (m->page == MENU_PAGE_CREDITS) {
 			if (m->lockStep) m->creditY -= 2;
 			else m->creditY = 480 - 2 * (int)((platMillis() - m->creditStart) / CREDIT_FRAME_MS);
-			if (-(m->creditY / 12) >= m->creditLines + 40) m->page = MENU_PAGE_TEAM;
+			if (m->two) {                              /* 0x420710: done once y / 14 is below 12 - lines (ours: a click or a key leaves too) */
+				if (m->creditY / 14 < 12 - m->creditLines || click || in->hit[KEY_ESCAPE] || in->hit[KEY_RETURN] || in->hit[KEY_SPACE]) {
+					pageClose(m);
+					if (in->released & 1) m->pressed = -1;
+					for (k = 0; k < KEY_COUNT; k++) in->hit[k] = 0;
+					in->ntext = in->ntyped = 0;
+					return 1;
+				}
+			} else if (-(m->creditY / 12) >= m->creditLines + 40) m->page = MENU_PAGE_TEAM;
 		}
 		if (in->hit[KEY_ESCAPE]) pageClose(m);                    /* ours: Escape leaves at once */
 		else if (click || in->hit[KEY_RETURN] || in->hit[KEY_SPACE]) {   /* seen: a click during the text goes to the picture, one on the picture leaves */
@@ -299,7 +314,9 @@ static void pageDraw(Menu *m, Surface *out, const Input *in)
 	}
 	gfxFill(out, all, 0);
 	if (m->page == MENU_PAGE_CREDITS) {
-		for (k = 0, p = m->credits, y = m->creditY; k < m->creditLines; k++, p += strlen(p) + 1, y += CREDIT_DY)
+		y = m->creditY;
+		if (m->two && y / 14 <= 35 - m->creditLines) y = 488 - 14 * m->creditLines;   /* 0x420710: the text stops when its end comes up */
+		for (k = 0, p = m->credits; k < m->creditLines; k++, p += strlen(p) + 1, y += CREDIT_DY)
 			if (y > -13 && y < 480) text(&m->pageFont, out, 320 - (textWidth(&m->pageFont, p) + 1) / 2, y, p);
 	} else {
 		char s[160], a[64], b[64]; int found = 0;
@@ -350,6 +367,9 @@ void menuFree(Menu *m)
 	if (m->kitOk) d3grFree(&m->kit);
 	if (m->tilesOk) d3grFree(&m->tiles);
 	if (m->fontOk) { d3grFree(&m->font); d3grFree(&m->fontHi); }
+	if (m->box2Ok) d3grFree(&m->box2);
+	if (m->opt2Ok) d3grFree(&m->opt2);
+	if (m->r5.data) resClose(&m->r5);
 	resClose(&m->r1); resClose(&m->r4); resClose(&m->text);
 }
 
@@ -435,6 +455,9 @@ static int menu2Open(Menu *m, const char *dir)
 		d3grFree(&pal);
 	}
 	m->kitOk = (p = resEntry(&m->r1, CAMP2_SET, &n)) && !d3grParse(&m->kit, p, n) && m->kit.count >= 26;
+	m->opt2Ok = (p = resEntry(&m->r4, 11, &n)) && !d3grParse(&m->opt2, p, n) && m->opt2.count >= 14;   /* as ui2.c: OPT_KIT */
+	snprintf(path, sizeof path, "%s/DATA/RES.005", dir);
+	if (!resOpen(&m->r5, path)) m->box2Ok = (p = resEntry(&m->r5, 75, &n)) && !d3grParse(&m->box2, p, n) && m->box2.count >= 32;   /* BOX_KIT */
 	m->two = 1;
 	if (!m->fontOk || !m->kitOk || picture(m, MAIN2_PICTURE)) return -1;
 	m->pressed = -1; m->scenPick = -1;
@@ -634,7 +657,7 @@ int menuStep(Menu *m, Input *in)
 		if (in->hit[KEY_UP] && m->brief2Top > 0) m->brief2Top--;
 		if (in->hit[KEY_DOWN] && m->brief2Top < most) m->brief2Top++;
 		if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
-		if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
+		if ((in->released & 1) && m->pressed >= 0 && m->pressed == here && !m->optOpen) {   /* ours: with a panel open only the panel takes clicks */
 			if (here == 0) r = MENU_CAMPAIGN;
 			else if (here == 15) r = MENU_QUIT;
 			else if (here == 18) { m->screen = MENU_MAIN; m->palChanged = 1; }
@@ -642,7 +665,10 @@ int menuStep(Menu *m, Input *in)
 			else if (here == 1) r = MENU_LOAD;
 			else if (here == 31) { if (m->brief2Top > 0) m->brief2Top--; }
 			else if (here == 32) { if (m->brief2Top < most) m->brief2Top++; }
-			else if (here != 4) m->notYet = platMillis() + 2000;   /* options, sound, films, credits: not in yet */
+			else if (here == 14) menuOptionsOpen(m, 0);
+			else if (here == 10) menuOptionsOpen(m, 1);
+			else if (here == 21) menuPageOpen(m, MENU_PAGE_CREDITS);
+			else if (here != 4) m->notYet = platMillis() + 2000;   /* the earned films: not in yet */
 		}
 		if (in->released & 1) m->pressed = -1;
 		in->hit[KEY_RETURN] = 0;
@@ -656,6 +682,7 @@ int menuStep(Menu *m, Input *in)
 			else if (here == 10) r = MENU_TUTORIAL;
 			else if (here == 7) r = MENU_LOAD;
 			else if (here == 8) r = MENU_QUIT;
+			else if (here == 6) menuPageOpen(m, MENU_PAGE_CREDITS);
 			else m->notYet = platMillis() + 2000;       /* multi-player, the opening film, the credits and the editor: not in yet */
 		}
 		if (in->released & 1) m->pressed = -1;
@@ -733,18 +760,21 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	if (m->two && m->screen == MENU_RACE) {
 		const D3grFrame *f = m->kit.frame;
 		gfxBlit(out, all, &f[0], f[0].x, f[0].y, 1);
+		if (m->optOpen) here = -1;
 		for (k = 0; k < 12; k++) {
-			int fr = camp2Button[k][5] + (k == 0 || (camp2Button[k][4] == here && held));   /* the briefing's is lit while it shows */
+			int fr = camp2Button[k][5] + ((k == 0 && !m->optOpen) || (camp2Button[k][4] == here && held));   /* the briefing's is lit while it shows */
 			if (fr < m->kit.count && f[fr].pixels) gfxBlit(out, all, &f[fr], f[fr].x, f[fr].y, 0);
 		}
+		if (m->optOpen && m->kit.count > 27 && f[27].pixels) gfxBlit(out, all, &f[27], f[27].x, f[27].y, 0);   /* the plate over the scroll buttons */
 		for (k = 0; k < 18; k++)
 			if (string(m, camp2LabelText[k], s, sizeof s), s[0]) text(&m->font, out, camp2Label[k][0], camp2Label[k][1], s);
-		for (k = 0; k < CAMP2_LINES && m->brief2Top + k < m->brief2Lines; k++) {
+		for (k = 0; k < CAMP2_LINES && !m->optOpen && m->brief2Top + k < m->brief2Lines; k++) {
 			const char *line = m->brief2; int j;
 			for (j = 0; j < m->brief2Top + k; j++) line += strlen(line) + 1;
 			text(&m->font, out, CAMP2_X, CAMP2_Y + 12 * k, line);
 		}
 		if (m->notYet && platMillis() < m->notYet) text(&m->font, out, 320 - textWidth(&m->font, "NOT IN YET") / 2, 462, "NOT IN YET");   /* ours */
+		if (m->optOpen) menuOptionsDraw(m, out, in);
 		return;
 	}
 	if (m->picOk && m->pic.count) gfxBlit(out, all, &m->pic.frame[0], 0, 0, 1);
@@ -812,6 +842,22 @@ void menuOptionsOpen(Menu *m, int sound)
 	int k;
 	OptPanel *p = &m->panel;
 	if (!m->opt) return;
+	if (m->two) {                                      /* War Wind II's campaign screen: its in-play panels, as ui2OptionsDress dresses them (ours:
+	                                                      the game has smaller ones of its own here, 0x41f6e0 and 0x41fd60) */
+		p->opt = m->opt; p->x = 144; p->path = m->optPath;
+		p->tiles = m->box2Ok ? &m->box2 : NULL; p->kit = m->opt2Ok ? &m->opt2 : NULL; p->font = &m->font;
+		for (k = 0; k < 5; k++) string(m, 0x369 + (unsigned)k, p->label[k], sizeof p->label[k]);
+		string(m, 0x41d, p->label[5], sizeof p->label[5]);
+		snprintf(p->label[6], sizeof p->label[6], "%s", "Full Screen Films");   /* ours, as in play */
+		for (k = 0; k < 2; k++) string(m, 0x35b + (unsigned)k, p->volume[k], sizeof p->volume[k]);
+		string(m, 0x35d, p->off, sizeof p->off); string(m, 0x35e, p->on, sizeof p->on);
+		p->ntrack = 9;
+		for (k = 0; k < 9; k++) string(m, 0x35f + (unsigned)k, p->track[k], sizeof p->track[k]);
+		p->sound = sound;
+		optPanelOpen(p);
+		m->optOpen = 1;
+		return;
+	}
 	p->opt = m->opt; p->x = 328; p->path = m->optPath;
 	p->tiles = m->tilesOk ? &m->tiles : NULL; p->kit = m->kitOk ? &m->kit : NULL; p->font = &m->font;
 	for (k = 0; k < 7; k++) string(m, optPanelLabel[k], p->label[k], sizeof p->label[k]);

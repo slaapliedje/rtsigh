@@ -5,8 +5,9 @@
 
 The engine starts with no map named, so it opens War Wind II's main menu: eleven buttons where
 WARWIND2.EXE's table has them, and a hint in the box at the bottom while the mouse is on one. A
-button that is not in yet stays on the menu. S.U.N.'s emblem opens its campaign screen (the
-briefing scrolls, the main menu button goes back); its start button starts the first map; won with the game's
+button that is not in yet stays on the menu; the credits roll and a click leaves them. S.U.N.'s emblem opens its campaign screen (the
+briefing scrolls, its options and sound panels open and close, its credits roll, the main
+menu button goes back); its start button starts the first map; won with the game's
 phrase, the end screen shows its picture and counts (not the map), and a click goes on to the
 second map. The game menu's "main menu", Yes, comes back to the main menu. Overlord then starts
 map 13; the tutorial button map 49; Descendants map 37, lost by its leader's death, shows the
@@ -94,8 +95,13 @@ def main():
     hint = (180, 432, 460, 452)
     off, on = lit(os.path.join(a.out, "menu.png"), hint), lit(os.path.join(a.out, "hint.png"), hint)
     check(g, on > off + 50, "on a button its hint is in the box at the bottom (%d against %d lit pixels)" % (on, off))
-    press(g, 6)
-    check(g, g.s.get("scr") == "menu:main", "a button not in yet (credits) stays on the menu (%s)" % g.s.get("scr"))
+    press(g, 6); g.send("wait 100"); g.shot("credits")
+    check(g, g.s.get("scr") == "menu:main+credits", "the credits button rolls the credits (%s)" % g.s.get("scr"))
+    check(g, lit(os.path.join(a.out, "credits.png"), (0, 0, 640, 480)) > 500, "with words on black")
+    g.send("click 300 200 L"); g.send("wait 3"); g.send("report")
+    check(g, g.s.get("scr") == "menu:main", "a click leaves them (%s)" % g.s.get("scr"))
+    press(g, 9)
+    check(g, g.s.get("scr") == "menu:main", "a button not in yet (the editor) stays on the menu (%s)" % g.s.get("scr"))
 
     press(g, 2)
     check(g, g.s.get("scr") == "menu:race", "S.U.N.'s emblem opens its campaign screen (%s)" % g.s.get("scr"))
@@ -107,6 +113,18 @@ def main():
     g.shot("campaign-down")
     a1, a2 = (Image.open(os.path.join(a.out, n + ".png")).convert("RGB").crop((180, 110, 460, 360)).tobytes() for n in ("campaign", "campaign-down"))
     check(g, a1 != a2, "its scroll button moves the briefing")
+    for bid, what in ((14, "options"), (10, "sound")):
+        x0, y0, x1, y1 = CAMP[bid]
+        g.send("click %d %d L" % ((x0 + x1) // 2, (y0 + y1) // 2)); g.send("wait 3"); g.send("report")
+        check(g, g.s.get("scr") == "menu:race+options", "its %s button opens the panel (%s)" % (what, g.s.get("scr")))
+        g.shot("campaign-" + what)
+        g.send("key esc"); g.send("wait 2"); g.send("report")
+        check(g, g.s.get("scr") == "menu:race", "and Escape closes it (%s)" % g.s.get("scr"))
+    x0, y0, x1, y1 = CAMP[21]
+    g.send("click %d %d L" % ((x0 + x1) // 2, (y0 + y1) // 2)); g.send("wait 3"); g.send("report")
+    check(g, g.s.get("scr") == "menu:race+credits", "its credits button rolls the credits (%s)" % g.s.get("scr"))
+    g.send("key esc"); g.send("wait 3"); g.send("report")
+    check(g, g.s.get("scr") == "menu:race", "and they end back on it (%s)" % g.s.get("scr"))
     g.send("click 145 356 L"); g.send("wait 3"); g.send("report")
     check(g, g.s.get("scr") == "menu:main", "its main menu button goes back (%s)" % g.s.get("scr"))
     begin(g, 2, "S.U.N.")
