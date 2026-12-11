@@ -2693,8 +2693,8 @@ int main(int argc, char **argv)
 		if (fromMenu && g.exitAll) break;
 		if (fromMenu) {                                 /* the menus, until a game is chosen */
 			int r = MENU_STAY;
-			setPalette(menu.pal);
 			menuShowScreen(&menu);
+			setPalette(menuPalette(&menu));
 			if (g.snd) { int e; for (e = 0; e < 21; e++) soundStop(g.snd, 86 + e); g.loops = 0; }   /* nothing of the game sounds on in the menus */
 			if (bot && botOwed) { menuDraw(&menu, &screen, &in); botAfterFrame(&g, &menu, &screen); }   /* a command that left the game ends here */
 			while (r == MENU_STAY) {

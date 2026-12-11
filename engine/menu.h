@@ -57,6 +57,9 @@ typedef struct {
 	short team[35][4]; int teamOk;
 	int two;                           /* War Wind II's main menu (WARWIND2.EXE 0x424540, 0x424610); race is then the campaign: 0 S.U.N., 1 Overlord, 2 Marines, 3 Descendants */
 	uint32_t notYet;                   /* War Wind II: platMillis() until which "not in yet" stands where the hints go (ours) */
+	/* War Wind II's campaign screen (screen MENU_RACE; WARWIND2.EXE 0x420000, 0x41ad80): RES.001 892 in kit, palette RES.001 0 */
+	uint8_t pal2[768];
+	char brief2[8192]; int brief2Lines, brief2Top;   /* the campaign's first briefing, wrapped */
 } Menu;
 
 int  menuOpen(Menu *m, const char *dir);  /* 0 on success */

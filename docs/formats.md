@@ -3022,10 +3022,25 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   load 266,179-352,230; quit 277,362-343,403; editor 503,214-569,253; tutorial 318,239-404,288).
   A button counts when it is both pressed (0x424ee0) and let go (0x424610) on it. While the mouse
   is on one, its hint (RES.000 786 + button) stands centred in 0-630 at y 438 (0x4244b0) in font
-  RES.001 876. A campaign's button sets the game's campaign and goes to its state 3, the screen
-  with the leader's and clan's names (0x41a9d0), which the engine does not have: it starts the
-  campaign's first map (1, 13, 25, 37) at once. The tutorial starts map 49. Multi-player, the
-  film, credits and the editor are not in; their buttons say so on the hint line.
+  RES.001 876. A campaign's button sets the game's campaign and goes to its state 3, the
+  campaign screen below. The tutorial starts map 49. Multi-player, the film, credits and the
+  editor are not in; their buttons say so on the hint line.
+- War Wind II's campaign screen (state 3: the buttons made at 0x420000, drawn by 0x41ad80, a
+  click at 0x41d810, the window 0x41a9d0 sets palette RES.001 0 on opening): RES.001 892, whose
+  frame 0 is the panel and frames 1-26 a frame at rest and a lit one for each button, at their own
+  places; 27 a stone plate that covers the scroll buttons while a panel is open. Buttons by the
+  game's number (x0, y0, x1, y1; frame at rest): 4 first briefing 123,105-166,137 (1), 2 tutorial
+  123,183-166,215 (3), 1 load 123,262-166,294 (5), 18 main menu 123,340-166,372 (7), 14 options
+  474,105-517,137 (9), 10 sound 474,183-517,215 (11), 5 earned films 474,262-517,294 (13), 21
+  credits 474,340-517,372 (15), 31 and 32 scroll 300,379-340,412 and 300,415-340,447 (17, 19), 15
+  quit 247,6-312,46 (21), 0 start 328,6-393,46 (25; 23 is "confirm" while a panel is open).
+  Labels in font 876: quit and start (RES.000 0x33c, 0x33d) at 117,20 and 453,20, then two lines
+  each beside the side buttons (0x341-0x350, pen positions in engine/menu.c). In the middle the
+  campaign's first briefing, RES.000 1200 + its first map, wrapped to 265 from 187,115, 12 a line,
+  20 lines from the one scrolled to (0x41a930). Start (0x41d810 case 0) begins the first map; the
+  main menu button goes back to the main menu. There are no names to type here, unlike War Wind
+  1's race menu. The engine does not have its options, sound, films or credits buttons yet (ours:
+  "NOT IN YET" under the scroll buttons), nor the lit frames' other uses.
 - War Wind II's end screen (0x46ccd0 once the map is won or lost, the words 0x41a0a0): the screen
   cleared, the palette RES.004 15 + side (won) or 23 + side (lost) and the picture 19 + side or
   27 + side (sides 1 S.U.N., 2 Overlord, 3 Marines, 4 Descendants). "Victory" or "Defeat"

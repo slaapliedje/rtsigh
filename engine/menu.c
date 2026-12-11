@@ -233,7 +233,7 @@ void menuPageOpen(Menu *m, int page)
 	}
 }
 
-const uint8_t *menuPalette(const Menu *m) { return m->page >= MENU_PAGE_CREDITS ? m->creditPal : m->pal; }
+const uint8_t *menuPalette(const Menu *m) { return m->page >= MENU_PAGE_CREDITS ? m->creditPal : m->two && m->screen == MENU_RACE ? m->pal2 : m->pal; }
 
 static int pageAt(int x, int y)
 {
@@ -370,6 +370,53 @@ static const short main2Button[11][5] = {
 };
 static const signed char campaignOf[5] = { -1, 1, 0, 3, 2 };   /* button 1-4 -> campaign (0x424610: the game's campaigns 2, 1, 4, 3) */
 
+/* War Wind II's campaign screen, state 3 (0x420000 makes its buttons, 0x41ad80 draws it, 0x41d810
+ * acts on a click): RES.001 892 in the palette RES.001 0 (0x41a9d0, message 0x1402). Frame 0 is the
+ * panel; each button has a frame at rest and a lit one after it, at their own places. Buttons (the
+ * game's numbers; x0, y0, x1, y1 inclusive; frame at rest): 4 the first briefing 123,105-166,137
+ * (1, lit 2 while the briefing shows, which here is always), 2 the tutorial 123,183-166,215 (3),
+ * 1 load 123,262-166,294 (5), 18 the main menu 123,340-166,372 (7), 14 options 474,105-517,137 (9),
+ * 10 sound 474,183-517,215 (11), 5 earned films 474,262-517,294 (13), 21 credits 474,340-517,372
+ * (15), 31 and 32 scroll the briefing 300,379-340,412 and 300,415-340,447 (17, 19), 15 quit
+ * 247,6-312,46 (21), 0 start 328,6-393,46 (25). Labels in font 876: RES.000 0x33c and 0x33d over
+ * quit and start at 117,20 and 453,20, 0x341-0x350 two lines each beside the side buttons. The
+ * briefing is RES.000 1200 + the campaign's first map, wrapped to 265 from 187,115, 12 a line, 20
+ * lines (0x41a930). Options, sound, films and credits are not in here yet (ours: "NOT IN YET"). */
+#define CAMP2_SET 892
+#define CAMP2_PALETTE 0
+#define CAMP2_BRIEF 1200
+#define CAMP2_X 187
+#define CAMP2_Y 115
+#define CAMP2_W 265
+#define CAMP2_LINES 20
+static const short camp2Button[12][6] = {
+	{ 123, 105, 166, 137, 4, 1 }, { 123, 183, 166, 215, 2, 3 }, { 123, 262, 166, 294, 1, 5 }, { 123, 340, 166, 372, 18, 7 },
+	{ 474, 105, 517, 137, 14, 9 }, { 474, 183, 517, 215, 10, 11 }, { 474, 262, 517, 294, 5, 13 }, { 474, 340, 517, 372, 21, 15 },
+	{ 300, 379, 340, 412, 31, 17 }, { 300, 415, 340, 447, 32, 19 }, { 247, 6, 312, 46, 15, 21 }, { 328, 6, 393, 46, 0, 25 },
+};
+static const short camp2Label[18][2] = {
+	{ 117, 20 }, { 453, 20 }, { 47, 106 }, { 41, 125 }, { 50, 184 }, { 41, 203 }, { 31, 263 }, { 49, 282 }, { 32, 341 }, { 35, 360 },
+	{ 536, 106 }, { 553, 125 }, { 534, 184 }, { 553, 203 }, { 537, 263 }, { 544, 282 }, { 559, 341 }, { 553, 360 },
+};
+static const unsigned short camp2LabelText[18] = { 0x33c, 0x33d, 0x341, 0x342, 0x343, 0x344, 0x345, 0x346, 0x347, 0x348,
+	0x349, 0x34a, 0x34b, 0x34c, 0x34d, 0x34e, 0x34f, 0x350 };
+
+static int camp2At(int x, int y)
+{
+	int k;
+	for (k = 0; k < 12; k++)
+		if (x >= camp2Button[k][0] && x <= camp2Button[k][2] && y >= camp2Button[k][1] && y <= camp2Button[k][3]) return camp2Button[k][4];
+	return -1;
+}
+
+static void camp2Open(Menu *m, int campaign)
+{
+	char raw[4096];
+	m->race = campaign; m->screen = MENU_RACE; m->palChanged = 1; m->brief2Top = 0; m->notYet = 0;
+	string(m, CAMP2_BRIEF + 1 + 12 * (unsigned)campaign, raw, sizeof raw);   /* the campaign's first map: 1, 13, 25, 37 (0x4c617c) */
+	m->brief2Lines = wrap(&m->font, raw, CAMP2_W, m->brief2, sizeof m->brief2);
+}
+
 static int menu2Open(Menu *m, const char *dir)
 {
 	char path[1024]; uint32_t n; const uint8_t *p; D3gr pal; int i;
@@ -383,8 +430,13 @@ static int menu2Open(Menu *m, const char *dir)
 		if ((p = resEntry(&m->r1, MAIN2_FONT + 1, &n)) && !d3grParse(&m->fontHi, p, n)) m->fontOk = 1;
 		else d3grFree(&m->font);
 	}
+	if ((p = resEntry(&m->r1, CAMP2_PALETTE, &n)) && !d3grParse(&pal, p, n)) {
+		if (pal.palette) for (i = 0; i < 768; i++) m->pal2[i] = (uint8_t)(pal.palette[i] << 2);
+		d3grFree(&pal);
+	}
+	m->kitOk = (p = resEntry(&m->r1, CAMP2_SET, &n)) && !d3grParse(&m->kit, p, n) && m->kit.count >= 26;
 	m->two = 1;
-	if (!m->fontOk || picture(m, MAIN2_PICTURE)) return -1;
+	if (!m->fontOk || !m->kitOk || picture(m, MAIN2_PICTURE)) return -1;
 	m->pressed = -1; m->scenPick = -1;
 	return 0;
 }
@@ -518,7 +570,9 @@ int menuButtons(const Menu *m, int out[][5], int max)
 		return n;
 	}
 	if (m->page) return 0;                             /* the credits: any click leaves */
-	if (m->two) {
+	if (m->two && m->screen == MENU_RACE) {
+		for (k = 0; k < 12 && n < max; k++, n++) { out[n][0] = camp2Button[k][4]; out[n][1] = camp2Button[k][0]; out[n][2] = camp2Button[k][1]; out[n][3] = camp2Button[k][2]; out[n][4] = camp2Button[k][3]; }
+	} else if (m->two) {
 		for (k = 0; k < 11 && n < max; k++, n++) { out[n][0] = main2Button[k][4]; out[n][1] = main2Button[k][0]; out[n][2] = main2Button[k][1]; out[n][3] = main2Button[k][2]; out[n][4] = main2Button[k][3]; }
 	} else if (m->screen == MENU_MAIN) {
 		for (k = 0; k < 9 && n < max; k++) { out[n][0] = mainButton[k][4]; out[n][1] = mainButton[k][0]; out[n][2] = mainButton[k][1]; out[n][3] = mainButton[k][2]; out[n][4] = mainButton[k][3]; n++; }
@@ -552,7 +606,7 @@ int menuButtons(const Menu *m, int out[][5], int max)
 
 static int at(const Menu *m, int x, int y)
 {
-	return m->two ? main2At(x, y) : m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
+	return m->two ? (m->screen == MENU_RACE ? camp2At(x, y) : main2At(x, y)) : m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
 }
 
 int menuStep(Menu *m, Input *in)
@@ -574,11 +628,31 @@ int menuStep(Menu *m, Input *in)
 	if (in->quit) return MENU_QUIT;
 	if (pageStep(m, in)) return MENU_STAY;
 	if (m->optOpen && menuOptionsStep(m, in)) return MENU_STAY;   /* it took the input */
+	if (m->two && m->screen == MENU_RACE) {            /* the campaign screen: pressed and let go on the same button (0x41eaf0, 0x41d810) */
+		int most = m->brief2Lines > CAMP2_LINES ? m->brief2Lines - CAMP2_LINES : 0;
+		if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; m->screen = MENU_MAIN; m->palChanged = 1; return MENU_STAY; }   /* ours */
+		if (in->hit[KEY_UP] && m->brief2Top > 0) m->brief2Top--;
+		if (in->hit[KEY_DOWN] && m->brief2Top < most) m->brief2Top++;
+		if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
+		if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
+			if (here == 0) r = MENU_CAMPAIGN;
+			else if (here == 15) r = MENU_QUIT;
+			else if (here == 18) { m->screen = MENU_MAIN; m->palChanged = 1; }
+			else if (here == 2) r = MENU_TUTORIAL;
+			else if (here == 1) r = MENU_LOAD;
+			else if (here == 31) { if (m->brief2Top > 0) m->brief2Top--; }
+			else if (here == 32) { if (m->brief2Top < most) m->brief2Top++; }
+			else if (here != 4) m->notYet = platMillis() + 2000;   /* options, sound, films, credits: not in yet */
+		}
+		if (in->released & 1) m->pressed = -1;
+		in->hit[KEY_RETURN] = 0;
+		return r;
+	}
 	if (m->two) {                                      /* War Wind II's main menu: a click is a button pressed and let go on it (0x424ee0, 0x424610) */
 		if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; return MENU_QUIT; }
 		if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
 		if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
-			if (here >= 1 && here <= 4) { m->race = campaignOf[here]; r = MENU_CAMPAIGN; }
+			if (here >= 1 && here <= 4) camp2Open(m, campaignOf[here]);   /* the campaign's screen, state 3 (0x420000) */
 			else if (here == 10) r = MENU_TUTORIAL;
 			else if (here == 7) r = MENU_LOAD;
 			else if (here == 8) r = MENU_QUIT;
@@ -656,6 +730,23 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	char s[128];
 	if (m->page >= MENU_PAGE_CREDITS) { pageDraw(m, out, in); return; }
 	if (m->page) here = -1;
+	if (m->two && m->screen == MENU_RACE) {
+		const D3grFrame *f = m->kit.frame;
+		gfxBlit(out, all, &f[0], f[0].x, f[0].y, 1);
+		for (k = 0; k < 12; k++) {
+			int fr = camp2Button[k][5] + (k == 0 || (camp2Button[k][4] == here && held));   /* the briefing's is lit while it shows */
+			if (fr < m->kit.count && f[fr].pixels) gfxBlit(out, all, &f[fr], f[fr].x, f[fr].y, 0);
+		}
+		for (k = 0; k < 18; k++)
+			if (string(m, camp2LabelText[k], s, sizeof s), s[0]) text(&m->font, out, camp2Label[k][0], camp2Label[k][1], s);
+		for (k = 0; k < CAMP2_LINES && m->brief2Top + k < m->brief2Lines; k++) {
+			const char *line = m->brief2; int j;
+			for (j = 0; j < m->brief2Top + k; j++) line += strlen(line) + 1;
+			text(&m->font, out, CAMP2_X, CAMP2_Y + 12 * k, line);
+		}
+		if (m->notYet && platMillis() < m->notYet) text(&m->font, out, 320 - textWidth(&m->font, "NOT IN YET") / 2, 462, "NOT IN YET");   /* ours */
+		return;
+	}
 	if (m->picOk && m->pic.count) gfxBlit(out, all, &m->pic.frame[0], 0, 0, 1);
 	if (m->two) {
 		if (m->notYet && platMillis() < m->notYet) snprintf(s, sizeof s, "NOT IN YET");   /* ours */
@@ -710,7 +801,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 
 void menuShowScreen(Menu *m)
 {
-	if (m->two) { picture(m, MAIN2_PICTURE); return; }
+	if (m->two) { m->screen = MENU_MAIN; picture(m, MAIN2_PICTURE); return; }   /* War Wind II comes back to its main menu (0x41d810, button 7) */
 	picture(m, m->screen == MENU_MAIN ? MAIN_PICTURE : m->screen == MENU_RACE ? RACE_PICTURE + m->race : LIST_PICTURE);
 	if (m->screen == MENU_RACE) names(m);
 }

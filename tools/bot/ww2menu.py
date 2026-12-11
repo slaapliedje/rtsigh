@@ -5,7 +5,8 @@
 
 The engine starts with no map named, so it opens War Wind II's main menu: eleven buttons where
 WARWIND2.EXE's table has them, and a hint in the box at the bottom while the mouse is on one. A
-button that is not in yet stays on the menu. S.U.N. starts its first map; won with the game's
+button that is not in yet stays on the menu. S.U.N.'s emblem opens its campaign screen (the
+briefing scrolls, the main menu button goes back); its start button starts the first map; won with the game's
 phrase, the end screen shows its picture and counts (not the map), and a click goes on to the
 second map. The game menu's "main menu", Yes, comes back to the main menu. Overlord then starts
 map 13; the tutorial button map 49; Descendants map 37, lost by its leader's death, shows the
@@ -57,6 +58,18 @@ def to_menu(g):            # the game menu's "main menu", then Yes
     return g.s.get("scr") == "menu:main"
 
 
+CAMP = {4: (123, 105, 166, 137), 2: (123, 183, 166, 215), 1: (123, 262, 166, 294), 18: (123, 340, 166, 372),
+        14: (474, 105, 517, 137), 10: (474, 183, 517, 215), 5: (474, 262, 517, 294), 21: (474, 340, 517, 372),
+        31: (300, 379, 340, 412), 32: (300, 415, 340, 447), 15: (247, 6, 312, 46), 0: (328, 6, 393, 46)}   # 0x420000
+
+
+def begin(g, b, name):     # an emblem opens the campaign's screen; its start button starts the first map
+    press(g, b)
+    check(g, g.s.get("scr") == "menu:race", "%s opens its campaign screen (%s)" % (name, g.s.get("scr")))
+    x0, y0, x1, y1 = CAMP[0]
+    g.send("click %d %d L" % ((x0 + x1) // 2, (y0 + y1) // 2)); g.send("wait 5"); g.send("report")
+
+
 def press(g, b):
     g.send("click %d %d L" % centre(b)); g.send("wait 5"); g.send("report")
 
@@ -85,7 +98,19 @@ def main():
     check(g, g.s.get("scr") == "menu:main", "a button not in yet (credits) stays on the menu (%s)" % g.s.get("scr"))
 
     press(g, 2)
-    check(g, g.s.get("map", "").endswith("LEVELS.DAT:0"), "S.U.N. starts its first map (%s)" % g.s.get("map"))
+    check(g, g.s.get("scr") == "menu:race", "S.U.N.'s emblem opens its campaign screen (%s)" % g.s.get("scr"))
+    btn = {int(e[0]): tuple(int(v) for v in e[1].split(",")) for e in (x.split(":") for x in g.s.get("btn", "").split(";") if x)}
+    check(g, btn == CAMP, "its twelve buttons are where the game makes them")
+    g.send("move 20 470"); g.send("wait 2"); g.shot("campaign")
+    for _ in range(3):
+        g.send("click 320 431 L"); g.send("wait 2")
+    g.shot("campaign-down")
+    a1, a2 = (Image.open(os.path.join(a.out, n + ".png")).convert("RGB").crop((180, 110, 460, 360)).tobytes() for n in ("campaign", "campaign-down"))
+    check(g, a1 != a2, "its scroll button moves the briefing")
+    g.send("click 145 356 L"); g.send("wait 3"); g.send("report")
+    check(g, g.s.get("scr") == "menu:main", "its main menu button goes back (%s)" % g.s.get("scr"))
+    begin(g, 2, "S.U.N.")
+    check(g, g.s.get("map", "").endswith("LEVELS.DAT:0"), "its start button starts S.U.N.'s first map (%s)" % g.s.get("map"))
     check(g, on_map(g), "and it can be played (%s)" % g.s.get("scr"))
     g.send("wait 20"); g.send("key f5"); g.send("wait 3")   # a quick save, loaded from the menu at the end
     g.send("key return"); g.send("type " + WIN); g.send("key return")
@@ -102,7 +127,7 @@ def main():
     check(g, on_map(g) and g.s.get("map", "").endswith("LEVELS.DAT:1"), "a click goes on to the second map (%s)" % g.s.get("map"))
     check(g, to_menu(g), "the game menu's main menu, Yes, comes back to the main menu (%s)" % g.s.get("scr"))
 
-    press(g, 1)
+    begin(g, 1, "Overlord")
     check(g, g.s.get("map", "").endswith("LEVELS.DAT:12"), "Overlord starts map 13 (%s)" % g.s.get("map"))
     on_map(g)
     check(g, to_menu(g), "and back to the main menu (%s)" % g.s.get("scr"))
@@ -111,7 +136,7 @@ def main():
     on_map(g)
     check(g, to_menu(g), "and back to the main menu (%s)" % g.s.get("scr"))
 
-    press(g, 3)
+    begin(g, 3, "Descendants")
     check(g, g.s.get("map", "").endswith("LEVELS.DAT:36"), "Descendants starts map 37 (%s)" % g.s.get("map"))
     on_map(g)
     lead = g.three("lead")
