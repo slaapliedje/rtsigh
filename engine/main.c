@@ -180,6 +180,7 @@ typedef struct {
 enum { REP_NONE, REP_1, REP_2, REP_CAST2, REP_WAY, REP_GROUP, REP_HIRE1, REP_USE2, REP_BUY2 };
 static void orderStart(Game *g, Order *o, int op, int extra);
 static int give(Game *g, Order *o, int report);
+static int applyCome(Game *g, const Order *o, int mine, OrderOut *out);
 
 static uint8_t nearestColour(const uint8_t *pal, int r, int g, int b)
 {
@@ -1079,7 +1080,7 @@ static void replayRead(Game *g)                        /* the next record into p
 static void replayDue(Game *g)
 {
 	while (g->play && g->playState == 1 && g->playKind && g->playTick <= g->sim.tick) {
-		if (g->playKind == 'O') orderApply(&g->sim, &g->playOrder, 0, NULL);
+		if (g->playKind == 'O') applyCome(g, &g->playOrder, 0, NULL);
 		else if (orderSum(&g->sim) != g->playSum || g->playTick != g->sim.tick) {
 			printf("replay: not the same game at step %u (sum %08lx, recorded %08lx at %u)\n", g->sim.tick, (unsigned long)orderSum(&g->sim), (unsigned long)g->playSum, g->playTick);
 			g->playState = 3; break;
@@ -1102,6 +1103,19 @@ static int replayOpen(Game *g, const char *path)
 	return 0;
 }
 
+/* An order that came from the network or a replay. A handover (a machine left) also starts the
+ * computer player on that side, at the same step on every machine. */
+static int applyCome(Game *g, const Order *o, int mine, OrderOut *out)
+{
+	int r = orderApply(&g->sim, o, mine, out);
+	if (o->op == ORD_HANDOVER && r == 0) {
+		aiTakeOver(&g->ai, &g->sim, o->a[0]);
+		g->who[o->a[0]] = MENU_WHO_COMPUTER;
+		printf("player %d: the computer takes over at step %u\n", o->a[0], g->sim.tick);
+	}
+	return r;
+}
+
 /* One step of the game, as every way of running it takes it: the orders due, the computer
  * players, the sim, and the record's sum. */
 static void gameStep(Game *g)
@@ -1113,7 +1127,7 @@ static void gameStep(Game *g)
 		while (netTake(&g->net, g->sim.tick, &o)) {
 			int mine = o.player == PLAYER;
 			if (g->rec) { uint8_t b[ORDER_WIRE_MAX]; recordPut(g, 'O', b, orderPack(&o, b)); }
-			orderApply(&g->sim, &o, mine, &out);
+			applyCome(g, &o, mine, &out);
 			if (mine) answered(g, &o, &out);
 		}
 	}
@@ -1645,7 +1659,7 @@ static void runSteps(Game *g)
 	}
 	if (g->net.role != NET_OFF) {
 		int n;
-		if (g->net.saidNew) { uiMessageText(&g->ui, g->net.said); g->net.saidNew = 0; }
+		if (g->net.saidNew) { uiMessageText(&g->ui, g->net.said); printf("network: %s\n", g->net.said); g->net.saidNew = 0; }
 		if (g->net.role == NET_HOST) netAdvance(&g->net, g->sim.tick);
 		n = netBehind(&g->net, g->sim.tick) > NET_DELAY + 2 ? 3 : 1;
 		while (n-- > 0 && g->mapOn && netMayStep(&g->net, g->sim.tick)) {   /* (also on the end screen: the others play on) */

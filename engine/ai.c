@@ -36,6 +36,24 @@ int aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *producti
 	return ai->wave && ai->region ? 0 : -1;
 }
 
+void aiTakeOver(Ai *ai, const Sim *s, int p)
+{
+	int i, r, best = -1, count[4] = { 0 };
+	if (p < 1 || p > 8 || ai->on[p]) return;
+	for (i = 0; i < s->nUnit; i++) {                     /* its race: as aiInit finds it */
+		const Unit *u = &s->unit[i];
+		if (u->owner != p || u->state == UNIT_DEAD) continue;
+		if (s->world->game == 2) { if (simSide2(u->type)) count[simSide2(u->type) - 1]++; }
+		else if (u->type >= 12 && u->type < 52) count[(u->type - 12) / 10]++;
+	}
+	for (r = 0; r < 4; r++) if (count[r] && (best < 0 || count[r] > count[best])) best = r;
+	ai->on[p] = 1; ai->race[p] = best < 0 ? 0 : best;
+	ai->production[p] = 0; ai->stance[p] = 2;
+	ai->lastWave[p] = s->tick;                           /* ours: no wave at once, the side gets its bearings first */
+	ai->researcher[p] = ai->upgrader[p] = ai->keep[p] = 0;
+	if (s->world->game == 2) ai2TakeOver(ai, s, p);
+}
+
 void aiFree(Ai *ai) { free(ai->wave); free(ai->region); memset(ai, 0, sizeof *ai); }
 
 static const Unit *kept;                               /* the unit a plan keeps for itself, for idle() */

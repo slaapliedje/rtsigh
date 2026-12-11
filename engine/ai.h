@@ -62,6 +62,11 @@ typedef struct {
  * active). */
 int  aiInit(Ai *ai, const Sim *s, int human, const int *type, const int *production, const int *stance);
 void aiFree(Ai *ai);
+/* A person's player becomes the computer's in the middle of a game (ours; network play, when its
+ * machine leaves): as aiInit and ai2Setup would have set it up for a computer slot on a map played
+ * on its own, balanced and active. */
+void aiTakeOver(Ai *ai, const Sim *s, int p);
+void ai2TakeOver(Ai *ai, const Sim *s, int p);   /* War Wind II's part; aiTakeOver calls it */
 void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
 void ai2Step(Ai *ai, Sim *s);          /* War Wind II's players (ai2.c); aiStep calls it */
 /* War Wind II: give each player its routine as the game does when a map starts (0x422a80):

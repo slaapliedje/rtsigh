@@ -197,6 +197,11 @@ static int run(Sim *s, const Order *o, OrderOut *out)
 	int p = o->player, i, r = 0;
 	switch (o->op) {
 	case ORD_MOVE: simOrderMove(s, p, o->a[0], o->a[1]); return 0;
+	case ORD_HANDOVER:                                   /* the sim's half; the caller starts the computer player on it (aiTakeOver) */
+		if (p || o->a[0] < 1 || o->a[0] > 8) return -1;
+		s->humans &= (uint16_t)~(1u << o->a[0]);
+		if (s->human == o->a[0]) for (s->human = 0, i = 8; i >= 1 && !s->human; i--) if (s->humans >> i & 1) s->human = i;
+		return 0;
 	case ORD_ATTACK: if (o->a[0] >= 0 && o->a[0] < s->nUnit) simOrderAttack(s, p, o->a[0]); return 0;
 	case ORD_ATTACK_CLOSE: if (o->a[0] >= 0 && o->a[0] < s->nUnit) simOrderAttackClose(s, p, o->a[0]); return 0;
 	case ORD_ATTACK_BUILDING: if (o->a[0] >= 0 && o->a[0] < s->world->nThing) simOrderAttackBuilding(s, p, o->a[0]); return 0;

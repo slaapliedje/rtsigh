@@ -45,6 +45,7 @@ enum {                                 /* Order.op */
 	ORD_CHEAT,                         /* a0: CHEAT_ */
 	ORD_TEST,                          /* the bots' shortcuts: a0: TEST_, a1: the value, on the first selected unit */
 	ORD_HIT,                           /* the hit chances: a0-a2: nine bytes, player 0 first (the difficulty setting) */
+	ORD_HANDOVER,                      /* network play, the host's only (player 0): a0, a person's player, is the computer's from now (its machine left) */
 	ORD_KINDS
 };
 

@@ -117,9 +117,14 @@ In a network game (all ours):
 - The sim keeps which players are persons (Sim.humans): only a person's units take on the
   creatures by themselves, and the map's lists of what may be built are a person's. Saved
   games are version 36 for it.
-- A machine that leaves (its player quits, or loses and leaves the end screen) leaves its side
-  standing on the map, doing nothing; the others play on. The host leaving ends the game for
-  everyone.
+- A machine that leaves (its player quits, or loses and leaves the end screen) hands its side
+  to the computer; the others play on and are told so. The host puts a handover order
+  (ORD_HANDOVER, player 0, which no other machine may send) in with the others, so every machine
+  makes the change at the same step: the side is no longer a person's (Sim.humans), and the
+  computer player starts on it as it would for a computer slot on a map played on its own
+  (War Wind 1: our player, balanced and active, its race from its units, no wave at once; War
+  Wind II: the game's build plan for the map's production for that slot, going out). The host
+  leaving still ends the game for everyone.
 
 `make nettest` plays the game on a host and a machine that joins it, in two processes without a
 screen, with random orders on both and the joining machine running slower; the two must be the
@@ -128,10 +133,12 @@ same game at the end, and a game changed on one machine must be found out at the
 network screen, typing the address, joining where no one hosts, hosting, joining, leaving and
 joining again, the host stopping), then the lobby, taking a slot, the start,
 4000 steps of play with random orders on both sides in both War Winds, and one machine leaving.
+`make nettest` also has a third machine join as player 3 and leave a third of the way in: the
+host and the other machine must still end as the same game, with the computer playing player 3
+on both and having done something for it.
 
 ## Still to come
 
-- A side whose machine has left: the computer could take it over.
 - The host leaving: another machine could carry on as host.
 - Saving a network game, and taking it up again on the same machines.
 - The V4: TCP through bsdsocket.library (it builds with no network for now: platform/net_none.c).

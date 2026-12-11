@@ -242,11 +242,14 @@ def game(exe, data, two, out, port, steps, rng):
         check(abs(ht - gt) <= 20, "%s: neither machine is more than a few steps ahead (%d, %d)" % (tag, ht, gt), host, guest)
         host.shot("play-host"); guest.shot("play-guest")
         guest.close()
-        for _ in range(30):
+        for k in range(30):
             host.send("wait 5")
+            if k == 3:
+                host.shot("play-host-left")
         t0 = int(host.send("report").get("tick", 0))
         host.send("wait 60"); host.send("report")
         check(host.net() == "play" and int(host.s.get("tick", 0)) > t0 + 30, "%s: the joined machine quit; the host plays on (%s, step %s)" % (tag, host.net(), host.s.get("tick")), host)
+        check(any("computer plays their side" in x for x in host.said), "%s: the host is told the computer plays Guest's side now (%s)" % (tag, "; ".join(host.said[-3:])), host)
     finally:
         host.close(); guest.close()
         for e in (host, guest):

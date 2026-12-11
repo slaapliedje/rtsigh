@@ -157,8 +157,9 @@ int netSlotOf(const Net *n, int machine)
 	return 0;
 }
 
-/* A machine has gone: in the lobby its slot is the computer's again; in a game its side stays
- * and does nothing more (ours). The host gone ends a client's game. */
+/* A machine has gone: in the lobby its slot is the computer's again; in a game the host gives
+ * its side to the computer with a handover order, which every machine applies at the same step
+ * (ours). The host gone ends a client's game. */
 static void dropPeer(Net *n, int m, const char *why)
 {
 	char buf[160]; int p;
@@ -170,7 +171,16 @@ static void dropPeer(Net *n, int m, const char *why)
 		over(n, buf);
 		return;
 	}
-	snprintf(buf, sizeof buf, "%s has left the game.", n->setup.name[m][0] ? n->setup.name[m] : "A player");
+	snprintf(buf, sizeof buf, n->state == NET_PLAYING && netSlotOf(n, m) ? "%s has left the game; the computer plays their side now." : "%s has left the game.",
+	         n->setup.name[m][0] ? n->setup.name[m] : "A player");
+	if (n->state == NET_PLAYING)
+		for (p = 1; p <= 8; p++) if (n->setup.who[p] == NET_MACHINE + m) {
+			Order o;
+			memset(&o, 0, sizeof o);
+			o.op = ORD_HANDOVER; o.a[0] = p;            /* player 0: the host's own; no machine may send one */
+			addOrder(&n->wait, &n->nwait, &n->capwait, &o);
+			n->setup.who[p] = NET_COMPUTER;
+		}
 	n->setup.name[m][0] = 0;
 	if (n->state == NET_LOBBY) {
 		for (p = 1; p <= 8; p++) if (n->setup.who[p] == NET_MACHINE + m) n->setup.who[p] = NET_COMPUTER;

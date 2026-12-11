@@ -634,6 +634,19 @@ static void creatures(Ai *ai, Sim *s)
 
 /* ---- set-up and the step ---- */
 
+static const uint8_t byProduction[4] = { 4, 6, 5, 7 };   /* the map's production: the plan's kind */
+
+void ai2TakeOver(Ai *ai, const Sim *s, int p)
+{
+	Ai2 *a = &ai->two; int side = simPlayerSide2(s, p), k;
+	if (p < 1 || p > 8) return;
+	a->kind[p] = byProduction[s->world->slotProduction[p] & 3];
+	a->attacks[p] = 1;                                   /* as every computer player on a map played on its own */
+	memset(a->slot[p], 0, sizeof a->slot[p]);
+	memset(a->target[p], 0, sizeof a->target[p]);
+	if (side >= 1 && side <= 4) for (k = AT->first[side]; k < AT->last[side]; k++) a->target[p][k] = s->world->plan2[side - 1 + 4 * a->kind[p]][k - AT->first[side]];
+}
+
 void ai2Setup(Ai *ai, const Sim *s, int human, int level, int fix)
 {
 	/* each campaign map's calls (0x422a80): players 2, 3 and 4; 0 not named, 1 kind 0, 2 kind 0
@@ -642,7 +655,6 @@ void ai2Setup(Ai *ai, const Sim *s, int human, int level, int fix)
 		{ 1 }, { 1 }, { 1, 1 }, { 1 }, { 1, 2 }, { 1 }, { 1, 1 }, { 1, 4, 4 }, { 4, 4 }, { 4 }, { 1, 1 }, { 2 }, { 1, 1 }, { 1, 1, 3 }, { 1, 1 }, { 1, 1 },
 		{ 1, 1 }, { 1, 1, 3 }, { 1 }, { 1, 1 }, { 1, 1, 3 }, { 1, 1 }, { 2, 1 }, { 1 }, { 1 }, { 1, 0, 3 }, { 1, 1 }, { 1 }, { 4 }, { 1, 2 }, { 0, 1 }, { 1, 2 },
 		{ 2, 0, 3 }, { 2 }, { 1 }, { 0 }, { 1 }, { 1 }, { 1, 1 }, { 4, 2, 3 }, { 2 }, { 1, 1 }, { 0 }, { 1 }, { 1, 1 }, { 4, 4 }, { 1, 4 }, { 1, 1 } };
-	static const uint8_t byProduction[4] = { 4, 6, 5, 7 };
 	Ai2 *a = &ai->two; int p, side, k;
 	memset(a, 0, sizeof *a);
 	memset(a->kind, 0xff, sizeof a->kind);
