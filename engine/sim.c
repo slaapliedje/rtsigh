@@ -2939,6 +2939,17 @@ int simSkill2(const Sim *s, const Unit *u, int k)
 	return v + held2(s, u, ITEM2_TOOLS);
 }
 
+int simHeroSkill2(const Sim *s, const SimHero *h, int k)   /* a kept unit's: skill2's rule on its trainings */
+{
+	const UnitStats *st = &s->stats[h->type];
+	int base, top;
+	if (!rules2 || k < 0 || k > 9) return -1;
+	base = st->skill[k];
+	if (base < 0 || k == 6 || k == 7 || !h->trained) return base;
+	top = s->skillMax[st->side5][k];
+	return base >= top ? base : base + h->trained > top ? top : base + h->trained;
+}
+
 int simExtendGains2(const Sim *s, const Unit *u)
 {
 	const UnitStats *st = &s->stats[u->type];

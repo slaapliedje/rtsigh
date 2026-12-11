@@ -1292,9 +1292,50 @@ own position: the stored record is copied over it, its things are made anew, its
 are whole. Then every vehicle with such an owner gets the owner of a being riding in it, or
 nobody, and every object still owned by 90 and up is deleted.
 
-Not read: the screen's own drawing (0x45c460) and the rest of its clicks (0x45ee10), the copies
-kept for playing a map again (0x7671e0 and after), and what the unit states 6 and 7 (+0x13a),
-which wipe a record, stand for.
+**The screen (0x45fec0; drawn by 0x45c460, its parts 0x4c4840, clicks 0x45f770, 0x45ee10,
+0x45fb90, keys 0x45fdf0; read 2026-12-10).** A whole screen of its own in RES.001 palette 0: the
+stone panel RES.001 886 frame 0, its other frames drawn at their own places (arrows, covers, the
+closed box 15 and the open box 18 of a slot, skill icons 23-38, the mana bar 19), and the round
+buttons of RES.001 887 (frames 0-6, pressed 7-13): Save, Load, Quit, back to the main menu, Go
+(a check mark), the instructions ("?") and the briefing (a folder). Portraits are RES.001 742 +
+type (50 x 50), the font RES.001 876, the lit one 877. The game's table of 80 parts gives each a
+rectangle, a hint (RES.000 0x295 + its number, shown on the line at 106,387) and the frame
+it shows pressed. The parts that are clicked:
+
+| part | where (inclusive) | what |
+|---|---|---|
+| 0 | 588,345-622,369 | Go: asks "Did you select units?" (RES.000 0); Yes moves to the second stage, then to the map |
+| 1-8 | 26 + 77k,4 - 75 + 77k,53 | the Hall of Heroes' eight slots |
+| 9 | 18,345-52,369 | Quit (asks) |
+| 10, 11 | 293,329-318,359 / 322,329-347,359 | the previous and next survivor (only in the first stage, with one to show) |
+| 14, 15 | 596,202-626,227 / 596,231-626,256 | the words up and down a line |
+| 16, 17 | 488,345-522,369 / 445,345-479,369 | the instructions (RES.000 0x4e2) or the next map's briefing (1200 + map) in the box at 391,133, 184 wide, 11 a line, 17 lines |
+| 18-21 | 87,147-136,196; 178,147; 87,239; 178,239 (50 x 50) | the leaders to choose from (a click picks; held down, the leader's stats and its own words, RES.000 0x6ab + its place among the eleven leader types) |
+| 22-29 | 26 + 77k,406 - 75 + 77k,455 | the next map's places (as many as the map takes, in the second stage) |
+| 30 | 295,113-344,162 | the survivor shown: dragged from here into a Hall slot |
+| 31 | 283,92-354,108 | its name, typed after a click (letters, digits and spaces, under 39 and narrower than 66) |
+| 32, 33 | 122,345-156,369 / 70,345-104,369 | Load, Save (Windows file lists) |
+| 34 | 536,345-570,369 | back to the main menu (asks) |
+
+In the first stage the survivors are dragged from the portrait into the Hall; one dropped on a
+filled slot asks whether to replace it (that unit is then lost). In the second stage Hall units
+are dragged into the places and back. The right button held on a filled slot or place shows that
+unit in the middle. The middle shows a unit's name, portrait, a health bar (the game draws it
+whole always: it reads the same number for both ends), a mana bar if its type has mana, its
+three things, the supplies and butanium it uses, its armour, magic and attack ratings, and up to
+five of its skills as rows of icons a level each (Detection and Stealth by their own icons).
+
+The engine draws this screen and works it as described, with these of its own (ours): Save says
+"NOT IN YET" on the hint line; Load loads the quick save; Enter goes straight on to the map and
+Escape asks Quit or closes a question; the screen comes up only when there is something to
+choose (a leader, or units with places for them), where the game shows it after every win; the
+armour and attack numbers are the type's (the game's ratings add for things and upgrades, not
+read); the upgrade icon is not shown; the unit carried shows under the pointer (the game changes
+the pointer to RES.001 615); no sounds; a placed unit keeps its slot in the engine's records
+(marked by the place it is in) where the game moves it out.
+
+Not read: the copies kept for playing a map again (0x7671e0 and after), and what the unit
+states 6 and 7 (+0x13a), which wipe a record, stand for.
 
 #### The words before a map, and the game's boxes (WARWIND2.EXE 0x476b40, 0x46da40, 0x46dca0, 0x472e60, 0x4747f0, 0x419b50, 0x44c780, read 2026-12-09)
 War Wind II has no briefing screen of its own. When a campaign map has been set up (0x476b40,

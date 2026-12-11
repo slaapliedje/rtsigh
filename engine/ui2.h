@@ -89,8 +89,37 @@ void ui2Line(Ui2 *u, World *w, Surface *out, const char *text);
  * game's own, 0x45c460, is not read yet); the rules are the game's (hall.h). `limit`: how many
  * the map takes. Fills in where each thing is clicked; a Rect of nothing where it is not there. */
 struct Hall;
-typedef struct { Rect lead[4], prev, next, keep, slot[8], go; } Ui2CarryAt;
-void ui2Carry(Ui2 *u, World *w, Surface *out, const struct Hall *h, int limit, Ui2CarryAt *at);
+/* The screen between two campaign maps (WARWIND2.EXE 0x45fec0, drawn by 0x45c460, its parts the
+ * table at 0x4c4840, clicks 0x45f770, 0x45ee10, 0x45fb90): the stone panel RES.001 886 in RES.001
+ * palette 0, the Hall of Heroes' eight slots along the top, the next map's places along the
+ * bottom, the side's leaders on the left, the unit shown in the middle, the briefing or the
+ * instructions on the right, and the round buttons of RES.001 887. In stage 1 the unit shown
+ * (the last map's survivors, in turn) is dragged into the Hall; in stage 2 Hall units are
+ * dragged into the places. The parts' numbers are the game's (H2_). */
+enum { H2_GO = 0, H2_SLOT = 1, H2_QUIT = 9, H2_PREV = 10, H2_NEXT = 11, H2_UP = 14, H2_DOWN = 15, H2_HELP = 16, H2_BRIEF = 17,
+       H2_LEAD = 18, H2_PLACE = 22, H2_PORTRAIT = 30, H2_NAME = 31, H2_LOAD = 32, H2_SAVE = 33, H2_MENU = 34, H2_PARTS = 49 };
+enum { H2_BOX_NONE, H2_BOX_GO, H2_BOX_QUIT, H2_BOX_REPLACE, H2_BOX_MENU };
+typedef struct {
+	int stage;                         /* 1 the Hall, 2 the places */
+	int places;                        /* how many the next map takes */
+	int level;                         /* the next map (1-48), for its briefing */
+	int page, top[2], lines;           /* page 0 the briefing, 1 the instructions; the first line of each; lines in view (set by drawing) */
+	int box, boxSlot, boxHover;        /* H2_BOX_; the slot a replacing would fill; 1 Yes, 2 No under the pointer (set by drawing) */
+	int drag, from;                    /* carried by the pointer: 1 the unit shown, 2 a Hall slot's (from), 3 a place's (from) */
+	int held;                          /* the leader option held down (its panel shows), -1 */
+	int view;                          /* the right button held on a filled slot 0-7 or place 8-15, -1 */
+	int naming;                        /* the unit shown is being named */
+	int pressed;                       /* the part held down, -1 */
+	int notYet;                        /* ticks to show "not in yet" on the hint line (ours) */
+} Ui2Heroes;
+void ui2HeroesInit(Ui2Heroes *st, int places, int level);
+void ui2Heroes(Ui2 *u, World *w, const Sim *s, Surface *out, const struct Hall *h, Ui2Heroes *st, int mx, int my);
+/* The part under a point (the game's hit test 0x45b470: parts that are not there now do not
+ * count), -1 none. ui2HeroesBox: 1 Yes, 2 No of the open question, 0 neither. */
+int  ui2HeroesAt(const struct Hall *h, const Ui2Heroes *st, int x, int y, int right);
+int  ui2HeroesBox(const Ui2Heroes *st, int x, int y);
+Rect ui2HeroesPart(int id);        /* where a part is (x1, y1 exclusive), for the bots */
+int  ui2HeroesNameFits(World *w, const char *name, int ch);
 /* RES.000's string `index` without the brackets round a command's key letter. */
 const char *ui2Text(const Ui2 *u, unsigned index, char *buf, size_t len);
 /* The command bar (0x487d00, 0x4878e0): opened on a selected unit of the player's (viewX, viewY:

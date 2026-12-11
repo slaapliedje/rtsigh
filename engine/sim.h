@@ -635,6 +635,7 @@ int  simMayResearch2(const Sim *s, int owner, int thing, int bit);
 int  simOrderResearch2(Sim *s, int owner, int thing, int bit);
 int  simResearching2(const Sim *s, int thing);          /* the bit, or -1 */
 int  simSkill2(const Sim *s, const Unit *u, int k);
+int  simHeroSkill2(const Sim *s, const SimHero *h, int k);   /* a kept unit's skill k, as simSkill2 without what it holds */
 int  simExtendGains2(const Sim *s, const Unit *u);
 int  simOrderExtend2(Sim *s, int owner, int unit);
 /* War Wind II's supplies and butanium (sim.c, "supplies and butanium"). Made and used are counted

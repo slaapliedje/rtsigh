@@ -1079,7 +1079,14 @@ class Bot:
         if "yes" in r and scr != "play" and rng.random() < 0.8:          # "Start Game?" and the like
             x, y = (int(v) for v in r["yes"].split(":"))
             return "click %d %d" % (x, y)
-        if scr.startswith("menu") or scr.startswith("hall") or scr == "carry":
+        if scr == "carry":                                              # War Wind II's Hall of Heroes: its parts, drags between them, Yes and No
+            parts = [tuple(int(v) for v in e.split(":")[1:3]) for e in r.get("parts", "").split(";") if e and e.split(":")[0] not in ("9", "34")]   # not Quit or the main menu
+            if not parts or rng.random() < 0.05:
+                return "key return"
+            a_, b_ = rng.choice(parts), rng.choice(parts)
+            return rng.choice(["click %d %d" % a_, "click %d %d R" % a_, "drag %d %d %d %d" % (a_ + b_), "click 240 260", "click 322 260",
+                               "click 260 280", "click 342 280", rnd()])
+        if scr.startswith("menu") or scr.startswith("hall"):
             b = buttons(r) if "btns" in r else {}
             if r.get("go") and rng.random() < 0.5:
                 x, y = (int(v) for v in r["go"].split(":"))

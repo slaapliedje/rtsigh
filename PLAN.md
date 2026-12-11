@@ -439,7 +439,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       quit), each campaign's screen (its opening briefing, Start) and its end screen (the side's Victory or Defeat picture and the
       six counts), its films (the opening, after each map won or lost, a campaign's films won;
       our own Smacker decoder, `make smktest`): `make bot-ww2-menu`.
-      Not there: the game's own screen between maps, the menu's
+      The screen between maps (the Hall of Heroes, the next map's places, the leader): `make bot-ww2-carry`.
+      Not there: saving on the screen between maps, the menu's
       multi-player and editor buttons (the campaign screen's options and sound open the in-play panels, not its own), the end screen's music and reason
       for a loss, the tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.

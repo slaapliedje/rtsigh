@@ -81,9 +81,10 @@ int hallChoose(Hall *h, int k, int limit)
 
 int hallChosen(const Hall *h, SimHero *out, uint8_t *slot)
 {
-	int k, n = 0;
-	for (k = 0; k < HALL_SLOTS; k++)
-		if (h->used[k] && h->chosen[k]) { out[n] = h->hero[k]; if (slot) slot[n] = (uint8_t)k; n++; }
+	int k, v, n = 0;
+	for (v = 1; v <= 255; v++)                          /* by chosen: in War Wind II the place it was put in, 1-8 (else all 1, in slot order) */
+		for (k = 0; k < HALL_SLOTS; k++)
+			if (h->used[k] && h->chosen[k] == v) { out[n] = h->hero[k]; if (slot) slot[n] = (uint8_t)k; n++; }
 	return n;
 }
 
@@ -137,4 +138,47 @@ void hallLeaders2(Hall *h, const Sim *s, int owner, int side)
 	for (k = 0; k < n; k++) if (keep[k]) h->leadChoice[h->nLead++] = (uint8_t)(first + k);
 	for (k = 0; k < h->nLead && h->leadChoice[k] != h->leadType; k++) ;
 	if (k == h->nLead) h->leadType = h->nLead ? h->leadChoice[0] : (uint8_t)first;   /* the one who led last, where the map lets it (ours: the game has the player pick each time) */
+}
+
+/* ---- War Wind II's screen between maps (WARWIND2.EXE 0x45b470, 0x45ee10) ----
+ * A unit put in one of the next map's places leaves its Hall slot there (the slot shows empty):
+ * here it keeps the slot, marked chosen = place + 1. */
+
+int hallPlaceOf2(const Hall *h, int place)
+{
+	int k;
+	for (k = 0; k < HALL_SLOTS; k++) if (h->used[k] && h->chosen[k] == place + 1) return k;
+	return -1;
+}
+
+int hallPut2(Hall *h, int slot)
+{
+	int j;
+	if (slot < 0 || slot >= HALL_SLOTS || h->cur < 0 || h->cur >= h->ncand || (h->used[slot] && h->chosen[slot])) return -1;
+	h->hero[slot] = h->cand[h->cur]; h->used[slot] = 1; h->chosen[slot] = 0;   /* one there before is lost (the game asks first) */
+	for (j = h->cur; j + 1 < h->ncand; j++) { h->cand[j] = h->cand[j + 1]; h->candHp[j] = h->candHp[j + 1]; }
+	h->ncand--;
+	if (h->cur >= h->ncand) h->cur = 0;
+	return 0;
+}
+
+int hallToPlace2(Hall *h, int slot, int place, int places)
+{
+	if (slot < 0 || slot >= HALL_SLOTS || !h->used[slot] || h->chosen[slot] || place < 0 || place >= places || place >= HALL_SLOTS || hallPlaceOf2(h, place) >= 0) return -1;
+	h->chosen[slot] = (uint8_t)(place + 1);
+	return 0;
+}
+
+int hallFromPlace2(Hall *h, int place, int slot)
+{
+	int j = hallPlaceOf2(h, place);
+	if (j < 0 || slot < 0 || slot >= HALL_SLOTS) return -1;
+	if (slot == j) { h->chosen[j] = 0; return 0; }
+	if (h->used[slot] && !h->chosen[slot]) return -1;   /* a unit is in it */
+	if (h->used[slot]) {                                /* its own unit is out in another place: the two records change slots */
+		SimHero t = h->hero[slot]; uint8_t c = h->chosen[slot];
+		h->hero[slot] = h->hero[j]; h->hero[j] = t; h->chosen[j] = c;
+	} else { h->hero[slot] = h->hero[j]; h->used[slot] = 1; h->used[j] = 0; memset(&h->hero[j], 0, sizeof h->hero[j]); }
+	h->chosen[slot] = 0;
+	return 0;
 }

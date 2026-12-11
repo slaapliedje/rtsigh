@@ -50,8 +50,8 @@ def on_map(g):
         if scr == "ask":
             opt = [[int(v) for v in e.split(":")] for e in g.s.get("opt", "0:0;0:0").split(";")]
             g.send("click %d %d L" % tuple(opt[g.pick - 1]))
-        elif scr == "carry":
-            g.send("click %d %d L" % tuple(at(g, "go")))
+        elif scr == "carry":                    # the Hall of Heroes: Enter goes straight on (ww2carry.py tests the screen)
+            g.send("key return")
         elif scr == "briefing":
             g.send("key y")
         else:

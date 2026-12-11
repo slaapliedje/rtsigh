@@ -42,4 +42,11 @@ int  hallCount(const Hall *h);                      /* slots in use */
 void hallInit2(Hall *h);                            /* empty: a campaign's first map */
 void hallAfterWin2(Hall *h, const Sim *s, int owner, int side);
 void hallLeaders2(Hall *h, const Sim *s, int owner, int side);   /* who may lead the map just loaded (before its leader is made) */
+/* The screen between maps: the unit shown into a Hall slot (one there is lost), a slot's unit into
+ * one of the next map's places (chosen = place + 1), and a place's back into a slot (its own, an
+ * empty one, or one whose unit is out in another place: they change slots). 0 done, -1 not. */
+int  hallPut2(Hall *h, int slot);
+int  hallToPlace2(Hall *h, int slot, int place, int places);
+int  hallFromPlace2(Hall *h, int place, int slot);
+int  hallPlaceOf2(const Hall *h, int place);        /* the slot whose unit is in the place, -1 none */
 #endif

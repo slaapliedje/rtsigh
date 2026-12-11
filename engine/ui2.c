@@ -623,49 +623,266 @@ int ui2Brief(Ui2 *u, World *w, Surface *out, int level, int mx, int my, Rect at[
 	return lines;
 }
 
-void ui2Carry(Ui2 *u, World *w, Surface *out, const struct Hall *h, int limit, Ui2CarryAt *at)
+/* ---- Between two campaign maps (see ui2.h) ---- */
+#define H2_PANEL 886u                  /* RES.001: the stone panel and its pieces */
+#define H2_ROUND 887u                  /* the round buttons, frames 0-6 and 7-13 pressed */
+#define H2_FACE 742u                   /* + type: a unit's portrait, 50 x 50 */
+#define H2_THINGS 846u                 /* things carried, frame kind */
+#define H2_FONT 876u
+#define H2_FONT_LIT 877u
+#define H2_HINTS 661u                  /* RES.000 0x295 + a part's hint number */
+#define H2_INSTRUCTIONS 1250u          /* 0x4e2 */
+#define H2_BRIEFING 1200u              /* + map */
+#define H2_LEADER_WORDS 1707u          /* 0x6ab + the leader's place in leaderTypes */
+
+static const struct { int16_t x0, y0, x1, y1, hint, press; } h2part[H2_PARTS] = {   /* 0x4c4840: inclusive corners, the hint, the pressed frame of 887 */
+	{ 588, 345, 622, 369, 0, 11 },
+	{ 26, 4, 75, 53, 1, -1 }, { 103, 4, 152, 53, 2, -1 }, { 180, 4, 229, 53, 3, -1 }, { 257, 4, 306, 53, 4, -1 },
+	{ 334, 4, 383, 53, 5, -1 }, { 411, 4, 460, 53, 6, -1 }, { 488, 4, 537, 53, 7, -1 }, { 565, 4, 614, 53, 8, -1 },
+	{ 18, 345, 52, 369, 9, 9 }, { 293, 329, 318, 359, 10, -1 }, { 322, 329, 347, 359, 11, -1 },
+	{ -1, -1, -1, -1, 12, -1 }, { -1, -1, -1, -1, 13, -1 },      /* the left arrows: always covered */
+	{ 596, 202, 626, 227, 14, -1 }, { 596, 231, 626, 256, 15, -1 },
+	{ 488, 345, 522, 369, 16, 12 }, { 445, 345, 479, 369, 17, 13 },
+	{ 87, 147, 136, 196, 18, -1 }, { 178, 147, 227, 196, 19, -1 }, { 87, 239, 136, 288, 20, -1 }, { 178, 239, 227, 288, 21, -1 },
+	{ 26, 406, 75, 455, 22, -1 }, { 103, 406, 152, 455, 23, -1 }, { 180, 406, 229, 455, 24, -1 }, { 257, 406, 306, 455, 25, -1 },
+	{ 334, 406, 383, 455, 26, -1 }, { 411, 406, 460, 455, 27, -1 }, { 488, 406, 537, 455, 28, -1 }, { 565, 406, 614, 455, 29, -1 },
+	{ 295, 113, 344, 162, 30, -1 }, { 283, 92, 354, 108, 31, -1 },
+	{ 122, 345, 156, 369, 32, 8 }, { 70, 345, 104, 369, 33, 7 }, { 536, 345, 570, 369, 34, 10 },
+	/* the panel's parts that only name themselves on the hint line */
+	{ 295, 166, 344, 171, 35, -1 }, { 267, 149, 286, 162, 36, -1 }, { 267, 116, 286, 129, 37, -1 }, { 274, 186, 292, 203, 38, -1 },
+	{ 348, 186, 363, 203, 39, -1 }, { 273, 302, 289, 318, 40, -1 }, { 312, 302, 328, 318, 41, -1 }, { 350, 302, 366, 318, 42, -1 },
+	{ 307, 367, 333, 379, 43, -1 }, { 58, 129, 255, 326, -1, -1 }, { 384, 129, 581, 326, 44, -1 }, { 103, 384, 537, 401, 46, -1 },
+	{ 295, 175, 344, 180, 50, -1 },
+};
+
+static const uint8_t leaderTypes[11] = { 12, 13, 31, 32, 49, 50, 51, 66, 67, 68, 69 };
+
+Rect ui2HeroesPart(int id)
 {
-	const D3gr *g = worldSet(w, 0, FONT);
-	Rect all = { 0, 0, out->w, out->h };
-	char buf[96], nm[64]; int k, chosen = 0, used = 0;
-	memset(at, 0, sizeof *at);
+	if (id < 0 || id >= H2_PARTS) return (Rect){ 0, 0, 0, 0 };
+	return (Rect){ h2part[id].x0, h2part[id].y0, h2part[id].x1 + 1, h2part[id].y1 + 1 };
+}
+
+void ui2HeroesInit(Ui2Heroes *st, int places, int level)
+{
+	memset(st, 0, sizeof *st);
+	st->stage = 1; st->places = places; st->level = level;
+	st->held = st->view = st->pressed = -1;
+}
+
+static int shownUnit(const Hall *h, const Ui2Heroes *st) { return st->stage == 1 && h->cur >= 0 && h->cur < h->ncand; }
+
+int ui2HeroesAt(const Hall *h, const Ui2Heroes *st, int x, int y, int right)
+{
+	int id;
+	for (id = 0; id <= H2_MENU; id++) {
+		if (x < h2part[id].x0 || x > h2part[id].x1 || y < h2part[id].y0 || y > h2part[id].y1) continue;
+		if (id >= H2_SLOT && id < H2_SLOT + 8 && right && !(h->used[id - H2_SLOT] && !h->chosen[id - H2_SLOT])) continue;
+		if (id >= H2_PLACE && id < H2_PLACE + 8 && right && (st->stage != 2 || id - H2_PLACE >= st->places || hallPlaceOf2(h, id - H2_PLACE) < 0)) continue;
+		if (id >= H2_LEAD && id < H2_LEAD + 4 && h->nLead && id - H2_LEAD >= h->nLead) continue;
+		if ((id == H2_PREV || id == H2_NEXT) && !shownUnit(h, st)) continue;
+		return id;
+	}
+	return -1;
+}
+
+int ui2HeroesBox(const Ui2Heroes *st, int x, int y)    /* 0x45eb10: Yes and No of the box open */
+{
+	int small = st->box == H2_BOX_GO || st->box == H2_BOX_QUIT, yy = small ? 250 : 270;
+	if (!st->box || y < yy || y > yy + 20) return 0;
+	if (small ? x >= 226 && x <= 258 : x >= 246 && x <= 278) return 1;
+	if (small ? x >= 311 && x <= 335 : x >= 331 && x <= 355) return 2;
+	return 0;
+}
+
+int ui2HeroesNameFits(World *w, const char *name, int ch)   /* 0x45fdf0: fewer than 39 letters, narrower than 66 */
+{
+	const D3gr *g = worldSet(w, 0, H2_FONT); char t[64]; size_t n = strlen(name);
+	if (!g || n >= 38) return 0;
+	memcpy(t, name, n); t[n] = (char)ch; t[n + 1] = 0;
+	return uiGlyphsWidth(g, t) < 66;
+}
+
+static void piece(World *w, Surface *out, unsigned set, int f, int dx, int dy)   /* a frame at its own place, moved by dx, dy */
+{
+	const D3grFrame *fr = frameOf(w, set, f);
+	if (fr) gfxBlit(out, (Rect){ 0, 0, out->w, out->h }, fr, fr->x + dx, fr->y + dy, 0);
+}
+
+/* Lines first..first+count of text wrapped at width, lineh apart (0x44c780); the number of lines in all. */
+static int wrappedLines(const D3gr *font, Surface *out, int x, int y, int width, int lineh, int first, int count, const char *text)
+{
+	char word[160]; int lines = 0, space;
+	if (!text || !font) return 0;
+	space = uiGlyphsWidth(font, " ");
+	while (*text) {
+		const char *p = text, *end; int w = 0, lead = 0;
+		for (;;) {
+			const char *e = p; int n;
+			while (*e && *e != ' ' && *e != 1) e++;
+			n = (int)(e - p); if (n > (int)sizeof word - 1) n = (int)sizeof word - 1;
+			memcpy(word, p, (size_t)n); word[n] = 0;
+			if (w + lead + uiGlyphsWidth(font, word) > width && p > text) { end = p - 1; break; }
+			w += lead + uiGlyphsWidth(font, word);
+			if (*e != ' ') { end = e; break; }
+			p = e + 1; lead = space;
+		}
+		if (out && end > text && lines >= first && lines <= first + count) {
+			char line[200]; int n = (int)(end - text);
+			if (n > (int)sizeof line - 1) n = (int)sizeof line - 1;
+			memcpy(line, text, (size_t)n); line[n] = 0;
+			uiGlyphs(font, out, x, y + lineh * (lines - first), line);
+		}
+		lines++;
+		if (!*end) break;
+		text = end + 1;
+		if (*end == ' ') while (*text == ' ') text++;
+	}
+	return lines;
+}
+
+/* One unit's details in the middle (0x45c460): name, portrait, bars, things, the four numbers,
+ * the skills. The health bar is whole, as the game draws it (it reads the type's hit points for
+ * both ends of the bar); the units come back whole anyway. */
+static void heroPanel(Ui2 *u, World *w, const Sim *s, Surface *out, const SimHero *hero, int num, int naming)
+{
+	const UnitStats *st = &s->stats[hero->type];
+	const D3gr *g = worldSet(w, 0, H2_FONT);
+	char b[96]; int k, r = 0, t = hero->type;
+	static const int8_t shown[9] = { 0, 1, 2, 3, 4, 5, 8, 9, 11 };
+	static const int8_t skillFrame[12] = { 23, 24, 25, 26, 27, 28, 0, 0, 31, 32, 0, 37 };
+	if (naming && g) { snprintf(b, sizeof b, "%s_", hero->name); uiGlyphs(g, out, 283, 95, b); }
+	else boxed(w, out, H2_FONT, 283, 95, 70, hero->name[0] ? hero->name : name(u, 351u + (unsigned)t, b, sizeof b));
+	gfxFill(out, (Rect){ 295, 113, 345, 163 }, 0);
+	picture(w, out, H2_FACE + (unsigned)t, 295, 113);
+	if (st->hp) gfxFill(out, (Rect){ 296, 167, 344, 171 }, 0x4d);
+	if (st->mana) { piece(w, out, H2_PANEL, 19, 0, 0); gfxFill(out, (Rect){ 296, 176, 344, 180 }, 15); }
+	for (k = 0; k < 3; k++) {
+		gfxFill(out, (Rect){ 273 + 39 * k, 302, 289 + 39 * k, 318 }, 0);
+		if (k < SIM_SLOTS && hero->item[k]) { const D3grFrame *fr = frameOf(w, H2_THINGS, hero->item[k] - 1); if (fr) gfxBlit(out, (Rect){ 0, 0, out->w, out->h }, fr, 273 + 39 * k, 302, 0); }
+	}
+	if (num > 0) number(w, out, H2_FONT, 307, 368, 26, num);
+	number(w, out, H2_FONT, 267, 150, 19, st->eats);
+	number(w, out, H2_FONT, 267, 117, 19, st->burns);
+	number(w, out, H2_FONT, 274, 189, 18, st->armour);             /* ours: the type's armour (the game adds for things and upgrades) */
+	if (hero->magic) number(w, out, H2_FONT, 313, 190, 12, hero->magic);
+	number(w, out, H2_FONT, 347, 190, 18, st->melee > st->ranged ? st->melee : st->ranged);   /* ours: the type's highest roll (the game's rating not read) */
+	piece(w, out, H2_PANEL, 39, 0, 0);                                /* no upgrade shown (ours) */
+	for (k = 0; k < 30; k++) if (k != 29) gfxFill(out, (Rect){ 268 + 18 * (k % 6), 211 + 18 * (k / 6), 282 + 18 * (k % 6), 225 + 18 * (k / 6) }, 0);
+	for (k = 0; k < 9 && r < 5; k++) {                              /* 0x458e00: up to five skills, one a row, a square a level */
+		int sk = shown[k], v = sk < 10 ? simHeroSkill2(s, hero, sk) : -1, c;
+		if (v < 0) continue;
+		if (v > 6) v = 6;
+		if (sk == 5 || sk == 9) for (c = 0; c < v; c++) piece(w, out, H2_PANEL, (sk == 5 ? 28 : 32) + c, 18 * c, 18 * r);
+		else if (!v) { piece(w, out, H2_PANEL, skillFrame[sk], 0, 18 * r); piece(w, out, H2_PANEL, 38, 0, 18 * r); }
+		else for (c = 0; c < v; c++) piece(w, out, H2_PANEL, skillFrame[sk], 18 * c, 18 * r);
+		r++;
+	}
+}
+
+static void slotFace(Ui2 *u, World *w, Surface *out, const SimHero *hero, int x, int y)   /* a Hall slot's or a place's unit */
+{
+	char b[64];
+	boxed(w, out, H2_FONT, x - 11, y + 55, 71, hero->name[0] ? hero->name : name(u, 351u + hero->type, b, sizeof b));
+	picture(w, out, H2_FACE + hero->type, x, y);
+}
+
+static void hBox(Ui2 *u, World *w, Surface *out, int kind, int hover)   /* 0x45c460: the four questions */
+{
+	const D3gr *g = worldSet(w, 0, H2_FONT), *lit = worldSet(w, 0, H2_FONT_LIT);
+	static const uint16_t first[5] = { 0, 0, 1026, 1039, 1042 };
+	char b[96]; int small = kind == H2_BOX_GO || kind == H2_BOX_QUIT, k, yy = small ? 250 : 270, x = small ? 231 : 251;
 	if (!g) return;
-	for (k = 0; k < HALL_SLOTS; k++) { used += h->used[k]; chosen += h->used[k] && h->chosen[k]; }
-	box(u, out, 40, 30, 24, 33);                           /* 560 x 416 */
-	uiGlyphs(g, out, 60, 44, "Before the next mission");
-	uiGlyphs(g, out, 60, 70, h->nLead > 1 ? "Who leads (click one):" : "Who leads:");
-	for (k = 0; k < h->nLead && k < 4; k++) {
-		int y = 90 + 18 * k, on = h->leadChoice[k] == h->leadType;
-		snprintf(buf, sizeof buf, "%s %s", on ? ">" : " ", name(u, STR_UNIT + h->leadChoice[k], nm, sizeof nm));
-		uiGlyphs(g, out, 64, y, buf);
-		if (h->nLead > 1) at->lead[k] = (Rect){ 58, y - 4, 240, y + 13 };
-		if (on) { gfxRect(out, all, 58, y - 4, 239, y + 12, 15); picture(w, out, PORTRAIT + h->leadChoice[k], 250, 86); }
+	box(u, out, 201, 200, small ? 4 : 5, small ? 11 : 12);
+	for (k = 0; k < (small ? 1 : 3); k++) uiGlyphs(g, out, 226, 220 + 11 * k, name(u, first[kind] + (unsigned)k, b, sizeof b));
+	uiGlyphs(hover == 1 && lit ? lit : g, out, x, yy, name(u, 1028u, b, sizeof b));
+	uiGlyphs(hover == 2 && lit ? lit : g, out, x + 86, yy, name(u, 1029u, b, sizeof b));
+}
+
+void ui2Heroes(Ui2 *u, World *w, const Sim *s, Surface *out, const Hall *h, Ui2Heroes *st, int mx, int my)
+{
+	const D3gr *g = worldSet(w, 0, H2_FONT);
+	static char text[4096]; char b[160];
+	int k, at, hint = -1, leaderIdx = -1;
+	memset(out->px, 0, (size_t)out->pitch * (size_t)out->h);
+	if (!g) return;
+	piece(w, out, H2_PANEL, 0, 0, 0);
+	piece(w, out, H2_PANEL, 1, 0, 0); piece(w, out, H2_PANEL, 3, 0, 0);
+	piece(w, out, H2_PANEL, 10, 0, 0); piece(w, out, H2_PANEL, 12, 0, 0);
+	piece(w, out, H2_ROUND, 0, 70, 345); piece(w, out, H2_ROUND, 1, 122, 345); piece(w, out, H2_ROUND, 3, 536, 345);
+	piece(w, out, H2_ROUND, 2, 18, 345); piece(w, out, H2_ROUND, 4, 588, 345);
+	piece(w, out, H2_PANEL, 5, 0, 0);
+	for (k = 0; k < h->nLead && k < 4; k++) {                      /* the leaders to choose from (0x45aac0) */
+		int x = k & 1 ? 167 : 76, y = k & 2 ? 294 : 202;
+		boxed(w, out, H2_FONT, x, y, 72, name(u, 351u + h->leadChoice[k], b, sizeof b));
+		picture(w, out, H2_FACE + h->leadChoice[k], x + 11, y - 55);
 	}
-	snprintf(buf, sizeof buf, "From the last mission: %d", h->ncand);
-	uiGlyphs(g, out, 330, 70, buf);
-	if (h->ncand > 0 && h->cur >= 0 && h->cur < h->ncand) {
-		const SimHero *c = &h->cand[h->cur];
-		uiGlyphs(g, out, 334, 90, "<"); at->prev = (Rect){ 326, 84, 348, 104 };
-		uiGlyphs(g, out, 510, 90, ">"); at->next = (Rect){ 502, 84, 524, 104 };
-		snprintf(buf, sizeof buf, "%s%s", name(u, STR_UNIT + c->type, nm, sizeof nm), c->trained ? " +" : "");
-		uiGlyphs(g, out, 354, 90, buf);
-		picture(w, out, PORTRAIT + c->type, 532, 86);
-		uiGlyphs(g, out, 354, 114, used < HALL_SLOTS ? "[ Keep ]" : "(no free place)");
-		if (used < HALL_SLOTS) at->keep = (Rect){ 346, 108, 440, 128 };
+	piece(w, out, H2_PANEL, 16, 0, 0);
+	if (st->page == 0) { piece(w, out, H2_ROUND, 13, 445, 345); piece(w, out, H2_ROUND, 5, 488, 345); name(u, H2_BRIEFING + (unsigned)st->level, text, sizeof text); }
+	else { piece(w, out, H2_ROUND, 12, 488, 345); piece(w, out, H2_ROUND, 6, 445, 345); name(u, H2_INSTRUCTIONS, text, sizeof text); }
+	st->lines = wrappedLines(g, NULL, 0, 0, 184, 11, 0, 0, text);
+	if (st->held < 0) wrappedLines(g, out, 391, 133, 184, 11, st->top[st->page], 16, text);
+	for (k = h->nLead ? h->nLead : 1; k < 4; k++) piece(w, out, H2_PANEL, 15, h2part[H2_LEAD + k].x0 - 12, h2part[H2_LEAD + k].y0 - 1);
+	for (k = 0; k < h->nLead && k < 4; k++)
+		if (h->leadChoice[k] == (h->leadType ? h->leadType : h->leadChoice[0])) {   /* the one leading: two outlines */
+			Rect all = { 0, 0, out->w, out->h };
+			gfxRect(out, all, h2part[H2_LEAD + k].x0, h2part[H2_LEAD + k].y0, h2part[H2_LEAD + k].x1 + 1, h2part[H2_LEAD + k].y1 + 1, 14);
+			gfxRect(out, all, h2part[H2_LEAD + k].x0 + 1, h2part[H2_LEAD + k].y0 + 1, h2part[H2_LEAD + k].x1, h2part[H2_LEAD + k].y1, 14);
+			leaderIdx = k;
+		}
+	if (st->held >= 0 && st->held < h->nLead) {                     /* a leader held down: its own panel and words */
+		int t = h->leadChoice[st->held], i;
+		SimHero lead; memset(&lead, 0, sizeof lead);
+		for (i = 0; i < 4; i++) if (h->leadHas[i] && h->lead[i].type == t) lead = h->lead[i];
+		lead.type = (uint8_t)t;
+		gfxFill(out, (Rect){ 384, 129, 582, 327 }, 0);
+		for (i = 0; i < 11; i++) if (leaderTypes[i] == t) wrappedLines(g, out, 391, 133, 184, 11, 0, 16, name(u, H2_LEADER_WORDS + (unsigned)i, text, sizeof text));
+		piece(w, out, H2_PANEL, 17, 0, 0);
+		heroPanel(u, w, s, out, &lead, 0, 0);
+	} else if (st->view >= 0 && st->view < 8 && h->used[st->view] && !h->chosen[st->view]) heroPanel(u, w, s, out, &h->hero[st->view], 0, 0);
+	else if (st->view >= 8 && hallPlaceOf2(h, st->view - 8) >= 0) heroPanel(u, w, s, out, &h->hero[hallPlaceOf2(h, st->view - 8)], 0, 0);
+	else if (shownUnit(h, st)) heroPanel(u, w, s, out, &h->cand[h->cur], h->cur + 1, st->naming);
+	else {
+		piece(w, out, H2_PANEL, 14, 0, 0); piece(w, out, H2_PANEL, 39, 0, 0);
+		gfxFill(out, (Rect){ 295, 113, 345, 163 }, 0);
+		for (k = 0; k < 3; k++) gfxFill(out, (Rect){ 273 + 39 * k, 302, 289 + 39 * k, 318 }, 0);
+		for (k = 0; k < 30; k++) if (k != 29) gfxFill(out, (Rect){ 268 + 18 * (k % 6), 211 + 18 * (k / 6), 282 + 18 * (k % 6), 225 + 18 * (k / 6) }, 0);
 	}
-	snprintf(buf, sizeof buf, "Kept units: %d of %d places. This map takes %d; %d chosen (click to choose).", used, HALL_SLOTS, limit, chosen);
-	uiGlyphs(g, out, 60, 176, buf);
-	for (k = 0; k < HALL_SLOTS; k++) {
-		int y = 198 + 20 * k;
-		if (h->used[k]) snprintf(buf, sizeof buf, "%d. %s%s%s", k + 1, name(u, STR_UNIT + h->hero[k].type, nm, sizeof nm), h->hero[k].trained ? " +" : "", h->chosen[k] ? "   - comes along" : "");
-		else snprintf(buf, sizeof buf, "%d. -", k + 1);
-		uiGlyphs(g, out, 64, y, buf);
-		if (h->used[k]) at->slot[k] = (Rect){ 58, y - 4, 420, y + 14 };
-		if (h->used[k] && h->chosen[k]) gfxRect(out, all, 58, y - 4, 419, y + 13, 15);
+	if (st->pressed >= 0 && st->pressed < H2_PARTS && h2part[st->pressed].press >= 0) piece(w, out, H2_ROUND, h2part[st->pressed].press, h2part[st->pressed].x0, h2part[st->pressed].y0);
+	if (st->pressed == H2_PREV && h->ncand > 1) piece(w, out, H2_PANEL, 2, 0, 0);
+	if (st->pressed == H2_NEXT && h->ncand > 1) piece(w, out, H2_PANEL, 4, 0, 0);
+	if (st->pressed == H2_UP) piece(w, out, H2_PANEL, 11, 0, 0);
+	if (st->pressed == H2_DOWN) piece(w, out, H2_PANEL, 13, 0, 0);
+	for (k = 0; k < 8; k++) {                                      /* the Hall of Heroes */
+		if (h->used[k] && !h->chosen[k]) slotFace(u, w, out, &h->hero[k], 26 + 77 * k, 4);
+		else piece(w, out, H2_PANEL, 15, 14 + 77 * k, 3);
 	}
-	uiGlyphs(g, out, 60, 372, "Keep puts the unit shown into a free place. A kept unit that comes");
-	uiGlyphs(g, out, 60, 386, "along leaves its place. Right-click a place to swap it with the unit shown.");
-	uiGlyphs(g, out, 290, 420, "[ Go ]"); at->go = (Rect){ 270, 412, 370, 436 };
+	if (st->stage == 2)                                            /* the next map's places */
+		for (k = 0; k < 8 && k < st->places; k++) {
+			int j = hallPlaceOf2(h, k);
+			if (j >= 0) { piece(w, out, H2_PANEL, 18, 14 + 77 * k, 405); slotFace(u, w, out, &h->hero[j], 26 + 77 * k, 406); }
+			else piece(w, out, H2_PANEL, 15, 14 + 77 * k, 405);
+		}
+	if (st->box) { st->boxHover = ui2HeroesBox(st, mx, my); hBox(u, w, out, st->box, st->boxHover); return; }
+	at = -1;                                                       /* 0x45bcf0: what is under the pointer, on the hint line */
+	for (k = 0; k < H2_PARTS; k++)
+		if (mx >= h2part[k].x0 && mx <= h2part[k].x1 && my >= h2part[k].y0 && my <= h2part[k].y1) { at = k; break; }
+	if (at >= 0) {
+		hint = h2part[at].hint;
+		if (at == H2_GO && st->stage == 2) hint = 0x2f;
+		if ((at == H2_PREV || at == H2_NEXT || at == 43) && !shownUnit(h, st)) hint = -1;
+		if (at >= H2_PLACE && at < H2_PLACE + 8 && (st->stage != 2 || at - H2_PLACE >= st->places)) hint = -1;
+		if (at >= H2_LEAD && at < H2_LEAD + 4 && at - H2_LEAD >= (h->nLead ? h->nLead : 1)) hint = 0x30;
+		if (at == 45) hint = st->held >= 0 ? 0x31 : st->page ? 0x2c : 0x2d;
+	}
+	if (st->notYet > 0) uiGlyphs(g, out, 106, 387, "NOT IN YET");   /* ours */
+	else if (hint >= 0 && name(u, H2_HINTS + (unsigned)hint, b, sizeof b)[0]) uiGlyphs(g, out, 106, 387, b);
+	(void)leaderIdx;
+	if (st->drag) {                                                /* ours: the unit carried by the pointer */
+		const SimHero *c = st->drag == 1 && shownUnit(h, st) ? &h->cand[h->cur] : st->drag == 2 && st->from >= 0 && st->from < 8 ? &h->hero[st->from] :
+		                   st->drag == 3 && hallPlaceOf2(h, st->from) >= 0 ? &h->hero[hallPlaceOf2(h, st->from)] : NULL;
+		if (c) picture(w, out, H2_FACE + c->type, mx - 25, my - 25);
+	}
 }
 
 void ui2Line(Ui2 *u, World *w, Surface *out, const char *text)

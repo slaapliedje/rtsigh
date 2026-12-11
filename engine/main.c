@@ -99,7 +99,8 @@ typedef struct {
 	int carry2;                        /* this map was reached by winning the one before: who leads and who comes along is asked (again when it is played again) */
 	int useSlot;                       /* War Wind II: PEND2_USE: the place of the thing in the caster's hands */
 	int brief2, briefLines2; Rect briefAt[2];   /* War Wind II: the mission's words and "Start Game?" are up over the standing map (0x476b40 puts them up at every start that is not a load) */
-	int carryUp; Ui2CarryAt carryAt;   /* that screen is up (the game stands still), and where its parts are clicked */
+	int carryUp; Ui2Heroes heroes;    /* that screen is up (the game stands still), and its state */
+	uint8_t heroPal[768];              /* its palette, RES.001 0 */
 	int ended;                         /* the end screen is up: GAME_WON or GAME_LOST, 0 = playing */
 	int newPalette;                    /* the palette changed: the platform must be told */
 	uint8_t endPalette[768];
@@ -1607,25 +1608,77 @@ static void step(Game *g, Input *in)
 		if (at == BRIEF_ACCEPT) { g->briefing = 0; g->newPalette = 1; heroesIn(g); if (g->slot >= 0 && g->ck < 7) movieQueue(g, "%s/%s%dMS", g->crace, g->ck + 1); }
 		return;
 	}
-	if (g->carryUp) {                                   /* War Wind II, between two maps: who leads and who comes along (the screen is ours) */
-		const Ui2CarryAt *a = &g->carryAt; Hall *h = &g->hall;
-		int k, go = 0, limit = carryLimit(g);
-#define IN(r) (in->pmx >= (r).x0 && in->pmx < (r).x1 && in->pmy >= (r).y0 && in->pmy < (r).y1)
-		if (in->key[KEY_ESCAPE] || in->quit) { g->quit = 1; return; }
-		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r') go = 1;
-		if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; go = 1; }
-		in->ntyped = 0;
-		if (pressed & 1) {
-			for (k = 0; k < h->nLead && k < 4; k++) if (IN(a->lead[k])) h->leadType = h->leadChoice[k];
-			if (IN(a->prev)) hallNext(h, -1);
-			else if (IN(a->next)) hallNext(h, 1);
-			else if (IN(a->keep)) { h->sel = -1; hallAdd(h); }
-			else if (IN(a->go)) go = 1;
-			for (k = 0; k < HALL_SLOTS; k++) if (IN(a->slot[k])) hallChoose(h, k, limit);
+	if (g->carryUp) {                                   /* War Wind II, between two maps (0x45fec0: 0x45f770 down, 0x45ee10 up, 0x45fb90 the right button, 0x45fdf0 keys) */
+		Ui2Heroes *st = &g->heroes; Hall *h = &g->hall;
+		int k, go = 0, id, up, limit = carryLimit(g);
+		if (in->quit) { g->quit = 1; g->exitAll = 1; return; }
+		if (st->notYet > 0) st->notYet--;
+		if (st->naming && h->cur >= 0 && h->cur < h->ncand) {   /* the unit shown takes a name: letters, digits, spaces; Backspace; Enter ends */
+			char *nm = h->cand[h->cur].name; size_t n;
+			for (k = 0; k < in->ntext; k++) {
+				int ch = (unsigned char)in->text[k];
+				if (ch < 128 && (isalnum(ch) || ch == ' ') && ui2HeroesNameFits(&g->world, nm, ch) && (n = strlen(nm)) + 1 < SIM_NAME) { nm[n] = (char)ch; nm[n + 1] = 0; }
+			}
+			if (in->hit[KEY_BACKSPACE] && (n = strlen(nm)) > 0) nm[n - 1] = 0;
+			if (in->hit[KEY_RETURN] || in->hit[KEY_ESCAPE]) st->naming = 0;   /* Escape: ours */
+			in->hit[KEY_BACKSPACE] = in->hit[KEY_RETURN] = in->hit[KEY_ESCAPE] = 0; in->ntext = in->ntyped = 0;
+			if (!(pressed & 2)) return;
 		}
-		if (pressed & 2) for (k = 0; k < HALL_SLOTS; k++) if (IN(a->slot[k]) && h->ncand > 0) { h->sel = k; hallAdd(h); }
-#undef IN
-		if (go) carryDone(g);
+		if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; if (st->box) st->box = 0; else st->box = H2_BOX_QUIT; }   /* ours */
+		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == '\r') go = 1;
+		if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; go = 1; }   /* ours: Enter goes straight on to the map */
+		in->ntyped = 0; in->ntext = 0;
+		if (go) { st->box = 0; carryDone(g); return; }
+		if (pressed & 2) {                              /* the right button: show a Hall or place unit while held; a question is answered No */
+			st->naming = 0; st->box = 0;
+			id = ui2HeroesAt(h, st, in->pmx, in->pmy, 1);
+			st->view = id >= H2_SLOT && id < H2_SLOT + 8 ? id - H2_SLOT : id >= H2_PLACE && id < H2_PLACE + 8 ? 8 + id - H2_PLACE : -1;
+		}
+		if (!(in->buttons & 2)) st->view = -1;
+		if ((pressed & 1) && !st->box) {
+			id = ui2HeroesAt(h, st, in->pmx, in->pmy, 0);
+			st->pressed = id;
+			if (id == H2_UP && st->top[st->page] > 0) st->top[st->page]--;
+			else if (id == H2_DOWN && st->top[st->page] + 16 < st->lines) st->top[st->page]++;
+			else if (id == H2_PREV) hallNext(h, -1);
+			else if (id == H2_NEXT) hallNext(h, 1);
+			else if (id >= H2_LEAD && id < H2_LEAD + 4 && id - H2_LEAD < h->nLead) { h->leadType = h->leadChoice[id - H2_LEAD]; st->held = id - H2_LEAD; }
+			else if (id == H2_PORTRAIT && st->stage == 1 && h->cur >= 0 && h->cur < h->ncand) st->drag = 1;
+			else if (id >= H2_SLOT && id < H2_SLOT + 8 && st->stage == 2 && h->used[id - H2_SLOT] && !h->chosen[id - H2_SLOT]) { st->drag = 2; st->from = id - H2_SLOT; }
+			else if (id >= H2_PLACE && id < H2_PLACE + 8 && st->stage == 2 && hallPlaceOf2(h, id - H2_PLACE) >= 0) { st->drag = 3; st->from = id - H2_PLACE; }
+			else if (id == H2_NAME && st->stage == 1 && h->cur >= 0 && h->cur < h->ncand) st->naming = 1;
+		}
+		if (!(released & 1)) return;
+		st->held = -1;
+		if (st->box) {                                  /* Yes or No */
+			int a = ui2HeroesBox(st, in->rmx, in->rmy), box = st->box;
+			if (a == 2) st->box = 0;
+			if (a != 1) return;
+			st->box = 0;
+			if (box == H2_BOX_GO && st->stage == 1) st->stage = 2;
+			else if (box == H2_BOX_GO) carryDone(g);
+			else if (box == H2_BOX_QUIT) { g->quit = 1; g->exitAll = 1; g->carryUp = 0; }
+			else if (box == H2_BOX_MENU) { g->quit = 1; g->carryUp = 0; }
+			else if (box == H2_BOX_REPLACE) hallPut2(h, st->boxSlot);
+			return;
+		}
+		up = ui2HeroesAt(h, st, in->rmx, in->rmy, 0);       /* the drops (0x45b470) */
+		if (st->drag == 1 && up >= H2_SLOT && up < H2_SLOT + 8) {
+			if (h->used[up - H2_SLOT]) { st->box = H2_BOX_REPLACE; st->boxSlot = up - H2_SLOT; }
+			else hallPut2(h, up - H2_SLOT);
+		} else if (st->drag == 2 && up >= H2_PLACE && up < H2_PLACE + 8) hallToPlace2(h, st->from, up - H2_PLACE, limit);
+		else if (st->drag == 3 && up >= H2_SLOT && up < H2_SLOT + 8) hallFromPlace2(h, st->from, up - H2_SLOT);
+		st->drag = 0;
+		if (st->pressed == up) {                        /* the buttons, let go on them */
+			if (up == H2_GO) st->box = H2_BOX_GO;
+			else if (up == H2_QUIT) st->box = H2_BOX_QUIT;
+			else if (up == H2_MENU) st->box = H2_BOX_MENU;
+			else if (up == H2_HELP) st->page = 1;
+			else if (up == H2_BRIEF) st->page = 0;
+			else if (up == H2_LOAD) { quickPath(g->loadPath, sizeof g->loadPath); g->wantLoad = 1; }   /* ours: the quick save, not a file list */
+			else if (up == H2_SAVE) st->notYet = 3 * SIM_HZ;   /* not in yet: the game saves this screen itself */
+		}
+		st->pressed = -1;
 		return;
 	}
 	if (g->shop2) {                                     /* a trader's list: a click on a line buys it; the last line, Escape or the right button: nothing */
@@ -1975,8 +2028,8 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		if (g->note2 && g->note2 <= g->sim.nUnit && g->sim.unit[g->note2 - 1].note) ui2Note(&g->ui2, &g->world, s, g->world.note[g->sim.unit[g->note2 - 1].note - 1]);
 		if (g->ask2) ui2Ask(&g->ui2, &g->world, s, g->ask2 - 1, g->askAt);
 		if (g->shop2) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; int n = simShop2(&g->sim, g->shop2 - 1, kd, pr); if (n) ui2Shop(&g->ui2, &g->world, s, kd, n, in ? in->mx : -1, in ? in->my : -1, g->shopAt); else g->shop2 = 0; }
-		if (g->carryUp) ui2Carry(&g->ui2, &g->world, s, &g->hall, carryLimit(g), &g->carryAt);
-		else if (g->brief2) g->briefLines2 = ui2Brief(&g->ui2, &g->world, s, g->level2, in ? in->mx : -1, in ? in->my : -1, g->briefAt);
+		if (g->carryUp) { ui2Heroes(&g->ui2, &g->world, &g->sim, s, &g->hall, &g->heroes, in ? in->mx : -1, in ? in->my : -1); return s; }   /* a whole screen of its own */
+		if (g->brief2) g->briefLines2 = ui2Brief(&g->ui2, &g->world, s, g->level2, in ? in->mx : -1, in ? in->my : -1, g->briefAt);
 		if (g->ended) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, g->ended == GAME_WON ? 1017u : 1018u, words, sizeof words)); }   /* the game's "Victory" and "Defeat" */
 		else if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
 		else if (g->paused) ui2Line(&g->ui2, &g->world, s, "Paused");
@@ -2120,16 +2173,19 @@ static void botReportGame(Game *g)
 			       p ? a->hires[p] + a->trains[p] + a->builds[p] + a->greaters[p] + a->extends[p] : 0, p ? a->outings[p] : 0, a->fix, nb);
 		}
 	}
-	if (g->carryUp) {                                       /* War Wind II's choosing screen: the leader and how many may lead; units to keep and the one shown; places used, chosen, the map's number; then where to click */
-		const Ui2CarryAt *a = &g->carryAt; const Hall *h = &g->hall; int k, used = 0, chosen = 0;
-#define MID(r) ((r).x0 + (r).x1) / 2, ((r).y0 + (r).y1) / 2
+	if (g->carryUp) {                                       /* War Wind II's screen between maps: the leader and how many may lead; units in the pool and the one shown; slots used, in places, places the map takes;
+	                                                          the stage, the question open, the page and its first line, the name being typed; where each part is; the leaders; the slots (type, place + 1); the places (slot) */
+		const Hall *h = &g->hall; const Ui2Heroes *st = &g->heroes; int k, used = 0, chosen = 0;
 		for (k = 0; k < HALL_SLOTS; k++) { used += h->used[k]; chosen += h->used[k] && h->chosen[k]; }
-		printf(" choose=%d:%d:%d:%d:%d:%d:%d go=%d:%d keep=%d:%d next=%d:%d leads=", h->leadType, h->nLead, h->ncand, h->ncand > 0 ? h->cand[h->cur].type : -1, used, chosen, carryLimit(g),
-		       MID(a->go), MID(a->keep), MID(a->next));
-		for (k = 0; k < h->nLead && k < 4; k++) printf("%s%d:%d:%d", k ? ";" : "", h->leadChoice[k], MID(a->lead[k]));
+		printf(" choose=%d:%d:%d:%d:%d:%d:%d h2=%d:%d:%d:%d:%d name=", h->leadType, h->nLead, h->ncand, h->ncand > 0 ? h->cand[h->cur].type : -1, used, chosen, carryLimit(g),
+		       st->stage, st->box, st->page, st->top[st->page], st->naming);
+		quoted(stdout, h->ncand > 0 ? h->cand[h->cur].name : "");
+		printf(" parts=");
+		for (k = 0; k <= H2_MENU; k++) { Rect r = ui2HeroesPart(k); printf("%s%d:%d:%d", k ? ";" : "", k, (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2); }
+		printf(" leads=");
+		for (k = 0; k < h->nLead && k < 4; k++) printf("%s%d", k ? ";" : "", h->leadChoice[k]);
 		printf(" slots=");
-		for (k = 0; k < HALL_SLOTS; k++) printf("%s%d:%d:%d:%d", k ? ";" : "", h->used[k] ? h->hero[k].type : -1, h->used[k] && h->chosen[k], MID(a->slot[k]));
-#undef MID
+		for (k = 0; k < HALL_SLOTS; k++) printf("%s%d:%d", k ? ";" : "", h->used[k] ? h->hero[k].type : -1, h->used[k] ? h->chosen[k] : 0);
 	}
 	if (g->brief2 && !g->carryUp)                           /* War Wind II's "Start Game?": the lines of words, then where Yes and No are clicked */
 		printf(" words=%d yes=%d:%d no=%d:%d", g->briefLines2, (g->briefAt[0].x0 + g->briefAt[0].x1) / 2, (g->briefAt[0].y0 + g->briefAt[0].y1) / 2,
@@ -2689,7 +2745,7 @@ int main(int argc, char **argv)
 			else drawn = draw(&g, &screen, NULL);
 			if (drawn != &screen) { gfxFree(&screen); screen = *drawn; memset(drawn, 0, sizeof *drawn); }   /* the larger play screen */
 		}
-		if (writeShot(shot, &screen, g.briefing ? g.briefPalette : g.ended && !g.ask2 ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
+		if (writeShot(shot, &screen, g.briefing ? g.briefPalette : g.carryUp ? g.heroPal : g.ended && !g.ask2 ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		{
 			int hid = 0;
 			for (i = 0; i < g.sim.nUnit; i++) hid += g.world.thing[g.sim.unit[i].thing].hidden;
@@ -2877,12 +2933,18 @@ int main(int argc, char **argv)
 				if (startMap(&g, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); break; }
 				if (g.briefing && g.ck && g.ck < 7) g.hallState = 0;   /* the Hall comes before the briefing */
 				if (g.two && g.level2 && g.carry2) {            /* War Wind II: asked only where there is something to choose */
-					if (g.hall.nLead > 1 || (carryLimit(&g) > 0 && (hallCount(&g.hall) || g.hall.ncand))) g.carryUp = 1;
+					if (g.hall.nLead > 1 || (carryLimit(&g) > 0 && (hallCount(&g.hall) || g.hall.ncand))) {   /* ours: the game shows the screen after every win */
+						const D3gr *p = worldSet(&g.world, 0, 0);
+						int i;
+						g.carryUp = 1; g.newPalette = 1;
+						ui2HeroesInit(&g.heroes, carryLimit(&g), g.level2);
+						for (i = 0; i < 768; i++) g.heroPal[i] = p && p->palette ? (uint8_t)(p->palette[i] << 2) : g.world.palette[i];   /* RES.001 0 (0x45fec0) */
+					}
 					else carryDone(&g);
 				}
 			}
 			if (bot && g.quit && fromMenu && !g.exitAll && !in.quit) continue;   /* the bot's answer comes from the menu it leads to, not from the game just left */
-			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended && !g.ask2 ? g.endPalette : g.world.palette); g.newPalette = 0; }
+			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.carryUp ? g.heroPal : g.ended && !g.ask2 ? g.endPalette : g.world.palette); g.newPalette = 0; }
 			ourSettings(&g, vsyncArg, &noVsync);
 			{
 				Surface *drawn;
