@@ -435,8 +435,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       Wind 1's way points, with this game's limits): `SWEEP_LAST=1
       build/sweep2`, `make bot-ww2-last`. With Unmorph (with Earth Form,
       above) all 28 of the bar's commands are in.
-      Not there: the films, the game's own screen between maps, the
-      tutorials' words, the spoken lines for what units say.
+      War Wind II's own main menu (the four campaigns, the tutorial, load,
+      quit) and its end screen (the side's Victory or Defeat picture and the
+      six counts): `make bot-ww2-menu`.
+      Not there: the films, the game's own screen between maps (and the one
+      with the leader's name before a campaign), the menu's multi-player,
+      film, credits and editor buttons, the end screen's music and reason
+      for a loss, the tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
 ### 7. Sound, music, video

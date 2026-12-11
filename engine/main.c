@@ -1325,11 +1325,11 @@ static void endScreen(Game *g, int state)
 	int i; long left = 0;
 	for (i = 0; i < g->sim.nUnit; i++) {
 		const Unit *u = &g->sim.unit[i];
-		left += u->owner == PLAYER && u->state == UNIT_ALIVE && !u->recruit && g->sim.stats[u->type].group != 11;
+		left += u->owner == PLAYER && (g->two ? simAlive(u) : u->state == UNIT_ALIVE) && !u->recruit && g->sim.stats[u->type].group != 11;   /* War Wind II: riders too (the game counts made less lost, 0x8ee44c) */
 	}
 	g->endStat[0] = g->sim.resources[PLAYER]; g->endStat[1] = g->sim.clan[PLAYER]; g->endStat[2] = left;
 	g->endStat[3] = g->sim.lost[PLAYER]; g->endStat[4] = g->sim.built[PLAYER]; g->endStat[5] = g->sim.killed[PLAYER];
-	if (g->two || uiEndOpen(&g->ui, state == GAME_WON, g->endPalette)) memcpy(g->endPalette, g->world.palette, sizeof g->endPalette);
+	if (g->two ? ui2EndOpen(&g->ui2, state == GAME_WON, g->endPalette) : uiEndOpen(&g->ui, state == GAME_WON, g->endPalette)) memcpy(g->endPalette, g->world.palette, sizeof g->endPalette);
 	g->ended = state; g->newPalette = 1;
 	g->ui.bar.open = 0; g->placing = -1; g->pending = -1; g->dragging = 0; g->lining = 0;
 }
@@ -1626,7 +1626,7 @@ static void step(Game *g, Input *in)
 			if (g->two && g->level2 && g->ended == GAME_WON) {   /* War Wind II: the map the game goes on to; some ask first */
 				int ask = -1;
 				g->nextLevel2 = victoryNext2(&g->victory, &g->sim, 0, &ask);
-				if (g->nextLevel2 < 0) { g->ask2 = ask + 1; in->ntyped = 0; return; }
+				if (g->nextLevel2 < 0) { g->ask2 = ask + 1; g->newPalette = 1; in->ntyped = 0; return; }   /* the question comes over the map, in its colours */
 				g->next = g->nextLevel2 > 0 ? 1 : 3;
 			}
 			else if (g->two) g->next = !g->level2 ? 3 : 2;
@@ -1841,7 +1841,8 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		return s;
 	}
 	if (g->ui.helpOn) { uiHelpDraw(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1, in && (in->buttons & 1)); return s; }
-	if (g->ended && !g->two) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }   /* War Wind II has no end screen yet: the game stands still with the word on the bottom line */
+	if (g->ended && !g->two) { uiEndDraw(&g->ui, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }
+	if (g->ended && g->two && !g->ask2) { ui2EndDraw(&g->ui2, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }   /* War Wind II: its end picture; the question some maps end in comes over the map */
 	if (g->big.px) {
 		s = &g->big; panel = &g->panel;
 		if (g->view.screen.x1 < g->W - SIDE_W || g->view.screen.y1 < g->H - BAR_H)   /* a map smaller than the view: black beside it */
@@ -2497,9 +2498,7 @@ int main(int argc, char **argv)
 	if (a + 1 < argc) map = argv[a + 1];
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
-	if (worldIsWW2(dir)) {                              /* War Wind II: maps only so far, its menus and rules are to come */
-		if (fromMenu) { fprintf(stderr, "rtsigh: War Wind II: name a map (NETWORK/BADLANDS.LVL, SCENARIO/LEVELS/LEVELS.DAT:0); its menus are not in yet\n"); return 1; }
-	} else if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
 	menu.opt = &g.opt; g.menu = &menu;
 	menu.lockStep = bot != NULL;
 	if (!shot) {                                       /* shots use the defaults and save nothing */
@@ -2638,7 +2637,7 @@ int main(int argc, char **argv)
 			else drawn = draw(&g, &screen, NULL);
 			if (drawn != &screen) { gfxFree(&screen); screen = *drawn; memset(drawn, 0, sizeof *drawn); }   /* the larger play screen */
 		}
-		if (writeShot(shot, &screen, g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
+		if (writeShot(shot, &screen, g.briefing ? g.briefPalette : g.ended && !g.ask2 ? g.endPalette : g.world.palette)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		{
 			int hid = 0;
 			for (i = 0; i < g.sim.nUnit; i++) hid += g.world.thing[g.sim.unit[i].thing].hidden;
@@ -2686,7 +2685,7 @@ int main(int argc, char **argv)
 		snprintf(g.earnedPath, sizeof g.earnedPath, "%searned.cfg", od);
 		earnedLoad(&g);
 	}
-	if (fromMenu && !bot && !noIntro) {                 /* the game opens with its two (WW.EXE 0x478784) */
+	if (fromMenu && !bot && !noIntro && !menu.two) {   /* the game opens with its two (WW.EXE 0x478784); War Wind II's films are not in yet */
 		snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2;
 		moviesPlay(&g, &screen, &in);
 	}
@@ -2727,7 +2726,9 @@ int main(int argc, char **argv)
 				quickPath(g.loadPath, sizeof g.loadPath);
 				if (loadGame(&g, g.loadPath, err, sizeof err)) { fprintf(stderr, "rtsigh: %s\n", err); continue; }
 			} else {
-				if (r == MENU_CAMPAIGN || r == MENU_BUILTIN) {
+				if (menu.two && (r == MENU_CAMPAIGN || r == MENU_TUTORIAL)) {   /* War Wind II: a campaign's first map (0x4c617c), or the first tutorial (0x4c6280) */
+					snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS/LEVELS.DAT:%d", r == MENU_TUTORIAL ? 48 : menu.race * 12);
+				} else if (r == MENU_CAMPAIGN || r == MENU_BUILTIN) {
 					char exe[1024]; int id[4][10];
 					g.slot = menu.race * 7;
 					snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
@@ -2826,7 +2827,7 @@ int main(int argc, char **argv)
 				}
 			}
 			if (bot && g.quit && fromMenu && !g.exitAll && !in.quit) continue;   /* the bot's answer comes from the menu it leads to, not from the game just left */
-			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended ? g.endPalette : g.world.palette); g.newPalette = 0; }
+			if (g.newPalette) { setPalette(g.briefing ? g.briefPalette : g.ended && !g.ask2 ? g.endPalette : g.world.palette); g.newPalette = 0; }
 			ourSettings(&g, vsyncArg, &noVsync);
 			{
 				Surface *drawn;

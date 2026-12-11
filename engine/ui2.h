@@ -37,6 +37,7 @@ typedef struct {
 	Res text; int textOk;              /* RES.000: names */
 	Res art; D3gr boxKit; int boxOk;   /* RES.005 entry 75: the 32 pieces boxes are built of */
 	Res menus; D3gr optKit; int optOk; /* RES.004 entry 11: the options panels' sliders, buttons and strip */
+	D3gr endPic; int endOk;            /* the end of a map: RES.004 19 + side (won) or 27 + side (lost) */
 	struct { int open, unit, x, y, step, n; uint8_t cmd[U2_COMMANDS]; } bar;   /* the row of commands beside a unit */
 	int build;                         /* the unit whose build list fills the panel's middle, -1 none */
 	int spells;                        /* the unit whose spell list does, -1 none */
@@ -57,6 +58,10 @@ int  ui2MenuAt(int ask, int x, int y);   /* a line, GM_YES, GM_NO or -1 */
  * RES.004 entry 11 (the same frames as War Wind 1's), the font 876 and the strings 0x35b-0x367
  * and 0x369-0x36d, 0x41d. Call after uiOptionsOpen. */
 void ui2OptionsDress(Ui2 *u, World *w, OptPanel *p);
+/* The end of a map (WARWIND2.EXE 0x46ccd0, 0x41a0a0): the side's picture and palette, then the
+ * word and the six counts. ui2EndOpen fills pal (0-255 a channel); -1 when the art is not there. */
+int  ui2EndOpen(Ui2 *u, int won, uint8_t pal[768]);
+void ui2EndDraw(Ui2 *u, World *w, Surface *out, int won, const long stat[6]);
 void ui2Free(Ui2 *u);
 /* The frame and all that is on it. sel: the selected unit, selB: the selected building's thing, -1 none. */
 void ui2Draw(Ui2 *u, World *w, const Sim *s, int sel, int selB, Surface *out);

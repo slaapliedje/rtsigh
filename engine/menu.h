@@ -11,7 +11,7 @@
 enum { MENU_MAIN, MENU_RACE, MENU_SCENARIOS, MENU_SETUP };
 enum { MENU_WHO_CLOSED, MENU_WHO_YOU, MENU_WHO_COMPUTER };   /* a slot on the setup screen */
 enum { MENU_PAGE_NONE, MENU_PAGE_IDEOLOGY, MENU_PAGE_CREDITS, MENU_PAGE_TEAM };   /* shown over a menu */
-enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO, MENU_BUILTIN };   /* menuStep's answer */
+enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO, MENU_BUILTIN, MENU_TUTORIAL };   /* menuStep's answer (MENU_TUTORIAL: War Wind II's first tutorial) */
 #define MENU_MAX_SCENARIOS 64
 
 #include "optpanel.h"
@@ -55,6 +55,8 @@ typedef struct {
 	int palChanged;                    /* the caller shows menuPalette() and clears it */
 	D3gr teamPic; int teamPicOk;       /* RES.004 92 */
 	short team[35][4]; int teamOk;
+	int two;                           /* War Wind II's main menu (WARWIND2.EXE 0x424540, 0x424610); race is then the campaign: 0 S.U.N., 1 Overlord, 2 Marines, 3 Descendants */
+	uint32_t notYet;                   /* War Wind II: platMillis() until which "not in yet" stands where the hints go (ours) */
 } Menu;
 
 int  menuOpen(Menu *m, const char *dir);  /* 0 on success */

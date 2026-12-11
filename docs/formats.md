@@ -3014,6 +3014,26 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   War Wind 1's (voices, friendly fire, units eating) and two more columns of buttons; the engine
   still shows its War Wind 1 lines in War Wind II's pictures and words (its seventh, full-screen
   films, in our words), and lists the nine tracks.
+- War Wind II's main menu (WARWIND2.EXE: the window at 0x424f00, drawn by 0x424540): the picture
+  RES.004 entry 6 in the palette RES.001 entry 2 (set at 0x425203; the RES.001 605 handed to
+  0x44c260 is not a palette, most likely the pointer), eleven buttons from the table at 0x4bc3a0
+  (x0, y0, x1, y1: multi-player 211,239-298,288; Overlord 42,33-146,138; S.U.N. 489,333-593,437;
+  Descendants 42,333-146,437; Marines 489,33-593,138; film 277,69-343,109; credits 57,214-122,253;
+  load 266,179-352,230; quit 277,362-343,403; editor 503,214-569,253; tutorial 318,239-404,288).
+  A button counts when it is both pressed (0x424ee0) and let go (0x424610) on it. While the mouse
+  is on one, its hint (RES.000 786 + button) stands centred in 0-630 at y 438 (0x4244b0) in font
+  RES.001 876. A campaign's button sets the game's campaign and goes to its state 3, the screen
+  with the leader's and clan's names (0x41a9d0), which the engine does not have: it starts the
+  campaign's first map (1, 13, 25, 37) at once. The tutorial starts map 49. Multi-player, the
+  film, credits and the editor are not in; their buttons say so on the hint line.
+- War Wind II's end screen (0x46ccd0 once the map is won or lost, the words 0x41a0a0): the screen
+  cleared, the palette RES.004 15 + side (won) or 23 + side (lost) and the picture 19 + side or
+  27 + side (sides 1 S.U.N., 2 Overlord, 3 Marines, 4 Descendants). "Victory" or "Defeat"
+  (RES.000 1017, 1018) centred at y 154 in font RES.001 879 (won) or 880 (lost), then the six
+  counts (1019-1024, the same six as War Wind 1's) from x 144, 20 apart, in the same font. The
+  game also starts its won or lost music, and after a loss with a reason (a unit or thing the
+  map needs) puts the reason under the word; neither is in the engine yet. A map that ends in a
+  question shows the question over the map, in the map's palette, before the end screen.
 
 ### Drones once built (WW.EXE 0x45d7d4-0x45e4fc)
 - Command bar: the scout Move only, the attack drone Attack only. Any order launches it at the

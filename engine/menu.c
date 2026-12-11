@@ -5,6 +5,7 @@
 #include "menu.h"
 #include "scenario.h"
 #include "ww1exe.h"
+#include "world.h"
 #include <dirent.h>
 #include <strings.h>
 
@@ -315,11 +316,14 @@ static void pageDraw(Menu *m, Surface *out, const Input *in)
 	}
 }
 
+static int menu2Open(Menu *m, const char *dir);
+
 int menuOpen(Menu *m, const char *dir)
 {
 	char path[1024]; uint32_t n; const uint8_t *p; D3gr pal; int i;
 	memset(m, 0, sizeof *m);
 	snprintf(m->dir, sizeof m->dir, "%s", dir);
+	if (worldIsWW2(dir)) return menu2Open(m, dir);
 	snprintf(path, sizeof path, "%s/Data/RES.001", dir); if (resOpen(&m->r1, path)) return -1;
 	snprintf(path, sizeof path, "%s/Data/RES.004", dir); if (resOpen(&m->r4, path)) return -1;
 	snprintf(path, sizeof path, "%s/Data/RES.000", dir); if (resOpen(&m->text, path)) return -1;
@@ -347,6 +351,50 @@ void menuFree(Menu *m)
 	if (m->tilesOk) d3grFree(&m->tiles);
 	if (m->fontOk) { d3grFree(&m->font); d3grFree(&m->fontHi); }
 	resClose(&m->r1); resClose(&m->r4); resClose(&m->text);
+}
+
+/* War Wind II's main menu (WARWIND2.EXE): the picture RES.004 entry 6 with palette RES.001 2
+ * (0x424540; palette 0x425203, the pointer RES.001 605 at 0x425186), the buttons at 0x4bc3a0 (x0, y0, x1, y1 inclusive, button; 0x424450), and
+ * for the one under the pointer its hint, RES.000 786 + button, centred in x 0-630 at y 438
+ * (0x4244b0, 0x44c6d0). Buttons: 0 multi-player, 1 Overlord, 2 S.U.N., 3 Descendants, 4 Marines,
+ * 5 opening film, 6 credits, 7 load a campaign game, 8 quit, 9 the scenario editor, 10 tutorial. */
+#define MAIN2_PICTURE 6
+#define MAIN2_PALETTE 2
+#define MAIN2_FONT 876
+#define MAIN2_HINTS 786
+#define MAIN2_HINT_Y 438
+static const short main2Button[11][5] = {
+	{ 211, 239, 298, 288, 0 }, { 42, 33, 146, 138, 1 }, { 489, 333, 593, 437, 2 }, { 42, 333, 146, 437, 3 },
+	{ 489, 33, 593, 138, 4 }, { 277, 69, 343, 109, 5 }, { 57, 214, 122, 253, 6 }, { 266, 179, 352, 230, 7 },
+	{ 277, 362, 343, 403, 8 }, { 503, 214, 569, 253, 9 }, { 318, 239, 404, 288, 10 },
+};
+static const signed char campaignOf[5] = { -1, 1, 0, 3, 2 };   /* button 1-4 -> campaign (0x424610: the game's campaigns 2, 1, 4, 3) */
+
+static int menu2Open(Menu *m, const char *dir)
+{
+	char path[1024]; uint32_t n; const uint8_t *p; D3gr pal; int i;
+	snprintf(path, sizeof path, "%s/DATA/RES.001", dir); if (resOpen(&m->r1, path)) return -1;
+	snprintf(path, sizeof path, "%s/DATA/RES.004", dir); if (resOpen(&m->r4, path)) return -1;
+	snprintf(path, sizeof path, "%s/DATA/RES.000", dir); if (resOpen(&m->text, path)) return -1;
+	if (!(p = resEntry(&m->r1, MAIN2_PALETTE, &n)) || d3grParse(&pal, p, n) || !pal.palette) return -1;
+	for (i = 0; i < 768; i++) m->pal[i] = (uint8_t)(pal.palette[i] << 2);
+	d3grFree(&pal);
+	if ((p = resEntry(&m->r1, MAIN2_FONT, &n)) && !d3grParse(&m->font, p, n)) {
+		if ((p = resEntry(&m->r1, MAIN2_FONT + 1, &n)) && !d3grParse(&m->fontHi, p, n)) m->fontOk = 1;
+		else d3grFree(&m->font);
+	}
+	m->two = 1;
+	if (!m->fontOk || picture(m, MAIN2_PICTURE)) return -1;
+	m->pressed = -1; m->scenPick = -1;
+	return 0;
+}
+
+static int main2At(int x, int y)
+{
+	int k;
+	for (k = 0; k < 11; k++)
+		if (x >= main2Button[k][0] && x <= main2Button[k][2] && y >= main2Button[k][1] && y <= main2Button[k][3]) return main2Button[k][4];
+	return -1;
 }
 
 static int mainAt(int x, int y)
@@ -470,7 +518,9 @@ int menuButtons(const Menu *m, int out[][5], int max)
 		return n;
 	}
 	if (m->page) return 0;                             /* the credits: any click leaves */
-	if (m->screen == MENU_MAIN) {
+	if (m->two) {
+		for (k = 0; k < 11 && n < max; k++, n++) { out[n][0] = main2Button[k][4]; out[n][1] = main2Button[k][0]; out[n][2] = main2Button[k][1]; out[n][3] = main2Button[k][2]; out[n][4] = main2Button[k][3]; }
+	} else if (m->screen == MENU_MAIN) {
 		for (k = 0; k < 9 && n < max; k++) { out[n][0] = mainButton[k][4]; out[n][1] = mainButton[k][0]; out[n][2] = mainButton[k][1]; out[n][3] = mainButton[k][2]; out[n][4] = mainButton[k][3]; n++; }
 	} else if (m->screen == MENU_RACE) {
 		for (k = m->optOpen ? (m->panel.sound ? R_COUNT : R_BEGIN) : 0; k < R_COUNT && n < max; k++) {
@@ -502,7 +552,7 @@ int menuButtons(const Menu *m, int out[][5], int max)
 
 static int at(const Menu *m, int x, int y)
 {
-	return m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
+	return m->two ? main2At(x, y) : m->screen == MENU_MAIN ? mainAt(x, y) : m->screen == MENU_RACE ? raceAt(m, x, y) : m->screen == MENU_SETUP ? setupAt(m, x, y) : listAt(m, x, y);
 }
 
 int menuStep(Menu *m, Input *in)
@@ -524,6 +574,20 @@ int menuStep(Menu *m, Input *in)
 	if (in->quit) return MENU_QUIT;
 	if (pageStep(m, in)) return MENU_STAY;
 	if (m->optOpen && menuOptionsStep(m, in)) return MENU_STAY;   /* it took the input */
+	if (m->two) {                                      /* War Wind II's main menu: a click is a button pressed and let go on it (0x424ee0, 0x424610) */
+		if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; return MENU_QUIT; }
+		if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
+		if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
+			if (here >= 1 && here <= 4) { m->race = campaignOf[here]; r = MENU_CAMPAIGN; }
+			else if (here == 10) r = MENU_TUTORIAL;
+			else if (here == 7) r = MENU_LOAD;
+			else if (here == 8) r = MENU_QUIT;
+			else m->notYet = platMillis() + 2000;       /* multi-player, the opening film, the credits and the editor: not in yet */
+		}
+		if (in->released & 1) m->pressed = -1;
+		in->hit[KEY_RETURN] = 0;
+		return r;
+	}
 	if (in->hit[KEY_ESCAPE]) {
 		in->hit[KEY_ESCAPE] = 0;
 		if (m->screen == MENU_MAIN) return MENU_QUIT;
@@ -593,6 +657,14 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	if (m->page >= MENU_PAGE_CREDITS) { pageDraw(m, out, in); return; }
 	if (m->page) here = -1;
 	if (m->picOk && m->pic.count) gfxBlit(out, all, &m->pic.frame[0], 0, 0, 1);
+	if (m->two) {
+		if (m->notYet && platMillis() < m->notYet) snprintf(s, sizeof s, "NOT IN YET");   /* ours */
+		else if (here >= 0) string(m, MAIN2_HINTS + (unsigned)here, s, sizeof s);
+		else s[0] = 0;
+		if (s[0]) text(&m->font, out, (630 - textWidth(&m->font, s)) / 2, MAIN2_HINT_Y, s);
+		(void)held; (void)k;
+		return;
+	}
 	if (m->screen == MENU_MAIN) {
 		if (here >= 0) {                               /* the hint, centred at the bottom */
 			string(m, MAIN_HINTS + (unsigned)here, s, sizeof s);
@@ -638,6 +710,7 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 
 void menuShowScreen(Menu *m)
 {
+	if (m->two) { picture(m, MAIN2_PICTURE); return; }
 	picture(m, m->screen == MENU_MAIN ? MAIN_PICTURE : m->screen == MENU_RACE ? RACE_PICTURE + m->race : LIST_PICTURE);
 	if (m->screen == MENU_RACE) names(m);
 }

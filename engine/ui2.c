@@ -84,8 +84,9 @@ void ui2Free(Ui2 *u)
 {
 	if (u->textOk) resClose(&u->text);
 	if (u->boxOk) { d3grFree(&u->boxKit); resClose(&u->art); }
+	if (u->endOk) d3grFree(&u->endPic);
 	if (u->optOk) { d3grFree(&u->optKit); resClose(&u->menus); }
-	u->textOk = u->boxOk = u->optOk = 0;
+	u->textOk = u->boxOk = u->optOk = u->endOk = 0;
 }
 
 static const D3grFrame *frameOf(World *w, unsigned set, int f)
@@ -717,4 +718,51 @@ void ui2OptionsDress(Ui2 *u, World *w, OptPanel *p)
 	name(u, STR_VOLUME + 2, p->off, sizeof p->off); name(u, STR_VOLUME + 3, p->on, sizeof p->on);
 	p->ntrack = 9;
 	for (k = 0; k < 9; k++) name(u, STR_VOLUME + 4 + (unsigned)k, p->track[k], sizeof p->track[k]);
+}
+
+/* The end of a map, as 0x46ccd0 shows it once the test has found it won or lost: the screen
+ * cleared, the palette of RES.004 15 + side (won) or 23 + side (lost), the picture 19 + side or
+ * 27 + side (sides 1 S.U.N., 2 Overlord, 3 Marines, 4 Descendants). Then 0x41a0a0: "Victory"
+ * (RES.000 1017, font 879) or "Defeat" (1018, font 880) centred on the screen at y 154, and the
+ * six counts (1019-1024) in the same font at x 144, 20 apart below it. The game also plays its
+ * won or lost music (0x481ec0) and, after a loss with a reason, puts the reason under the word;
+ * neither is here yet. */
+#define END_WON_PIC   19
+#define END_LOST_PIC  27
+#define END_WON_PAL   15
+#define END_LOST_PAL  23
+#define END_WORD      1017u
+#define END_COUNTS    1019u
+#define END_FONT_WON  879u
+#define END_FONT_LOST 880u
+#define END_Y         154
+#define END_X         144
+#define END_DY        20
+
+int ui2EndOpen(Ui2 *u, int won, uint8_t pal[768])
+{
+	uint32_t sz; const uint8_t *e; D3gr p; int i, side = u->side >= 1 && u->side <= 4 ? u->side : 4;
+	if (u->endOk) { d3grFree(&u->endPic); u->endOk = 0; }
+	if (!u->optOk) return -1;                              /* RES.004 is open with the options kit */
+	if (!(e = resEntry(&u->menus, (uint32_t)((won ? END_WON_PAL : END_LOST_PAL) + side), &sz)) || d3grParse(&p, e, sz)) return -1;
+	if (!p.palette) { d3grFree(&p); return -1; }
+	for (i = 0; i < 768; i++) pal[i] = (uint8_t)(p.palette[i] << 2);
+	d3grFree(&p);
+	if (!(e = resEntry(&u->menus, (uint32_t)((won ? END_WON_PIC : END_LOST_PIC) + side), &sz)) || d3grParse(&u->endPic, e, sz)) return -1;
+	u->endOk = u->endPic.count > 0;
+	return u->endOk ? 0 : -1;
+}
+
+void ui2EndDraw(Ui2 *u, World *w, Surface *out, int won, const long stat[6])
+{
+	char fmt[96], line[128]; int k;
+	const D3gr *g = worldSet(w, 0, won ? END_FONT_WON : END_FONT_LOST);
+	memset(out->px, 0, (size_t)out->pitch * (size_t)out->h);
+	if (u->endOk && u->endPic.frame[0].pixels) gfxBlit(out, (Rect){ 0, 0, out->w, out->h }, &u->endPic.frame[0], u->endPic.frame[0].x, u->endPic.frame[0].y, 0);
+	if (name(u, END_WORD + (won ? 0 : 1), line, sizeof line)[0]) boxed(w, out, won ? END_FONT_WON : END_FONT_LOST, 0, END_Y, 640, line);
+	for (k = 0; k < 6 && g; k++)
+		if (name(u, END_COUNTS + (unsigned)k, fmt, sizeof fmt)[0]) {
+			snprintf(line, sizeof line, fmt, (int)stat[k]);
+			uiGlyphs(g, out, END_X, END_Y + END_DY * (k + 1), line);
+		}
 }

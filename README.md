@@ -37,7 +37,7 @@ original's main menu: a race's emblem opens its menu (leader's and clan's names,
 campaign, Load a saved game, Load a built-in scenario: the race's three in turn, options, View
 ideology, earned cinematics, View credits), the centre figure a list of the custom scenarios (Accept opens the
 setup: click a slot's player or race to change it, Accept again plays), the diamonds load the
-saved game, show the credits or quit. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
+saved game, show the credits or quit. Given your War Wind II folder, it starts at War Wind II's own main menu: a side's emblem starts that campaign's first map (the screen the original shows first, with the leader's name, is not in yet), the mortarboard the tutorial, the arrow loads the saved game, the bottom button quits; multi-player, the film, credits and the editor are not in yet. Its maps end on the side's Victory or Defeat picture with the six counts. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
 maps are `SCENARIO/LEVELS.DAT:0` to `:27`). In play: left click or drag selects, right click
 orders, right click on a unit opens its commands; F5 saves and F8 loads (one quick save in your
 user data folder); F1 is the game's help, Tab or Pause a tactical pause (orders are still taken); F9-F12 choose who
@@ -58,7 +58,7 @@ The V4 build has begun with the simulation: `make v4-check` (needs bebbo's `m68k
 The bots play the real program through `--bot` (commands on standard input, one report line
 after each; see `engine/bot.h`): `make bot-walk` goes through the menus (each race's ideology
 pages, credits and a built-in scenario too), every command on every unit's bar, quick save and
-load, and all four campaigns won mission by mission with the test cheat (a quick save and load on each map, and the first one lost once); `make bot-monkey` (`STEPS=`, `SEED=`) plays at random, and `make bot-monkey2` does the same in War Wind II on maps picked by chance. `make bot-ww2-campaigns` plays War Wind II's four campaigns from the first map to the last (both answers where a map asks), saving and loading on every map, and loses a map once. Both use a build with the address
+load, and all four campaigns won mission by mission with the test cheat (a quick save and load on each map, and the first one lost once); `make bot-ww2-menu` goes from War Wind II's main menu to a won and a lost map and back; `make bot-monkey` (`STEPS=`, `SEED=`) plays at random, and `make bot-monkey2` does the same in War Wind II on maps picked by chance. `make bot-ww2-campaigns` plays War Wind II's four campaigns from the first map to the last (both answers where a map asks), saving and loading on every map, and loses a map once. Both use a build with the address
 and undefined-behaviour checkers and write what looks wrong, with screenshots, to
 `out/bot-*/issues.md`. Their saves go to a folder of their own (`RTSIGH_HOME`). `make
 bot-scenarios` starts each of the 39 scenarios and lets it run 5 game minutes with the player
