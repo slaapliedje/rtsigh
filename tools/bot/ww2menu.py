@@ -38,6 +38,17 @@ class MenuGame(Game):
                                   stderr=open(os.path.join(out, "stderr.txt"), "w"), text=True, env=env, cwd=out)
         self.s = {}
         self.pick = 1
+        self.films = []     # every film the engine says it showed (it does not play them under the bot)
+
+    def send(self, cmd):
+        s = Game.send(self, cmd)
+        if s.get("movie"):
+            self.films += s["movie"].split(",")
+        return s
+
+    def film(self):         # the films shown since the last call
+        f, self.films = self.films, []
+        return f
 
 
 def centre(b):
@@ -102,6 +113,9 @@ def main():
     check(g, g.s.get("scr") == "menu:main", "a click leaves them (%s)" % g.s.get("scr"))
     press(g, 9)
     check(g, g.s.get("scr") == "menu:main", "a button not in yet (the editor) stays on the menu (%s)" % g.s.get("scr"))
+    g.film(); press(g, 5); g.send("wait 2"); g.send("report")
+    f = g.film()
+    check(g, f == ["VIDS/CINE/WW2OPEN.SMK"] and g.s.get("scr") == "menu:main", "the film button shows the opening film and comes back (%s, %s)" % (f, g.s.get("scr")))
 
     press(g, 2)
     check(g, g.s.get("scr") == "menu:race", "S.U.N.'s emblem opens its campaign screen (%s)" % g.s.get("scr"))
@@ -141,9 +155,17 @@ def main():
     won = os.path.join(a.out, "won.png")
     check(g, lit(won, (0, 0, 640, 480)) > 200000, "the end screen is a whole picture (%d lit pixels)" % lit(won, (0, 0, 640, 480)))
     check(g, lit(won, (140, 150, 500, 300)) > 2000, "with the word and the counts on it")
-    g.send("click 300 200 L"); g.send("wait 5")
+    g.film(); g.send("click 300 200 L"); g.send("wait 5")
     check(g, on_map(g) and g.s.get("map", "").endswith("LEVELS.DAT:1"), "a click goes on to the second map (%s)" % g.s.get("map"))
+    f = g.film()
+    check(g, f == ["VIDS/CINE/SUN01.SMK"], "after S.U.N.'s first map's film (%s)" % f)
     check(g, to_menu(g), "the game menu's main menu, Yes, comes back to the main menu (%s)" % g.s.get("scr"))
+    press(g, 2); g.film()
+    x0, y0, x1, y1 = CAMP[5]
+    g.send("click %d %d L" % ((x0 + x1) // 2, (y0 + y1) // 2)); g.send("wait 3"); g.send("report")
+    f = g.film()
+    check(g, "VIDS/CINE/SUN01.SMK" in f and g.s.get("scr") == "menu:race", "S.U.N.'s films button shows the films of the maps won (%s, %s)" % (f, g.s.get("scr")))
+    g.send("click 145 356 L"); g.send("wait 3"); g.send("report")
 
     begin(g, 1, "Overlord")
     check(g, g.s.get("map", "").endswith("LEVELS.DAT:12"), "Overlord starts map 13 (%s)" % g.s.get("map"))
@@ -173,7 +195,9 @@ def main():
         p, q = Image.open(won).convert("RGB").tobytes(), Image.open(lost).convert("RGB").tobytes()
         same = sum(1 for i in range(0, len(p), 3) if p[i:i + 3] == q[i:i + 3])
         check(g, same < 100000, "and not the won one (%d pixels the same)" % same)
-        g.send("click 300 200 L"); g.send("wait 5"); on_map(g)   # a click after a loss starts the map again
+        g.film(); g.send("click 300 200 L"); g.send("wait 5"); on_map(g)   # a click after a loss starts the map again
+        f = g.film()
+        check(g, f == ["VIDS/CINE/DESCNLOS.SMK"], "after the Descendants' lost film (%s)" % f)
     check(g, to_menu(g), "back on the main menu (%s)" % g.s.get("scr"))
     press(g, 7); g.send("wait 5"); g.send("report")
     check(g, g.s.get("scr") == "play" and g.s.get("map", "").endswith("LEVELS.DAT:0") and int(g.s.get("tick", "0")) > 0,

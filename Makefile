@@ -14,9 +14,9 @@ SDL_LIBS   += $(shell pkg-config --libs alsa)
 else
 MIDI_SRC   := platform/midi_none.c
 endif
-ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
+ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/smacker.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
              src/warmap.c src/warmap2.c src/d3gr.c src/res.c tools/png.c
-ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h
+ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h engine/smacker.h
 
 all: $(B)/rtsigh $(TOOLS)
 
@@ -59,6 +59,8 @@ v4-hw: $(B)/v4bench $(B)/v4/v4bench
 movie-test: $(B)/movietest
 	find "$(WW)/Data/VIDS" -iname '*.avi' -print0 | sort -z | xargs -0 $(B)/movietest
 
+$(B)/smktest: tests/smktest.c engine/smacker.c engine/smacker.h | $(B)
+	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ tests/smktest.c engine/smacker.c
 $(B)/movietest: tests/movietest.c engine/movie.c engine/movie.h | $(B)
 	$(CC) $(CFLAGS) -fsanitize=address,undefined -o $@ tests/movietest.c engine/movie.c
 
@@ -100,6 +102,10 @@ test: $(B)/simtest
 	$(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:0
 	SIMTEST_ONLY=minebridge $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:1
 	SIMTEST_ONLY=cross $(B)/simtest "$(WW)"
+
+# War Wind II's films, every picture and the sound, under the memory checker; WW2DIR= the game's folder
+smktest: $(B)/smktest
+	$(B)/smktest "$(or $(WW2DIR),data-gog/War Wind II - Human Onslaught)/DATA/VIDS/CINE"
 
 $(B)/rtsigh: $(ENGINE_SRC) $(ENGINE_HDR) | $(B)
 	$(CC) $(CFLAGS) -DRTSIGH_SHOT $(SDL_CFLAGS) -o $@ $(ENGINE_SRC) $(SDL_LIBS) -lz -lm
@@ -186,7 +192,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: sweep2 sweep2-ai sweep2-gameai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios bot-fleet test sweep all clean
+.PHONY: sweep2 sweep2-ai sweep2-gameai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

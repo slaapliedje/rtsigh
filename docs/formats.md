@@ -3042,8 +3042,29 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   1's race menu. Its options and sound buttons open smaller panels of their own (0x41f6e0,
   0x41fd60) inside the middle box, which the engine does not have: it opens War Wind II's in-play
   panels there instead (ours), with frame 27 over the scroll buttons and the briefing hidden, as
-  the game does while a panel is open. Its credits button rolls the credits. The earned films are
-  not in (ours: "NOT IN YET" under the scroll buttons), nor the lit frames' other uses.
+  the game does while a panel is open. Its credits button rolls the credits, its films button the
+  films of the maps won (below). The lit frames' other uses are not in.
+- War Wind II's films: DATA/VIDS/CINE, 58 Smacker files (version 2), 640 wide, 15 a second, each
+  with one track of 16-bit mono sound at 22050 a second. Those 160 lines high want a black line
+  between each two (their flag 2) and show 320 high; the opening is 480 high. The engine reads them
+  with its own decoder (engine/smacker.c, from the format's published description), in the middle
+  of a black screen in each film's own colours. The game plays (0x47c520):
+  - the opening, WW2OPEN, when it starts (0x47bd30) and from the main menu's film button (0x424610);
+  - after a campaign map is won, once the end screen is clicked, the film of that map's place in
+    its campaign (0x476b40, the names 0x47c070): SUN, OVERLO or OVERLD, MARINE or DESCN with the
+    place's number, in the game's spellings. Two places have two: S.U.N.'s fifth (SUN05 when won by
+    the leader at its place, else SUN05A) and the Descendants' sixth and eighth (B when won by the
+    leader at its place, else A). S.U.N.'s tenth picks SUN10 by a number its map never gives, so the
+    game shows SUN10A there always, and so does the engine. A question after a map comes after its
+    film, as in the game (0x45fec0 asks once the film is over);
+  - after a campaign map is lost, the side's lost film (0x4657a0, names 0x47c380): SUNLOSE,
+    OVERLORD, MARINELO, DESCNLOS;
+  - from a campaign's films button (0x41d810 case 5, 0x4204c0): each won place's film in order. The
+    game keeps the places won in the registry ("Scenario Victories" per side, 0x465580); it reads
+    the Overlord's back under another name than it writes them, so it never shows the Overlord's.
+    The engine keeps them in earned.cfg and shows them for every side, the first of two films where
+    there are two (ours).
+  A click or Escape, Return or Space ends a film, as for War Wind 1's.
 - War Wind II's credits (0x420600, 0x420710): DATA/CREDITS.TXT up to its ESC, a line at each LF,
   CR as a space, on black, each line centred in 0-640 in the font of the screen they came from
   (876), 13 apart. The first line starts at y 480 and moves up 2 a frame; once y / 14 is no more

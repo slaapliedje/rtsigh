@@ -1,4 +1,6 @@
+#include <strings.h>
 #include "cinema.h"
+#include "smacker.h"
 #include "movie.h"
 #include "../platform/plat.h"
 #include <ctype.h>
@@ -131,6 +133,71 @@ static int captions(const Cinema *c, const char *name, Caption *cap, int max)
 	return n;
 }
 
+/* War Wind II's films: name ends in ".SMK" and is under DATA, as "VIDS/CINE/SUN01.SMK". The
+ * picture keeps its own palette, 640 wide; a file of 160 lines that wants black lines between
+ * (flag 2) shows as 320, one that wants each line twice (flag 4) as well, in the middle of the
+ * screen. No subtitles: War Wind II has none. */
+static int isSmk(const char *name) { size_t n = strlen(name); return n > 4 && !strcasecmp(name + n - 4, ".SMK"); }
+
+static int openSmk(const Cinema *c, const char *name, Smk *m)
+{
+	char path[1200]; int i;
+	snprintf(path, sizeof path, "%s/DATA/%s", c->dir, name);
+	for (i = 0; path[i]; i++) if (path[i] == '\\') path[i] = '/';
+	return smkOpen(m, path);
+}
+
+static void showSmk(const Smk *m, Surface *screen)
+{
+	Rect all = { 0, 0, screen->w, screen->h };
+	int tall = m->flags & 6 ? 2 * m->h : m->h, x0 = (screen->w - m->w) / 2, y0 = (screen->h - tall) / 2, r, y;
+	gfxFill(screen, all, 0);
+	for (r = 0; r < m->h; r++)
+		for (y = 0; y < ((m->flags & 4) ? 2 : 1); y++) {
+			int oy = y0 + ((m->flags & 6) ? 2 * r + y : r), w = m->w, sx = 0, ox = x0;
+			if (oy < 0 || oy >= screen->h) continue;
+			if (ox < 0) { sx = -ox; w += ox; ox = 0; }
+			if (ox + w > screen->w) w = screen->w - ox;
+			if (w > 0) memcpy(screen->px + (size_t)oy * (size_t)screen->pitch + (size_t)ox, m->pic + (size_t)r * (size_t)m->w + (size_t)sx, (size_t)w);
+		}
+}
+
+static int playSmk(Cinema *c, const char *name, Sound *snd, Surface *screen, int *quit)
+{
+	static Smk m;
+	static Input in;
+	static uint8_t shownPal[768];
+	int shown = -1, r = 1, wait = 1;
+	uint32_t t0;
+	(void)c;
+	if (openSmk(c, name, &m)) return 0;
+	memset(&in, 0, sizeof in);
+	if (snd) { soundMusic(snd, -1); soundMovie(snd, m.pcm, m.pcmLen, m.pcmRate); }
+	t0 = platMillis();
+	for (;;) {
+		long at = snd ? soundMovieAt(snd) : -1;
+		int frame = at >= 0 && m.pcmRate ? (int)((double)at * 1e6 / m.pcmRate / m.usPerFrame) : (int)((double)(platMillis() - t0) * 1000.0 / m.usPerFrame);
+		platPoll(&in);
+		if (in.quit) { if (quit) *quit = 1; r = 2; break; }
+		if (wait && !in.buttons && !in.key[KEY_ESCAPE] && !in.key[KEY_RETURN] && !in.key[KEY_SPACE]) wait = 0;
+		if (!wait && (in.pressed || in.hit[KEY_ESCAPE] || in.hit[KEY_RETURN] || in.hit[KEY_SPACE])) { r = 2; break; }
+		in.pressed = in.released = 0; in.ntext = in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
+		if (frame >= m.frames) break;
+		if (frame != shown) {
+			if (smkSeek(&m, frame)) break;
+			if (shown < 0 || memcmp(shownPal, m.pal, sizeof shownPal)) { memcpy(shownPal, m.pal, sizeof shownPal); platPalette(m.pal); }
+			showSmk(&m, screen);
+			platPresent(screen);
+			shown = frame;
+		}
+		platSleep(5);
+	}
+	if (snd) soundMovie(snd, NULL, 0, 0);
+	smkClose(&m);
+	in.key[KEY_ESCAPE] = 0;
+	return r;
+}
+
 static int openMovie(const Cinema *c, const char *name, Movie *m)
 {
 	char path[1200];
@@ -152,6 +219,15 @@ int cinemaStill(Cinema *c, const char *name, int frame, Surface *screen, int ful
 {
 	static Movie m;
 	Caption cap[16]; int ncap, r;
+	if (isSmk(name)) {                                     /* its palette goes to c->pal, for the caller to show */
+		static Smk k;
+		if (openSmk(c, name, &k)) return -1;
+		r = smkSeek(&k, frame);
+		showSmk(&k, screen);
+		memcpy(c->pal, k.pal, sizeof c->pal);
+		smkClose(&k);
+		return r;
+	}
 	if (openMovie(c, name, &m)) return -1;
 	ncap = subtitles ? captions(c, name, cap, 16) : 0;
 	r = movieSeek(&m, frame);
@@ -167,6 +243,7 @@ int cinemaPlay(Cinema *c, const char *name, Sound *snd, Surface *screen, int ful
 	Caption cap[16];
 	int ncap, shown = -1, r = 1, wait = 1;
 	uint32_t t0;
+	if (isSmk(name)) return playSmk(c, name, snd, screen, quit);
 	if (openMovie(c, name, &m)) return 0;
 	ncap = subtitles ? captions(c, name, cap, 16) : 0;
 	platPalette(c->pal);

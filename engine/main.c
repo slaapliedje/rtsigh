@@ -147,6 +147,7 @@ typedef struct {
 	Cinema cin;                        /* the cinematics */
 	char movie[10][24]; int nmovie;    /* those to show before the game goes on ("TH/TH1MS") */
 	int earned[4];                     /* per race: bits 0-5 the cinematics after missions 1-6, 6 the defeat, 7 and 8 the endings (8: the Tha'Roon's other one) */
+	int earned2[4];                    /* War Wind II, per side 1-4: bit n the film after the campaign's map n + 1, won (the game's "Scenario Victories") */
 	char earnedPath[420];
 	char clanBuf[64];                  /* the clan's name, when it came from a saved game */
 	char loadPath[512]; int wantLoad;  /* a saved game to load at the end of this frame */
@@ -672,24 +673,75 @@ static void earnedSave(const Game *g)
 {
 	FILE *f = g->earnedPath[0] ? fopen(g->earnedPath, "w") : NULL;
 	if (!f) return;
-	fprintf(f, "%d %d %d %d\n%d\n", g->earned[0], g->earned[1], g->earned[2], g->earned[3], g->builtIn);
+	fprintf(f, "%d %d %d %d\n%d\n%d %d %d %d\n", g->earned[0], g->earned[1], g->earned[2], g->earned[3], g->builtIn, g->earned2[0], g->earned2[1], g->earned2[2], g->earned2[3]);
 	fclose(f);
 }
 
 static void earnedLoad(Game *g)
 {
 	FILE *f = g->earnedPath[0] ? fopen(g->earnedPath, "r") : NULL;
-	memset(g->earned, 0, sizeof g->earned); g->builtIn = 0;
+	memset(g->earned, 0, sizeof g->earned); memset(g->earned2, 0, sizeof g->earned2); g->builtIn = 0;
 	if (!f) return;
 	if (fscanf(f, "%d %d %d %d", &g->earned[0], &g->earned[1], &g->earned[2], &g->earned[3]) != 4) memset(g->earned, 0, sizeof g->earned);
 	if (fscanf(f, "%d", &g->builtIn) != 1) g->builtIn = 0;
+	if (fscanf(f, "%d %d %d %d", &g->earned2[0], &g->earned2[1], &g->earned2[2], &g->earned2[3]) != 4) memset(g->earned2, 0, sizeof g->earned2);
 	fclose(f);
+}
+
+/* War Wind II's film after its campaign map n (0-11) of side 1-4 is won, named as WARWIND2.EXE
+ * names it (0x47c070). variant: the map was won the other way (maps 5, 42 and 44: the leader at
+ * its place). The game picks map 10's film by a number that map never gives it, so SUN10.SMK
+ * never shows there; nor here. */
+static void film2(char *out, size_t size, int side, int n, int variant)
+{
+	static const char *const sun[12] = { "SUN01", "SUN02", "SUN03", "SUN04", "SUN05A", "SUN06", "SUN07", "SUN08", "SUN09", "SUN10A", "SUN11", "SUN12" };
+	static const char *const ovl[12] = { "OVERLO1", "OVERLD02", "OVERLO3", "OVERLD04", "OVERLO5", "OVERLO6", "OVERLD07", "OVERLO8", "OVERLD09", "OVERLO10", "OVERLO11", "OVERLD12" };
+	static const char *const des[12] = { "DESCN01", "DESCN02", "DESCN03B", "DESCN04", "DESCN05", "DESCN06A", "DESCN07", "DESCN08A", "DESCN09", "DESCN10", "DESCN011", "DESCN12" };
+	char name[16];
+	out[0] = 0;
+	if (n < 0 || n > 11 || side < 1 || side > 4) return;
+	if (side == 1) snprintf(name, sizeof name, "%s", n == 4 && variant ? "SUN05" : sun[n]);
+	else if (side == 2) snprintf(name, sizeof name, "%s", ovl[n]);
+	else if (side == 3) snprintf(name, sizeof name, "MARINE%02d", n + 1);
+	else snprintf(name, sizeof name, "%s", (n == 5 || n == 7) && variant ? (n == 5 ? "DESCN06B" : "DESCN08B") : des[n]);
+	snprintf(out, size, "VIDS/CINE/%s.SMK", name);
+}
+
+static void movieQueue2(Game *g, const char *name)
+{
+	if (g->nmovie < 10 && name[0]) snprintf(g->movie[g->nmovie++], sizeof g->movie[0], "%s", name);
+}
+
+/* War Wind II: after a campaign map's end screen, its film if won (0x476b40 with 0x47c520 kind 2)
+ * or the side's lost film (0x4657a0, kind 3). A win is kept for the campaign screen's films. */
+static void movieAfter2(Game *g)
+{
+	int side = (g->level2 - 1) / 12 + 1, n = (g->level2 - 1) % 12;
+	char name[32];
+	static const char *const lost[4] = { "SUNLOSE", "OVERLORD", "MARINELO", "DESCNLOS" };
+	if (!g->level2) return;
+	if (g->ended == GAME_LOST) { snprintf(name, sizeof name, "VIDS/CINE/%s.SMK", lost[side - 1]); movieQueue2(g, name); return; }
+	film2(name, sizeof name, side, n, g->victory.end2);
+	movieQueue2(g, name);
+	g->earned2[side - 1] |= 1 << n;
+	earnedSave(g);
+}
+
+/* The campaign screen's films button (0x41d810 case 5, 0x4204c0): the films of the maps won, in
+ * order. The game reads them back under another name for the Overlord than it keeps them under,
+ * so it never shows the Overlord's; here it does. Maps won the other way show the first film. */
+static void movieEarned2(Game *g, int side)
+{
+	int n; char name[32];
+	if (side < 1 || side > 4) return;
+	for (n = 0; n < 12; n++) if (g->earned2[side - 1] >> n & 1) { film2(name, sizeof name, side, n, 0); movieQueue2(g, name); }
 }
 
 /* After a campaign mission's end screen. */
 static void movieAfter(Game *g)
 {
 	int race = g->crace, n = g->ck + 1, i, pm = 0;
+	if (g->two) { movieAfter2(g); return; }
 	if (g->slot < 0 || race > 3 || g->ck > 6) return;      /* none for the built-in scenarios */
 	if (g->ended == GAME_LOST) { movieQueue(g, "%s/%sBAD", race, 0); g->earned[race] |= 64; }
 	else if (n < 7 && !g->wonAll) { movieQueue(g, "%s/%s%dCH", race, n); g->earned[race] |= 1 << (n - 1); }
@@ -1617,7 +1669,7 @@ static void step(Game *g, Input *in)
 		for (k = 0; k < 2 && (pressed & 1); k++)
 			if (in->pmx >= g->askAt[k].x0 && in->pmx < g->askAt[k].x1 && in->pmy >= g->askAt[k].y0 && in->pmy < g->askAt[k].y1) pick = k + 1;
 		in->ntyped = 0;
-		if (pick) { g->nextLevel2 = victoryNext2(&g->victory, &g->sim, pick, NULL); g->ask2 = 0; g->next = g->nextLevel2 > 0 ? 1 : 3; movieAfter(g); }
+		if (pick) { g->nextLevel2 = victoryNext2(&g->victory, &g->sim, pick, NULL); g->ask2 = 0; g->next = g->nextLevel2 > 0 ? 1 : 3; }   /* its film came before the question */
 		return;
 	}
 	if (g->ended) {                                     /* the end screen: a click or a key ends it */
@@ -1626,7 +1678,7 @@ static void step(Game *g, Input *in)
 			if (g->two && g->level2 && g->ended == GAME_WON) {   /* War Wind II: the map the game goes on to; some ask first */
 				int ask = -1;
 				g->nextLevel2 = victoryNext2(&g->victory, &g->sim, 0, &ask);
-				if (g->nextLevel2 < 0) { g->ask2 = ask + 1; g->newPalette = 1; in->ntyped = 0; return; }   /* the question comes over the map, in its colours */
+				if (g->nextLevel2 < 0) { g->ask2 = ask + 1; g->newPalette = 1; in->ntyped = 0; movieAfter(g); return; }   /* the question comes over the map, in its colours, after the film */
 				g->next = g->nextLevel2 > 0 ? 1 : 3;
 			}
 			else if (g->two) g->next = !g->level2 ? 3 : 2;
@@ -1981,14 +2033,14 @@ static int writeShot(const char *path, const Surface *s, const uint8_t *pal)
 
 static Bot *bot;                       /* --bot: input from commands, a report after each */
 
-static char botMovie[24];              /* the last cinematic shown, for the bot's next report */
+static char botMovie[400];             /* the cinematics shown since the last report, for the bot */
 
 /* Show the cinematics that wait. The bot only hears their names. */
 static void moviesPlay(Game *g, Surface *screen, Input *in)
 {
 	int k, quit = 0;
 	for (k = 0; k < g->nmovie && !quit; k++) {
-		snprintf(botMovie, sizeof botMovie, "%s", g->movie[k]);
+		{ size_t l = strlen(botMovie); if (l + strlen(g->movie[k]) + 2 < sizeof botMovie) snprintf(botMovie + l, sizeof botMovie - l, "%s%s", l ? "," : "", g->movie[k]); }
 		if (!bot) cinemaPlay(&g->cin, g->movie[k], g->snd, screen, g->opt.v[OPT_CINEMA], g->opt.v[OPT_SUBTITLES], &quit);
 	}
 	g->nmovie = 0;
@@ -2685,8 +2737,9 @@ int main(int argc, char **argv)
 		snprintf(g.earnedPath, sizeof g.earnedPath, "%searned.cfg", od);
 		earnedLoad(&g);
 	}
-	if (fromMenu && !bot && !noIntro && !menu.two) {   /* the game opens with its two (WW.EXE 0x478784); War Wind II's films are not in yet */
-		snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2;
+	if (fromMenu && !bot && !noIntro) {                /* the game opens with its two (WW.EXE 0x478784); War Wind II with its one (0x47bd30, 0x47c4c0) */
+		if (menu.two) { snprintf(g.movie[0], sizeof g.movie[0], "VIDS/CINE/WW2OPEN.SMK"); g.nmovie = 1; }
+		else { snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2; }
 		moviesPlay(&g, &screen, &in);
 	}
 	for (;;) {
@@ -2702,10 +2755,12 @@ int main(int argc, char **argv)
 				r = menuStep(&menu, &in);
 				if (menu.sfx) { if (g.snd) soundPlay(g.snd, menu.sfx); menu.sfx = 0; }
 				if (menu.wantMovie) {
-					if (menu.wantMovie == 1) { snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2; }
+					if (menu.wantMovie == 1 && menu.two) { snprintf(g.movie[0], sizeof g.movie[0], "VIDS/CINE/WW2OPEN.SMK"); g.nmovie = 1; }   /* 0x424610 case 5 */
+					else if (menu.wantMovie == 1) { snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2; }
+					else if (menu.two) movieEarned2(&g, menu.race + 1);
 					else movieEarned(&g, menu.race);
 					menu.wantMovie = 0;
-					if (g.nmovie) { moviesPlay(&g, &screen, &in); setPalette(menu.pal); if (g.exitAll) r = MENU_QUIT; }
+					if (g.nmovie) { moviesPlay(&g, &screen, &in); setPalette(menuPalette(&menu)); if (g.exitAll) r = MENU_QUIT; }
 				}
 				if (menu.palChanged) { setPalette(menuPalette(&menu)); menu.palChanged = 0; }
 				if (bot && bot->quit) r = MENU_QUIT;

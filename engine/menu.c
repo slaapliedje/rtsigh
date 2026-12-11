@@ -401,7 +401,7 @@ static const signed char campaignOf[5] = { -1, 1, 0, 3, 2 };   /* button 1-4 -> 
  * 247,6-312,46 (21), 0 start 328,6-393,46 (25). Labels in font 876: RES.000 0x33c and 0x33d over
  * quit and start at 117,20 and 453,20, 0x341-0x350 two lines each beside the side buttons. The
  * briefing is RES.000 1200 + the campaign's first map, wrapped to 265 from 187,115, 12 a line, 20
- * lines (0x41a930). Options, sound, films and credits are not in here yet (ours: "NOT IN YET"). */
+ * lines (0x41a930). What is not in yet says so (ours: "NOT IN YET"). */
 #define CAMP2_SET 892
 #define CAMP2_PALETTE 0
 #define CAMP2_BRIEF 1200
@@ -668,7 +668,8 @@ int menuStep(Menu *m, Input *in)
 			else if (here == 14) menuOptionsOpen(m, 0);
 			else if (here == 10) menuOptionsOpen(m, 1);
 			else if (here == 21) menuPageOpen(m, MENU_PAGE_CREDITS);
-			else if (here != 4) m->notYet = platMillis() + 2000;   /* the earned films: not in yet */
+			else if (here == 5) m->wantMovie = 2;              /* the films of the maps won (0x41d810 case 5) */
+			else if (here != 4) m->notYet = platMillis() + 2000;
 		}
 		if (in->released & 1) m->pressed = -1;
 		in->hit[KEY_RETURN] = 0;
@@ -683,7 +684,8 @@ int menuStep(Menu *m, Input *in)
 			else if (here == 7) r = MENU_LOAD;
 			else if (here == 8) r = MENU_QUIT;
 			else if (here == 6) menuPageOpen(m, MENU_PAGE_CREDITS);
-			else m->notYet = platMillis() + 2000;       /* multi-player, the opening film, the credits and the editor: not in yet */
+			else if (here == 5) m->wantMovie = 1;           /* the opening film (0x424610 case 5) */
+			else m->notYet = platMillis() + 2000;       /* multi-player and the editor: not in yet */
 		}
 		if (in->released & 1) m->pressed = -1;
 		in->hit[KEY_RETURN] = 0;

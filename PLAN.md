@@ -437,10 +437,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       above) all 28 of the bar's commands are in.
       War Wind II's own main menu (the four campaigns, the tutorial, load,
       quit), each campaign's screen (its opening briefing, Start) and its end screen (the side's Victory or Defeat picture and the
-      six counts): `make bot-ww2-menu`.
-      Not there: the films, the game's own screen between maps, the menu's
-      multi-player, film and editor buttons, the campaign screen's earned
-      films (its options and sound open the in-play panels, not its own), the end screen's music and reason
+      six counts), its films (the opening, after each map won or lost, a campaign's films won;
+      our own Smacker decoder, `make smktest`): `make bot-ww2-menu`.
+      Not there: the game's own screen between maps, the menu's
+      multi-player and editor buttons (the campaign screen's options and sound open the in-play panels, not its own), the end screen's music and reason
       for a loss, the tutorials' words, the spoken lines for what units say.
 - [x] Skirmish on the `NETWORK/` maps against the computer.
 
@@ -448,8 +448,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [x] Sound effects and speech (WAV): positional volume/pan, voice priorities, on Arne.
 - [ ] Music: decide between a small MIDI synth on the 68080 and rendering the MIDI files to
       samples at install time.
-- [ ] Cutscenes: WW1 Cinepak AVI (320x240, 15 fps; the V4 has decoders), WW2 Smacker. Optional
-      until the campaigns work.
+- [ ] Cutscenes: WW1 Cinepak AVI (320x240, 15 fps; the V4 has decoders), WW2 Smacker. Both play on
+      the PC (engine/movie.c, engine/smacker.c, our own); not yet tried on the V4.
 
 ### 8. The V4 build
 - [x] The simulation builds for 68k AmigaOS and plays the same game as the PC build: `make
