@@ -16,7 +16,7 @@ typedef struct {
 	int16_t *sx, *sy;                  /* per unit: where it last was */
 	uint32_t *since;                   /* and since which step */
 	uint8_t *told;                     /* bit 0: already reported stuck there; bits 1-2: 1 seen, 2 seen first on a blocked square and still there */
-	char msg[200];
+	char msg[512];
 } Audit;
 
 static void auditFree(Audit *a) { free(a->sx); free(a->sy); free(a->since); free(a->told); memset(a, 0, sizeof *a); }
@@ -104,9 +104,12 @@ static const char *auditStep(Audit *a, const Sim *s)
 		if (moved || !u->npath) { a->sx[i] = u->sx; a->sy[i] = u->sy; a->since[i] = s->tick; a->told[i] &= (uint8_t)~1u; }
 		else if (!(a->told[i] & 1) && s->tick - a->since[i] >= AUDIT_STUCK) {
 			a->told[i] |= 1;
-			AUDIT_FAIL("stuck: unit %d (type %d owner %d job %d) at %d,%d has had a path of %d squares for %d s without a step (next %d,%d held by unit %d)",
+			int h = s->occ[u->path[u->npath - 1][1] * w->gw + u->path[u->npath - 1][0]] - 1;
+			const Unit *o = h >= 0 ? &s->unit[h] : NULL;
+			AUDIT_FAIL("stuck: unit %d (type %d owner %d job %d) at %d,%d has had a path of %d squares for %d s without a step (next %d,%d held by unit %d: type %d owner %d job %d at %d,%d path %d next %d,%d stepping to %d,%d target %d; its source %d,%d)",
 			           i, u->type, u->owner, u->job, u->sx, u->sy, u->npath, (int)((s->tick - a->since[i]) / SIM_HZ),
-			           u->path[u->npath - 1][0], u->path[u->npath - 1][1], s->occ[u->path[u->npath - 1][1] * w->gw + u->path[u->npath - 1][0]] - 1);
+			           u->path[u->npath - 1][0], u->path[u->npath - 1][1], h, o ? o->type : -1, o ? o->owner : -1, o ? o->job : -1, o ? o->sx : -1, o ? o->sy : -1,
+			           o ? o->npath : -1, o && o->npath ? o->path[o->npath - 1][0] : -1, o && o->npath ? o->path[o->npath - 1][1] : -1, o ? o->nx : -1, o ? o->ny : -1, o ? o->target - 1 : -1, u->srcx, u->srcy);
 		}
 	}
 #undef AUDIT_FAIL

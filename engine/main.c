@@ -2008,7 +2008,7 @@ static void quoted(FILE *f, const char *s)
 }
 
 static Audit botAudit;                      /* the rules checked as the bot plays (audit.h) */
-static char botBad[200];                    /* the first one broken since the last report */
+static char botBad[512];                    /* the first one broken since the last report */
 static Sound *botSnd;                       /* the quiet sound module: what it was asked to play since the last report */
 static void botHeard(void)
 {

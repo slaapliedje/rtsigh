@@ -533,6 +533,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		newMage(s, u);
 		u->x = th->x << 8; u->y = th->y << 8;
 		u->sx = (int16_t)(th->x / WORLD_SQ); u->sy = (int16_t)(th->y / WORLD_SQ); u->nx = u->ny = -1;
+		if (s->occ[u->sy * w->gw + u->sx]) s->stacked = 1;
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
 		u->swims = (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) != 0;
 		if (w->game == 2) {                               /* War Wind II: by how the type moves; hovercraft cross land and water alike, flyers anything (they still hold a square: no two levels yet) */
@@ -545,6 +546,8 @@ int simInit(Sim *s, World *w, const char *exe)
 		 * in the game: they start facing east. Other creatures' sets are not understood yet. */
 		u->animates = th->set && (th->set->count >= 44 || (simIsVehicle(u->type) && th->set->count >= 21));
 		u->dormant = u->animates && th->set->count >= 48 && s->stats[u->type].group == 11;
+		if (rules2 && u->type != 6 && u->type != 7) u->dormant = 0;   /* War Wind II: other creatures' sets have 48 frames too (the Bonca Fledgling's, the Ionic Brakus's);
+		                                                                 only the Rubble Fiend and the Slink Weed lie low, as in War Wind 1 (assumed: the game's code for it not read) */
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		if (simIsVehicle(u->type)) u->facing = 0;           /* vehicles: the map's frame, 0 or 1 on every campaign map: facing north */
 		if (rules2 && th->face) u->facing = (uint8_t)(th->face - 1);   /* War Wind II's maps say which way (the game's frame routines go by it) */
@@ -1166,6 +1169,8 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 
 #define WAIT_STEPS 15                  /* wait this long (0.5 s) for a walking unit to clear a square */
 
+static void letGo(Sim *s, int k, uint16_t me);
+
 static void moveUnit(Sim *s, Unit *u)
 {
 	const World *w = s->world;
@@ -1229,7 +1234,7 @@ static void moveUnit(Sim *s, Unit *u)
 		if (f >= 0) u->facing = (uint8_t)f;
 		if (d <= left) {                                /* arrived: let go of the square behind */
 			u->x = gx; u->y = gy; left -= d; u->walked += d; u->npath--;
-			if ((u->sx != px || u->sy != py) && s->occ[u->sy * w->gw + u->sx] == me) s->occ[u->sy * w->gw + u->sx] = 0;
+			if (u->sx != px || u->sy != py) letGo(s, u->sy * w->gw + u->sx, me);
 			u->sx = (int16_t)px; u->sy = (int16_t)py; u->nx = u->ny = -1;
 			continue;
 		}
@@ -1299,11 +1304,26 @@ static int squaresApart(const Unit *a, const Unit *b)   /* Chebyshev distance be
 	return dx > dy ? dx : dy;
 }
 
+/* A unit lets go of its square k: free, or, where the map put several units on one square, the
+ * square of another still standing on it (ours: else the others stand on a free square that a
+ * passer-by may take, found by the bots on 3 Rivers Team, whose map puts three on one corner) */
+static void letGo(Sim *s, int k, uint16_t me)
+{
+	const World *w = s->world; int j;
+	if (s->occ[k] != me) return;
+	s->occ[k] = 0;
+	if (!s->stacked) return;
+	for (j = 0; j < s->nUnit; j++) {
+		const Unit *v = &s->unit[j];
+		if (j + 1 != me && v->state == UNIT_ALIVE && v->sy * w->gw + v->sx == k) { s->occ[k] = (uint16_t)(j + 1); return; }
+	}
+}
+
 static void release(Sim *s, Unit *u)
 {
 	const World *w = s->world;
 	uint16_t me = (uint16_t)(u - s->unit + 1);
-	if (s->occ[u->sy * w->gw + u->sx] == me) s->occ[u->sy * w->gw + u->sx] = 0;
+	letGo(s, u->sy * w->gw + u->sx, me);
 	if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] == me) s->occ[u->ny * w->gw + u->nx] = 0;
 }
 
@@ -2236,7 +2256,7 @@ static void work(Sim *s, Unit *u)
 			return;
 		}
 		if (!idle) return;
-		if (rules2 && s->resources[u->owner] + u->carried > simStoreLimit(s, u->owner)) { u->job = JOB_NONE; u->entering = 0; return; }   /* no room: it keeps its loads (the game drops them at the door) */
+		if (rules2 && s->resources[u->owner] + u->carried > simStoreLimit(s, u->owner)) { u->carried = 0; u->loads = 0; u->job = JOB_NONE; u->entering = 0; return; }   /* no room: the game drops the loads at the door; here they are gone (once it kept them, and the computer sent it in again for good, found by the bots) */
 		s->resources[u->owner] += u->carried; s->gathered[u->owner] += u->carried;
 		u->carried = 0; u->loads = 0;
 		cashItems(s, u);
@@ -2641,13 +2661,27 @@ long simStoreLimit(const Sim *s, int owner)
 	return cap;
 }
 
+static int storeReached(const Sim *s, const Unit *u, const Thing *t)   /* its way, as goHome would walk it, ends in the store */
+{
+	static Unit tmp; const BuildingStats *b = &s->bstats[t->type];
+	int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, n;
+	if (u->sx >= x0 && u->sy >= y0 && u->sx < x0 + b->w && u->sy < y0 + b->h) return 1;
+	tmp = *u;
+	setIn(&tmp, x0, y0, x0 + b->w, y0 + b->h); tmp.entering = 1;
+	n = findPath(s, &tmp, tmp.sx, tmp.sy, x0 + b->w / 2, y0 + b->h / 2, 0);
+	return n > 0 && tmp.path[0][0] >= x0 && tmp.path[0][1] >= y0 && tmp.path[0][0] < x0 + b->w && tmp.path[0][1] < y0 + b->h;
+}
+
 static int store2(const Sim *s, const Unit *u)            /* 0x492200: the owner's nearest building that takes loads */
 {
+	/* Ours: of those the unit can walk to (one on another island is passed over: the bots found two
+	 * workers on Archipelago sent to such a one for good, each waiting on the other's square). */
 	const World *w = s->world; int i, best = -1; long bd = 0;
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		long dx, dy, d;
 		if (t->owner != u->owner || !standing2(s, i) || !s->bstats[t->type].store) continue;
+		if (!storeReached(s, u, t)) continue;
 		dx = t->x / WORLD_SQ + s->bstats[t->type].w / 2 - u->sx; dy = t->y / WORLD_SQ + s->bstats[t->type].h / 2 - u->sy;
 		d = labs(dx) > labs(dy) ? labs(dx) : labs(dy);
 		if (best < 0 || d < bd) { best = i; bd = d; }
@@ -5848,7 +5882,7 @@ static int launch(Sim *s, Unit *u, int tx, int ty)
 		}
 		u->wayX[2] = (int16_t)tx; u->wayY[2] = (int16_t)ty; u->nway = 3;
 	} else { u->wayX[2] = (int16_t)tx; u->wayY[2] = (int16_t)ty; u->nway = 1; }
-	if (s->occ[u->sy * w->gw + u->sx] == (uint16_t)(u - s->unit + 1)) s->occ[u->sy * w->gw + u->sx] = 0;
+	letGo(s, u->sy * w->gw + u->sx, (uint16_t)(u - s->unit + 1));
 	u->state = UNIT_FLYING; u->fly = 1; u->flyT = 0; u->selected = 0; u->npath = 0; u->nx = u->ny = -1;
 	w->thing[u->thing].frame = 2;
 	event(s, SIM_EV_DRONE, scout ? 108 : 107, u->x, u->y);  /* WW.EXE 0x8002006c, 0x8002006b */
@@ -8378,6 +8412,7 @@ int simOrderBoard(Sim *s, int owner, int ui, int vi)
 	    || simIsVehicle(u->type) || !simIsVehicle(v->type) || s->stats[u->type].group == 11 || simPassengers(v) >= SIM_CARGO) return -1;
 	if (needsKeys26(s, u, v)) return -1;
 	if (rules2 && (v->air || v->lift || v->under || v->dig)) return -1;   /* War Wind II: nobody gets into what is in the air or in the ground (assumed) */
+	if (simPassengers(u)) return -1;                       /* what carries someone (a mounted Cavalier: the Bonca with its rider) does not get in itself (assumed; found by the bots) */
 	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0;
 	u->job = JOB_BOARD; u->aboard = (uint16_t)(vi + 1); u->tries = 0;
 	walkToVehicle(s, u, v);

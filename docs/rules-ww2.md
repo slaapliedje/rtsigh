@@ -51,6 +51,11 @@ Land units stay off water; a bridge's squares are land.
 ## Economy
 - **Three goods:** Resources (harvested from trees, returned to a town centre or store), Butanium
   (Workbots and Butanium Rigs give 7 about every 75 s), Supplies (an optional game setting).
+- **Units on one square:** where a map puts several units on one square (3 Rivers Team has three
+  on a corner), they share it, and when the one holding it dies or walks off it passes to one
+  still standing there (ours).
+- **A full store:** a worker that brings more than the stores have room for lets its loads go at
+  the door and is free again (the game drops them there; here they are gone).
 - **Storage:** town centre 20,000 R / 50 B / 50 S; upgraded town centre 30,000 / 100 / 100; storage
   building 10,000 / 50 / 50. Deliveries stop when full.
 - **Supplies on:** each Farm, Garden, Mess Hall or Supply synthesizer makes 5 Supplies about every
@@ -271,7 +276,10 @@ each player whether it only moves its units, builds, or goes out, and the creatu
 - The plan, one step a game step at most: hire townspeople near its leader (1500 each), train
   the unit it wants most for the price, build what that needs near a builder, make buildings
   greater, send a unit to extended training. Its workers cut trees and bring the loads to the
-  nearest store.
+  nearest store they can walk to (ours: the game takes the nearest; one on another island kept
+  two workers going to the shore and back for good, found by the bots).
+  Likewise a worker is sent only to a tree it can walk up to: the one nearest its store, else
+  the one nearest itself, else it waits a while (ours, for the same reason).
 - Outings: more than three fighters standing, and up to three near each other walk eight
   squares from its leader the way the leader looks, then wander on. It never marches on an
   enemy; fights start where they meet one. Its vehicles wander.
@@ -600,6 +608,8 @@ handling skill.
   Bonca's share of life carries over, and what the Cavalier held is the mount's.
 - **Unload** on a mounted Cavalier puts the Cavalier down beside it. The Bonca is its old
   owner's again (nobody's, for a wild one) and what the mount held lies on the ground.
+- A mounted Cavalier does not get into a vehicle (ours, assumed: the engine let it in with its
+  rider inside, which the bots found).
 - **A mount that is killed** leaves its Cavalier on foot (from the game's help; not found in
   its code).
 - **Leavings:** with Use Food a dead Bonca or Elder Bonca leaves Supplies worth 400-599; a

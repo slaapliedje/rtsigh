@@ -71,9 +71,10 @@ $(B)/sweep2: tests/sweep2.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h
 # make sweep2 WW2="..." [MINUTES=3]: every War Wind II map, every side's fighters at the nearest enemy
 sweep2: $(B)/sweep2
 	$(B)/sweep2 "$(WW2)" $(or $(MINUTES),3)
-# make sweep2-ai WW2="..." [MINUTES=20]: the same maps with the computer playing every side (engine/ai2.c)
+# make sweep2-ai WW2="..." [MINUTES=20]: the same maps with the computer playing every side (engine/ai2.c), the bots'
+# rule checks (engine/audit.h) run every step; SWEEP_WATCH=a,b [SWEEP_WATCH_FROM=step] prints those units twice a second
 sweep2-ai: $(B)/sweep2
-	SWEEP_AI=1 $(B)/sweep2 "$(WW2)" $(or $(MINUTES),20)
+	SWEEP_AI=1 SWEEP_AUDIT=1 $(B)/sweep2 "$(WW2)" $(or $(MINUTES),20)
 
 # make sweep2-gameai WW2="...": the computer players' set-up and rules as the game has them, both ways (the slips kept, put right)
 sweep2-gameai: $(B)/sweep2
@@ -153,6 +154,8 @@ bot-ww2-brief: $(B)/rtsigh-asan
 	python3 -I tools/bot/ww2brief.py --asan $(if $(WW2DIR),--ww2 "$(WW2DIR)") --out out/bot-ww2-brief
 bot-monkey: $(B)/rtsigh-asan
 	python3 -I tools/bot/rtbot.py monkey --asan --ww "$(WW)" --out out/bot-monkey --steps $(or $(STEPS),5000) --seed $(or $(SEED),1)
+bot-monkey2: $(B)/rtsigh-asan
+	python3 -I tools/bot/rtbot.py monkey2 --asan --ww2 "$(WW2)" --out out/bot-monkey2 --steps $(or $(STEPS),5000) --seed $(or $(SEED),1)
 bot-scenarios: $(B)/rtsigh
 	python3 -I tools/bot/rtbot.py scenarios --ww "$(WW)" --out out/bot-scenarios --minutes $(or $(MINUTES),5)
 # The fleet (tools/bot/fleet.py): every scenario with every race and every campaign mission, each bot using
@@ -179,7 +182,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: sweep2 sweep2-ai sweep2-gameai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-scenarios bot-fleet test sweep all clean
+.PHONY: sweep2 sweep2-ai sweep2-gameai v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

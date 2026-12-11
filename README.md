@@ -58,7 +58,7 @@ The V4 build has begun with the simulation: `make v4-check` (needs bebbo's `m68k
 The bots play the real program through `--bot` (commands on standard input, one report line
 after each; see `engine/bot.h`): `make bot-walk` goes through the menus (each race's ideology
 pages, credits and a built-in scenario too), every command on every unit's bar, quick save and
-load, and all four campaigns won mission by mission with the test cheat; `make bot-monkey` (`STEPS=`, `SEED=`) plays at random. Both use a build with the address
+load, and all four campaigns won mission by mission with the test cheat; `make bot-monkey` (`STEPS=`, `SEED=`) plays at random, and `make bot-monkey2` does the same in War Wind II on maps picked by chance. Both use a build with the address
 and undefined-behaviour checkers and write what looks wrong, with screenshots, to
 `out/bot-*/issues.md`. Their saves go to a folder of their own (`RTSIGH_HOME`). `make
 bot-scenarios` starts each of the 39 scenarios and lets it run 5 game minutes with the player

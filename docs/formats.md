@@ -2519,7 +2519,9 @@ checked, for the other races' units and the other attack directions.
 Creatures (types 0-11, sets 28-39 as the unit table says): the sets of 44 frames or more (Bonca,
 Bonca Fledgling, Dinge Vermin, Foul Fess, Rubble Fiend, Slinck Weed, Snipethorn) use the same
 layout; the Slinck Weed was matched in the game (standing south = 18, attacking south = 36-39).
-The 48-frame sets add 44-47: the creature lying low (a weed bud, a pile of rocks) and getting up.
+The 48-frame sets add 44-47: the creature lying low (a weed bud, a pile of rocks) and getting up. In War Wind II other creatures' sets have 48 frames too
+(the Bonca Fledgling's, the Ionic Brakus's); there the engine lets only the Rubble Fiend and the
+Slink Weed lie low (assumed; the game's code for it not read).
 The weed showed 44 until the Initiate stepped next to it, then 45, 46, 47 at about 0.28 s each,
 turned and struck back. Countenance (8 frames), Ionic Brakus (36), Mondra'Harth (22), Ruin Smoke
 and Retch Cloud (4 each) have other layouts, not yet understood. The sprite set the maps name for

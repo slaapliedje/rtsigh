@@ -319,6 +319,7 @@ typedef struct {
 	uint8_t recruitPlan[9], innMiss[9], innFast;
 	uint8_t special[96];               /* per unit type: its "Special" (RES.000 969 + it), WW.EXE's tables */
 	uint8_t quickWork;                 /* the cheat: building, training and research take one step */
+	uint8_t stacked;                   /* the map put two or more units on one square (they share it until they walk away) */
 	int heroMission; uint32_t heroMask[14];
 	int mission;                       /* a campaign mission 0-6 (the human's race's), -1 none: its restrictions apply */                  /* resources brought in by its workers */
 	Unit *unit; int nUnit, capUnit;    /* units arriving during play are added at the end */

@@ -19,6 +19,7 @@
 #include "../engine/save.h"
 #include "../engine/fog.h"
 #include "check.h"
+#include "../engine/audit.h"
 #include <dirent.h>
 #include <signal.h>
 #include <stdio.h>
@@ -1530,6 +1531,10 @@ static int animalsCheck(Sim *s, const char *map, int cnt[16])
 		if (u->type == WW2_MOUNT && !simCanUnload2(s, i)) AN_FAIL("mount %d is not offered Unload", i);
 		if (u->type == WW2_MOUNT && u->wasOwner) AN_FAIL("mount %d of the map was player %d's Bonca", i, u->wasOwner);
 		if (u->tamed || u->tamer || u->tame) AN_FAIL("unit %d starts with taming (%d %d %d)", i, u->tamed, u->tamer, u->tame);
+		if (simPassengers(u)) {                             /* what carries a rider (a mounted Cavalier) gets into no vehicle (found by the bots: a mount went into a Burrower with its rider) */
+			int v;
+			for (v = 0; v < n0; v++) if (v != i && SU(v)->state == UNIT_ALIVE && simIsVehicle(SU(v)->type) && simOrderBoard(s, u->owner, i, v) != -1) AN_FAIL("unit %d (type %d, with a rider) takes Board into vehicle %d (type %d)", i, u->type, v, SU(v)->type);
+		}
 		if (tg < n0 && (simOrderPacify2(s, other, i, tg) != -1 || simOrderTame2(s, other, i, tg) != -1 || simOrderMount2(s, other, i, tg) != -1)) AN_FAIL("unit %d takes another player's order", i);
 		if (simOrderPacify2(s, u->owner, i, i) != -1 || simOrderTame2(s, u->owner, i, i) != -1 || simOrderMount2(s, u->owner, i, i) != -1 || simOrderPacify2(s, u->owner, i, -1) != -1 || simOrderMount2(s, u->owner, i, s->nUnit) != -1) AN_FAIL("unit %d takes an order at itself or at nobody", i);
 		cnt[0] += 5; cnt[1] += u->type == WW2_MOUNT;
@@ -3460,6 +3465,7 @@ static int allowCheck(Sim *s, World *w, const char *map)
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s; static Ai ai; static Victory v; int useAi = getenv("SWEEP_AI") != NULL, level = 0;
+	static Audit aud; int audit = getenv("SWEEP_AUDIT") != NULL;   /* the rules the bots check as they play (audit.h), every step */
 	static uint8_t waiting[SIM_MAXSITES];
 	static int sx[4096], sy[4096]; static uint32_t moved[4096]; static uint8_t owner0[4096], type0[4096];
 	long most[9], cut = 0, wasB[9], wasS[9], wasR[9], wasLim[9] = { 0 }, limB[9] = { 0 }, limS[9] = { 0 }, gotB = 0; int hired = 0, trained = 0, ordered = 0, built = 0, greater = 0, p, researched = 0, extended = 0, bots = 0, atWork = 0, dry = 0, hungry = 0;
@@ -3473,10 +3479,12 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (allowCheck(&s, &w, map)) return 1;
 	if (getenv("SWEEP_SEED")) s.rng += (uint32_t)atoi(getenv("SWEEP_SEED")) * 2654435761u;
 	if (getenv("SWEEP_FOOD")) s.food = 1;                   /* the game's "Use Food": supplies as a stock */
+	if (getenv("SWEEP_QUICK")) s.quickWork = 1;            /* the bots' "set quick 1": building, training and research done at once, for everyone */
 	if (useAi && aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-34s out of memory\n", map); return 1; }
 	if (useAi) {                                            /* the game's own set-up: a campaign map's players as its mission has them */
-		int lv = strstr(map, "LEVELS.DAT:") ? atoi(strrchr(map, ':') + 1) + 1 : 0;
-		ai2Setup(&ai, &s, -1, lv >= 1 && lv <= WW2_LEVELS ? lv : 0, getenv("SWEEP_AIFIX") != NULL);
+		int lv = strstr(map, "LEVELS.DAT:") ? atoi(strrchr(map, ':') + 1) + 1 : 0, human = getenv("SWEEP_HUMAN") ? 1 : -1;   /* SWEEP_HUMAN: player 1 is the person's, idle, as in the game */
+		if (human > 0) ai.on[1] = 0;
+		ai2Setup(&ai, &s, human, lv >= 1 && lv <= WW2_LEVELS ? lv : 0, getenv("SWEEP_AIFIX") != NULL);
 		for (p = 1; p <= 8; p++) if (ai.two.kind[p] == 0xff) ai.on[p] = 0;
 	}
 	if (s.capUnit > 4096) { printf("%-34s too many units for the sweep\n", map); return 1; }
@@ -3818,6 +3826,15 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		for (i = 0; i < SIM_MAXSITES; i++) waiting[i] = s.site[i].state == SITE_WAITING;
 		if (s.tick % (1200 * SIM_HZ / 16) == 0 || s.tick % (720 * SIM_HZ / 16) == 0) for (p = 1; p <= 8; p++) { limB[p] = simButaniumLimit2(&s, p); limS[p] = simSuppliesLimit2(&s, p); }
 		simStep(&s);
+		if (getenv("SWEEP_WATCH") && t % (SIM_HZ / 2) == 0 && (int)t >= (getenv("SWEEP_WATCH_FROM") ? atoi(getenv("SWEEP_WATCH_FROM")) : 0))   /* units "a,b,...", twice a second */
+		for (const char *wp = getenv("SWEEP_WATCH"); wp; wp = strchr(wp, ',') ? strchr(wp, ',') + 1 : NULL) {
+			const Unit *u = &s.unit[atoi(wp)];
+			printf("%-34s   unit %d type %d owner %d (its player's resources %ld of %ld) loads %d in %d,%d-%d,%d", map, atoi(wp), u->type, u->owner, (long)s.resources[u->owner], (long)simStoreLimit(&s, u->owner), u->loads, u->in[0], u->in[1], u->in[2], u->in[3]);
+			if (u->in[2]) { int qx, qy, best = -1; for (qy = u->in[1] - 1; qy <= u->in[3]; qy++) for (qx = u->in[0] - 1; qx <= u->in[2]; qx++) { int L = simPathLength(&s, atoi(wp), qx, qy); if (L >= 0 && (best < 0 || L < best)) best = L; } printf(" [way to the store's ring %d]", best); }
+			printf(" %5.1f s: unit at %d,%d px %d,%d path %d next %d,%d nx %d,%d state %d stance %d job %d target %d facing %d stun %d\n", t / (double)SIM_HZ, u->sx, u->sy, u->x >> 8, u->y >> 8, u->npath,
+			       u->npath ? u->path[u->npath - 1][0] : -1, u->npath ? u->path[u->npath - 1][1] : -1, u->nx, u->ny, u->state, u->stance, u->job, u->target, u->facing, (int)(u->stunUntil > s.tick));
+		}
+		if (audit) { const char *bad = auditStep(&aud, &s); if (bad) { printf("%-34s at %u: %s\n", map, s.tick, bad); auditFree(&aud); return 1; } }
 		for (p = 1; p <= 8; p++) {                              /* neither stock below nothing, and neither grows past what the stores hold */
 			if (s.butanium[p] < 0 || s.supplies[p] < 0 || s.influence[p] < 0 || s.influence[p] > 5000 || (s.butanium[p] > wasB[p] && s.butanium[p] > limB[p]) || (s.supplies[p] > wasS[p] && s.supplies[p] > limS[p]) || (!s.food && (s.supplies[p] != wasS[p] || s.hungry[p]))) {
 				printf("%-34s player %d has %ld butanium (was %ld, stores hold %ld), %ld supplies (was %ld, hold %ld), %ld influence after %.1f s\n", map, p, s.butanium[p], wasB[p], limB[p], s.supplies[p], wasS[p], limS[p], s.influence[p], (t + 1) / (double)SIM_HZ);

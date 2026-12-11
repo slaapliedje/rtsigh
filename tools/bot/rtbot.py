@@ -3,10 +3,14 @@
 
     rtbot.py walk   [--asan] [--ww DIR] [--out DIR]
     rtbot.py monkey [--asan] [--ww DIR] [--out DIR] [--steps N] [--seed S]
+    rtbot.py monkey2 [--asan] [--ww2 DIR] [--out DIR] [--steps N] [--seed S]
 
 walk:   a scripted pass through the menus, a scenario, every command on every bar of the units in
         view, quick save and load, and a campaign won mission by mission with the test cheat.
 monkey: random play, mostly on what the report says is there (units, bar icons, buttons).
+monkey2: the same for War Wind II, on a map picked by chance (the 31 network maps and the 58
+        campaign missions) for every 800 steps: units, their command bars, the panel's buttons,
+        the game menu and its panels, quick save and load.
 
 The engine only ever gets mouse and key commands; the bot reads the one-line report after each
 (engine/bot.h, engine/main.c) and never touches the game's state. Issues go to OUT/issues.md, each
@@ -64,7 +68,7 @@ def entries(field, ints=True):
 def bar(rep, key="bar"):
     """'unit@x,y:c1,c2' -> (x, y, [cmds]) or None."""
     v = rep.get(key)
-    if not v:
+    if not v or "@" not in v:                  # War Wind II's bar is "command:x:y;..." (monkey2 reads it itself)
         return None
     where, cmds = v.split(":")
     x, y = where.split("@")[1].split(",")
@@ -83,12 +87,12 @@ def buttons(rep):
 
 
 class Engine:
-    def __init__(self, exe, ww, home, log, more=(), cwd=None, record=None):
+    def __init__(self, exe, ww, home, log, more=(), cwd=None, record=None, after=()):
         os.makedirs(home, exist_ok=True)
         self.record = open(record, "w") if record else None   # every command sent, to play again elsewhere
         env = dict(os.environ, RTSIGH_HOME=home, SDL_AUDIODRIVER="dummy",
                    ASAN_OPTIONS="detect_leaks=0:abort_on_error=1", UBSAN_OPTIONS="print_stacktrace=1")
-        self.p = subprocess.Popen([exe, "--bot"] + list(more) + [ww], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen([exe, "--bot"] + list(more) + [ww] + list(after), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True, bufsize=1, env=env, cwd=cwd)
         self.err, self.lines, self.log = [], [], log
         self.history = []
@@ -138,7 +142,7 @@ class Engine:
         if os.environ.get("RTBOT_TRACE"):
             print("  %-28s -> f=%s scr=%s slot=%s tick=%s bar=%s row=%s pending=%s placing=%s" % (cmd, self.rep.get("f"), self.rep.get("scr"), self.rep.get("slot"),
                   self.rep.get("tick"), self.rep.get("bar"), self.rep.get("row"), self.rep.get("pending"), self.rep.get("placing")), flush=True)
-        if frames > 0 and self.elapsed / frames > SLOW_FRAME:
+        if frames > 0 and self.elapsed / frames > SLOW_FRAME and cmd not in ("key f8", "key f9"):   # loading a game is a change of screen (about 20 ms, four times that under the memory checker)
             self.log.issue(self, "slow", "%.2f s a frame over %d frames for '%s'" % (self.elapsed / frames, frames, cmd))
         for bad in ("ERROR: AddressSanitizer", "runtime error:"):
             hits = [e for e in self.err if bad in e]
@@ -231,14 +235,14 @@ class Bot:
         self.rng = random.Random(args.seed)
         self.eng = None
 
-    def start(self, more=(), cwd=None, record=None):
-        self.eng = Engine(self.exe, self.ww, os.path.join(self.out, "home"), self.log, more, cwd, record)
+    def start(self, more=(), cwd=None, record=None, after=()):
+        self.eng = Engine(self.exe, self.ww, os.path.join(self.out, "home"), self.log, more, cwd, record, after)
         return self.eng.send("report")
 
     def died(self, why):
         code = self.eng.exitcode()
         tail = "\n".join(self.eng.err[-40:])
-        if why == "the engine ended" and code == 0:
+        if why.startswith("the engine ended") and code == 0:
             return False                       # quit on purpose (Quit game)
         self.log.issue(self.eng, "crash", "%s (exit %s)\n\n```\n%s\n```" % (why, code, tail), key=("crash", why, str(code), tail[-200:]))
         return True
@@ -1030,12 +1034,98 @@ class Bot:
                 if self.died(str(e)):
                     print("monkey: restarting after a crash at step %d" % done, flush=True)
 
+    # ---- the monkey for War Wind II ----
+    def monkey2_maps(self):
+        net = sorted(f for f in os.listdir(os.path.join(self.ww, "DATA", "NETWORK")) if f.upper().endswith(".LVL"))
+        return ["NETWORK/" + f for f in net] + ["SCENARIO/LEVELS/LEVELS.DAT:%d" % k for k in range(58)]
+
+    def monkey2_step(self, r):
+        rng, scr = self.rng, r.get("scr", "")
+        rnd = lambda: "click %d %d%s" % (rng.randrange(640), rng.randrange(480), " R" if rng.random() < 0.3 else "")
+        if "yes" in r and scr != "play" and rng.random() < 0.8:          # "Start Game?" and the like
+            x, y = (int(v) for v in r["yes"].split(":"))
+            return "click %d %d" % (x, y)
+        if scr.startswith("menu") or scr.startswith("hall") or scr == "carry":
+            b = buttons(r) if "btns" in r else {}
+            if r.get("go") and rng.random() < 0.5:
+                x, y = (int(v) for v in r["go"].split(":"))
+                return "click %d %d" % (x, y)
+            return rng.choice(["key return", "key esc", rnd()] + ["click %d %d" % b[k] for k in b])
+        if scr in ("won", "lost") or scr.startswith("briefing") or scr in ("note", "help"):
+            return rng.choice(["key return", "key esc", rnd(), "click 320 300"])
+        if scr in ("gamemenu", "options"):
+            if scr == "gamemenu" and r.get("ask", "0") == "0" and rng.random() < 0.6:
+                line = rng.choice([0, 0, 1, 2, 3, 4, 5, 7, 7])               # save, load, sound, options, restart, goal, back to play
+                return "click 304 %d" % (130 + 20 * line)
+            return rng.choice(["key esc", "key esc", "key return", "click %d %d" % (rng.randrange(140, 500), rng.randrange(30, 420))])
+        own, foes, blds = entries(r.get("own")), entries(r.get("foes")), entries(r.get("blds"))
+        b2, btn = entries(r.get("bar")), entries(r.get("btn"))
+        if not own and scr == "play" and rng.random() < 0.3:                # nothing of ours in view: go to one of them
+            c = self.send("census")
+            us = [u for u in entries(c.get("all")) if not (u[7] & 6)]
+            if us:
+                u = rng.choice(us)
+                return "look %d %d" % (u[2], u[3])
+        x = rng.random()
+        if b2 and x < 0.45:
+            c = rng.choice(b2)
+            return "click %d %d" % (c[1], c[2])
+        if btn and x < 0.6:
+            c = rng.choice(btn)
+            return "click %d %d" % (c[3], c[4])
+        if (int(r.get("placing", -1)) >= 0 or int(r.get("pending", -1)) >= 0) and rng.random() < 0.8:
+            if foes and rng.random() < 0.4:
+                f = rng.choice(foes)
+                return "click %d %d" % (f[3], f[4])
+            if own and rng.random() < 0.3:
+                u = rng.choice(own)
+                return "click %d %d" % (u[2], u[3])
+            return "click %d %d" % (rng.randrange(8, 470), rng.randrange(30, 470))
+        y = rng.random()
+        if own and y < 0.35:
+            u = rng.choice(own)
+            return "click %d %d%s" % (u[2], u[3], " R" if rng.random() < 0.5 else "")
+        if foes and y < 0.45:
+            f = rng.choice(foes)
+            return "click %d %d R" % (f[3], f[4])
+        if blds and y < 0.55:
+            t = rng.choice(blds)
+            return "click %d %d%s" % (t[3], t[4], " R" if rng.random() < 0.5 else "")
+        if y < 0.66:
+            return rnd()
+        if y < 0.71:
+            return "drag %d %d %d %d" % (rng.randrange(8, 470), rng.randrange(30, 470), rng.randrange(8, 470), rng.randrange(30, 470))
+        if y < 0.8:
+            return "key " + rng.choice(["left", "right", "up", "down", "esc", "f5", "f9", "return", "a", "s", "tab"])
+        if y < 0.83:
+            return rng.choice(["set quick 1", "set res 30000", "set but 30000", "set inf 9000", "set seen 1", "set quick 0"])
+        return "wait %d" % rng.choice([5, 30, 100, 300, 900])
+
+    def monkey2(self, steps):
+        done, maps = 0, self.monkey2_maps()
+        while done < steps:
+            mp = self.rng.choice(maps)
+            try:
+                r = self.start(after=(mp,))
+                for _ in range(800):
+                    if done >= steps:
+                        break
+                    r = self.send(self.monkey2_step(r))
+                    done += 1
+                    if done % 500 == 0:
+                        print("monkey2: %d steps, screen %s, map %s" % (done, r.get("scr"), mp), flush=True)
+                self.eng.close()
+            except Died as e:
+                if self.died("%s (map %s)" % (e, mp)):
+                    print("monkey2: restarting after a crash at step %d on %s" % (done, mp), flush=True)
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("mode", choices=["walk", "monkey", "scenarios", "tour"])
+    ap.add_argument("mode", choices=["walk", "monkey", "monkey2", "scenarios", "tour"])
     ap.add_argument("--minutes", type=int, default=1, help="scenarios: game minutes each")
     ap.add_argument("--ww", default=os.path.join(ROOT, "data-gog", "War Wind"))
+    ap.add_argument("--ww2", default=os.path.join(ROOT, "data-gog", "War Wind II - Human Onslaught"))
     ap.add_argument("--out", default=os.path.join(ROOT, "out", "bot"))
     ap.add_argument("--asan", action="store_true", help="use build/rtsigh-asan (make build/rtsigh-asan)")
     ap.add_argument("--steps", type=int, default=3000)
@@ -1049,6 +1139,9 @@ def main():
         bot.scenarios(args.minutes)
     elif args.mode == "tour":
         bot.tour()
+    elif args.mode == "monkey2":
+        bot.ww = args.ww2
+        bot.monkey2(args.steps)
     else:
         bot.monkey(args.steps)
     print("rtbot %s: %d issue(s) in %.0f s; see %s" % (args.mode, bot.log.n, time.time() - t, os.path.join(args.out, "issues.md")))

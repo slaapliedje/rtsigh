@@ -489,9 +489,18 @@ static void gather(Ai *ai, Sim *s, int p, int i)
 		d = cheb(x - s->bstats[t->type].w / 2, y - s->bstats[t->type].h / 2, t->x / WORLD_SQ, t->y / WORLD_SQ);
 		if (d < bd) { bd = d; best = k; }
 	}
-	if (u->loads) { if (best >= 0 && !simOrderReturn(s, p, i)) ai->two.gathers[p]++; return; }
+	if (u->loads) {
+		if (best >= 0 && !simOrderReturn(s, p, i)) ai->two.gathers[p]++;
+		else if (best >= 0) ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0);   /* ours: no store it can walk to; asked again in a while, not every step */
+		return;
+	}
 	if (best >= 0) { x = w->thing[best].x / WORLD_SQ + s->bstats[w->thing[best].type].w / 2; y = w->thing[best].y / WORLD_SQ + s->bstats[w->thing[best].type].h / 2; }
-	if (!treeNear(s, x, y, &tx, &ty) && !treeNear(s, u->sx, u->sy, &tx, &ty)) {
+	/* ours: a tree it can walk up to (the one by the store may be across water: the bots found a
+	 * worker sent to such a one again and again, stopping by a fellow at work); else the one
+	 * nearest the worker; else it waits a while */
+	if (treeNear(s, x, y, &tx, &ty) && simPathLength(s, i, tx, ty) < 0) {
+		if (!treeNear(s, u->sx, u->sy, &tx, &ty) || simPathLength(s, i, tx, ty) < 0) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0); return; }
+	} else if (!treeNear(s, x, y, &tx, &ty) && !treeNear(s, u->sx, u->sy, &tx, &ty)) {
 		int j, near = -1, nd = 9999999;
 		for (j = 0; j < s->nUnit; j++) {                     /* by its nearest fellow at work (0x4457c0; what 0x4456f0 asks of it is assumed) */
 			const Unit *v = &s->unit[j]; int d;
@@ -500,6 +509,7 @@ static void gather(Ai *ai, Sim *s, int p, int i)
 		}
 		if (near < 0 || !treeNear(s, s->unit[near].sx, s->unit[near].sy, &tx, &ty)) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xa0); return; }
 	}
+	if (simPathLength(s, i, tx, ty) < 0) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0); return; }   /* ours: whichever way it was found, a tree it cannot walk up to is left alone */
 	if (!simOrderMine(s, p, i, tx, ty)) ai->two.gathers[p]++;
 }
 
