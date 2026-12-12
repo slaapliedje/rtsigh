@@ -108,6 +108,12 @@ enum { WW2_TRIP = 16, WW2_REMOTE = 17, WW2_ALARM = 18, WW2_ALARM_RINGS = 29 };  
 #define WW2_MOUNT 24                    /* War Wind II's unit type for a mount with its rider (the rider is a unit of its own on the same square) */
 #define WORLD_WW2_UNITSETS 7           /* RES.001: unit type t is entry 7 + t */
 void worldFree(World *w);
+/* A map named by its full path (a map of the player's own, kept outside the game's folders):
+ * "/...", "\\..." or "C:\..." / "C:/...". Anything else is under the game's data folder. */
+static inline int worldMapIsPath(const char *m)
+{
+	return m[0] == '/' || m[0] == '\\' || (((m[0] | 32) >= 'a' && (m[0] | 32) <= 'z') && m[1] == ':' && (m[2] == '/' || m[2] == '\\'));
+}
 const D3gr *worldSet(World *w, int archive, unsigned entry);   /* archive 0 game, 1 editor */
 /* Scenario games only (WW.EXE, as a map loads in a network game): each unit and building of
  * players 1-8 becomes its owner's race's own. A unit's type becomes race x 10 + 11 + its group

@@ -122,7 +122,7 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	for (i = 0; i < 768; i++) w->palette[i] = (uint8_t)(pal->palette[i] << 2);
 
 	colon = strrchr(map, ':');
-	if (colon && colon[1] >= '0' && colon[1] <= '9') {
+	if (colon && colon[1] >= '0' && colon[1] <= '9' && !worldMapIsPath(map)) {
 		char name[512];
 		snprintf(name, sizeof name, "%.*s", (int)(colon - map), map);
 		if (openData(dir, name, &w->mapArchive, path, sizeof path)) return fail(err, errlen, "cannot open %s", name);
@@ -130,7 +130,8 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	} else {
 		static const char *const sub[] = { "DATA", "Data", "data" };
 		FILE *f = NULL;
-		for (i = 0; i < 3 && !f; i++) { snprintf(path, sizeof path, "%s/%s/%s", dir, sub[i], map); f = fopen(path, "rb"); }
+		if (worldMapIsPath(map)) { snprintf(path, sizeof path, "%s", map); f = fopen(path, "rb"); }
+		for (i = 0; i < 3 && !f && !worldMapIsPath(map); i++) { snprintf(path, sizeof path, "%s/%s/%s", dir, sub[i], map); f = fopen(path, "rb"); }
 		if (!f) return fail(err, errlen, "cannot open %s", map);
 		fseek(f, 0, SEEK_END); msize = (uint32_t)ftell(f); fseek(f, 0, SEEK_SET);
 		w->mapFile = malloc(msize ? msize : 1);

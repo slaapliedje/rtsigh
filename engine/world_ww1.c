@@ -172,13 +172,14 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	if (!nBase || !nEdge) return fail(err, errlen, "%s", "no terrain sets in RES.001");
 
 	colon = strrchr(map, ':');
-	if (colon && colon[1] >= '0' && colon[1] <= '9') {
+	if (colon && colon[1] >= '0' && colon[1] <= '9' && !worldMapIsPath(map)) {
 		snprintf(path, sizeof path, "%s/Data/%.*s", dir, (int)(colon - map), map);
 		if (resOpen(&w->mapArchive, path)) return fail(err, errlen, "cannot open %s", path);
 		if (!(md = resEntry(&w->mapArchive, (uint32_t)atoi(colon + 1), &msize))) return fail(err, errlen, "no map %s", map);
 	} else {
 		FILE *f;
-		snprintf(path, sizeof path, "%s/Data/%s", dir, map);
+		if (worldMapIsPath(map)) snprintf(path, sizeof path, "%s", map);
+		else snprintf(path, sizeof path, "%s/Data/%s", dir, map);
 		if (!(f = fopen(path, "rb"))) return fail(err, errlen, "cannot open %s", path);
 		fseek(f, 0, SEEK_END); msize = (uint32_t)ftell(f); fseek(f, 0, SEEK_SET);
 		w->mapFile = malloc(msize ? msize : 1);

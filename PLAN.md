@@ -609,6 +609,23 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       the V4's 512 MB with room to spare.
 - [ ] Installer: copies War Wind data from the player's CD/GOG folder and runs the importer.
 
+### 8b. Map editor and campaigns of one's own (2026-12-12, the user's decisions; docs/editor.md)
+- Editor: a screen inside RTSigh (so on the V4, PC and Windows), saving the games' own .LVL
+  files, so a map also loads in the original War Wind or War Wind II. Maps of one's own are kept
+  outside the game folders and named by full path. A format of our own comes later, for what the
+  old files cannot hold.
+- Campaigns: a plain text file (like the .WSC files): the maps in order, each with its briefing,
+  goals from a fixed list and simple triggers (show text, give units, reveal, win, lose). No
+  script language.
+- [x] The map as bytes to edit (src/level.c): cells, squares, objects added as copies of a
+      template and taken away; every map of both games (235) saved unchanged is the same file,
+      and 686 objects added and taken away leave each file as it was (`make test`, leveltest).
+- [ ] The editor screen: scroll the map, paint terrain, plants and water.
+- [ ] Placing and taking away units, buildings, vehicles and things; the players' set-up.
+- [ ] Saving, and trying the map from the editor; a map of one's own on the custom games list.
+- [ ] The campaign file and playing it.
+- [ ] A map saved by the editor loads in the original games (to try under Wine).
+
 ### 9. Release
 - [ ] Public repository, with the user's OK; README says the games must be owned.
 - [ ] Aminet / Apollo forum release with the user's OK.
@@ -636,7 +653,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - Art pipeline: engine sprite format from PNG sheets; tools to build tilesets and units.
 - Making new maps and campaigns is a goal from the start (the user's plan): the engine is meant
   for people to make their own. War Wind II's own scenario editor (Editor/SCNEDIT.EXE) writes
-  maps the engine already loads; our own editor and a campaign format come later.
+  maps the engine already loads; our own editor and campaign format: 8b.
 - New art: the user has PixelLab for generating pixel art.
 - Uses the engine formats directly; can go past War Wind's limits (more colours, bigger maps,
   more factions) where the V4 has room.

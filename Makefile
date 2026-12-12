@@ -28,6 +28,9 @@ nettest: $(B)/nettest
 	$(B)/nettest "$(WW)" NETWORK/LEVEL50.LVL 6000 3
 	$(B)/nettest "$(WW2)" NETWORK/KINGMNTN.LVL 6000 2
 
+$(B)/leveltest: tests/leveltest.c src/level.c src/level.h $(SIM_SRC) engine/world.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tests/leveltest.c src/level.c $(SIM_SRC)
+
 $(B)/simtest: tests/simtest.c tests/check.h $(SIM_SRC) engine/sim.h engine/world.h engine/ai.h engine/scenario.h engine/victory.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tests/simtest.c $(SIM_SRC)
 
@@ -137,7 +140,8 @@ campaign-odds: $(B)/sweep
 # make test WW="path to your War Wind folder"
 WW ?= data-gog/War Wind
 WW2 ?= data-gog/War Wind II - Human Onslaught
-test: $(B)/simtest
+test: $(B)/simtest $(B)/leveltest
+	$(B)/leveltest "$(WW)" "$(WW2)" "$(B)"
 	$(B)/simtest "$(WW)"
 	$(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:0
 	SIMTEST_ONLY=minebridge $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:1
