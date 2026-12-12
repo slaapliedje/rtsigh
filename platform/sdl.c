@@ -14,9 +14,15 @@ static int W, H, full, resized;
 
 int platInit(int w, int h, int scale, const char *title)
 {
+	SDL_Rect use;
+	SDL_SetHint("SDL_WINDOWS_DPI_AWARENESS", "permonitorv2");   /* Windows: real pixels, not stretched by the desktop's scaling */
 	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)) return -1;
 	SDL_InitSubSystem(SDL_INIT_AUDIO);                 /* optional: no sound is not an error */
 	W = w; H = h;
+	/* The window must fit the desktop, title bar included (ours: 40 pixels kept for it): a smaller
+	 * scale where it would not, down to 1. A small screen (a virtual machine's) cut the edges off. */
+	if (SDL_GetDisplayUsableBounds(0, &use) == 0)
+		while (scale > 1 && (w * scale > use.w || h * scale > use.h - 40)) scale--;
 	win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w * scale, h * scale, SDL_WINDOW_RESIZABLE);
 	if (!win) return -1;
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_PRESENTVSYNC);

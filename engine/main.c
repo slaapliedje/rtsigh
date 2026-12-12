@@ -2968,6 +2968,7 @@ int main(int argc, char **argv)
 	} else optionsDefault(&g.opt);
 	if (g.netName[0]) snprintf(menu.netName, sizeof menu.netName, "%s", g.netName);   /* --name */
 	if (!menu.netName[0]) snprintf(menu.netName, sizeof menu.netName, "Player");
+	if (netJoinArg) snprintf(menu.netAddr, sizeof menu.netAddr, "%s", netJoinArg);   /* --join: shown, and there to try again */
 	if (midiArg) { g.opt.v[OPT_MIDI] = 1; snprintf(g.opt.midiPort, sizeof g.opt.midiPort, "%s", midiArg); }
 	/* the play screen's size: --size, else the setting; shots and bots keep the original's unless told */
 	g.W = sizeW ? sizeW : shot || bot ? SCREEN_W : g.opt.v[OPT_WIDTH];

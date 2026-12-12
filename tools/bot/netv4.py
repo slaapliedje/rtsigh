@@ -15,7 +15,7 @@ plays its side now and play on.
 One program at a time on the V4: the script stops if RAM:v4-busy exists, holds it while it runs
 and deletes its files and it after. Exits 1 if a step did not do what it should.
 """
-import argparse, os, random, subprocess, sys, threading, time
+import argparse, builtins, os, random, subprocess, sys, threading, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -71,16 +71,24 @@ def main():
     ap.add_argument("--flood", action="store_true", help="the host's bot gives an order every round, not every 8 steps (hundreds a step while it waits)")
     ap.add_argument("--record", action="store_true", help="both record their games with a sum every step (host.rec, v4.rec in --out)")
     ap.add_argument("--guest-exe", help="with --local: the joining engine (another build, e.g. Windows' with NETV4_GUEST_PREFIX=wine)")
+    ap.add_argument("--join-wait", type=int, default=900, help="with --person: seconds to wait for them to join")
+    ap.add_argument("--person", action="store_true", help="no V4: a person joins this computer from another machine (e.g. a Windows VM) and takes slot 2, and quits when told")
     ap.add_argument("--local", action="store_true", help="the joining engine on this computer instead (to try the script; --v4 and --me are then ignored)")
     a = ap.parse_args()
     rng = random.Random(a.seed)
     os.makedirs(a.out, exist_ok=True)
 
-    if a.local:
+    if a.local or a.person:
         global rsh, upload
         rsh = lambda host, cmd, t=30: "object not found" if "List" in cmd else ""
         upload = lambda host, local, remote, t=120: True
-    elif not a.v4:
+    if a.person:
+        a.v4_exe = a.exe
+        global print                                   # no V4 here: the texts name the machine that joined
+        say = builtins.print
+        print = lambda *x, **k: say(*(str(t).replace("the V4's", "the other machine's").replace("the V4", "the other machine") for t in x), **k)
+        nettwo.print = print                           # check() prints from there
+    elif not a.v4 and not a.local:
         ap.error("--v4 is needed")
     if "object not found" not in rsh(a.v4, "C:List RAM:v4-busy NOHEAD"):
         print("the V4 is busy: %s" % rsh(a.v4, "Type RAM:v4-busy").strip()); return 3
@@ -122,7 +130,9 @@ def main():
             return 1
 
         def run():
-            if a.local:
+            if a.person:
+                job["out"] = "a person joins"
+            elif a.local:
                 env = dict(os.environ, RTSIGH_HOME=os.path.join(a.out, "guesthome"), SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
                 with open(cmds) as i, open(os.path.join(a.out, "v4.log"), "w") as o:
                     r = subprocess.run((os.environ.get("NETV4_GUEST_PREFIX", "").split()) + [a.guest_exe or a.exe, "--bot", "--fog", "off", "--name", "V4", "--join", "127.0.0.1:%d" % a.port, a.ww], stdin=i, stdout=o, stderr=subprocess.STDOUT, env=env, timeout=900)
@@ -131,7 +141,9 @@ def main():
                 job["out"] = rsh(a.v4, "Execute RAM:netv4job", t=900)
         th = threading.Thread(target=run); th.start()
         t0 = time.time()
-        while time.time() - t0 < 120:                    # the V4 joins and takes slot 2
+        if a.person:
+            print("  waiting for a person to join this computer (port %d) and take slot 2 ..." % a.port, flush=True)
+        while time.time() - t0 < (a.join_wait if a.person else 120):   # the V4 joins and takes slot 2
             host.send("wait 3"); host.send("report")
             if host.setup()[1][1] == 3:
                 break
@@ -158,14 +170,16 @@ def main():
               "%d steps in %.0f s (%.1f a second) with the sums every ten seconds the same (%s; %s)" % (tick, secs, tick / max(secs, 1), host.net(), "; ".join(host.said[-2:])), host)
         host.shot("play")
         t0 = time.time()
-        while time.time() - t0 < 300 and not any("computer plays their side" in x for x in host.said) and host.net() == "play":
+        if a.person:
+            print("  step %s reached: quit the game on the other machine now" % host.s.get("tick"), flush=True)
+        while time.time() - t0 < (600 if a.person else 300) and not any("computer plays their side" in x for x in host.said) and host.net() == "play":
             host.send("wait 10"); host.send("report")
         check(any("computer plays their side" in x for x in host.said), "the V4 quit; the host says the computer plays its side now (%s)" % "; ".join(host.said[-2:]), host)
         host.send("wait 60"); host.send("report")
         check(host.net() == "play", "and plays on (step %s)" % host.s.get("tick"), host)
         th.join(timeout=120)
         print("  the V4's job: %s" % job.get("out", "(still running)").strip().replace("\n", " | "))
-        if not a.local:
+        if not a.local and not a.person:
             subprocess.run(["timeout", "-s", "KILL", "60", "scp", "-q", "%s:RAM:netv4.log" % a.v4, os.path.join(a.out, "v4.log")], check=False)
             if a.record:
                 for f in ("netv4.rec", "netv4.rec.sav"):
@@ -181,7 +195,8 @@ def main():
                 print("  the V4 never reported from a game")
             check(bool(ticks) and int(ticks[-1].split(" tick=")[1].split()[0]) >= a.steps, "the V4 played to step %d or further" % a.steps)
         except OSError:
-            print("  no log from the V4")
+            if not a.person:                           # a person's machine keeps no log for us
+                print("  no log from the V4")
     finally:
         if host:
             host.close()

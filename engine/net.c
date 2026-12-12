@@ -188,7 +188,10 @@ static void dropPeer(Net *n, int m, const char *why)
 	netClose(n->peer[m]); n->peer[m] = -1;
 	n->nin[m] = 0;
 	if (n->role == NET_CLIENT) {
-		snprintf(buf, sizeof buf, "The connection to the host is lost (%s).", why && *why ? why : "closed");
+		if (n->me < 0)                                 /* the host never answered: never connected */
+			snprintf(buf, sizeof buf, "Could not reach the host: %s.", why && *why ? why : "no answer");
+		else
+			snprintf(buf, sizeof buf, "The connection to the host is lost: %s.", why && *why ? why : "closed");
 		over(n, buf);
 		return;
 	}

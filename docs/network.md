@@ -169,7 +169,15 @@ platform/net_win.c is the same again through Winsock 2 (started at the first cal
 cross-builds build/win/rtsigh.exe with MinGW-w64; `make win-net` plays this computer's build
 against the Windows build under Wine, once with each one hosting (2026-12-11: the same game for
 over 3600 steps both ways, and the host plays on when the other leaves). Joining where nobody
-hosts says "nobody is hosting there". Tried under Wine only so far, not on Windows itself.
+hosts says "Could not reach the host: nobody is hosting there".
+
+On Windows 10 itself (2026-12-12, a virtual machine joining this computer): the VM took slot 2,
+the game ran 3000 steps with every sum the same, and when the VM quit the computer took its side.
+`tools/bot/netv4.py --person [--join-wait S]` is the host's half of such a test: it waits for a
+person on another machine to join and take slot 2, and tells them when to quit. Found there: the
+window was twice 640x480 whatever the screen, so on a 1024x768 desktop its edges were off the
+screen; it now takes the largest scale that fits (and asks Windows for real pixels, not its
+desktop scaling).
 
 ## Still to come
 
@@ -178,4 +186,4 @@ hosts says "nobody is hosting there". Tried under Wine only so far, not on Windo
   records that load on both byte orders).
 - War Wind II: joined casters are the selected ones when a spell is cast in the step (sim.c's
   joins2), and each machine has its own selection, so a group cast can differ between machines.
-- Windows itself (only Wine so far), and a firewall's question the first time a Windows machine hosts.
+- A Windows machine hosting (the firewall asks the first time; not tried yet).
