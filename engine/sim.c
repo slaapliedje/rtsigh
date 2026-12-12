@@ -1348,11 +1348,19 @@ static void puff(Sim *s, int32_t x, int32_t y, uint16_t sprite)
 		if (!s->puff[i].age) { s->puff[i] = (Puff){ (int16_t)(x >> 8), (int16_t)(y >> 8), 1, sprite }; return; }
 }
 
+/* The whole square root of v (0 for v <= 0), bit pair by bit pair. The loop is counted with an
+ * int: bebbo's m68k gcc 6.5 tests a 64-bit "while (b)" after "b >>= 2" by the flags of the
+ * shift's last instruction (roxr), which see only the low 32 bits, so every v of 2^32 or more
+ * gave 0 on the V4 (a shot from more than ten squares away landed at once). */
 static int32_t isqrt(int64_t v)
 {
-	int64_t r = 0, b = (int64_t)1 << 62;
-	while (b > v) b >>= 2;
-	while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+	uint64_t r = 0, b, x = (uint64_t)v; int k = 62;
+	if (v <= 0) return 0;
+	while (k > 0 && ((uint64_t)1 << k) > x) k -= 2;
+	for (; k >= 0; k -= 2) {
+		b = (uint64_t)1 << k;
+		if (x >= r + b) { x -= r + b; r = (r >> 1) + b; } else r >>= 1;
+	}
 	return (int32_t)r;
 }
 

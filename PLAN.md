@@ -457,7 +457,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       the name and address typed and kept.
 - [x] A side whose machine left is the computer's from the same step on every machine (a
       handover order from the host); `make nettest` checks it with a third machine.
-- [ ] Network play, still to do: the V4 (bsdsocket.library) and Windows (Winsock).
+- [x] Network play on the V4 (bsdsocket.library, platform/net_amiga.c): a game between the PC and
+      the V4 stays the same game (`make v4-net`); fixed on the way: the files check on byte order,
+      a 68k square root miscompiled by bebbo gcc (and a build guard), orders dropped when memory ran out.
+- [ ] Network play, still to do: Windows (Winsock); records and saved games that load on both
+      byte orders; War Wind II's group casting reads each machine's own selection.
 - [ ] Bot testing to the real goals. `make campaign2-check` plays every War Wind II campaign map
       with tests/plan2.h on the person's side (the game's computer player runs its economy;
       QUICK=1 for building at once): 4 of 48 won (1, 6, 13, 43; 37 with quick building), 15

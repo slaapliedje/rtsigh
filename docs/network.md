@@ -137,9 +137,37 @@ joining again, the host stopping), then the lobby, taking a slot, the start,
 host and the other machine must still end as the same game, with the computer playing player 3
 on both and having done something for it.
 
+## On the V4
+
+platform/net_amiga.c does the same as net_posix.c through bsdsocket.library (Roadshow on
+CoffinOS; any stack with that library should do), opened at the first call; without a stack
+running, Host and Join say so. `make v4-net V4_HOST=... V4_ME=...` (tools/bot/netv4.py) plays a
+War Wind 1 game between this computer and a V4: the PC hosts with a bot, the V4 joins headless
+from a file of commands, both give orders, and the host must find the same game at every sum.
+With orders at a person's pace (2026-12-11) the two ran 4578 steps together, the V4 at about 60
+steps a second. Getting there found three things:
+
+- The check that both machines have the same files summed the unit and building tables as raw
+  memory, which differs between byte orders and paddings. It sums them field by field now.
+- The 68k build's square root gave 0 from 2^32 up, so a shot from more than ten squares away
+  landed at once on the V4 only: bebbo's gcc tests a 64-bit value for zero after a 64-bit shift
+  by the shift's last instruction's flags, which see only the low half. sim.c's isqrt counts its
+  loop with an int now, and the V4 builds stop if a branch on equal or not-equal follows a
+  roxr/roxl (Makefile). `v4bench ... orders` (players 1 and 2 giving random orders through
+  order.c) is the comparison that found it: the "ai" games never fired from that far.
+- A bot that gave hundreds of orders a step made the list of orders due grow until the V4 had no
+  memory for it, and the orders it could not keep were dropped without a word. The list now
+  drops the orders already taken, holds at most 65536, and an order that cannot be kept stops
+  the game for everyone.
+
+Saved games are not portable between the PC and the V4 (they are written in the machine's own
+byte order), so a record made on one cannot be replayed on the other yet.
+
 ## Still to come
 
 - The host leaving: another machine could carry on as host.
-- Saving a network game, and taking it up again on the same machines.
-- The V4: TCP through bsdsocket.library (it builds with no network for now: platform/net_none.c).
+- Saving a network game, and taking it up again on the same machines (and saved games and
+  records that load on both byte orders).
+- War Wind II: joined casters are the selected ones when a spell is cast in the step (sim.c's
+  joins2), and each machine has its own selection, so a group cast can differ between machines.
 - Windows: Winsock in place of platform/net_posix.c.

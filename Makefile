@@ -44,14 +44,16 @@ $(B)/v4/v4bench: tests/v4bench.c $(SIM_SRC) engine/sim.h engine/world.h engine/a
 	$(V4CC) $(V4CFLAGS) -o $@ tests/v4bench.c $(SIM_SRC) -Wl,-Map,$@.map
 	@if grep -q '__mulsf3\|__divsf3\|__addsf3\|__muldf3\|__adddf3' $@.map; then echo "soft float linked in"; exit 1; fi
 	@if $(V4CC:gcc=objdump) -d $@ | grep -E 'btst #-[0-9]+,-?[0-9]+\((a5|a7|sp)\)'; then echo "miscompiled btst found"; exit 1; fi
+	@if $(V4CC:gcc=objdump) -d $@ | awk '/\trox[rl]\.l/ { r = $$0; next } r && /\t(beq|bne|jeq|jne)/ { print r; print; bad = 1 } { r = "" } END { exit !bad }'; then echo "64-bit zero test by a shift's flags found (bebbo gcc: tests the low half only)"; exit 1; fi
 # The engine itself for the V4 (platform/amiga.c): no SDL, no zlib (pictures for tests are written unpacked)
-V4_SRC = $(filter-out platform/sdl.c platform/net_posix.c $(MIDI_SRC),$(ENGINE_SRC)) platform/amiga.c platform/midi_none.c platform/net_none.c
+V4_SRC = $(filter-out platform/sdl.c platform/net_posix.c $(MIDI_SRC),$(ENGINE_SRC)) platform/amiga.c platform/midi_none.c platform/net_amiga.c
 $(B)/v4/rtsigh: $(V4_SRC) $(ENGINE_HDR) | $(B)
 	mkdir -p $(B)/v4
 	$(V4CC) $(V4CFLAGS) -DRTSIGH_SHOT -DPNG_STORED -Dmain=rtsighMain -c -o $(B)/v4/main.o engine/main.c
 	$(V4CC) $(V4CFLAGS) -DRTSIGH_SHOT -DPNG_STORED -o $@ $(B)/v4/main.o $(filter-out engine/main.c,$(V4_SRC)) -Wl,-Map,$@.map
 	@if grep -q '__mulsf3\|__divsf3\|__addsf3\|__muldf3\|__adddf3' $@.map; then echo "soft float linked in"; exit 1; fi
 	@if $(V4CC:gcc=objdump) -d $@ | grep -E 'btst #-[0-9]+,-?[0-9]+\((a5|a7|sp)\)'; then echo "miscompiled btst found"; exit 1; fi
+	@if $(V4CC:gcc=objdump) -d $@ | awk '/\trox[rl]\.l/ { r = $$0; next } r && /\t(beq|bne|jeq|jne)/ { print r; print; bad = 1 } { r = "" } END { exit !bad }'; then echo "64-bit zero test by a shift's flags found (bebbo gcc: tests the low half only)"; exit 1; fi
 v4-check: $(B)/v4bench $(B)/v4/v4bench
 	tools/v4/check.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
 # make v4-tour: the same short tour of the menus and one game on the PC engine and on the 68k one
@@ -61,6 +63,10 @@ v4-tour: $(B)/rtsigh $(B)/v4/rtsigh
 # The same on a real V4 (V4_HOST=its address; V4_WW=the War Wind folder there, Games:WarWind), with timings
 v4-hw: $(B)/v4bench $(B)/v4/v4bench
 	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
+	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)" "NETWORK/LEVEL50.LVL 60 orders" "NETWORK/LEVEL82.LVL 60 orders"
+# A network game between this computer and the V4 (V4_HOST: the V4's address, V4_ME: this one's as the V4 reaches it)
+v4-net: $(B)/rtsigh $(B)/v4/rtsigh
+	python3 -I tools/bot/netv4.py --v4 "$(V4_HOST)" --me "$(V4_ME)" --exe $(B)/rtsigh --v4-exe $(B)/v4/rtsigh --ww "$(WW)" --out out/netv4
 
 # make movie-test WW=...: decode every cinematic to its last picture
 movie-test: $(B)/movietest
@@ -221,7 +227,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
+.PHONY: nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-net v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

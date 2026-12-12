@@ -56,6 +56,26 @@ static void say(Net *n, const char *text)
 	snprintf(n->said, sizeof n->said, "%s", text); n->saidNew = 1;
 }
 
+static void over(Net *n, const char *why);
+static int addOrder(Order **list, int *count, int *cap, const Order *o);
+
+/* An order due at its step. The orders already taken are dropped from the front first, so the
+ * list holds only what is still to come (it never emptied while orders kept coming, and grew
+ * until memory ran out). An order that cannot be kept ends the game: a machine without it would
+ * play another game. */
+static void addDue(Net *n, const Order *o)
+{
+	if (n->firstDue > 0 && n->ndue >= n->capdue) {
+		memmove(n->due, n->due + n->firstDue, (size_t)(n->ndue - n->firstDue) * sizeof *n->due);
+		n->ndue -= n->firstDue; n->firstDue = 0;
+	}
+	if (addOrder(&n->due, &n->ndue, &n->capdue, o) < 0) {
+		const char *why = "Too many orders to keep (out of memory). The game is stopped.";
+		if (n->role == NET_HOST && n->state == NET_PLAYING) sendText(n, -1, 'X', why);
+		over(n, why);
+	}
+}
+
 static void over(Net *n, const char *why)
 {
 	if (n->state == NET_OVER) return;
@@ -100,6 +120,7 @@ static void sendSetup(Net *n)
 static int addOrder(Order **list, int *count, int *cap, const Order *o)
 {
 	if (*count >= *cap) {
+		if (*cap >= 65536) return -1;                  /* ours: more orders waiting than any game makes; a machine flooding the host is refused */
 		int c = *cap ? *cap * 2 : 64;
 		Order *p = realloc(*list, (size_t)c * sizeof *p);
 		if (!p) return -1;
@@ -272,7 +293,7 @@ void netAdvance(Net *n, uint32_t tick)
 		n->wait[k].tick = n->issued;
 		w = orderPack(&n->wait[k], b + len + 2);
 		put16(b + len, w); len += 2 + w;
-		addOrder(&n->due, &n->ndue, &n->capdue, &n->wait[k]);
+		addDue(n, &n->wait[k]);
 		count++;
 	}
 	if (count) memmove(n->wait, n->wait + count, (size_t)(n->nwait - count) * sizeof *n->wait);
@@ -383,7 +404,7 @@ static void message(Net *n, int m, int kind, const uint8_t *d, int len)
 		for (i = 0; i < count && k + 2 <= len; i++) {
 			Order o; int w = get16(d + k);
 			if (k + 2 + w > len || orderUnpack(&o, d + k + 2, w) < 0) break;
-			addOrder(&n->due, &n->ndue, &n->capdue, &o);
+			addDue(n, &o);
 			k += 2 + w;
 		}
 		n->granted = get32(d);

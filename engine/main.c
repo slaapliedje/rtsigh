@@ -1020,7 +1020,13 @@ static void eachOrder(Game *g, int what, int extra, int x, int y)
  * length, then orderPack's bytes), 'S' the step and orderSum every ten game seconds, 'E' the
  * same at the end. A replay loads FILE.sav and applies each order before the step it was given
  * at; at each sum it checks the game is still the one recorded. */
-#define RECORD_SUMS (10 * SIM_HZ)
+#define RECORD_SUMS recordEvery()
+static uint32_t recordEvery(void)                      /* a sum every ten game seconds; RTSIGH_RECORD_EVERY=N every N steps (to find where two machines part) */
+{
+	static uint32_t n; const char *e;
+	if (!n) n = (e = getenv("RTSIGH_RECORD_EVERY")) && atoi(e) > 0 ? (uint32_t)atoi(e) : 10 * SIM_HZ;
+	return n;
+}
 
 static void saveTo(Game *g, int stage, const char *path, int quiet);
 
@@ -2831,10 +2837,23 @@ static void netFromMenu(Game *g, Menu *m, int r, int port)
 static uint32_t gameData(const Game *g)
 {
 	uint32_t h = orderSum(&g->sim) ^ (uint32_t)g->world.gw << 16 ^ (uint32_t)g->world.gh;
-	const uint8_t *b = (const uint8_t *)g->sim.stats; size_t k;
-	for (k = 0; k < sizeof g->sim.stats; k++) h = (h ^ b[k]) * 16777619u;
-	b = (const uint8_t *)g->sim.bstats;
-	for (k = 0; k < sizeof g->sim.bstats; k++) h = (h ^ b[k]) * 16777619u;
+	size_t k; int j;
+#define MIX(v) (h = (h ^ (uint32_t)(v)) * 16777619u)   /* by value, field by field: the same on every machine, whatever its byte order and padding */
+	for (k = 0; k < sizeof g->sim.stats / sizeof *g->sim.stats; k++) {
+		const UnitStats *u = &g->sim.stats[k];
+		MIX(u->hp); MIX(u->group); MIX(u->stealth); MIX(u->speed); MIX(u->armour); MIX(u->melee); MIX(u->ranged); MIX(u->delay); MIX(u->range); MIX(u->sight); MIX(u->mana);
+		MIX(u->meleeMin); MIX(u->meleeAdd); MIX(u->rangedMin); MIX(u->rangedAdd); MIX(u->aimMelee); MIX(u->aimRanged); MIX(u->price); MIX(u->known); MIX(u->move);
+		MIX(u->shotsClose); MIX(u->shotsFar); MIX(u->kind); MIX(u->cls); MIX(u->destruction); MIX(u->aim); MIX(u->flags); MIX(u->carry); MIX(u->from); MIX(u->stance);
+		MIX(u->build); MIX(u->construct); MIX(u->persuasion); MIX(u->gatherer); MIX(u->special); MIX(u->trainer); MIX(u->eats); MIX(u->burns);
+		for (j = 0; j < 10; j++) MIX(u->skill[j]);
+		MIX(u->side5); MIX(u->priceSupplies); MIX(u->priceButanium); MIX(u->react);
+	}
+	for (k = 0; k < sizeof g->sim.bstats / sizeof *g->sim.bstats; k++) {
+		const BuildingStats *t = &g->sim.bstats[k];
+		MIX(t->w); MIX(t->h); MIX(t->price); MIX(t->hp); MIX(t->sprite); MIX(t->need); MIX(t->step); MIX(t->kind); MIX(t->first); MIX(t->per); MIX(t->greater);
+		MIX(t->store); MIX(t->trains[0]); MIX(t->trains[1]); MIX(t->trains[2]); MIX(t->supplies); MIX(t->butanium); MIX(t->offers);
+	}
+#undef MIX
 	for (k = 0; k < (size_t)g->world.gw * (size_t)g->world.gh; k++) h = (h ^ g->world.ground[k] ^ (uint32_t)g->world.blocked[k] << 8) * 16777619u;
 	return h;
 }
