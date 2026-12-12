@@ -36,7 +36,8 @@ class Eng:
         shutil.rmtree(env["RTSIGH_HOME"], ignore_errors=True)       # nothing kept from an earlier run (network.cfg)
         os.makedirs(env["RTSIGH_HOME"], exist_ok=True)
         self.out, self.name = out, name
-        self.p = subprocess.Popen([exe, "--bot", "--fog", "off", "--name", name] + extra + [data], stdin=subprocess.PIPE,
+        pre = os.environ.get("NETBOT_HOST_PREFIX", "").split() if "--host" in extra else []   # e.g. "wine": a Windows build hosts
+        self.p = subprocess.Popen(pre + [os.path.abspath(exe), "--bot", "--fog", "off", "--name", name] + extra + [os.path.abspath(data)], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=open(os.path.join(out, "stderr.txt"), "w"), text=True, env=env, cwd=out)
         self.s, self.said = {}, []
 

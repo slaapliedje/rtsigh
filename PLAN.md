@@ -460,7 +460,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [x] Network play on the V4 (bsdsocket.library, platform/net_amiga.c): a game between the PC and
       the V4 stays the same game (`make v4-net`); fixed on the way: the files check on byte order,
       a 68k square root miscompiled by bebbo gcc (and a build guard), orders dropped when memory ran out.
-- [ ] Network play, still to do: Windows (Winsock); records and saved games that load on both
+- [x] Network play on Windows (Winsock, platform/net_win.c; `make win`, `make win-net` under Wine both ways).
+- [ ] Network play, still to do: tried on Windows itself; records and saved games that load on both
       byte orders; War Wind II's group casting reads each machine's own selection.
 - [ ] Bot testing to the real goals. `make campaign2-check` plays every War Wind II campaign map
       with tests/plan2.h on the person's side (the game's computer player runs its economy;

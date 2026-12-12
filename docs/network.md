@@ -163,6 +163,14 @@ steps a second. Getting there found three things:
 Saved games are not portable between the PC and the V4 (they are written in the machine's own
 byte order), so a record made on one cannot be replayed on the other yet.
 
+## On Windows
+
+platform/net_win.c is the same again through Winsock 2 (started at the first call). `make win`
+cross-builds build/win/rtsigh.exe with MinGW-w64; `make win-net` plays this computer's build
+against the Windows build under Wine, once with each one hosting (2026-12-11: the same game for
+over 3600 steps both ways, and the host plays on when the other leaves). Joining where nobody
+hosts says "nobody is hosting there". Tried under Wine only so far, not on Windows itself.
+
 ## Still to come
 
 - The host leaving: another machine could carry on as host.
@@ -170,4 +178,4 @@ byte order), so a record made on one cannot be replayed on the other yet.
   records that load on both byte orders).
 - War Wind II: joined casters are the selected ones when a spell is cast in the step (sim.c's
   joins2), and each machine has its own selection, so a group cast can differ between machines.
-- Windows: Winsock in place of platform/net_posix.c.
+- Windows itself (only Wine so far), and a firewall's question the first time a Windows machine hosts.

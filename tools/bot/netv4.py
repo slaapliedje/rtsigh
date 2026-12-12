@@ -70,6 +70,7 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     ap.add_argument("--flood", action="store_true", help="the host's bot gives an order every round, not every 8 steps (hundreds a step while it waits)")
     ap.add_argument("--record", action="store_true", help="both record their games with a sum every step (host.rec, v4.rec in --out)")
+    ap.add_argument("--guest-exe", help="with --local: the joining engine (another build, e.g. Windows' with NETV4_GUEST_PREFIX=wine)")
     ap.add_argument("--local", action="store_true", help="the joining engine on this computer instead (to try the script; --v4 and --me are then ignored)")
     a = ap.parse_args()
     rng = random.Random(a.seed)
@@ -124,7 +125,7 @@ def main():
             if a.local:
                 env = dict(os.environ, RTSIGH_HOME=os.path.join(a.out, "guesthome"), SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
                 with open(cmds) as i, open(os.path.join(a.out, "v4.log"), "w") as o:
-                    r = subprocess.run((os.environ.get("NETV4_GUEST_PREFIX", "").split()) + [a.exe, "--bot", "--fog", "off", "--name", "V4", "--join", "127.0.0.1:%d" % a.port, a.ww], stdin=i, stdout=o, stderr=subprocess.STDOUT, env=env, timeout=900)
+                    r = subprocess.run((os.environ.get("NETV4_GUEST_PREFIX", "").split()) + [a.guest_exe or a.exe, "--bot", "--fog", "off", "--name", "V4", "--join", "127.0.0.1:%d" % a.port, a.ww], stdin=i, stdout=o, stderr=subprocess.STDOUT, env=env, timeout=900)
                 job["out"] = "exit %d" % r.returncode
             else:
                 job["out"] = rsh(a.v4, "Execute RAM:netv4job", t=900)

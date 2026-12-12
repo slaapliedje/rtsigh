@@ -64,6 +64,20 @@ v4-tour: $(B)/rtsigh $(B)/v4/rtsigh
 v4-hw: $(B)/v4bench $(B)/v4/v4bench
 	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
 	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)" "NETWORK/LEVEL50.LVL 60 orders" "NETWORK/LEVEL82.LVL 60 orders"
+# Windows, cross-built with MinGW-w64 and SDL2's MinGW development package (WIN_SDL: its
+# x86_64-w64-mingw32 folder). No zlib there: pictures are written unpacked, as on the V4. No MIDI out yet.
+WINCC   ?= x86_64-w64-mingw32-gcc
+WIN_SDL ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32
+WIN_SRC = $(filter-out platform/net_posix.c $(MIDI_SRC),$(ENGINE_SRC)) platform/net_win.c platform/midi_none.c
+$(B)/win/rtsigh.exe: $(WIN_SRC) $(ENGINE_HDR)
+	@mkdir -p $(B)/win
+	$(WINCC) -O2 -Wall -Wextra -std=c99 -DRTSIGH_SHOT -DPNG_STORED -I$(WIN_SDL)/include/SDL2 -o $@ $(WIN_SRC) -L$(WIN_SDL)/lib -lmingw32 -lSDL2main -lSDL2 -lws2_32 -lm
+	cp $(WIN_SDL)/bin/SDL2.dll $(B)/win/
+win: $(B)/win/rtsigh.exe
+# Network play between this computer's build and the Windows build under Wine, each way round
+win-net: $(B)/rtsigh $(B)/win/rtsigh.exe
+	NETV4_GUEST_PREFIX=wine WINEDEBUG=-all python3 -I tools/bot/netv4.py --local --exe $(B)/rtsigh --guest-exe $(B)/win/rtsigh.exe --ww "$(WW)" --steps 1500 --v4-frames 8000 --out out/netwin
+	NETBOT_HOST_PREFIX=wine WINEDEBUG=-all python3 -I tools/bot/netv4.py --local --exe $(B)/win/rtsigh.exe --guest-exe $(B)/rtsigh --ww "$(WW)" --steps 1500 --v4-frames 8000 --out out/netwin2
 # A network game between this computer and the V4 (V4_HOST: the V4's address, V4_ME: this one's as the V4 reaches it)
 v4-net: $(B)/rtsigh $(B)/v4/rtsigh
 	python3 -I tools/bot/netv4.py --v4 "$(V4_HOST)" --me "$(V4_ME)" --exe $(B)/rtsigh --v4-exe $(B)/v4/rtsigh --ww "$(WW)" --out out/netv4
@@ -227,7 +241,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-net v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
+.PHONY: nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-net win win-net v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz
