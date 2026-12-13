@@ -477,6 +477,20 @@ static int treeNear(const Sim *s, int cx, int cy, int *ox, int *oy)   /* the nea
 	return 0;
 }
 
+static int safeGather[9];
+void ai2SafeGather(int p, int r) { if (p >= 0 && p < 9) safeGather[p] = r; }
+
+static int enemyAt(const Sim *s, int p, int x, int y, int r)   /* ours: a fighter of an enemy player within r of (x, y) */
+{
+	int j;
+	for (j = 0; j < s->nUnit; j++) {
+		const Unit *v = &s->unit[j];
+		if (v->state != UNIT_ALIVE || v->recruit || !v->owner || v->owner > 8 || v->owner == p || simAllied(s, p, v->owner)) continue;
+		if ((s->stats[v->type].melee || s->stats[v->type].ranged) && cheb(x, y, v->sx, v->sy) <= r) return 1;
+	}
+	return 0;
+}
+
 static void gather(Ai *ai, Sim *s, int p, int i)
 {
 	const World *w = s->world; Unit *u = &s->unit[i];
@@ -510,6 +524,7 @@ static void gather(Ai *ai, Sim *s, int p, int i)
 		if (near < 0 || !treeNear(s, s->unit[near].sx, s->unit[near].sy, &tx, &ty)) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xa0); return; }
 	}
 	if (simPathLength(s, i, tx, ty) < 0) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0); return; }   /* ours: whichever way it was found, a tree it cannot walk up to is left alone */
+	if (safeGather[p] && enemyAt(s, p, tx, ty, safeGather[p])) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0); return; }   /* a plan's choice: not into enemies */
 	if (!simOrderMine(s, p, i, tx, ty)) ai->two.gathers[p]++;
 }
 

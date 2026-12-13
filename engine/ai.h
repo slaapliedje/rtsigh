@@ -68,6 +68,10 @@ void aiFree(Ai *ai);
 void aiTakeOver(Ai *ai, const Sim *s, int p);
 void ai2TakeOver(Ai *ai, const Sim *s, int p);   /* War Wind II's part; aiTakeOver calls it */
 void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
+/* The goal players' choice (tests/plan2.h; ours, kept out of Ai so saves are unchanged): War
+ * Wind II's computer helper sends none of player p's workers to a tree with an enemy fighter
+ * within r squares; 0 (the default, games never set it) any tree. */
+void ai2SafeGather(int p, int r);
 void ai2Step(Ai *ai, Sim *s);          /* War Wind II's players (ai2.c); aiStep calls it */
 /* War Wind II: give each player its routine as the game does when a map starts (0x422a80):
  * level 1-48 a campaign mission, 0 a map played on its own; fix 1 puts the game's slips right. */

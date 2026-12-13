@@ -20,6 +20,7 @@
 #define RTSIGH_PLAN2_H
 #include "../engine/sim.h"
 #include "../engine/victory.h"
+#include "../engine/ai.h"
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -346,6 +347,13 @@ static void p2Step(Sim *s, const Victory *v, int p)
 			was[i] = (uint8_t)alive;
 		}
 	}
+	if (getenv("PLAY_AROUND") && s->tick % (2 * SIM_HZ) == 0 && s->tick <= (uint32_t)atoi(getenv("PLAY_AROUND")) * SIM_HZ) {   /* every unit within 12 of the leader, every two seconds until PLAY_AROUND seconds */
+		int L = simLeader2(s, p);
+		if (L >= 0) for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (simAlive(u) && p2Dist(u->sx, u->sy, s->unit[L].sx, s->unit[L].sy) <= 12) printf("  %u s: unit %d type %d owner %d at %d,%d hp %d target %d stance %d job %d\n", s->tick / SIM_HZ, i, u->type, u->owner, u->sx, u->sy, u->hp, u->target ? u->target - 1 : -1, u->stance, u->job);
+		}
+	}
 	if (s->tick % (2 * SIM_HZ)) return;
 	if (leader >= 0 && !simAlive(&s->unit[leader])) leader = -1;
 	if (leader >= 0) { lx = s->unit[leader].sx; ly = s->unit[leader].sy; }
@@ -366,8 +374,51 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		int nVip = 0, vx = 0, vy = 0, vipThreat = -1, ax = 0, ay = 0, na = 0, anchor = -1, guards = 0, e, focus;
 		if (s->tick < homeAt || homeX < 0) { homeX = lx; homeY = ly; }
 		homeAt = s->tick;
+		/* gathering: the computer helper sends no worker to a tree with an enemy fighter within
+		 * 10 (ai2SafeGather), and one already on its way to such a tree comes home */
+		ai2SafeGather(p, getenv("PLAY_ANY_TREE") ? 0 : 10);
+		for (i = 0; i < s->nUnit && homeX >= 0 && !getenv("PLAY_ANY_TREE"); i++) {
+			Unit *u = &s->unit[i];
+			if (u->owner != p || !simAlive(u) || u->job != JOB_MINE || p2EnemyNear(s, p, u->srcx, u->srcy, 10) < 0) continue;
+			simUnitMove(s, i, homeX, homeY);
+		}
 		memset(busy, 0, (size_t)s->nUnit);
 		if (leader >= 0) threat = p2EnemyNear(s, p, lx, ly, 8);
+		/* outnumbered: more than twice as many enemy fighters within 12 of the leader as ours
+		 * there (and more than two): all of ours go together to open ground away from them */
+		if (leader >= 0 && !getenv("PLAY_NO_FLEE")) {
+			int foes = 0, own = 0, ex = 0, ey = 0;
+			for (i = 0; i < s->nUnit; i++) {
+				const Unit *u = &s->unit[i];
+				if (p2Dist(u->sx, u->sy, lx, ly) > 12) continue;
+				if (p2Enemy(s, p, u) && u->owner) { foes++; ex += u->sx; ey += u->sy; }
+				else if (u->owner == p && simAlive(u) && !u->aboard) own++;
+			}
+			if (foes > 2 && foes > 2 * own) {
+				static const int ddx[8] = { 1, 1, 0, -1, -1, -1, 0, 1 }, ddy[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, turn[5] = { 0, 1, -1, 2, -2 };
+				int dx, dy, a, r, fx = -1, fy = -1, base = 0, bs = -(1 << 30);
+				ex /= foes; ey /= foes; dx = lx - ex; dy = ly - ey;
+				if (!dx && !dy) dx = 1;
+				for (a = 0; a < 8; a++) if (ddx[a] * dx + ddy[a] * dy > bs) { bs = ddx[a] * dx + ddy[a] * dy; base = a; }   /* of the eight ways, the one most away from their middle */
+				for (r = 14; r >= 6 && fx < 0; r -= 4)
+					for (a = 0; a < 5 && fx < 0; a++) {
+						int k = (base + turn[a] + 8) & 7, x = lx + ddx[k] * r, y = ly + ddy[k] * r, d = y * s->world->gw + x, n;
+						if (x < 0 || y < 0 || x >= s->world->gw || y >= s->world->gh || s->world->blocked[d] || (s->world->ground[d] & GROUND_WATER)) continue;
+						if (p2EnemyNear(s, p, x, y, 6) >= 0 || (n = simPathLength(s, leader, x, y)) < 0 || n > 3 * r) continue;
+						fx = x; fy = y;
+					}
+				if (fx >= 0) {
+					for (i = 0; i < s->nUnit; i++) {
+						Unit *u = &s->unit[i];
+						if (u->owner != p || !simAlive(u) || u->aboard || u->recruit) continue;
+						busy[i] = 1;
+						if (p2Dist(u->sx, u->sy, fx, fy) > 2) simUnitMove(s, i, fx, fy);
+					}
+					homeX = fx; homeY = fy;
+					if (getenv("PLAY_TRACE")) printf("  %u s: %d enemies to %d of ours round the leader at %d,%d: all to %d,%d\n", s->tick / SIM_HZ, foes, own, lx, ly, fx, fy);
+				}
+			}
+		}
 		hunting = nf >= 6 || s->tick > 10u * 60 * SIM_HZ;
 		/* the convoy: the leader on a map that wants it at the marker, and the units to bring */
 		for (i = 0; i < s->nUnit; i++) {
@@ -397,7 +448,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		}
 		for (i = 0; i < s->nUnit; i++) {
 			Unit *u = &s->unit[i]; int t;
-			if (!p2Fighter(s, p, i, leader) || p2Vip(s, v, p, i, leader) || u->site || u->job == JOB_TAKE) continue;
+			if (busy[i] || !p2Fighter(s, p, i, leader) || p2Vip(s, v, p, i, leader) || u->site || u->job == JOB_TAKE) continue;
 			if (u->target && simAlive(&s->unit[u->target - 1]) && p2Dist(u->sx, u->sy, s->unit[u->target - 1].sx, s->unit[u->target - 1].sy) <= 10) { busy[i] = 1; continue; }
 			t = p2EnemyNear(s, p, u->sx, u->sy, 8);
 			if (t < 0 && threat >= 0 && p2Dist(u->sx, u->sy, lx, ly) <= 16) t = threat;
@@ -408,13 +459,13 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		if (threat >= 0 && nf == 0)                           /* nobody to fight: the rest do */
 			for (i = 0; i < s->nUnit; i++) {
 				Unit *u = &s->unit[i];
-				if (u->owner == p && simAlive(u) && !u->recruit && i != leader && !u->aboard && p2Idle(u) && !p2Vip(s, v, p, i, leader) && (s->stats[u->type].melee || s->stats[u->type].ranged)) simUnitAttack(s, i, threat);
+				if (u->owner == p && simAlive(u) && !u->recruit && i != leader && !u->aboard && !busy[i] && p2Idle(u) && !p2Vip(s, v, p, i, leader) && (s->stats[u->type].melee || s->stats[u->type].ranged)) simUnitAttack(s, i, threat);
 			}
 		/* the leader and the convoy under threat: the hurt, and those that cannot fight, fall back
 		 * from it; the others stand and fight */
 		for (i = 0; i < s->nUnit; i++) {
 			Unit *u = &s->unit[i]; int t;
-			if (i != leader && !p2Vip(s, v, p, i, leader)) continue;
+			if ((i != leader && !p2Vip(s, v, p, i, leader)) || busy[i]) continue;
 			if (!simAlive(u) || u->aboard || (t = p2EnemyNear(s, p, u->sx, u->sy, 5)) < 0) continue;
 			busy[i] = 1;
 			if (2 * u->hp < s->stats[u->type].hp || (!s->stats[u->type].melee && !s->stats[u->type].ranged)) { if (!u->npath) p2Retreat(s, p, i, homeX, homeY, leader); }
@@ -530,7 +581,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 			d = p2Dist(lx, ly, w->sx, w->sy);
 			if (best < 0 || d < bd) { best = j; bd = d; bx = w->sx; by = w->sy; }
 		}
-		if (best >= 0 && bd > 1) simUnitMove(s, leader, bx, by);
+		if (best >= 0 && bd > 1 && (getenv("PLAY_ANY_TREE") || p2EnemyNear(s, p, bx, by, 8) < 0)) simUnitMove(s, leader, bx, by);   /* not into the enemies round it */
 	}
 	p2Finish(s, p, leader);
 	/* buildings to have: near the leader (or the first building of ours) */
@@ -584,6 +635,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 				if (p2Dist(t->x / WORLD_SQ, t->y / WORLD_SQ, mx, my) <= reachR) continue;
 				for (i = 0; i < s->nUnit && !taken; i++) taken = s->unit[i].owner == p && s->unit[i].job == JOB_TAKE && s->unit[i].takeT == j + 1;
 				if (taken) continue;
+				if (!getenv("PLAY_ANY_TREE") && p2EnemyNear(s, p, t->x / WORLD_SQ, t->y / WORLD_SQ, 8) >= 0) continue;   /* guarded: the army clears it first */
 				for (i = 0; i < s->nUnit; i++) {
 					const Unit *u = &s->unit[i]; int d;
 					if (u->owner != p || !simAlive(u) || u->recruit || u->aboard || simIsVehicle(u->type) || !p2Idle(u) || !simFreeSlots(s, u)) continue;
