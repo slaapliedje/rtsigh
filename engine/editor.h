@@ -6,13 +6,18 @@
 #include "gfx.h"
 #include "view.h"
 #include "world.h"
+#include "scenario.h"
 #include "../src/level.h"
 #include "../platform/plat.h"
 
 #define EDITOR_MAPS 160
 enum { EDITOR_STAY, EDITOR_LEAVE };
-enum { ED_LIST, ED_MAP };
-enum { TOOL_TERRAIN, TOOL_GROUND, TOOL_COUNT };
+enum { ED_LIST, ED_MAP, ED_PLAYERS };
+enum { TOOL_TERRAIN, TOOL_GROUND, TOOL_OBJECT, TOOL_ERASE, TOOL_COUNT };
+#define EDITOR_KINDS 640
+
+/* What the Objects tool puts down: an object of each class and type found on the game's maps */
+typedef struct { LevelTemplate t; char name[40]; } EditorKind;
 
 typedef struct {
 	char dir[1024];                    /* the game's folder */
@@ -38,8 +43,13 @@ typedef struct {
 	int8_t water[32];                  /* War Wind: base tile b is water (1), land (0), not on the map (-1): from the map's own squares */
 	char line[160]; uint32_t lineUntil;
 	int palChanged;                    /* the palette to show is world.palette */
-	uint8_t black, panel, edge, mark, wet, shore;   /* colours of the panel and marks, picked from the world's palette */
+	uint8_t black, panel, edge, mark, wet, shore, bad;   /* colours of the panel and marks, picked from the world's palette */
 	World look; int lookOk;            /* the world the list is drawn with (the first map), for its palette and font */
+	EditorKind *kind; int nKinds, kindsTried;   /* gathered when the Objects tool is first used */
+	unsigned owner;                    /* the owner the Objects tool gives, as the file stores it */
+	Scenario sc; int scOk;             /* War Wind: the players' set-up, from the scenario file beside the map (or the game's for it) */
+	int setupChanged;                  /* War Wind: the scenario differs from the file */
+	int team[9];                       /* War Wind: the players' sides as the page shows them, 0 none, 1-4 A-D */
 } Editor;
 
 int  editorOpen(Editor *e, const char *dir, int two, const char *own);   /* the list; 0, -1 no maps */

@@ -27,6 +27,9 @@ static int parse(FILE *f, const char *want, Scenario *sc)
 		if (!strncasecmp(line, "MapPath=", 8)) { if (want) match = !strcasecmp(base(line + 8), want); }
 		else if (!strncasecmp(line, "Description=", 12)) snprintf(sc->description, sizeof sc->description, "%.590s", line + 12);
 		else if (!strncasecmp(line, "Title=", 6)) snprintf(sc->title, sizeof sc->title, "%.63s", line + 6);
+		else if (!strncasecmp(line, "Author=", 7)) snprintf(sc->author, sizeof sc->author, "%.63s", line + 7);
+		else if (!strncasecmp(line, "GameType=", 9)) sc->gameType = atoi(line + 9);
+		else if (sscanf(line, "Name%d=", &n) == 1 && n >= 1 && n <= 8) snprintf(sc->name[n], sizeof sc->name[n], "%.31s", strchr(line, '=') + 1);
 		else if (sscanf(line, "Player%d=", &n) == 1 && n >= 1 && n <= 8 && !strcasecmp(section, "[Resources]"))
 			sc->resources[n] = atol(strchr(line, '=') + 1);
 		else if (sscanf(line, "Player%d=", &n) == 1 && n >= 1 && n <= 8 && !strcasecmp(section, "[Influences]"))
@@ -61,12 +64,51 @@ int scenarioRead(const char *dir, const char *tag, Scenario *sc)
 	return ok && sc->title[0];
 }
 
+int scenarioReadPath(const char *path, Scenario *sc)
+{
+	FILE *f = fopen(path, "rb");
+	int ok;
+	if (!f) return 0;
+	ok = parse(f, NULL, sc);
+	fclose(f);
+	snprintf(sc->tag, sizeof sc->tag, "%.15s", base(path));
+	return ok;
+}
+
+int scenarioWrite(const char *path, const Scenario *sc, const char *mapPath)
+{
+	static const char *const key[3] = { "Alliances", "Resources", "Influences" };   /* the shipped files' order */
+	FILE *f = fopen(path, "wb");
+	int i, k;
+	if (!f) return -1;
+	fprintf(f, "[General]\r\nGameType=%d\r\nAuthor=%s\r\nTitle=%s\r\nDescription=%s\r\nVictory=%d\r\nDuration=%d\r\nMapPath=%s\r\n\r\n[Players]\r\n",
+	        sc->gameType, sc->author, sc->title, sc->description, sc->victory, sc->duration, mapPath);
+	for (i = 1; i <= 8; i++) fprintf(f, "Name%d=%s\r\n", i, sc->name[i]);
+	for (i = 1; i <= 8; i++) fprintf(f, "Type%d=%d\r\n", i, sc->type[i]);
+	for (i = 1; i <= 8; i++) fprintf(f, "Race%d=%d\r\n", i, sc->race[i]);
+	for (k = 0; k < 3; k++) {
+		fprintf(f, "\r\n[%s]\r\n", key[k]);
+		for (i = 1; i <= 8; i++) fprintf(f, "Player%d=%ld\r\n", i, k == 0 ? (long)sc->alliance[i] : k == 1 ? sc->resources[i] : sc->influence[i]);
+	}
+	fprintf(f, "\r\n[AI]\r\n");
+	for (i = 1; i <= 8; i++) fprintf(f, "Production%d=%d\r\n", i, sc->production[i]);
+	for (i = 1; i <= 8; i++) fprintf(f, "Stance%d=%d\r\n", i, sc->stance[i]);
+	return fclose(f) ? -1 : 0;
+}
+
 int scenarioFind(const char *dir, const char *map, Scenario *sc)
 {
 	char path[1024], best[16] = ""; DIR *d; struct dirent *e;
 	const char *want = base(map);
 	Scenario t;
-	if (strchr(map, ':')) return 0;                       /* an archive entry: a campaign map */
+	if (map[0] == '/' || map[0] == '\\' || (map[0] && map[1] == ':' && (map[2] == '\\' || map[2] == '/'))) {
+		/* a map of one's own: the scenario beside it, with its name (ours), else a game's for a map of that name */
+		size_t n = strlen(map);
+		if (n > 4 && n < sizeof path) {
+			snprintf(path, sizeof path, "%.*s.WSC", (int)(n - 4), map);
+			if (scenarioReadPath(path, sc)) return 1;
+		}
+	} else if (strchr(map, ':')) return 0;                /* an archive entry: a campaign map */
 	snprintf(path, sizeof path, "%s/Data/NETWORK", dir);
 	if (!(d = opendir(path))) return 0;
 	while ((e = readdir(d))) {

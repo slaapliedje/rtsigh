@@ -8,6 +8,8 @@ typedef struct {
 	char title[64];
 	char description[600];
 	char tag[16];                      /* its file in Data/NETWORK, as named there */
+	char author[64];
+	char name[9][32];                  /* [1..8], the slots' names */
 	long resources[9];                 /* [1..8] */
 	long influence[9];                 /* [1..8], [Influences] */
 	int race[9];                       /* 0-3, 4 the map's own choice */
@@ -22,6 +24,12 @@ typedef struct {
 
 /* dir: the War Wind folder; map: as given to worldLoadWW1. 1 if a scenario was found. */
 int scenarioFind(const char *dir, const char *map, Scenario *sc);   /* of several on one map: the one numbered like the map, else the first by name */
+/* The scenario in the file at path (a map of one's own keeps it beside its .LVL, with the same
+ * name). 1 if read. */
+int scenarioReadPath(const char *path, Scenario *sc);
+/* Writes sc as War Wind's own scenario files are written (sections, keys and order as in
+ * Data/NETWORK, CR LF lines), naming mapPath (as War Wind has it: DATA\NETWORK\NAME.LVL). 0, -1. */
+int scenarioWrite(const char *path, const Scenario *sc, const char *mapPath);
 /* The scenario in Data/NETWORK/<tag>. 1 if read. */
 int scenarioRead(const char *dir, const char *tag, Scenario *sc);
 /* Every scenario in Data/NETWORK, sorted by title: up to max titles, maps ("NETWORK/LEVELnn.LVL")

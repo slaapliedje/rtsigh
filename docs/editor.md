@@ -82,6 +82,9 @@ and on when that is taken.
 | Tab, or the tool's name | the next tool |
 | [ ], or the arrows in the panel | the choice before / after |
 | 1-4, or Brush | the brush: 1 to 4 cells or squares a side |
+| O, or For | Objects: the next owner |
+| Backspace | takes away what is under the pointer |
+| P, or Players | the players' page; P or Escape back |
 | arrow keys (Shift: faster) | move over the map |
 | S | save |
 | Escape | back to the list; with changes not saved, the first Escape only says so |
@@ -99,9 +102,63 @@ and on when that is taken.
     game, so with this tool they are outlined (blue water, light blue shore).
   - War Wind II: a feature frame (plants, rocks, creek pieces) or nothing.
 
+- **Objects** puts down units, buildings, vehicles and the other things maps hold (walls, roads,
+  bridges, ground pieces, markers).
+  - The kinds are gathered the first time the tool is used, from the open map, the game's
+    network maps and its campaign maps: one of each class and type. For a building, the copy
+    covering the most squares is kept, since other things stand on parts of some buildings on
+    the shipped maps. Found: 124 kinds in War Wind, 183 in War Wind II.
+  - Names come from the game's own text (RES.000: War Wind's units 346, buildings 425,
+    vehicles 453; War Wind II's units and vehicles 247, buildings 613). Walls, roads, bridges
+    and markers are named by us.
+  - The picture is a thing of that kind on the open map, when there is one.
+  - The squares it would cover are outlined under the pointer: yellow where it fits, red where
+    not. It fits where all its squares are on the map and free of other things, and (units,
+    buildings and vehicles) where one may stand (ours: the games' editors may allow more).
+  - The owner (O, or the panel's line) is given as the file stores it:
+    - War Wind: creatures (0), players 1-4, players 5-8 (stored as 9-12);
+    - War Wind II: nobody (0), players 1-8, neutral (11).
+- **Take away** takes away what is clicked, along the mouse's path while held. Backspace takes
+  away what is under the pointer with any tool.
+- With Objects or Take away, the right button picks the kind and owner of what is clicked.
+
+**The players' page** (P, or the panel's Players line) has a row a player and a column a setting.
+The left button gives the next value (or more), the right the one before (or less), and Shift
+ten times as much.
+- **War Wind:**
+  - Columns: Type, Race, Side, Stance, Builds (production), Resources, Influence. Above them,
+    the scenario's Victory and Game type.
+  - These live in a scenario file. A map from the game opens with the game's scenario for it;
+    one of one's own with the file beside it (same name, `.WSC`).
+  - Saving writes that file beside the map, as the game's own are written. All 39 shipped files
+    read and written again are the same bytes (`make test`), but for two things: spaces after
+    some names (TAG87), which are dropped, and an [AI] section, which we always write (TAG68
+    has none).
+  - Side is shown as letters: players whose alliance masks name each other share a letter.
+    Saving writes each player's mask as all players with its letter, itself included, and 0
+    for none (the shipped files write 127 for seven allies).
+- **War Wind II:**
+  - Columns: Type, Stance, Builds, Resources, Butanium, Influence, Supplies, in the map's own
+    header (0x152-0x201), and the Game type above them.
+  - The victory number is only shown, since what its values mean is not known.
+
+A map of one's own can be played by naming its full path after the game's folder
+(`rtsigh DIR /path/MAP.LVL`). Not yet:
+- choosing it from the menus;
+- saving a game played on it, when its path is longer than the saved game's 63 characters. The
+  game says so and does not save. This waits for the next step, with the network's map name,
+  so the save version changes once.
+
 While a stroke goes on, the map shown is made anew from the edited bytes every 120 ms and when
 the button is let go (worldLoadBytes; 3-5 ms for a War Wind map on the PC, 12-20 ms for War
 Wind II; not measured on the V4 yet).
 
-Bots drive it like the menus (`--bot`): its report is `scr=editor:list` or `scr=editor:map`,
-with the tool, choice, brush, whether it changed, the view, the map and where it saves.
+Bots drive it like the menus (`--bot`). Its report is `scr=editor:list`, `editor:map` or
+`editor:players`, with the tool, choice, brush, whether it changed, the view, how many objects the
+map has, how many kinds were found, the owner, the map and where it saves.
+
+`make bot-editor` (tools/bot/editor.py) runs it on a network map of each game:
+- puts a unit down and takes it away again;
+- changes the owner;
+- raises player 2's resources on the players' page;
+- saves (War Wind: with its scenario file) and starts a game on the saved map.

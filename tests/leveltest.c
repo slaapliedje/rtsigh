@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #define _DEFAULT_SOURCE
 /* leveltest WW1_DIR WW2_DIR SCRATCH_DIR: the map editor's file layer (src/level.c) on every map
  * of both games.
@@ -7,6 +8,7 @@
  *   - a map with an added unit, saved outside the game's folders and loaded by its full path,
  *     has one thing more than the original (worldLoad). */
 #include "../src/level.h"
+#include "../engine/scenario.h"
 #include "../src/res.h"
 #include "../engine/world.h"
 #include <dirent.h>
@@ -157,6 +159,57 @@ static void loadBack(const char *dir, const char *data, const char *map, const c
 	remove(out);
 }
 
+static uint32_t unspace(uint8_t *d, uint32_t n)   /* spaces before a line's end taken out; the new length */
+{
+	uint32_t i, o = 0;
+	for (i = 0; i < n; i++) {
+		uint32_t j = i;
+		while (j < n && d[j] == ' ') j++;
+		if (j > i && (j == n || d[j] == '\r')) { i = j - 1; continue; }
+		d[o++] = d[i];
+	}
+	return o;
+}
+
+/* War Wind's scenario files read and written again (the editor's players' page) are the same bytes */
+static void scenarios(const char *dir, const char *scratch)
+{
+	char path[PATH_MAX + 64], out[PATH_MAX + 64], line[1024], mp[300];
+	DIR *dd;
+	struct dirent *e;
+	int n = 0, same = 0;
+	snprintf(path, sizeof path, "%s/Data/NETWORK", dir);
+	snprintf(out, sizeof out, "%s/leveltest.wsc", scratch);
+	if (!(dd = opendir(path))) { printf("FAIL cannot list %s\n", path); failed++; return; }
+	while ((e = readdir(dd))) {
+		size_t len = strlen(e->d_name);
+		Scenario sc;
+		FILE *f;
+		uint32_t a, b;
+		uint8_t *x, *y;
+		if (len < 5 || strcasecmp(e->d_name + len - 4, ".WSC")) continue;
+		snprintf(path, sizeof path, "%s/Data/NETWORK/%s", dir, e->d_name);
+		mp[0] = 0;
+		if ((f = fopen(path, "rb"))) {
+			while (fgets(line, sizeof line, f)) if (!strncmp(line, "MapPath=", 8)) { line[strcspn(line, "\r\n")] = 0; snprintf(mp, sizeof mp, "%.290s", line + 8); }
+			fclose(f);
+		}
+		n++;
+		if (!scenarioReadPath(path, &sc) || scenarioWrite(out, &sc, mp)) { bad(e->d_name, "cannot read or write it again"); continue; }
+		x = readAll(path, &a); y = readAll(out, &b);
+		if (x && y) {                  /* allowed: spaces at a line's end (TAG87's names), and an [AI] section the file lacks (TAG68) */
+			a = unspace(x, a); b = unspace(y, b);
+			if (!memmem(x, a, "[AI]", 4) && memmem(y, b, "\r\n[AI]", 6)) b = (uint32_t)((uint8_t *)memmem(y, b, "\r\n[AI]", 6) - y);
+		}
+		if (x && y && a == b && !memcmp(x, y, a)) same++;
+		else bad(e->d_name, "written again it is not the same bytes");
+		free(x); free(y);
+	}
+	closedir(dd);
+	remove(out);
+	printf("  %d scenario files, %d written again the same\n", n, same);
+}
+
 int main(int argc, char **argv)
 {
 	char out[PATH_MAX + 32], scratch[PATH_MAX];
@@ -171,6 +224,7 @@ int main(int argc, char **argv)
 	loadBack(argv[1], "Data", "NETWORK/LEVEL50.LVL", out);
 	snprintf(out, sizeof out, "%s/leveltest2.lvl", scratch);
 	loadBack(argv[2], "DATA", "NETWORK/BADLANDS.LVL", out);
+	scenarios(argv[1], scratch);
 	printf("leveltest: %d maps, %d failed\n", maps, failed);
 	return failed ? 1 : 0;
 }

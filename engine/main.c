@@ -108,7 +108,7 @@ typedef struct {
 	int newPalette;                    /* the palette changed: the platform must be told */
 	uint8_t endPalette[768];
 	long endStat[6];
-	const char *dir; char map[64];     /* what is being played */
+	const char *dir; char map[1024];   /* what is being played (a map of one's own by its full path) */
 	int fogMode, noAi;
 	Options opt;                       /* the player's settings (options.cfg in the user's data folder) */
 	int fogForced;                     /* --fog given: it wins over the setting */
@@ -1535,7 +1535,11 @@ static void saveTo(Game *g, int stage, const char *path, int quiet)
 	memset(&info, 0, sizeof info);
 	info.stage = stage; info.slot = g->slot; info.carried = g->carried; info.heroesIn = g->heroesIn; info.carry2 = g->carry2;
 	info.viewX = g->view.x; info.viewY = g->view.y;
-	snprintf(info.map, sizeof info.map, "%s", g->map);
+	if (strlen(g->map) >= sizeof info.map) {          /* a map of one's own with a long path: the saved game's header cannot hold it yet */
+		snprintf(g->ui.msg, sizeof g->ui.msg, "This map's name is too long to save the game.");
+		g->ui.msgTicks = UI_MSG_TICKS; return;
+	}
+	snprintf(info.map, sizeof info.map, "%.63s", g->map);
 	snprintf(info.clan, sizeof info.clan, "%s", g->clan);
 	snprintf(info.tag, sizeof info.tag, "%s", g->tag); info.player = PLAYER; info.setup = g->setup;
 	memcpy(info.who, g->who, sizeof info.who); memcpy(info.race, g->srace, sizeof info.race);
@@ -2288,8 +2292,12 @@ static void botHeard(void)
 
 static void botReportEditor(const Editor *e)
 {
-	printf("@S f=%lu scr=editor:%s maps=%d sel=%d tool=%d choice=%d brush=%d changed=%d view=%d,%d map=", bot->frame, e->screen == ED_MAP ? "map" : "list",
-	       e->nMaps, e->sel, e->tool, e->choice[e->tool], e->brush, e->changed, e->view.x, e->view.y);
+	unsigned objects = 0;
+	uint32_t pos = 0;
+	if (e->open) while (levelNextObject(&e->lev, &pos)) objects++;
+	printf("@S f=%lu scr=editor:%s maps=%d sel=%d tool=%d choice=%d brush=%d changed=%d view=%d,%d objects=%u kinds=%d owner=%u map=", bot->frame,
+	       e->screen == ED_MAP ? "map" : e->screen == ED_PLAYERS ? "players" : "list",
+	       e->nMaps, e->sel, e->tool, e->choice[e->tool], e->brush, e->changed, e->view.x, e->view.y, objects, e->nKinds, e->owner);
 	quoted(stdout, e->open ? e->name : ""); printf(" save="); quoted(stdout, e->open ? e->savePath : "");
 	printf(" line="); quoted(stdout, e->lineUntil > platMillis() ? e->line : "");
 	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }

@@ -628,8 +628,12 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       own. War Wind II's editor button, E on War Wind's menu.
 - [ ] Terrain edges: the transitions along a painted patch (War Wind's 64-tile sets), and War
       Wind II's water and blocked ground under painted tiles.
-- [ ] Placing and taking away units, buildings, vehicles and things; the players' set-up.
-- [ ] Saving, and trying the map from the editor; a map of one's own on the custom games list.
+- [x] Placing and taking away units, buildings, vehicles and things (the Objects and Take away
+      tools, kinds gathered from every map of the game, owners); the players' page (War Wind:
+      its scenario file written beside the map; War Wind II: the map's header). `make
+      bot-editor`; the 39 scenario files written again are the same (`make test`).
+- [ ] Trying the map from the editor; a map of one's own on the custom games list; its full path
+      in saved games and network play (both hold 64 bytes today: one save version change).
 - [ ] The campaign file and playing it.
 - [ ] A map saved by the editor loads in the original games (to try under Wine).
 
