@@ -3203,6 +3203,11 @@ int main(int argc, char **argv)
 				char own[400];
 				platSaveDir(own, sizeof own);
 				if (editorOpen(&ed, dir, menu.two, own)) { fprintf(stderr, "rtsigh: the editor found no maps\n"); editorClose(&ed); continue; }
+				if (bot && botOwed) {                     /* the command that opened it ends here, before the next is read */
+					if (ed.palChanged) { setPalette(editorPalette(&ed)); ed.palChanged = 0; }
+					editorDraw(&ed, &screen, &in);
+					botOwed = 0; botReportEditor(&ed);
+				}
 				for (;;) {
 					int leave;
 					if (bot) { if (botPoll(bot, &in)) botOwed = 1; if (bot->quit) in.quit = 1; } else platPoll(&in);

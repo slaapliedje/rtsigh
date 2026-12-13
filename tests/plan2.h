@@ -363,7 +363,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		/* where the leader started: home, to fall back to */
 		static int homeX = -1, homeY = -1; static uint32_t homeAt = 1;
 		static uint8_t busy[65536];
-		int nVip = 0, vx = 0, vy = 0, vipThreat = -1, ax = 0, ay = 0, na = 0, anchor = -1, guards = 0, e;
+		int nVip = 0, vx = 0, vy = 0, vipThreat = -1, ax = 0, ay = 0, na = 0, anchor = -1, guards = 0, e, focus;
 		if (s->tick < homeAt || homeX < 0) { homeX = lx; homeY = ly; }
 		homeAt = s->tick;
 		memset(busy, 0, (size_t)s->nUnit);
@@ -378,7 +378,23 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		if (nVip) { vx /= nVip; vy /= nVip; }
 		/* defence: a fighter goes for the nearest enemy within 8 of itself, or within 8 of the
 		 * leader or a convoy unit when it is within 16 of them; one already fighting a unit near
-		 * by keeps to it */
+		 * by keeps to it. Focus: of the enemies within 8 of any fighter, the one nearest the
+		 * fighters' middle is everybody's target when it is within 10 of them, so they fight
+		 * together instead of each chasing its own. */
+		{
+			int fx = 0, fy = 0, fn = 0, bd = 1 << 30;
+			for (i = 0; i < s->nUnit; i++) if (p2Fighter(s, p, i, leader) && !p2Vip(s, v, p, i, leader)) { fx += s->unit[i].sx; fy += s->unit[i].sy; fn++; }
+			focus = -1;
+			if (fn) {
+				fx /= fn; fy /= fn;
+				for (i = 0; i < s->nUnit; i++) {
+					int t, d;
+					if (!p2Fighter(s, p, i, leader) || p2Vip(s, v, p, i, leader) || (t = p2EnemyNear(s, p, s->unit[i].sx, s->unit[i].sy, 8)) < 0) continue;
+					d = p2Dist(s->unit[t].sx, s->unit[t].sy, fx, fy);
+					if (d < bd) { bd = d; focus = t; }
+				}
+			}
+		}
 		for (i = 0; i < s->nUnit; i++) {
 			Unit *u = &s->unit[i]; int t;
 			if (!p2Fighter(s, p, i, leader) || p2Vip(s, v, p, i, leader) || u->site || u->job == JOB_TAKE) continue;
@@ -386,6 +402,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 			t = p2EnemyNear(s, p, u->sx, u->sy, 8);
 			if (t < 0 && threat >= 0 && p2Dist(u->sx, u->sy, lx, ly) <= 16) t = threat;
 			if (t < 0 && vipThreat >= 0 && p2Dist(u->sx, u->sy, vx, vy) <= 16) t = vipThreat;
+			if (t >= 0 && focus >= 0 && !getenv("PLAY_NO_FOCUS") && p2Dist(u->sx, u->sy, s->unit[focus].sx, s->unit[focus].sy) <= 10) t = focus;
 			if (t >= 0) { simUnitAttack(s, i, t); busy[i] = 1; }
 		}
 		if (threat >= 0 && nf == 0)                           /* nobody to fight: the rest do */

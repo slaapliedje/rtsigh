@@ -104,7 +104,7 @@ static int nearestWorker(const Sim *s, int p, int x, int y, int rank, int not)
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		int g = s->stats[u->type].group;
-		if (i == not || u->owner != p || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || u->site ||
+		if (i == not || u == kept || u->owner != p || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || u->site ||
 		    u->job == JOB_TRAIN || u->job == JOB_RESEARCH || (rank && simRank(u->type) != rank)) continue;
 		if (best < 0 || d2(u, x, y) < d2(&s->unit[best], x, y)) best = i;
 	}

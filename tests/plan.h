@@ -8,6 +8,7 @@
 #define RTSIGH_PLAN_H
 #include "../engine/sim.h"
 #include "../engine/victory.h"
+#include <stdio.h>
 #include <stdlib.h>
 
 static int planFighter(const Sim *s, const Unit *u)
@@ -57,17 +58,106 @@ static int planGatherAt(const Sim *s, const Victory *v, int *cx, int *cy)
 	return *cx >= 0;
 }
 
+/* 1 + the unit fetching or bringing a wanted thing, for the computer player to leave alone
+ * (Ai.keep), 0 none. */
+static int planKeep;
+static int planBusyBuilding(const Unit *u) { return u->site && !u->target && !u->targetB && !u->cast && (!u->job || u->job == JOB_TAKE); }
+
+/* A creature within 3 squares of (x, y), the one with the most hit points, or -1. */
+static int planGuard(const Sim *s, int x, int y)
+{
+	int i, best = -1;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != 0 || !simAlive(u) || u->type >= 12 || planDist(u->sx, u->sy, x, y) > 3) continue;
+		if (best < 0 || u->hp > s->unit[best].hp) best = i;
+	}
+	return best;
+}
+
+/* Unit i cannot reach (x, y) (or a square next to it): the standing wall piece nearest (x, y)
+ * that it can walk up to, for it to break, or -1. */
+static int planWallIn(const Sim *s, int i, int x, int y)
+{
+	int j, dx, dy, best = -1, bd = 0;
+	for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) if (simPathLength(s, i, x + dx, y + dy) >= 0) return -1;
+	for (j = 0; j < s->world->nThing; j++) {
+		const Thing *t = &s->world->thing[j];
+		int tx = t->x / WORLD_SQ, ty = t->y / WORLD_SQ, d = planDist(tx, ty, x, y), ok = 0;
+		if (!simHostileBuilding(s, &s->unit[i], j) || t->kind != THING_WALL || d > 12 || (best >= 0 && d >= bd)) continue;
+		for (dy = -1; dy <= 1 && !ok; dy++) for (dx = -1; dx <= 1 && !ok; dx++) ok = (dx || dy) && simPathLength(s, i, tx + dx, ty + dy) >= 0;
+		if (ok) { best = j; bd = d; }
+	}
+	return best;
+}
+
+/* Unit i (of player p) breaks thing k. */
+static void planBreak(Sim *s, int p, int i, int k)
+{
+	int j;
+	uint8_t was[SIM_SPARE_UNITS * 8];
+	int n = s->nUnit < (int)sizeof was ? s->nUnit : (int)sizeof was;
+	for (j = 0; j < n; j++) { was[j] = s->unit[j].selected; s->unit[j].selected = j == i; }
+	simOrderAttackBuilding(s, p, k);
+	for (j = 0; j < n; j++) s->unit[j].selected = was[j];
+}
+
+/* Boat i: the square nearest (x, y), within 40, that it can get to and that has open land next
+ * to it, in *bx, *by; 0 if none. */
+static int planShore(const Sim *s, int i, int x, int y, int *bx, int *by)
+{
+	const World *w = s->world;
+	int r, cx, cy, dx, dy, tries = 0;
+	for (r = 0; r <= 40 && tries < 60; r++)
+		for (cy = y - r; cy <= y + r; cy++)
+			for (cx = x - r; cx <= x + r; cx++) {
+				int land = 0;
+				if (planDist(cx, cy, x, y) != r || cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || !(w->ground[cy * w->gw + cx] & GROUND_WATER)) continue;
+				for (dy = -1; dy <= 1 && !land; dy++) for (dx = -1; dx <= 1 && !land; dx++) {
+					int nx = cx + dx, ny = cy + dy, q = ny * w->gw + nx;
+					land = nx >= 0 && ny >= 0 && nx < w->gw && ny < w->gh && !(w->ground[q] & GROUND_WATER) && !w->blocked[q];
+				}
+				if (!land) continue;
+				if (++tries > 60) return 0;
+				if (simPathLength(s, i, cx, cy) >= 0) { *bx = cx; *by = cy; return 1; }
+			}
+	return 0;
+}
+
 static void planStep(Sim *s, const Victory *v, int p)
 {
 	const Goals *g = &v->goals;
 	int i, j, leader = -1, nf = 0, lx = -1, ly = -1, cx, cy, hunt = 0, k, threat, others = 0;
 	if (s->tick % (2 * SIM_HZ)) return;
+	if (getenv("PLAN_ITEMS") && s->tick % (60 * SIM_HZ) == 0 && g->gatherKind >= 0) {   /* where the wanted things are, each minute */
+		printf("  %u s: want %d of kind %d type %d at %d,%d (r %d)\n", s->tick / SIM_HZ, g->gatherCount, g->gatherKind, g->gatherType, v->markX, v->markY, g->radius);
+		for (j = 0; j < s->world->nThing; j++) {
+			const Thing *t = &s->world->thing[j];
+			if (t->kind == THING_FEATURE && s->item[j] == g->gatherType) printf("    lying: thing %d at %d,%d hidden %d\n", j, t->x / WORLD_SQ, t->y / WORLD_SQ, t->hidden);
+		}
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (!simAlive(u)) continue;
+			for (k = 0; k < 2; k++) if (u->item[k] && s->item[u->item[k] - 1] == g->gatherType) printf("    carried: unit %d type %d owner %d at %d,%d\n", i, u->type, u->owner, u->sx, u->sy);
+			if ((g->gatherKind == 2 && u->type == g->gatherType) || (g->gatherKind == 3 && u->type == g->gatherType + SIM_VEHICLE)) printf("    unit %d type %d owner %d at %d,%d job %d path %d\n", i, u->type, u->owner, u->sx, u->sy, u->job, u->npath);
+			if (u->owner == p) printf("    own %d type %d at %d,%d job %d path %d target %d free %d state %d aboard %d\n", i, u->type, u->sx, u->sy, u->job, u->npath, u->target, simFreeSlots(s, u), u->state, u->aboard);
+		}
+	}
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (u->owner != p || !simAlive(u) || u->recruit) continue;
 		if (!simIsVehicle(u->type) && s->stats[u->type].group == 1 && leader < 0) { leader = i; lx = u->sx; ly = u->sy; }
 		if (planFighter(s, u)) nf++;
 		others++;
+	}
+	for (i = 0; i < s->nUnit; i++) {                     /* our vehicles with riders: to the mark if they can get there, then everybody out */
+		Unit *u = &s->unit[i];
+		if (u->owner != p || !simAlive(u) || !simIsVehicle(u->type) || !simPassengers(u) || !planIdle(u)) continue;
+		if (!g->reach && others <= 2 && simPassengers(u) == 1 && leader >= 0 && s->unit[leader].state == UNIT_ABOARD) continue;   /* only the leader aboard, with nowhere it must go: it stays safe */
+		int bx, by, tx = v->markX, ty = v->markY;
+		if (tx < 0 && leader >= 0) { tx = lx; ty = ly; }
+		if (tx >= 0 && planDist(u->sx, u->sy, tx, ty) > 3 && simPathLength(s, i, tx, ty) >= 0) simUnitMove(s, i, tx, ty);
+		else if (simOrderUnload(s, p, i) != 0 && tx >= 0 && planShore(s, i, tx, ty, &bx, &by) && (bx != u->sx || by != u->sy)) simUnitMove(s, i, bx, by);   /* no room here: to the shore nearest the mark */
 	}
 	for (k = 0; k < 3; k++) hunt |= g->race[k] >= 0 || g->killClass[k] == 2;
 	hunt |= g->keyWins;
@@ -103,36 +193,74 @@ static void planStep(Sim *s, const Victory *v, int p)
 	if (g->reach && leader >= 0 && v->markX >= 0 && planIdle(&s->unit[leader]) && (others <= 1 || (threat < 0 && (nf >= 4 || s->tick > 10u * 60 * SIM_HZ))))
 		simUnitMove(s, leader, v->markX, v->markY);
 	/* things to gather */
+	if (planKeep && (planKeep > s->nUnit || !simAlive(&s->unit[planKeep - 1]) || s->unit[planKeep - 1].owner != p)) planKeep = 0;
 	if (g->gatherKind >= 0 && planGatherAt(s, v, &cx, &cy)) {
 		if (g->gatherKind == 5 || g->gatherKind == 6) {
 			for (i = 0; i < s->nUnit; i++) {             /* carriers take it there */
 				Unit *u = &s->unit[i];
 				if (u->owner != p || !simAlive(u) || !planIdle(u)) continue;
 				for (j = 0; j < 2; j++) if (u->item[j] && s->item[u->item[j] - 1] == g->gatherType) break;
-				if (j < 2 && planDist(u->sx, u->sy, cx, cy) > g->radius / 2) simUnitMove(s, i, cx, cy);
+				if (j < 2) planKeep = i + 1;
+				if (j < 2 && planDist(u->sx, u->sy, cx, cy) > g->radius / 2) {
+					int wall = planWallIn(s, i, cx, cy);
+					if (wall >= 0) planBreak(s, p, i, wall); else simUnitMove(s, i, cx, cy);   /* walled in: through the nearest wall */
+				}
 			}
 			for (j = 0; j < s->world->nThing; j++) {     /* items lying elsewhere: the nearest idle unit with room fetches each */
 				const Thing *t = &s->world->thing[j];
 				int best = -1, bd = 0, taken = 0;
 				if (t->kind != THING_FEATURE || s->item[j] != g->gatherType || t->hidden) continue;
 				if (planDist(t->x / WORLD_SQ, t->y / WORLD_SQ, cx, cy) <= g->radius) continue;
-				for (i = 0; i < s->nUnit && !taken; i++) taken = s->unit[i].owner == p && s->unit[i].job == JOB_TAKE && s->unit[i].takeT == j + 1;
+				{	/* a creature by it: the fighters kill it first, or the leader when there are none and it is clearly the stronger */
+					int c = planGuard(s, t->x / WORLD_SQ, t->y / WORLD_SQ), sent = 0;
+					if (c >= 0) {
+						for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && planFighter(s, &s->unit[i]) && planIdle(&s->unit[i])) { simUnitAttack(s, i, c); sent++; }
+						if (!sent && !nf && leader >= 0 && planIdle(&s->unit[leader]) && 2 * s->unit[leader].hp >= 3 * s->unit[c].hp) { simUnitAttack(s, leader, c); sent++; }
+						if (sent || nf) continue;
+					}
+				}
+				for (i = 0; i < s->nUnit && !taken; i++) if (s->unit[i].owner == p && s->unit[i].job == JOB_TAKE && s->unit[i].takeT == j + 1) { taken = 1; planKeep = i + 1; }
 				if (taken) continue;
 				for (i = 0; i < s->nUnit; i++) {
 					const Unit *u = &s->unit[i];
 					int d;
-					if (u->owner != p || !simAlive(u) || u->recruit || i == leader || simIsVehicle(u->type) || !planIdle(u) || !simFreeSlots(s, u)) continue;
-					d = planDist(u->sx, u->sy, t->x / WORLD_SQ, t->y / WORLD_SQ);
+					if (u->owner != p || !simAlive(u) || u->recruit || i == leader || simIsVehicle(u->type) || !(planIdle(u) || planBusyBuilding(u)) || !simFreeSlots(s, u)) continue;
+					d = planDist(u->sx, u->sy, t->x / WORLD_SQ, t->y / WORLD_SQ) + (planIdle(u) ? 0 : 1000);   /* an idle one first, else a builder */
 					if (best < 0 || d < bd) { best = i; bd = d; }
 				}
-				if (best >= 0) simOrderTake(s, p, best, j);
+				if (best < 0 && others <= 1 && leader >= 0 && planIdle(&s->unit[leader]) && simFreeSlots(s, &s->unit[leader]) && planGuard(s, t->x / WORLD_SQ, t->y / WORLD_SQ) < 0) {   /* nobody else left: the leader goes, if it is not far */
+					int L = simPathLength(s, leader, t->x / WORLD_SQ, t->y / WORLD_SQ);
+					if (L >= 0 && L <= 60) best = leader;
+				}
+				if (best >= 0 && simOrderTake(s, p, best, j) == 0) planKeep = best + 1;
 			}
 		} else if (g->gatherKind == 2 || g->gatherKind == 3)   /* units (or vehicles) of the type to the place */
 			for (i = 0; i < s->nUnit; i++) {
 				Unit *u = &s->unit[i];
 				int type = g->gatherType + (g->gatherKind == 3 ? SIM_VEHICLE : 0);
-				if (u->type == type && u->owner == p && simAlive(u) && planIdle(u) && planDist(u->sx, u->sy, cx, cy) > g->radius / 2)
-					simUnitMove(s, i, cx, cy);
+				if (u->type != type || !simAlive(u)) continue;
+				if (u->owner == 9 || u->owner == 10) {   /* still to be won over: somebody walks up to it (one that must live, once there is an army) */
+					int sent = 0;
+					if (g->keyType == u->type && !g->keyWins && nf < 6) continue;
+					for (j = 0; j < s->nUnit; j++) if (s->unit[j].owner == p && planFighter(s, &s->unit[j]) && planIdle(&s->unit[j])) { simUnitMove(s, j, u->sx, u->sy); sent++; }
+					if (!sent && !nf && leader >= 0 && planIdle(&s->unit[leader])) simUnitMove(s, leader, u->sx, u->sy);
+					continue;
+				}
+				if (u->owner != p) continue;
+				planKeep = i + 1;
+				if (planDist(u->sx, u->sy, cx, cy) <= g->radius / 2) continue;
+				{	/* a convoy: it waits while an enemy is near or its escort is behind; the escort keeps up */
+					int foe = planFoe(s, p, u->sx, u->sy, 8, NULL, v), lag = 0, esc = 0;
+					for (j = 0; j < s->nUnit; j++) {
+						Unit *e = &s->unit[j];
+						if (j == i || e->owner != p || !planFighter(s, e)) continue;
+						esc++;
+						if (foe >= 0) { if (planIdle(e)) simUnitAttack(s, j, foe); continue; }
+						if (planDist(e->sx, e->sy, u->sx, u->sy) > 4) { lag++; if (!e->target) simUnitMove(s, j, u->sx, u->sy); }
+					}
+					if (foe >= 0 || (esc && 2 * lag > esc)) { if (u->npath) simUnitMove(s, i, u->sx, u->sy); continue; }
+					if (planIdle(u) || planBusyBuilding(u) || u->npath) { u->site = 0; if (!u->npath) simUnitMove(s, i, cx, cy); }
+				}
 			}
 	}
 }
