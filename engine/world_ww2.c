@@ -122,7 +122,12 @@ int worldLoadWW2(World *w, const char *dir, const char *map, char *err, int errl
 	for (i = 0; i < 768; i++) w->palette[i] = (uint8_t)(pal->palette[i] << 2);
 
 	colon = strrchr(map, ':');
-	if (colon && colon[1] >= '0' && colon[1] <= '9' && !worldMapIsPath(map)) {
+	if (worldGiven.data) {                         /* worldLoadBytes: the map is in memory */
+		w->mapFile = malloc(worldGiven.size ? worldGiven.size : 1);
+		if (!w->mapFile) return fail(err, errlen, "%s", "out of memory");
+		memcpy(w->mapFile, worldGiven.data, worldGiven.size);
+		md = w->mapFile; msize = worldGiven.size;
+	} else if (colon && colon[1] >= '0' && colon[1] <= '9' && !worldMapIsPath(map)) {
 		char name[512];
 		snprintf(name, sizeof name, "%.*s", (int)(colon - map), map);
 		if (openData(dir, name, &w->mapArchive, path, sizeof path)) return fail(err, errlen, "cannot open %s", name);

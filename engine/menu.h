@@ -11,7 +11,7 @@
 enum { MENU_MAIN, MENU_RACE, MENU_SCENARIOS, MENU_SETUP, MENU_NET };   /* MENU_NET: network play's screen (ours): a name, an address, host or join */
 enum { MENU_WHO_CLOSED, MENU_WHO_YOU, MENU_WHO_COMPUTER, MENU_WHO_REMOTE };   /* a slot on the setup screen (REMOTE: a person at another machine, network play) */
 enum { MENU_PAGE_NONE, MENU_PAGE_IDEOLOGY, MENU_PAGE_CREDITS, MENU_PAGE_TEAM };   /* shown over a menu */
-enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO, MENU_BUILTIN, MENU_TUTORIAL, MENU_NET_HOST, MENU_NET_JOIN };   /* menuStep's answer (MENU_TUTORIAL: War Wind II's first tutorial) */
+enum { MENU_STAY, MENU_QUIT, MENU_CAMPAIGN, MENU_LOAD, MENU_SCENARIO, MENU_BUILTIN, MENU_TUTORIAL, MENU_NET_HOST, MENU_NET_JOIN, MENU_EDITOR };   /* menuStep's answer (MENU_TUTORIAL: War Wind II's first tutorial) */
 #define MENU_MAX_SCENARIOS 64
 
 #include "optpanel.h"
@@ -65,7 +65,11 @@ typedef struct {
 	int two;                           /* War Wind II's main menu (WARWIND2.EXE 0x424540, 0x424610); race is then the campaign: 0 S.U.N., 1 Overlord, 2 Marines, 3 Descendants */
 	uint32_t notYet;                   /* War Wind II: platMillis() until which "not in yet" stands where the hints go (ours) */
 	/* War Wind II's campaign screen (screen MENU_RACE; WARWIND2.EXE 0x420000, 0x41ad80): RES.001 892 in kit, palette RES.001 0 */
-	uint8_t pal2[768];
+	uint8_t pal2[768];                  /* WW2: the screens after the main menu; WW1: the scenario list's (RES.004 24) */
+	int listPalOk;
+	D3gr fontL, fontHiL;                /* WW1: the fonts recoloured for pal2 (ours) */
+	uint8_t *fontLPix, *fontHiLPix;
+	int fontLOk;
 	char brief2[8192]; int brief2Lines, brief2Top;   /* the campaign's first briefing, wrapped */
 	Res r5; D3gr box2, opt2; int box2Ok, opt2Ok;      /* War Wind II's box pieces (RES.005 75) and panels' kit (RES.004 11), for the options panels */
 } Menu;

@@ -77,6 +77,7 @@ typedef struct {
 	int markX, markY;                  /* the mission's designated location (block 8; War Wind II: the end marker), squares; -1 none */
 	int startX, startY;                /* War Wind II: the start marker, where a mission's leader stands; -1 none */
 	int bring2;                        /* War Wind II: how many kept units the map takes on its hero places, 0-8 */
+	const D3gr *baseOf[8];             /* War Wind: the map's eight base terrain sets (block 0), NULL where it names none (the editor's pictures) */
 } World;
 
 /* dir: the War Wind folder (with Data/ and Editor/Data/). map: a path under Data/ such as
@@ -89,6 +90,10 @@ int  worldLoadWW2(World *w, const char *dir, const char *map, char *err, int err
 int  worldIsWW2(const char *dir);      /* the folder is War Wind II's */
 /* Whichever game the folder is. */
 int  worldLoad(World *w, const char *dir, const char *map, char *err, int errlen);
+/* The same from a map in memory (the editor's, as it is being changed); name is its title. */
+int  worldLoadBytes(World *w, const char *dir, const char *name, const uint8_t *data, uint32_t size, char *err, int errlen);
+typedef struct { const uint8_t *data; uint32_t size; } WorldGiven;
+extern WorldGiven worldGiven;          /* set only while worldLoadBytes runs */
 /* War Wind II things of kind THING_FEATURE, by type: a building's roof, a ground piece (wall,
  * pipe, dirt), and what is not understood yet (map classes 4 and 5). */
 enum { WORLD_WW2_ROOF = 201, WORLD_WW2_GROUND = 202, WORLD_WW2_OTHER = 203, WORLD_WW2_ITEM = 204 };   /* ITEM: a thing to carry, its frame the kind (sim.h, ITEM2_); THING_GONE while carried */

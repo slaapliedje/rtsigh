@@ -14,9 +14,9 @@ SDL_LIBS   += $(shell pkg-config --libs alsa)
 else
 MIDI_SRC   := platform/midi_none.c
 endif
-ENGINE_SRC = engine/main.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/order.c engine/net.c platform/net_posix.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/smacker.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
+ENGINE_SRC = engine/main.c engine/editor.c src/level.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/order.c engine/net.c platform/net_posix.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/smacker.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
              src/warmap.c src/warmap2.c src/d3gr.c src/res.c tools/png.c
-ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/order.h engine/net.h platform/net.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h engine/smacker.h
+ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/order.h engine/net.h platform/net.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h engine/smacker.h engine/editor.h src/level.h
 
 all: $(B)/rtsigh $(TOOLS)
 

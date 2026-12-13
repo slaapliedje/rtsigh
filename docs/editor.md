@@ -53,3 +53,55 @@ War Wind II's object list. A map saved with no change is the same file.
   and must have one thing more.
 
 Not tried yet: a map saved this way in the original games (under Wine).
+
+## The editor screen (engine/editor.c)
+
+**Opening it:**
+- War Wind II: its main menu's editor button.
+- War Wind: its main menu has no editor button (the game's editor was a program of its own),
+  so E opens it; the hint line says so when the pointer is on no button (ours).
+
+**The first screen lists the maps to open:**
+- one's own (marked `*`), kept in the save folder (platSaveDir) as `.LVL` files;
+- then the game's network maps. War Wind's carry the titles of their scenario files, War Wind
+  II's their own titles. The empty BLANKnn maps are where a new War Wind map starts.
+
+A game map is saved as a copy among one's own, never over the game's: its name, or `NAME-2`
+and on when that is taken.
+
+**The map screen:**
+- the map view at the left (512 x 448);
+- a panel at the right: the tool, a picture of what it puts down, its name, the brush size,
+  Save and Leave;
+- a status line: the square under the pointer, its ground and its object.
+
+| what | does |
+|---|---|
+| left button | paints with the tool, along the mouse's path while held |
+| right button | picks what is under the pointer as the tool's choice |
+| Tab, or the tool's name | the next tool |
+| [ ], or the arrows in the panel | the choice before / after |
+| 1-4, or Brush | the brush: 1 to 4 cells or squares a side |
+| arrow keys (Shift: faster) | move over the map |
+| S | save |
+| Escape | back to the list; with changes not saved, the first Escape only says so |
+
+**The tools:**
+- **Terrain** paints cells.
+  - War Wind: one of the map's 32 base tiles, with no transition over it (ours: the edge
+    transitions the games' own editors lay are not made yet, so a painted patch has hard
+    edges). A water tile also makes its four squares water, and a land tile turns water and
+    shore squares back to open ground (ours). Which tiles are water is taken from the map
+    itself: a tile is water when nine in ten of the squares under it are water.
+  - War Wind II: set 0-2 and a frame of it.
+- **Ground** paints squares.
+  - War Wind: plants 0-26, shore, water, open ground. Water and shore are not drawn by the
+    game, so with this tool they are outlined (blue water, light blue shore).
+  - War Wind II: a feature frame (plants, rocks, creek pieces) or nothing.
+
+While a stroke goes on, the map shown is made anew from the edited bytes every 120 ms and when
+the button is let go (worldLoadBytes; 3-5 ms for a War Wind map on the PC, 12-20 ms for War
+Wind II; not measured on the V4 yet).
+
+Bots drive it like the menus (`--bot`): its report is `scr=editor:list` or `scr=editor:map`,
+with the tool, choice, brush, whether it changed, the view, the map and where it saves.

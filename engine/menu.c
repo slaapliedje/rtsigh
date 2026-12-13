@@ -12,6 +12,7 @@
 #define MAIN_PICTURE 5                 /* RES.004; palette RES.001 entry 1 for every menu here */
 #define RACE_PICTURE 6                 /* + race */
 #define LIST_PICTURE 31                /* the original's scenario list picture */
+#define LIST_PALETTE 24                /* RES.004: its palette (the in-game screens' one) */
 #define RACE_KIT 14
 #define MENU_PALETTE 1
 #define BOX_TILES 201                  /* RES.001: the 16 x 16 pieces the name boxes are built of */
@@ -147,6 +148,7 @@ static int picture(Menu *m, int entry)
 	if (m->picOk) { d3grFree(&m->pic); m->picOk = 0; }
 	if (!(p = resEntry(&m->r4, (uint32_t)entry, &n)) || d3grParse(&m->pic, p, n)) return -1;
 	m->picOk = 1; m->picEntry = entry;
+	m->palChanged = 1;                             /* a picture may bring its own palette */
 	return 0;
 }
 
@@ -248,7 +250,15 @@ void menuPageOpen(Menu *m, int page)
 	}
 }
 
-const uint8_t *menuPalette(const Menu *m) { return m->page >= MENU_PAGE_CREDITS ? m->creditPal : m->two && m->screen != MENU_MAIN ? m->pal2 : m->pal; }
+/* War Wind 1's scenario list picture (RES.004 31) goes with palette RES.004 24, the in-game
+ * screens' one (our briefing uses it too); under the main menu's palette it came out olive and
+ * yellow (found on the user's Windows screenshot, 2026-12-12). pal2 holds it for War Wind 1. */
+const uint8_t *menuPalette(const Menu *m)
+{
+	if (m->page >= MENU_PAGE_CREDITS) return m->creditPal;
+	if (m->two) return m->screen != MENU_MAIN ? m->pal2 : m->pal;
+	return m->picOk && m->picEntry == LIST_PICTURE && m->listPalOk ? m->pal2 : m->pal;
+}
 
 static int pageAt(int x, int y)
 {
@@ -343,6 +353,34 @@ static void pageDraw(Menu *m, Surface *out, const Input *in)
 
 static int menu2Open(Menu *m, const char *dir);
 
+/* A copy of a font recoloured for the scenario list's palette (ours): each colour becomes the
+ * one of pal2 nearest to how it looks under the main menu's palette, so the words keep their
+ * blue and pink on the list picture. Colour 0 stays see-through. */
+static int recolourFont(Menu *m, uint32_t entry, D3gr *g, uint8_t **store)
+{
+	uint8_t map[256]; uint32_t n, total = 0, at = 0; const uint8_t *p; int i, j;
+	if (!(p = resEntry(&m->r1, entry, &n)) || d3grParse(g, p, n)) return -1;
+	for (i = 0; i < 256; i++) {
+		int best = 1, bd = 1 << 30;
+		for (j = 1; j < 256; j++) {
+			int dr = m->pal[3*i] - m->pal2[3*j], dg = m->pal[3*i+1] - m->pal2[3*j+1], db = m->pal[3*i+2] - m->pal2[3*j+2];
+			int d = 3 * dr * dr + 4 * dg * dg + 2 * db * db;
+			if (d < bd) { bd = d; best = j; }
+		}
+		map[i] = (uint8_t)best;
+	}
+	map[0] = 0;
+	for (i = 0; i < g->count; i++) if (g->frame[i].pixels) total += (uint32_t)g->frame[i].w * g->frame[i].h;
+	if (!(*store = malloc(total ? total : 1))) { d3grFree(g); return -1; }
+	for (i = 0; i < g->count; i++) {
+		D3grFrame *f = &g->frame[i]; uint32_t k, len = (uint32_t)f->w * f->h;
+		if (!f->pixels) continue;
+		for (k = 0; k < len; k++) (*store)[at + k] = map[f->pixels[k]];
+		f->pixels = *store + at; at += len;
+	}
+	return 0;
+}
+
 int menuOpen(Menu *m, const char *dir)
 {
 	char path[1024]; uint32_t n; const uint8_t *p; D3gr pal; int i;
@@ -355,6 +393,10 @@ int menuOpen(Menu *m, const char *dir)
 	if (!(p = resEntry(&m->r1, MENU_PALETTE, &n)) || d3grParse(&pal, p, n) || !pal.palette) return -1;
 	for (i = 0; i < 768; i++) m->pal[i] = (uint8_t)(pal.palette[i] << 2);   /* 6-bit values x 4, as the game shows them */
 	d3grFree(&pal);
+	if ((p = resEntry(&m->r4, LIST_PALETTE, &n)) && !d3grParse(&pal, p, n)) {
+		if (pal.palette) { for (i = 0; i < 768; i++) m->pal2[i] = (uint8_t)(pal.palette[i] << 2); m->listPalOk = 1; }
+		d3grFree(&pal);
+	}
 	if ((p = resEntry(&m->r1, FONT, &n)) && !d3grParse(&m->font, p, n)) {
 		if ((p = resEntry(&m->r1, FONT + 1, &n)) && !d3grParse(&m->fontHi, p, n)) m->fontOk = 1;
 		else d3grFree(&m->font);
@@ -362,6 +404,10 @@ int menuOpen(Menu *m, const char *dir)
 	if ((p = resEntry(&m->r4, RACE_KIT, &n)) && !d3grParse(&m->kit, p, n)) m->kitOk = 1;
 	if ((p = resEntry(&m->r1, BOX_TILES, &n)) && !d3grParse(&m->tiles, p, n)) m->tilesOk = 1;
 	if (!m->fontOk || picture(m, MAIN_PICTURE)) return -1;
+	if (m->listPalOk && !recolourFont(m, FONT, &m->fontL, &m->fontLPix)) {
+		if (!recolourFont(m, FONT + 1, &m->fontHiL, &m->fontHiLPix)) m->fontLOk = 1;
+		else { d3grFree(&m->fontL); free(m->fontLPix); m->fontLPix = NULL; }
+	}
 	m->nscen = scenarioList(dir, m->scenTitle, m->scenMap, m->scenTag, MENU_MAX_SCENARIOS);
 	m->pressed = -1; m->scenPick = -1;
 	names(m);
@@ -375,6 +421,7 @@ void menuFree(Menu *m)
 	if (m->kitOk) d3grFree(&m->kit);
 	if (m->tilesOk) d3grFree(&m->tiles);
 	if (m->fontOk) { d3grFree(&m->font); d3grFree(&m->fontHi); }
+	if (m->fontLOk) { d3grFree(&m->fontL); d3grFree(&m->fontHiL); free(m->fontLPix); free(m->fontHiLPix); m->fontLOk = 0; }
 	if (m->box2Ok) d3grFree(&m->box2);
 	if (m->opt2Ok) d3grFree(&m->opt2);
 	if (m->r5.data) resClose(&m->r5);
@@ -885,6 +932,10 @@ int menuStep(Menu *m, Input *in)
 		if (!(in->pressed & 1)) return MENU_STAY;
 		m->editing = 0;
 	}
+	if (m->screen == MENU_MAIN && !m->two && !m->page && !m->optOpen) {   /* ours: E opens the map editor */
+		int k;
+		for (k = 0; k < in->ntyped; k++) if (in->typed[k] == 'e') return MENU_EDITOR;
+	}
 	in->ntyped = in->ntext = 0;
 	if (in->quit) return MENU_QUIT;
 	if (pageStep(m, in)) return MENU_STAY;
@@ -927,7 +978,7 @@ int menuStep(Menu *m, Input *in)
 			else if (here == 6) menuPageOpen(m, MENU_PAGE_CREDITS);
 			else if (here == 5) m->wantMovie = 1;           /* the opening film (0x424610 case 5) */
 			else if (here == 0) { m->screen = MENU_SCENARIOS; m->palChanged = 1; }   /* multi-player: our own list of the custom games, for one person against the computer */
-			else m->notYet = platMillis() + 2000;       /* the editor: not in yet */
+			else if (here == 9) r = MENU_EDITOR;          /* the scenario editor: ours (editor.c) */
 		}
 		if (in->released & 1) m->pressed = -1;
 		in->hit[KEY_RETURN] = 0;
@@ -995,7 +1046,22 @@ int menuStep(Menu *m, Input *in)
 	return r;
 }
 
+static void menuDrawIn(Menu *m, Surface *out, const Input *in);
+
+/* On the scenario list's palette the recoloured fonts are drawn (see recolourFont). */
 void menuDraw(Menu *m, Surface *out, const Input *in)
+{
+	if (m->fontLOk && menuPalette(m) == m->pal2 && !m->two) {
+		D3gr f = m->font, h = m->fontHi;
+		m->font = m->fontL; m->fontHi = m->fontHiL;
+		menuDrawIn(m, out, in);
+		m->fontL = m->font; m->fontHiL = m->fontHi; m->font = f; m->fontHi = h;
+		return;
+	}
+	menuDrawIn(m, out, in);
+}
+
+static void menuDrawIn(Menu *m, Surface *out, const Input *in)
 {
 	Rect all = { 0, 0, out->w, out->h };
 	int here = at(m, in->mx, in->my), held = (in->buttons & 1) && m->pressed >= 0 && m->pressed == here, k;
@@ -1035,6 +1101,9 @@ void menuDraw(Menu *m, Surface *out, const Input *in)
 	if (m->screen == MENU_MAIN) {
 		if (here >= 0) {                               /* the hint, centred at the bottom */
 			string(m, MAIN_HINTS + (unsigned)here, s, sizeof s);
+			text(&m->font, out, 320 - textWidth(&m->font, s) / 2, 465, s);
+		} else if (!m->optOpen && !m->page) {         /* ours: War Wind's menu has no editor button (its editor was a program of its own) */
+			snprintf(s, sizeof s, "E: map editor");
 			text(&m->font, out, 320 - textWidth(&m->font, s) / 2, 465, s);
 		}
 	} else if (m->screen == MENU_RACE) {

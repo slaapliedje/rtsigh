@@ -51,6 +51,9 @@ and interface are not. After that: bot testing of both games.
       (which reads every frame as raw). Still to do: compare with in-game screenshots.
 - [ ] Palettes: which palette each sprite uses (terrain sets, races, interface). World palette,
       menu palette and the first RES.004 picture/palette pairs found; the rest open.
+      2026-12-12: War Wind 1's scenario list picture (RES.004 31) goes with RES.004 24, not the
+      main menu's palette (it came out olive on the user's Windows screenshot); the menu's fonts
+      are recoloured for it (ours). Race pictures 6-9 are right with the main menu's palette.
 - [x] RES.000: strings and tables (unit names, costs, stats?). Map entry indices to meaning.
       Found: all text plus resource-reference lists; no stats.
 - [x] `WARMAP` levels: tile grid, height/terrain types, start positions, placed units and
@@ -620,7 +623,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - [x] The map as bytes to edit (src/level.c): cells, squares, objects added as copies of a
       template and taken away; every map of both games (235) saved unchanged is the same file,
       and 686 objects added and taken away leave each file as it was (`make test`, leveltest).
-- [ ] The editor screen: scroll the map, paint terrain, plants and water.
+- [x] The editor screen (engine/editor.c): a list of one's own and the game's maps; the map
+      with a panel; Terrain and Ground tools with a brush, picking, saving a copy among one's
+      own. War Wind II's editor button, E on War Wind's menu.
+- [ ] Terrain edges: the transitions along a painted patch (War Wind's 64-tile sets), and War
+      Wind II's water and blocked ground under painted tiles.
 - [ ] Placing and taking away units, buildings, vehicles and things; the players' set-up.
 - [ ] Saving, and trying the map from the editor; a map of one's own on the custom games list.
 - [ ] The campaign file and playing it.
@@ -657,6 +664,13 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 - New art: the user has PixelLab for generating pixel art.
 - Uses the engine formats directly; can go past War Wind's limits (more colours, bigger maps,
   more factions) where the V4 has room.
+- First step (2026-12-12): races, units, buildings, prices, spells and research from a data file
+  of our own instead of the tables read from WW.EXE / WARWIND2.EXE. The engine already takes them
+  as loaded tables, so this is a new loader, not a rewrite.
+- Genre still open (the user, 2026-12-12): sci-fi fits War Wind II's vehicles, fliers and machines
+  as they are; a fantasy one works too, with siege engines (catapult, ram, siege tower, wagon) in
+  the vehicle slots, which are just built units that can carry others.
+- Order (the user): release the engine first (9), post it in a few places, then the new game.
 
 ## Order of work and checkpoints
 1 → 3 (map view on the PC) → 8 early (map view on the V4, measure) → 4 → 5 → 6 (WW1 first) → 7 →

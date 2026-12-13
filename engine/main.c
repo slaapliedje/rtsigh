@@ -47,6 +47,7 @@
 #include "hall.h"
 #include "save.h"
 #include "menu.h"
+#include "editor.h"
 #include "cinema.h"
 #include "ww1exe.h"
 #include "../platform/plat.h"
@@ -2285,6 +2286,18 @@ static void botHeard(void)
 	botSnd->nheard = 0;
 }
 
+static void botReportEditor(const Editor *e)
+{
+	printf("@S f=%lu scr=editor:%s maps=%d sel=%d tool=%d choice=%d brush=%d changed=%d view=%d,%d map=", bot->frame, e->screen == ED_MAP ? "map" : "list",
+	       e->nMaps, e->sel, e->tool, e->choice[e->tool], e->brush, e->changed, e->view.x, e->view.y);
+	quoted(stdout, e->open ? e->name : ""); printf(" save="); quoted(stdout, e->open ? e->savePath : "");
+	printf(" line="); quoted(stdout, e->lineUntil > platMillis() ? e->line : "");
+	if (bot->error[0]) { printf(" err="); quoted(stdout, bot->error); bot->error[0] = 0; }
+	botHeard();
+	printf("\n");
+	fflush(stdout);
+}
+
 static void botReportMenu(const Menu *m)
 {
 	static const char *const scr[5] = { "main", "race", "scenarios", "setup", "net" };
@@ -3185,6 +3198,30 @@ int main(int argc, char **argv)
 				else { platPresent(&screen); platSleep(15); }
 			}
 			if (r == MENU_QUIT) break;
+			if (r == MENU_EDITOR) {                       /* the map editor, until it is left (editor.c) */
+				static Editor ed;
+				char own[400];
+				platSaveDir(own, sizeof own);
+				if (editorOpen(&ed, dir, menu.two, own)) { fprintf(stderr, "rtsigh: the editor found no maps\n"); editorClose(&ed); continue; }
+				for (;;) {
+					int leave;
+					if (bot) { if (botPoll(bot, &in)) botOwed = 1; if (bot->quit) in.quit = 1; } else platPoll(&in);
+					if (in.quit) { g.exitAll = 1; break; }
+					leave = editorStep(&ed, &in) == EDITOR_LEAVE;
+					if (ed.palChanged) { setPalette(editorPalette(&ed)); ed.palChanged = 0; }
+					in.pressed = in.released = 0; in.ntext = 0; in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
+					editorDraw(&ed, &screen, &in);
+					if (bot) {
+#ifdef RTSIGH_SHOT
+						if (bot->shot[0]) { if (botPal && writeShot(bot->shot, &screen, botPal)) fprintf(stderr, "rtsigh: cannot write %s\n", bot->shot); bot->shot[0] = 0; }
+#endif
+						if (botOwed && !leave) { botOwed = 0; botReportEditor(&ed); }
+					} else { platPresent(&screen); platSleep(15); }
+					if (leave) break;
+				}
+				editorClose(&ed);
+				continue;
+			}
 			endMap(&g);
 			memset(in.hit, 0, sizeof in.hit); in.ntyped = in.ntext = 0;
 			snprintf(g.clanBuf, sizeof g.clanBuf, "%s", menu.clan); g.clan = g.clanBuf;

@@ -5,7 +5,7 @@
 
 The engine starts with no map named, so it opens War Wind II's main menu: eleven buttons where
 WARWIND2.EXE's table has them, and a hint in the box at the bottom while the mouse is on one. A
-button that is not in yet stays on the menu; the credits roll and a click leaves them. S.U.N.'s emblem opens its campaign screen (the
+editor button opens the map editor and Escape comes back; the credits roll and a click leaves them. S.U.N.'s emblem opens its campaign screen (the
 briefing scrolls, its options and sound panels open and close, its credits roll, the main
 menu button goes back); its start button starts the first map; won with the game's
 phrase, the end screen shows its picture and counts (not the map), and a click goes on to the
@@ -112,7 +112,9 @@ def main():
     g.send("click 300 200 L"); g.send("wait 3"); g.send("report")
     check(g, g.s.get("scr") == "menu:main", "a click leaves them (%s)" % g.s.get("scr"))
     press(g, 9)
-    check(g, g.s.get("scr") == "menu:main", "a button not in yet (the editor) stays on the menu (%s)" % g.s.get("scr"))
+    check(g, g.s.get("scr") == "editor:list", "the editor button opens the map editor's list (%s)" % g.s.get("scr"))
+    g.send("key esc"); g.send("wait 3"); g.send("report")
+    check(g, g.s.get("scr") == "menu:main", "Escape comes back to the main menu (%s)" % g.s.get("scr"))
     g.film(); press(g, 5); g.send("wait 2"); g.send("report")
     f = g.film()
     check(g, f == ["VIDS/CINE/WW2OPEN.SMK"] and g.s.get("scr") == "menu:main", "the film button shows the opening film and comes back (%s, %s)" % (f, g.s.get("scr")))

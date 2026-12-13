@@ -172,7 +172,12 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 	if (!nBase || !nEdge) return fail(err, errlen, "%s", "no terrain sets in RES.001");
 
 	colon = strrchr(map, ':');
-	if (colon && colon[1] >= '0' && colon[1] <= '9' && !worldMapIsPath(map)) {
+	if (worldGiven.data) {                         /* worldLoadBytes: the map is in memory */
+		w->mapFile = malloc(worldGiven.size ? worldGiven.size : 1);
+		if (!w->mapFile) return fail(err, errlen, "%s", "out of memory");
+		memcpy(w->mapFile, worldGiven.data, worldGiven.size);
+		md = w->mapFile; msize = worldGiven.size;
+	} else if (colon && colon[1] >= '0' && colon[1] <= '9' && !worldMapIsPath(map)) {
 		snprintf(path, sizeof path, "%s/Data/%.*s", dir, (int)(colon - map), map);
 		if (resOpen(&w->mapArchive, path)) return fail(err, errlen, "cannot open %s", path);
 		if (!(md = resEntry(&w->mapArchive, (uint32_t)atoi(colon + 1), &msize))) return fail(err, errlen, "no map %s", map);
@@ -195,6 +200,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 		if (x < 192 && y < 192) { w->markX = x; w->markY = y; }
 	}
 
+	for (i = 0; i < 8; i++) w->baseOf[i] = m.baseSet[i] < (unsigned)nBase ? base[m.baseSet[i]] : NULL;
 	w->cw = WARMAP_W; w->ch = WARMAP_H;
 	w->pw = w->cw * WORLD_TILE; w->ph = w->ch * WORLD_TILE;
 	w->cell = calloc((size_t)w->cw * w->ch, sizeof *w->cell);
@@ -277,6 +283,17 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 int worldLoad(World *w, const char *dir, const char *map, char *err, int errlen)
 {
 	return worldIsWW2(dir) ? worldLoadWW2(w, dir, map, err, errlen) : worldLoadWW1(w, dir, map, err, errlen);
+}
+
+WorldGiven worldGiven;
+
+int worldLoadBytes(World *w, const char *dir, const char *name, const uint8_t *data, uint32_t size, char *err, int errlen)
+{
+	int r;
+	worldGiven.data = data; worldGiven.size = size;
+	r = worldLoad(w, dir, name, err, errlen);
+	worldGiven.data = NULL; worldGiven.size = 0;
+	return r;
 }
 
 void worldIndexBuildings(World *w)
