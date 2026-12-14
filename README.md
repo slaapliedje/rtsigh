@@ -22,9 +22,7 @@ added.
 | War Wind | [gog.com](https://www.gog.com/game/war_wind) | [store.steampowered.com](https://store.steampowered.com/app/1741140/War_Wind/) |
 | War Wind II: Human Onslaught | [gog.com](https://www.gog.com/game/war_wind_ii_human_onslaught) | [store.steampowered.com](https://store.steampowered.com/app/1741150/) |
 
-RTSigh has been tested with the GOG copies. The Steam copies come from the same publisher and
-are expected to hold the same files; if yours is refused, please open an issue with the message
-it gives.
+The GOG and Steam copies hold the same game files, byte for byte, and both are tested.
 
 ## Status
 
@@ -55,13 +53,17 @@ mode of 640x480 and, for sound, AHI.
 
 ## Running
 
+    rtsigh                                             the game played last, else an installed copy
+    rtsigh --game 2                                    the same, War Wind II
     rtsigh "path/to/War Wind"                          the menus, as in the original
     rtsigh "path/to/War Wind II - Human Onslaught"     the same for War Wind II
     rtsigh --size 1024x768 --fullscreen GAME_DIR       a larger play screen, the whole display
     rtsigh --host GAME_DIR / --join ADDRESS GAME_DIR   network play (TCP port 47112)
 
-GAME_DIR is the folder the store installed the game into (the one with WW.EXE or WARWIND2.EXE).
-Unit stats and rules are read from those programs, so they must be there.
+With no folder named, RTSigh looks for the games where Steam, GOG Galaxy, Heroic and Wine put
+them on Linux and Windows, and in the folder it is started from. GAME_DIR is the folder the store
+installed the game into (the one with WW.EXE or WARWIND2.EXE). Unit stats and rules are read from
+those programs, so they must be there.
 
 In play: left click or drag selects, right click orders, right click on a unit opens its commands.
 F1 is the game's help, Tab or Pause a tactical pause, F5 quick save, F8 quick load, Escape the

@@ -48,6 +48,7 @@
 #include "save.h"
 #include "menu.h"
 #include "editor.h"
+#include "findgame.h"
 #include "cinema.h"
 #include "ww1exe.h"
 #include "../platform/plat.h"
@@ -2894,6 +2895,7 @@ int main(int argc, char **argv)
 	int sizeW = 0, sizeH = 0, fullArg = 0, vsyncArg = -1, noVsync = 0;
 	int i, ax = -1, ay = -1, scale = 0, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
 	const char *movieShot = NULL;
+	int gameArg = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
@@ -2906,7 +2908,8 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
 		else if (!strcmp(argv[a], "--row") && a + 1 < argc) bar = 1, row = atoi(argv[a + 1]), a += 2;   /* --bar, then that bar command (shots of the rows) */
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
-		else if (!strcmp(argv[a], "--no-intro")) noIntro = 1, a++;   /* straight to the menu */
+		else if (!strcmp(argv[a], "--no-intro")) noIntro = 1, a++;
+		else if (!strcmp(argv[a], "--game") && a + 1 < argc) gameArg = atoi(argv[a + 1]) == 2 ? 2 : 1, a += 2;   /* with no folder: which game to look for */   /* straight to the menu */
 		else if (!strcmp(argv[a], "--campaign") && a + 1 < argc) {   /* RACE[:MISSION], race by name or 0-3 */
 			static const char *races[4] = { "tharoon", "obblinox", "eaggra", "shamali" };
 			int r, m = 1; const char *c = strchr(argv[a + 1], ':');
@@ -2955,11 +2958,26 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--midi") && a + 1 < argc) midiArg = argv[a + 1], a += 2;   /* PORT, or "" for the first */
 		else break;
 	}
-	if (a >= argc || argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--host [--port N] | --join ADDRESS[:PORT]] [--name NAME] [--record FILE | --replay FILE] [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N]] WARWIND_DIR [MAP]\n");
+	if (argc - a > 2) {
+		fprintf(stderr, "usage: rtsigh [--host [--port N] | --join ADDRESS[:PORT]] [--name NAME] [--record FILE | --replay FILE] [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N] | --game 1|2] [GAME_DIR [MAP]]\n");
 		return 1;
 	}
-	dir = argv[a];
+	if (a < argc) dir = argv[a];
+	else {                                              /* no folder named: the one played last, else an installed copy */
+		static FoundGame found[FIND_MAX]; static char last[FIND_PATH]; char sd[400];
+		int n = findGames(argv[0], found, FIND_MAX), k;
+		platSaveDir(sd, sizeof sd);
+		dir = NULL;
+		if (!gameArg && !findLast(sd, last, sizeof last)) dir = last;
+		for (k = 0; !dir && k < n; k++) if (found[k].game == (gameArg ? gameArg : 1)) dir = found[k].dir;
+		if (!dir && !gameArg && n) dir = found[0].dir;
+		if (!dir) {
+			fprintf(stderr, "rtsigh: no copy of %s found; name its folder: rtsigh \"path/to/War Wind\"\n",
+			        gameArg == 2 ? "War Wind II" : gameArg == 1 ? "War Wind" : "War Wind or War Wind II");
+			return 1;
+		}
+		printf("rtsigh: playing %s\n", dir);
+	}
 	if (a + 1 < argc) map = argv[a + 1];
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
@@ -2987,6 +3005,7 @@ int main(int argc, char **argv)
 		char od[400];
 		platSaveDir(od, sizeof od);
 		snprintf(menu.optPath, sizeof menu.optPath, "%soptions.cfg", od);
+		if (!bot) findRemember(od, dir);              /* a start with no folder plays this one again */
 		optionsLoad(&g.opt, menu.optPath);
 		snprintf(netCfgPath, sizeof netCfgPath, "%snetwork.cfg", od);
 		netCfgLoad(&menu);
