@@ -2965,7 +2965,7 @@ int main(int argc, char **argv)
 	if (a < argc) dir = argv[a];
 	else {                                              /* no folder named: the one played last, else an installed copy */
 		static FoundGame found[FIND_MAX]; static char last[FIND_PATH]; char sd[400];
-		int n = findGames(argv[0], found, FIND_MAX), k;
+		int n = findGames(argc > 0 ? argv[0] : NULL, found, FIND_MAX), k;   /* argc 0: started from a Workbench icon */
 		platSaveDir(sd, sizeof sd);
 		dir = NULL;
 		if (!gameArg && !findLast(sd, last, sizeof last)) dir = last;

@@ -53,6 +53,14 @@ static uint8_t *scaled;                /* a surface of another size, brought to 
 static int mapX, mapY, mapW, mapH, srcW, srcH;   /* where the last surface went on the screen, and its size */
 static uint8_t pal[768];
 static int havePal, blackPen, vsync = 1;
+/* Two pictures of the screen: the engine's next one is written into the one not shown, which is then
+ * shown at the next refresh together with its colours (a palette loaded before its picture is there
+ * showed the old picture in the new colours for a moment). RTSIGH_SINGLE: one, as before. */
+static struct ScreenBuffer *sbuf[2];
+static struct RastPort brp[2];
+static int back = -1;                  /* the picture written next; -1: the screen's own, alone */
+static int clearN;                     /* pictures still to clear after the surface's place changed */
+static int palPending;                 /* colours to load with the next picture */
 static UWORD *noPointer;
 
 static struct MsgPort *tport;
@@ -134,16 +142,32 @@ static ULONG findMode(int w, int h, int *mw, int *mh)
 static void loadPalette(void)
 {
 	static ULONG table[2 + 768];
-	int i, dark = 1000;
+	int i;
 	if (!scr || !havePal) return;
 	table[0] = 256UL << 16;
 	for (i = 0; i < 768; i++) table[1 + i] = (ULONG)pal[i] * 0x01010101UL;
 	table[769] = 0;
 	LoadRGB32(&scr->ViewPort, table);
+	palPending = 0;
+}
+
+static void darkest(void)
+{
+	int i, dark = 1000;
 	for (i = 0; i < 256; i++) {
 		int sum = pal[i * 3] + pal[i * 3 + 1] + pal[i * 3 + 2];
 		if (sum < dark) { dark = sum; blackPen = i; }
 	}
+}
+
+static void buffersFree(void)
+{
+	int i;
+	if (back < 0) return;
+	for (i = 0; i < 50 && !ChangeScreenBuffer(scr, sbuf[0]); i++) WaitTOF();   /* the screen's own picture shown again */
+	WaitTOF(); WaitTOF();
+	for (i = 1; i >= 0; i--) if (sbuf[i]) { FreeScreenBuffer(scr, sbuf[i]); sbuf[i] = NULL; }
+	back = -1;
 }
 
 int platInit(int w, int h, int scale, const char *title)
@@ -167,12 +191,31 @@ int platInit(int w, int h, int scale, const char *title)
 	if (!win) { fprintf(stderr, "rtsigh: cannot open a window\n"); platQuit(); return -1; }
 	if (!(scaled = AllocVec((ULONG)sw * sh, MEMF_ANY))) { platQuit(); return -1; }
 	mapX = mapY = 0; mapW = srcW = sw; mapH = srcH = sh;
+	{
+		char one[4];
+		if (GetVar((STRPTR)"RTSIGH_SINGLE", (STRPTR)one, sizeof one, 0) < 0 &&
+		    (sbuf[0] = AllocScreenBuffer(scr, NULL, SB_SCREEN_BITMAP)) && (sbuf[1] = AllocScreenBuffer(scr, NULL, SB_COPY_BITMAP))) {
+			int i;
+			for (i = 0; i < 2; i++) { InitRastPort(&brp[i]); brp[i].BitMap = sbuf[i]->sb_BitMap; }
+			back = 1;
+		} else {
+			if (sbuf[0]) FreeScreenBuffer(scr, sbuf[0]);
+			sbuf[0] = NULL;
+		}
+	}
+	darkest();
 	loadPalette();
 	printf("rtsigh: screen %dx%d in mode %08lx\n", sw, sh, (unsigned long)id);
 	return 0;
 }
 
-void platPalette(const uint8_t rgb[768]) { memcpy(pal, rgb, 768); havePal = 1; loadPalette(); }
+void platPalette(const uint8_t rgb[768])
+{
+	memcpy(pal, rgb, 768); havePal = 1;
+	darkest();
+	if (back < 0) loadPalette();
+	else palPending = 1;                                 /* with the next picture */
+}
 
 #ifdef RTSIGH_SHOT
 static void shot(const Surface *s, const char *path)
@@ -211,9 +254,8 @@ static int trigger(const char *name)     /* is the file there? */
 #define CGX_BASEADDRESS 0x84001007UL
 static unsigned long directs;
 
-static int direct(const uint8_t *src, int x, int y, int w, int h, int pitch)
+static int direct(struct BitMap *bm, const uint8_t *src, int x, int y, int w, int h, int pitch)
 {
-	struct BitMap *bm = scr->RastPort.BitMap;
 	ULONG base = 0, bpr = 0;
 	struct TagItem tags[3];
 	APTR lock;
@@ -242,6 +284,7 @@ void platPresent(const Surface *s)
 	static int presents;
 	const uint8_t *src = s->px;
 	int x = 0, y = 0, w = s->w, h = s->h, pitch = s->pitch;
+	struct RastPort *rp;
 	if (!scr) return;
 #ifdef RTSIGH_SHOT
 	if (++presents % 16 == 0 && trigger("RAM:rtsigh-shot")) { shot(s, "RAM:rtsigh-shot.png"); DeleteFile((STRPTR)"RAM:rtsigh-shot"); }
@@ -259,21 +302,31 @@ void platPresent(const Surface *s)
 		src = scaled; w = dw; h = dh; pitch = dw;
 	}
 	x = (sw - w) / 2; y = (sh - h) / 2;                   /* smaller: in the middle, at its own size */
-	if (x != mapX || y != mapY || w != mapW || h != mapH) SetRast(&scr->RastPort, (ULONG)blackPen);
+	if (x != mapX || y != mapY || w != mapW || h != mapH) clearN = back < 0 ? 1 : 2;
 	mapX = x; mapY = y; mapW = w; mapH = h; srcW = s->w; srcH = s->h;
-	if (vsync) WaitTOF();
+	rp = back < 0 ? &scr->RastPort : &brp[back];
+	if (clearN) { SetRast(rp, (ULONG)blackPen); clearN--; }
+	if (vsync && back < 0) WaitTOF();
 	{
 		uint32_t t = platMillis();
 		if (!shown++) shownFrom = t;
-		if (!direct(src, x, y, w, h, pitch))
-			WriteChunkyPixels(&scr->RastPort, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
+		if (!direct(rp->BitMap, src, x, y, w, h, pitch))
+			WriteChunkyPixels(rp, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
 		shownMs += platMillis() - t;
+	}
+	if (back >= 0) {                                     /* shown at the next refresh, its colours with it */
+		int i;
+		for (i = 0; i < 50 && !ChangeScreenBuffer(scr, sbuf[back]); i++) WaitTOF();
+		if (vsync || palPending) WaitTOF();              /* it is on the screen now: the other may be written */
+		if (palPending) loadPalette();
+		rp = &brp[back];
+		back ^= 1;
 	}
 	if (presents % 16 == 8 && trigger("RAM:rtsigh-check")) {   /* is the picture on the screen? Asked of the system, pixel by pixel */
 		unsigned long bad = 0;
 		int i, j;
 		for (j = 0; j < h; j++)
-			for (i = 0; i < w; i++) bad += ReadPixel(&scr->RastPort, x + i, y + j) != src[(size_t)j * pitch + i];
+			for (i = 0; i < w; i++) bad += ReadPixel(rp, x + i, y + j) != src[(size_t)j * pitch + i];
 		printf("rtsigh: the screen read back: %lu of %lu pixels differ (%lu pictures copied into its memory so far)\n", bad, (unsigned long)w * h, directs);
 		fflush(stdout);
 		DeleteFile((STRPTR)"RAM:rtsigh-check");
@@ -402,6 +455,7 @@ void platQuit(void)
 	platAudioClose();                                    /* if the engine left it open */
 	if (shown) printf("rtsigh: %lu pictures in %lu ms, %lu ms of it writing them to the screen (%lu of them into its memory)\n", shown, (unsigned long)(platMillis() - shownFrom), shownMs, directs);
 	shown = 0;                                           /* said once: this runs again at exit */
+	if (scr) buffersFree();
 	if (win) { CloseWindow(win); win = NULL; }
 	if (scr) { CloseScreen(scr); scr = NULL; }
 	if (scaled) { FreeVec(scaled); scaled = NULL; }
@@ -435,7 +489,8 @@ struct AhiReq {
 	LONG volume, position;               /* 16.16; position 0.5 = the middle */
 	struct AhiReq *link;
 };
-#define AHI_M16S 1                       /* mono, 16 bits, signed */
+#define AHI_S16S 3                       /* stereo, 16 bits, signed: the engine's mono on both sides (some
+                                          * units' modes play a mono sound on the left only) */
 #define SND_FRAMES 512                   /* a buffer: 23 ms at 22050 Hz */
 
 static struct SignalSemaphore sndLock;
@@ -457,8 +512,8 @@ static void sndTask(void)
 	if (port) {
 		req[0] = (struct AhiReq *)CreateIORequest(port, sizeof(struct AhiReq));
 		req[1] = (struct AhiReq *)AllocVec(sizeof(struct AhiReq), MEMF_PUBLIC);
-		buf[0] = (int16_t *)AllocVec(SND_FRAMES * sizeof(int16_t), MEMF_PUBLIC | MEMF_CLEAR);
-		buf[1] = (int16_t *)AllocVec(SND_FRAMES * sizeof(int16_t), MEMF_PUBLIC | MEMF_CLEAR);
+		buf[0] = (int16_t *)AllocVec(SND_FRAMES * 2 * sizeof(int16_t), MEMF_PUBLIC | MEMF_CLEAR);
+		buf[1] = (int16_t *)AllocVec(SND_FRAMES * 2 * sizeof(int16_t), MEMF_PUBLIC | MEMF_CLEAR);
 		if (req[0] && req[1] && buf[0] && buf[1])
 			for (u = sndUnit; u <= (sndUnitFixed ? sndUnit : 3) && !open; u++) {
 				req[0]->version = 4;
@@ -475,12 +530,16 @@ static void sndTask(void)
 			ObtainSemaphore(&sndLock);
 			sndFill(sndCtx, buf[cur], SND_FRAMES);
 			ReleaseSemaphore(&sndLock);
+			{                                            /* each sample to both sides, from the end back */
+				int16_t *b = buf[cur]; int i;
+				for (i = SND_FRAMES - 1; i >= 0; i--) b[2 * i] = b[2 * i + 1] = b[i];
+			}
 			r->std.io_Message.mn_Node.ln_Pri = 0;
 			r->std.io_Command = CMD_WRITE;
 			r->std.io_Data = buf[cur];
-			r->std.io_Length = SND_FRAMES * sizeof(int16_t);
+			r->std.io_Length = SND_FRAMES * 2 * sizeof(int16_t);
 			r->std.io_Offset = 0;
-			r->type = AHI_M16S;
+			r->type = AHI_S16S;
 			r->frequency = (ULONG)sndRate;
 			r->volume = sndMute ? 0 : 0x10000;
 			r->position = 0x8000;

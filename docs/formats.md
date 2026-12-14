@@ -497,7 +497,12 @@ does. A script can do five things:
   any enemy within its sight (or its weapon's range, if larger) plus 3 squares.
 - 0x400 aggressive: an idle unit goes hunting (toward enemies), and its squad answers it from
   anywhere.
-- 0x2000 with 0x400: the hunt heads for a chosen target instead of roaming.
+- 0x2000 with 0x400: the hunt heads for the human player instead of roaming. Read in the idle
+  routine (0x4771f4, 2026-12-13): an idle aggressive unit with no job is given an order (0x473f64)
+  whose arguments are, with 0x2000, first the direction (one of 8, 0x427970) from the unit to an
+  object of the human player (the object number at player record +1, records of 0x101 bytes from
+  0x5441ac; probably its leader), then the unit and 1. So it walks in that direction and fights
+  what it meets (the idle rule above), rather than being sent at a unit.
 - 0x200 is set on groups in 28 places; what it does is open.
 
 **Conditions** (table at 0x4b6dc4, numbers 1-11); each one, when it holds, also gives the group one
@@ -531,8 +536,9 @@ as the map loads, by stepping through that mission's part of the routine and not
 same way as the tool). Sides it sets up in modes 0-3 get no computer player of ours; their units
 follow the script: passive, aggressive and hunting bits, squads, and the triggers, tested every
 step. Not modelled yet: conditions 4 (in no script) and 8 (unit flag 0x800 unknown), the order lists
-beyond their first square, flag 0x200, the side flag byte, the hunt's chosen target (our hunters
-go for the nearest enemy), the routine's common start is read too (it makes every
+beyond their first square, flag 0x200, the side flag byte, the hunt's walk toward the human player (our hunters
+are sent at the nearest enemy, so a whole side's hunters arrive together where the original's
+come a step at a time), the routine's common start is read too (it makes every
 ownerless Ionic Brakus passive on every map). Assumed: a woken unit hunts the nearest enemy; an order "toward a place" attacks an
 enemy within 3 squares of it, else walks there.
 
