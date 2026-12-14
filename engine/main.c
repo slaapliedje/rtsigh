@@ -3032,6 +3032,7 @@ int main(int argc, char **argv)
 		if (cinemaStill(&cin, movieShot, movieFrame, &screen, movieFull, 1)) { fprintf(stderr, "rtsigh: cannot show %s\n", movieShot); return 1; }
 		if (writeShot(shot, &screen, cin.pal)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
 		printf("wrote %s (cinematic %s, picture %d)\n", shot, movieShot, movieFrame);
+		gfxFree(&screen);
 		return 0;
 	}
 	if (shot && menuShot) {

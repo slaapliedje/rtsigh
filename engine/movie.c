@@ -241,27 +241,57 @@ int movieSeek(Movie *m, int frame)
 	return 0;
 }
 
+/* Each screen pixel takes the film pixel under it through an ordered dither: the 4 x 4 threshold
+ * of its place chooses a table that gives each of red, green and blue its step of the colour cube,
+ * already multiplied by 36, 6 or 1. Where each screen column reads from is worked out once a call:
+ * no division a pixel (20 cycles each on the 68080), four pixels at a time with their tables fixed. */
 void movieBlit(const Movie *m, Surface *out, int x0, int y0, int scale, const uint8_t cube[216])
 {
 	static const uint8_t bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
-	static uint8_t level[16][256];
+	static uint8_t lr[16][256], lg[16][256], lb[16][256];
 	static int ready;
-	int x, y;
+	static uint32_t from[4096];                          /* screen column - xa: the byte of its film pixel in a row */
+	int x, y, xa, xb, ya, yb, sy, sub;
 	if (!ready) {
 		int t, v;
 		for (t = 0; t < 16; t++)
-			for (v = 0; v < 256; v++) level[t][v] = (uint8_t)((v * 5 * 16 + t * 255 + 127) / (255 * 16));
+			for (v = 0; v < 256; v++) {
+				int l = (v * 5 * 16 + t * 255 + 127) / (255 * 16);
+				lr[t][v] = (uint8_t)(l * 36); lg[t][v] = (uint8_t)(l * 6); lb[t][v] = (uint8_t)l;
+			}
 		ready = 1;
 	}
-	for (y = 0; y < m->h * scale; y++) {
-		const uint8_t *src = m->rgb + (size_t)(y / scale) * (size_t)m->w * 3;
-		uint8_t *dst;
-		if (y0 + y < 0 || y0 + y >= out->h) continue;
-		dst = out->px + (size_t)(y0 + y) * (size_t)out->pitch;
-		for (x = 0; x < m->w * scale; x++) {
-			const uint8_t *px = src + (size_t)(x / scale) * 3, *lv = level[bayer[y & 3][x & 3]];
-			if (x0 + x < 0 || x0 + x >= out->w) continue;
-			dst[x0 + x] = cube[lv[px[0]] * 36 + lv[px[1]] * 6 + lv[px[2]]];
+	if (scale < 1) scale = 1;
+	xa = x0 < 0 ? -x0 : 0; xb = m->w * scale; if (x0 + xb > out->w) xb = out->w - x0;   /* the columns and rows on the screen */
+	ya = y0 < 0 ? -y0 : 0; yb = m->h * scale; if (y0 + yb > out->h) yb = out->h - y0;
+	if (xa >= xb || ya >= yb || xb - xa > 4096) return;
+	for (x = xa; x < xb; x++) from[x - xa] = (uint32_t)(x / scale) * 3;
+	sy = ya / scale; sub = ya % scale;
+	for (y = ya; y < yb; y++) {
+		const uint8_t *src = m->rgb + (size_t)sy * (size_t)m->w * 3;
+		const uint8_t *b = bayer[y & 3];
+		uint8_t *dst = out->px + (size_t)(y0 + y) * (size_t)out->pitch + x0;
+		const uint32_t *f = from;
+		x = xa;
+		while (x < xb && (x & 3)) {                     /* up to the first column of a four */
+			const uint8_t *px = src + *f++; int t = b[x & 3];
+			dst[x++] = cube[lr[t][px[0]] + lg[t][px[1]] + lb[t][px[2]]];
 		}
+		{
+			const uint8_t *r0 = lr[b[0]], *g0 = lg[b[0]], *b0 = lb[b[0]], *r1 = lr[b[1]], *g1 = lg[b[1]], *b1 = lb[b[1]];
+			const uint8_t *r2 = lr[b[2]], *g2 = lg[b[2]], *b2 = lb[b[2]], *r3 = lr[b[3]], *g3 = lg[b[3]], *b3 = lb[b[3]];
+			for (; x + 4 <= xb; x += 4, f += 4) {
+				const uint8_t *p0 = src + f[0], *p1 = src + f[1], *p2 = src + f[2], *p3 = src + f[3];
+				dst[x] = cube[r0[p0[0]] + g0[p0[1]] + b0[p0[2]]];
+				dst[x + 1] = cube[r1[p1[0]] + g1[p1[1]] + b1[p1[2]]];
+				dst[x + 2] = cube[r2[p2[0]] + g2[p2[1]] + b2[p2[2]]];
+				dst[x + 3] = cube[r3[p3[0]] + g3[p3[1]] + b3[p3[2]]];
+			}
+		}
+		while (x < xb) {
+			const uint8_t *px = src + *f++; int t = b[x & 3];
+			dst[x++] = cube[lr[t][px[0]] + lg[t][px[1]] + lb[t][px[2]]];
+		}
+		if (++sub == scale) { sub = 0; sy++; }
 	}
 }
