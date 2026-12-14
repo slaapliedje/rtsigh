@@ -494,7 +494,15 @@ does. A script can do five things:
 
 **Unit flags** (a unit's behaviour bits, dword at unit field 0x23):
 - 0x100 passive: the unit does not look for targets on its own. Without it an idle unit attacks
-  any enemy within its sight (or its weapon's range, if larger) plus 3 squares.
+  an enemy within its weapon's range plus 3 squares (0x472690 takes the larger of unit table byte
+  13, the range, and a unit byte that spells raise; the engine uses the range). The idle routine
+  runs for the units of every side, the person's too; its squad's idle members join. Seen in the
+  original (Eaggra 1, a minute with no orders, 2026-12-13): the player's leader five squares from
+  a passive Obblinox, and a side-10 Eaggra as near the leader, all stood; so in the engine idle
+  units leave passive units alone and sides 9-12 start nothing (the code's reason not found:
+  0x471f48 picks a candidate only if the attacker's or the target's player has flag 4 in its byte at
+  0x544194 + (player - 1) x 0x101, which 0x41f4e8 sets for the persons of a network game; how
+  campaigns set it is open).
 - 0x400 aggressive: an idle unit goes hunting (toward enemies), and its squad answers it from
   anywhere.
 - 0x2000 with 0x400: the hunt heads for the human player instead of roaming. Read in the idle

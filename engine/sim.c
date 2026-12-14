@@ -5759,21 +5759,42 @@ void simOrderStance2(Sim *s, int owner, int stance)
 	for (i = 0; i < s->nUnit; i++) if (s->unit[i].selected && s->unit[i].owner == owner && !s->unit[i].recruit) simUnitStance2(s, i, stance);
 }
 
-/* Units of the sides a script runs, each half second (WW.EXE 0x4771f4): an idle unit that is not
- * passive attacks an enemy within its sight + 3 squares, and the idle members of its squad join
- * it (those near enough, or all if it is aggressive); an idle unit that hunts goes for the
- * nearest enemy anywhere. */
+/* Idle units, each half second (WW.EXE 0x4771f4, which the units' own state routines call for
+ * every unit, whoever owns it): an idle unit that is not passive attacks an enemy within its
+ * weapon's range + 3 squares (War Wind II: sight + 3), and the idle members of its squad join it (those near enough, or all if it
+ * is aggressive); an idle unit that hunts goes for the nearest enemy anywhere. War Wind's units of
+ * every side, not only the sides a script runs (the player's stood by while the one in front was
+ * killed); War Wind II's player and unscripted sides go by their stances (stances2). War Wind's
+ * sides 9-12 start no fights, and nobody idle starts one with a passive unit (seen in the original:
+ * on Eaggra 1 the player's leader five squares from a passive Obblinox, and a side-10 Eaggra as
+ * near the leader, all stood for a minute; the code's reason not found). Hit, they hit back. */
+static int idleFoe(const Sim *s, const Unit *u, int r)
+{
+	int i, best = -1, bd = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		int d;
+		if (!rules2 && (v->sflags & SF_PASSIVE)) continue;
+		if (!simHostile(s, u, v) || v->recruit || simSeenAs(s, u->owner, v) >= 4 || !selfTarget(s, u, v)) continue;
+		d = cheb(u->sx, u->sy, v->sx, v->sy);
+		if ((r < 0 || d <= r) && (best < 0 || d < bd)) { best = i; bd = d; }
+	}
+	return best;
+}
+
 static void scriptUnits(Sim *s)
 {
 	int i, j;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		int e;
-		if ((s->tick + (uint32_t)i) % (SIM_HZ / 2) || u->owner > 12 || !s->scripted[u->owner] || u->owner == s->human) continue;
+		if ((s->tick + (uint32_t)i) % (SIM_HZ / 2) || !u->owner || u->owner > 12) continue;
+		if ((!s->scripted[u->owner] || u->owner == s->human) && rules2) continue;
 		if (!simAlive(u) || u->recruit || u->dormant || busy(u) || !(s->stats[u->type].melee || s->stats[u->type].ranged)) continue;
+		if (u->afraidUntil > s->tick || u->stunUntil > s->tick) continue;   /* afraid: runs; stunned: stands */
 		e = -1;
-		if (!(u->sflags & SF_PASSIVE)) e = foeNear(s, u, u->sx, u->sy, simSight(s, u) + 3, 1);
-		if (e < 0 && (u->sflags & SF_AGGRESSIVE) && (u->sflags & SF_HUNT)) e = foeNear(s, u, u->sx, u->sy, -1, 1);
+		if (!(u->sflags & SF_PASSIVE) && (rules2 || u->owner <= 8)) e = idleFoe(s, u, (rules2 ? simSight(s, u) : s->stats[u->type].range) + 3);   /* War Wind: the weapon's range + 3 (0x472690 reads unit table +13, against a unit byte that is small but for spells; not the sight: its workers let Eaggra 1's Obblinox 6 squares off be) */
+		if (e < 0 && (u->sflags & SF_AGGRESSIVE) && (u->sflags & SF_HUNT)) e = idleFoe(s, u, -1);
 		if (e < 0) continue;
 		simUnitAttack(s, i, e);
 		if (u->squad)

@@ -167,7 +167,7 @@ static int playSmk(Cinema *c, const char *name, Sound *snd, Surface *screen, int
 	static Smk m;
 	static Input in;
 	static uint8_t shownPal[768];
-	int shown = -1, r = 1, wait = 1;
+	int shown = -1, r = 1, wait = 1, drawn = 0;
 	uint32_t t0;
 	(void)c;
 	if (openSmk(c, name, &m)) return 0;
@@ -188,10 +188,11 @@ static int playSmk(Cinema *c, const char *name, Sound *snd, Surface *screen, int
 			if (shown < 0 || memcmp(shownPal, m.pal, sizeof shownPal)) { memcpy(shownPal, m.pal, sizeof shownPal); platPalette(m.pal); }
 			showSmk(&m, screen);
 			platPresent(screen);
-			shown = frame;
+			shown = frame; drawn++;
 		}
 		platSleep(5);
 	}
+	printf("rtsigh: film %s: %d of %d pictures shown%s\n", name, drawn, shown + 1 < m.frames ? shown + 1 : m.frames, r == 2 ? " (stopped)" : "");   /* fewer: the machine could not keep up */
 	if (snd) soundMovie(snd, NULL, 0, 0);
 	smkClose(&m);
 	in.key[KEY_ESCAPE] = 0;
@@ -241,7 +242,7 @@ int cinemaPlay(Cinema *c, const char *name, Sound *snd, Surface *screen, int ful
 	static Movie m;
 	static Input in;
 	Caption cap[16];
-	int ncap, shown = -1, r = 1, wait = 1;
+	int ncap, shown = -1, r = 1, wait = 1, drawn = 0;
 	uint32_t t0;
 	if (isSmk(name)) return playSmk(c, name, snd, screen, quit);
 	if (openMovie(c, name, &m)) return 0;
@@ -263,10 +264,11 @@ int cinemaPlay(Cinema *c, const char *name, Sound *snd, Surface *screen, int ful
 			if (movieSeek(&m, frame)) break;
 			show(c, &m, screen, full, cap, ncap, frame);
 			platPresent(screen);
-			shown = frame;
+			shown = frame; drawn++;
 		}
 		platSleep(5);
 	}
+	printf("rtsigh: film %s: %d of %d pictures shown%s\n", name, drawn, shown + 1 < m.frames ? shown + 1 : m.frames, r == 2 ? " (stopped)" : "");   /* fewer: the machine could not keep up */
 	if (snd) soundMovie(snd, NULL, 0, 0);
 	movieClose(&m);
 	in.key[KEY_ESCAPE] = 0;

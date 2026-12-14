@@ -378,6 +378,7 @@ static int moreSpellsTest(const char *dir, const char *map)
 		if (c < 0) c = i; else if (o < 0) o = i;
 	}
 	if (o < 0) { printf("more spells: two units of player 1 needed, skipped\n"); simFree(&s); worldFree(&w); return 0; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].sflags = SF_PASSIVE;   /* a quiet map: no hunters, and idle units leave each other be (0x4771f4) */
 	printf("more spells: ");
 	{	/* Vision Quest: full health, +4 sight */
 		Unit *v = &s.unit[o]; int sight = simSight(&s, v);
@@ -485,6 +486,7 @@ static int razeTest(const char *dir, const char *map)
 	owner = w.thing[best].owner;
 	if (s.bhp[best] != s.bstats[w.thing[best].type].hp || s.bhp[best] < 400) { printf("raze: building has %d hit points\n", s.bhp[best]); return 1; }
 	s.influence[1] = 0; inf1 = 0;
+	for (i = 0; i < s.nUnit; i++) s.unit[i].sflags |= SF_PASSIVE;   /* the defenders stand by (idle units fight what comes in sight, 0x4771f4): the test is of buildings */
 	simOrderAttackBuilding(&s, 1, best);
 	for (t = 0; t < 20u * 60 * SIM_HZ && s.bhp[best]; t++) {
 		if (t % (5 * SIM_HZ) == 0) for (i = 0; i < s.nUnit; i++) if (s.unit[i].selected && !s.unit[i].targetB && s.unit[i].state == UNIT_ALIVE) simUnitAttackBuilding(&s, i, best);   /* those that gave up try again */
@@ -799,6 +801,7 @@ static int mineBridgeTest(const char *dir, const char *map)
 	simOrderMove(&s, 1, mx + 4, my);       /* the worker away from it */
 	run_for(&s, 6);
 	s.unit[o].owner = 2; w.thing[s.unit[o].thing].owner = 2; s.unit[o].hp = 200; s.unit[o].target = 0; before = s.unit[o].hp;
+	for (i = 0; i < s.nUnit; i++) s.unit[i].sflags |= SF_PASSIVE;   /* idle units attack an enemy in sight (0x4771f4): only the mine may hurt it here */
 	if (simSeesMine(&s, 2, (int)(w.nThing - 1)) && w.thing[w.nThing - 1].type == PIECE_MINE) { printf("mines: player 2 sees the mine\n"); return 1; }
 	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == o;
 	simOrderMove(&s, 2, mx, my);
