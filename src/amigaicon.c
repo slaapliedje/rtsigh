@@ -51,7 +51,7 @@ static size_t rle(Buf *o, const uint8_t *v, size_t n, int depth)
 	return s.count;
 }
 
-int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, const uint8_t *rgb, int colours, long stack)
+int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, const uint8_t *rgb, const uint8_t *rgbSel, int colours, long stack)
 {
 	Buf o = { NULL, 0, 0, 0 };
 	FILE *f;
@@ -98,17 +98,19 @@ int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, 
 	form = o.n; put(&o, "FORM", 4); u32(&o, 0); put(&o, "ICON", 4);
 	put(&o, "FACE", 4); u32(&o, 6);
 	u8(&o, (unsigned)w - 1); u8(&o, (unsigned)h - 1); u8(&o, 1); u8(&o, 0x11); u16(&o, (unsigned)colours * 3 - 1);   /* frameless, square pixels */
-	imag = o.n; put(&o, "IMAG", 4); u32(&o, 0);
-	u8(&o, 0); u8(&o, (unsigned)colours - 1); u8(&o, 3); u8(&o, 1); u8(&o, 0); u8(&o, (unsigned)depth);   /* clear 0; colours; clear + palette; run-length; palette plain; bits */
-	at = o.n; u16(&o, 0); u16(&o, (unsigned)colours * 3 - 1);
-	{
-		size_t n = rle(&o, px, (size_t)w * (size_t)h, depth);
-		if (n < 1 || n > 65536) { free(o.b); return -1; }
-		o.b[at] = (uint8_t)((n - 1) >> 8); o.b[at + 1] = (uint8_t)(n - 1);
+	for (p = 0; p < (rgbSel ? 2 : 1); p++) {           /* the image, then the selected one with its own colours */
+		imag = o.n; put(&o, "IMAG", 4); u32(&o, 0);
+		u8(&o, 0); u8(&o, (unsigned)colours - 1); u8(&o, 3); u8(&o, 1); u8(&o, 0); u8(&o, (unsigned)depth);   /* clear 0; colours; clear + palette; run-length; palette plain; bits */
+		at = o.n; u16(&o, 0); u16(&o, (unsigned)colours * 3 - 1);
+		{
+			size_t n = rle(&o, px, (size_t)w * (size_t)h, depth);
+			if (n < 1 || n > 65536) { free(o.b); return -1; }
+			o.b[at] = (uint8_t)((n - 1) >> 8); o.b[at + 1] = (uint8_t)(n - 1);
+		}
+		put(&o, p ? rgbSel : rgb, (size_t)colours * 3);
+		set32(&o, imag + 4, (unsigned long)(o.n - imag - 8));
+		if ((o.n - imag) & 1) u8(&o, 0);
 	}
-	put(&o, rgb, (size_t)colours * 3);
-	set32(&o, imag + 4, (unsigned long)(o.n - imag - 8));
-	if ((o.n - imag) & 1) u8(&o, 0);
 	set32(&o, form + 4, (unsigned long)(o.n - form - 8));
 	if (o.bad || !(f = fopen(path, "wb"))) { free(o.b); return -1; }
 	if (fwrite(o.b, 1, o.n, f) != o.n) { fclose(f); free(o.b); return -1; }

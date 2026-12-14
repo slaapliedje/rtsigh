@@ -48,6 +48,7 @@
 #include "save.h"
 #include "menu.h"
 #include "pointer.h"
+#include "icons.h"
 #include "../src/peicon.h"
 #include "editor.h"
 #include "findgame.h"
@@ -2982,6 +2983,9 @@ int main(int argc, char **argv)
 		printf("rtsigh: playing %s\n", dir);
 	}
 	if (a + 1 < argc) map = argv[a + 1];
+#if defined(__amigaos__) || defined(__AMIGA__)
+	if (!bot) iconsMakeMissing(argc > 0 ? argv[0] : NULL, dir);   /* the Workbench's icons, where there are none yet */
+#endif
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
 	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }

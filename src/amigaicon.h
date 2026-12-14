@@ -9,6 +9,7 @@
 enum { AMIGAICON_DRAWER = 2, AMIGAICON_TOOL = 3 };
 
 /* px: w x h palette indices, 0 clear; rgb: 3 bytes for each of `colours` entries (entry 0
- * unused). stack: a tool's stack size. 0 on success. */
-int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, const uint8_t *rgb, int colours, long stack);
+ * unused). rgbSel: the colours of a second, selected image of the same pixels (NULL: none, the
+ * Workbench darkens the first). stack: a tool's stack size. 0 on success. */
+int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, const uint8_t *rgb, const uint8_t *rgbSel, int colours, long stack);
 #endif
