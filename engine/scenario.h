@@ -38,5 +38,6 @@ int scenarioList(const char *dir, char (*title)[64], char (*map)[32], char (*tag
 /* War Wind II: the scenario a map in DATA/NETWORK is (its own header: title, description, game
  * type, each slot's type; race 4 for every slot), and every such map sorted by title. */
 int scenarioRead2(const char *dir, const char *file, Scenario *sc);
+int scenarioRead2Path(const char *path, Scenario *sc);          /* the same for a map named by its path */
 int scenarioList2(const char *dir, char (*title)[64], char (*map)[32], char (*tag)[16], int max);
 #endif

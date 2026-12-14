@@ -142,12 +142,23 @@ ten times as much.
     header (0x152-0x201), and the Game type above them.
   - The victory number is only shown, since what its values mean is not known.
 
-A map of one's own can be played by naming its full path after the game's folder
-(`rtsigh DIR /path/MAP.LVL`). Not yet:
-- choosing it from the menus;
-- saving a game played on it, when its path is longer than the saved game's 63 characters. The
-  game says so and does not save. This waits for the next step, with the network's map name,
-  so the save version changes once.
+**Playing a map of one's own:**
+- **From the editor:** T, or the panel's "Save, play", saves the map and starts a game on it.
+  - Its players are as the map has them: War Wind's scenario file beside it, War Wind II's
+    header. The person takes the first slot a person may.
+  - When that game ends, or is left for the main menu, the editor opens again on the map.
+- **From the menus:** one's own maps are on the custom games list after the game's, marked
+  `*`. Both games' files are kept in the same folder; each game lists only its own (War Wind
+  II's carry `warmap2Is`'s header; both begin "WARMAP").
+  - War Wind: titled by the scenario file beside the map, else by the file's name.
+  - War Wind II: titled by the map's own title, else by the file's name.
+  - Chosen there, the set-up screen opens as for the game's own. A War Wind map with no
+    scenario file has two players, the person and the computer (ours).
+- **From the command line:** name its full path after the game's folder
+  (`rtsigh DIR /path/MAP.LVL`).
+- **Saved games** keep the map's full path (save version 37).
+- **Not over the network yet:** the other machines would need the map too. Chosen while
+  hosting, the list says so and does not open it.
 
 While a stroke goes on, the map shown is made anew from the edited bytes every 120 ms and when
 the button is let go (worldLoadBytes; 3-5 ms for a War Wind map on the PC, 12-20 ms for War
@@ -161,4 +172,7 @@ map has, how many kinds were found, the owner, the map and where it saves.
 - puts a unit down and takes it away again;
 - changes the owner;
 - raises player 2's resources on the players' page;
-- saves (War Wind: with its scenario file) and starts a game on the saved map.
+- saves (War Wind: with its scenario file);
+- plays it with T, leaves that game and is back in the editor on it;
+- finds it on the custom games list (War Wind II: chosen there, set up and started);
+- starts a game on the saved map from the command line.

@@ -632,8 +632,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       tools, kinds gathered from every map of the game, owners); the players' page (War Wind:
       its scenario file written beside the map; War Wind II: the map's header). `make
       bot-editor`; the 39 scenario files written again are the same (`make test`).
-- [ ] Trying the map from the editor; a map of one's own on the custom games list; its full path
-      in saved games and network play (both hold 64 bytes today: one save version change).
+- [x] Trying the map from the editor (T: saved, played, back to the editor after); one's own
+      maps on the custom games list, marked *; their full path in saved games (save version 37).
+      `make bot-editor`.
+- [ ] One's own maps in network play: the host sends the map to the others (the network's
+      set-up names a map in 64 bytes, and the others do not have the file).
 - [ ] The campaign file and playing it.
 - [ ] A map saved by the editor loads in the original games (to try under Wine).
 

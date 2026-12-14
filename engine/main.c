@@ -1535,11 +1535,7 @@ static void saveTo(Game *g, int stage, const char *path, int quiet)
 	memset(&info, 0, sizeof info);
 	info.stage = stage; info.slot = g->slot; info.carried = g->carried; info.heroesIn = g->heroesIn; info.carry2 = g->carry2;
 	info.viewX = g->view.x; info.viewY = g->view.y;
-	if (strlen(g->map) >= sizeof info.map) {          /* a map of one's own with a long path: the saved game's header cannot hold it yet */
-		snprintf(g->ui.msg, sizeof g->ui.msg, "This map's name is too long to save the game.");
-		g->ui.msgTicks = UI_MSG_TICKS; return;
-	}
-	snprintf(info.map, sizeof info.map, "%.63s", g->map);
+	snprintf(info.map, sizeof info.map, "%s", g->map);
 	snprintf(info.clan, sizeof info.clan, "%s", g->clan);
 	snprintf(info.tag, sizeof info.tag, "%s", g->tag); info.player = PLAYER; info.setup = g->setup;
 	memcpy(info.who, g->who, sizeof info.who); memcpy(info.race, g->srace, sizeof info.race);
@@ -2249,6 +2245,12 @@ static int writeShot(const char *path, const Surface *s, const uint8_t *pal)
 
 /* ---- bot mode (bot.h): one report line after each command ---- */
 
+/* The editor's Save, play (editor.c's EDITOR_TRY): the map played, and the editor to come back to
+ * when that game ends. MENU_TRY is the menus' answer for it, kept here (the menus never give it). */
+#define MENU_TRY 100
+static char tryPath[1024];
+static int tryBack;
+
 static Bot *bot;                       /* --bot: input from commands, a report after each */
 
 static char botMovie[400];             /* the cinematics shown since the last report, for the bot */
@@ -2740,7 +2742,8 @@ static void lobbyPublish(Game *g, Menu *m)              /* the host: its set-up 
 	Net *n = &g->net; NetSetup s = n->setup; int p;
 	memset(s.map, 0, sizeof s.map); memset(s.tag, 0, sizeof s.tag);
 	s.game = (uint8_t)(m->two ? 2 : 1);
-	if (m->screen == MENU_SETUP) { snprintf(s.map, sizeof s.map, "%s", m->map); snprintf(s.tag, sizeof s.tag, "%s", m->sc.tag); }
+	/* s.map: the game's maps only, since one's own are not offered over the network yet (menuSetupOpen) */
+	if (m->screen == MENU_SETUP) { snprintf(s.map, sizeof s.map, "%.63s", m->map); snprintf(s.tag, sizeof s.tag, "%s", m->sc.tag); }
 	for (p = 1; p <= 8; p++) {
 		int remote = n->setup.who[p] > NET_MACHINE && strcmp(s.map, n->setup.map) == 0;   /* another machine's, on this same map */
 		if (m->who[p] == MENU_WHO_REMOTE && !remote) m->who[p] = MENU_WHO_COMPUTER;   /* it left, or another map */
@@ -2961,6 +2964,7 @@ int main(int argc, char **argv)
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
 	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+	{ char own[400]; platSaveDir(own, sizeof own); menuOwnMaps(&menu, own); }   /* the editor's maps on the custom games list */
 	if (netHostArg || netJoinArg) {                     /* network play: from the menus */
 		if (!fromMenu) { fprintf(stderr, "rtsigh: network play starts from the menus: name no map\n"); return 1; }
 		if (!g.netName[0]) snprintf(g.netName, sizeof g.netName, "%s", netHostArg ? "Host" : "Player");
@@ -3176,7 +3180,7 @@ int main(int argc, char **argv)
 	for (;;) {
 		if (fromMenu && g.exitAll) break;
 		if (fromMenu) {                                 /* the menus, until a game is chosen */
-			int r = MENU_STAY;
+			int r = tryBack ? MENU_EDITOR : MENU_STAY;   /* a map tried from the editor: back to the editor */
 			if (g.net.role == NET_OFF) menu.net = 0;          /* a network game ended: this machine's own menus again */
 			menuShowScreen(&menu);
 			setPalette(menuPalette(&menu));
@@ -3210,7 +3214,9 @@ int main(int argc, char **argv)
 				static Editor ed;
 				char own[400];
 				platSaveDir(own, sizeof own);
-				if (editorOpen(&ed, dir, menu.two, own)) { fprintf(stderr, "rtsigh: the editor found no maps\n"); editorClose(&ed); continue; }
+				int tried = 0;
+				if (editorOpen(&ed, dir, menu.two, own)) { fprintf(stderr, "rtsigh: the editor found no maps\n"); editorClose(&ed); tryBack = 0; continue; }
+				if (tryBack) { editorOpenPath(&ed, tryPath); tryBack = 0; }
 				if (bot && botOwed) {                     /* the command that opened it ends here, before the next is read */
 					if (ed.palChanged) { setPalette(editorPalette(&ed)); ed.palChanged = 0; }
 					editorDraw(&ed, &screen, &in);
@@ -3220,7 +3226,11 @@ int main(int argc, char **argv)
 					int leave;
 					if (bot) { if (botPoll(bot, &in)) botOwed = 1; if (bot->quit) in.quit = 1; } else platPoll(&in);
 					if (in.quit) { g.exitAll = 1; break; }
-					leave = editorStep(&ed, &in) == EDITOR_LEAVE;
+					{
+						int er = editorStep(&ed, &in);
+						leave = er == EDITOR_LEAVE;
+						if (er == EDITOR_TRY) { snprintf(tryPath, sizeof tryPath, "%s", ed.savePath); tried = leave = 1; }
+					}
 					if (ed.palChanged) { setPalette(editorPalette(&ed)); ed.palChanged = 0; }
 					in.pressed = in.released = 0; in.ntext = 0; in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
 					editorDraw(&ed, &screen, &in);
@@ -3233,7 +3243,9 @@ int main(int argc, char **argv)
 					if (leave) break;
 				}
 				editorClose(&ed);
-				continue;
+				menuOwnMaps(&menu, own);                  /* a map saved in it is on the list */
+				if (!tried) continue;
+				r = MENU_TRY;
 			}
 			endMap(&g);
 			memset(in.hit, 0, sizeof in.hit); in.ntyped = in.ntext = 0;
@@ -3259,6 +3271,9 @@ int main(int argc, char **argv)
 					}
 					hallInit(&g.hall, exe);
 					snprintf(g.map, sizeof g.map, "SCENARIO/LEVELS.DAT:%d", g.slot);
+				} else if (r == MENU_TRY) {               /* the editor's map: its scenario is found by its path (the first slot a person may take) */
+					snprintf(g.map, sizeof g.map, "%s", tryPath);
+					tryBack = 1;
 				} else {                                  /* a scenario, as set up */
 					snprintf(g.map, sizeof g.map, "%s", menu.map);
 					snprintf(g.tag, sizeof g.tag, "%s", menu.sc.tag); g.setup = 1; thePlayer = menu.me;

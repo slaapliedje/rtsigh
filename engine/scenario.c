@@ -163,9 +163,16 @@ int scenarioList(const char *dir, char (*title)[64], char (*map)[32], char (*tag
  * description at 0x4a, the game type at 0x14a and a type byte a slot at 0x17a. */
 int scenarioRead2(const char *dir, const char *file, Scenario *sc)
 {
-	char path[1024]; uint8_t h[0x182]; FILE *f; int p; size_t n;
-	memset(sc, 0, sizeof *sc);
+	char path[1024];
 	snprintf(path, sizeof path, "%s/DATA/NETWORK/%s", dir, file);
+	return scenarioRead2Path(path, sc);
+}
+
+int scenarioRead2Path(const char *path, Scenario *sc)
+{
+	uint8_t h[0x182]; FILE *f; int p; size_t n;
+	const char *file = base(path);
+	memset(sc, 0, sizeof *sc);
 	if (!(f = fopen(path, "rb"))) return 0;
 	n = fread(h, 1, sizeof h, f); fclose(f);
 	if (n != sizeof h || memcmp(h, "WARMAP", 6)) return 0;
@@ -174,6 +181,7 @@ int scenarioRead2(const char *dir, const char *file, Scenario *sc)
 	snprintf(sc->tag, sizeof sc->tag, "%.15s", file);
 	sc->gameType = h[0x14a] | h[0x14b] << 8;
 	for (p = 1; p <= 8; p++) { sc->type[p] = h[0x179 + p] <= 3 ? h[0x179 + p] : 0; sc->race[p] = 4; }
+	if (!sc->title[0] && path != file) snprintf(sc->title, sizeof sc->title, "%.59s", file);   /* a map of one's own with no title: its file's name (ours) */
 	return sc->title[0] != 0;
 }
 

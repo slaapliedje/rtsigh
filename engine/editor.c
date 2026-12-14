@@ -249,6 +249,16 @@ static void setupRead(Editor *e, int i)
 	teamsFromMasks(e);
 }
 
+static int openMap(Editor *e, int i);
+
+int editorOpenPath(Editor *e, const char *path)
+{
+	int i;
+	for (i = 0; i < e->nMaps; i++)
+		if (!strcmp(e->path[i], path)) { e->sel = i; if (e->sel >= e->top + LIST_ROWS) e->top = e->sel; return openMap(e, i); }
+	return -1;
+}
+
 static int openMap(Editor *e, int i)
 {
 	uint32_t size;
@@ -648,8 +658,8 @@ static void pickAt(Editor *e, int mx, int my)
 }
 
 /* ---- the panel's buttons: rows of text, their y ---- */
-enum { B_TOOL, B_PREV, B_NEXT, B_BRUSH, B_OWNER, B_PLAYERS, B_SAVE, B_LEAVE, B_COUNT };
-static const short buttonY[B_COUNT] = { 30, 196, 196, 230, 248, 376, 400, 420 };
+enum { B_TOOL, B_PREV, B_NEXT, B_BRUSH, B_OWNER, B_PLAYERS, B_TRY, B_SAVE, B_LEAVE, B_COUNT };
+static const short buttonY[B_COUNT] = { 30, 196, 196, 230, 248, 352, 372, 400, 420 };
 
 static int buttonAt(int x, int y)
 {
@@ -865,6 +875,7 @@ int editorStep(Editor *e, Input *in)
 				if (in->typed[k] == 's') save(e);
 				if (in->typed[k] == 'o') stepOwner(e, 1);
 				if (in->typed[k] == 'p') { e->screen = ED_PLAYERS; return EDITOR_STAY; }
+				if (in->typed[k] == 't') return save(e) ? EDITOR_STAY : EDITOR_TRY;
 			}
 		}
 		if (in->hit[KEY_BACKSPACE] && onMap) eraseAt(e, mx / WORLD_SQ, my / WORLD_SQ);
@@ -884,6 +895,7 @@ int editorStep(Editor *e, Input *in)
 			if (b == B_TOOL) { e->tool = (e->tool + 1) % TOOL_COUNT; if (e->tool == TOOL_OBJECT) gatherKinds(e); }
 			else if (b == B_OWNER && e->tool == TOOL_OBJECT) stepOwner(e, 1);
 			else if (b == B_PLAYERS) e->screen = ED_PLAYERS;
+			else if (b == B_TRY) return save(e) ? EDITOR_STAY : EDITOR_TRY;
 			else if (b == B_PREV) stepChoice(e, -1);
 			else if (b == B_NEXT) stepChoice(e, 1);
 			else if (b == B_BRUSH) e->brush = e->brush % 4 + 1;
@@ -979,6 +991,7 @@ void editorDraw(Editor *e, Surface *out, const Input *in)
 		for (k = 0; k < 5; k++) textAt(e, out, PANEL_X + 8, 276 + 14 * k, help[e->tool][k]);
 	}
 	textAt(e, out, PANEL_X + 8, buttonY[B_PLAYERS], "Players (P)");
+	textAt(e, out, PANEL_X + 8, buttonY[B_TRY], "Save, play (T)");
 	textAt(e, out, PANEL_X + 8, buttonY[B_SAVE], e->changed ? "Save (S) *" : "Save (S)");
 	textAt(e, out, PANEL_X + 8, buttonY[B_LEAVE], "Leave (Esc)");
 	if (e->lineUntil > platMillis()) textAt(e, out, 8, LINE_Y, e->line);

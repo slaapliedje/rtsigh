@@ -11,7 +11,7 @@
 #include "../platform/plat.h"
 
 #define EDITOR_MAPS 160
-enum { EDITOR_STAY, EDITOR_LEAVE };
+enum { EDITOR_STAY, EDITOR_LEAVE, EDITOR_TRY };   /* TRY: saved; play savePath, then open the editor on it again */
 enum { ED_LIST, ED_MAP, ED_PLAYERS };
 enum { TOOL_TERRAIN, TOOL_GROUND, TOOL_OBJECT, TOOL_ERASE, TOOL_COUNT };
 #define EDITOR_KINDS 640
@@ -54,6 +54,7 @@ typedef struct {
 
 int  editorOpen(Editor *e, const char *dir, int two, const char *own);   /* the list; 0, -1 no maps */
 int  editorStep(Editor *e, Input *in);
+int  editorOpenPath(Editor *e, const char *path);                   /* the map at path, from the list; 0, -1 not there */
 void editorDraw(Editor *e, Surface *out, const Input *in);
 const uint8_t *editorPalette(const Editor *e);
 void editorClose(Editor *e);

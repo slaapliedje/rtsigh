@@ -64,6 +64,7 @@ def one(exe, name, data, two, out):
     g = EdGame(exe, data, out, home)
     g.send("wait 5"); g.send("report")
     check(g.s.get("scr") == "menu:main", "%s: the main menu (%s)" % (name, g.s.get("scr")))
+    scen0 = num(g, "scen")
     if two:
         g.send("click 536 233 L")
     else:
@@ -104,6 +105,25 @@ def one(exe, name, data, two, out):
     g.send("key s"); g.send("wait 2"); g.send("report")
     save = g.s.get("save", "")
     check(g.s.get("changed") == "0" and os.path.isfile(save), "%s: S saves it among one's own (%s)" % (name, save))
+    g.send("key t"); g.send("wait 5"); g.send("report")
+    check(g.s.get("scr") == "play" and g.s.get("map") == save, "%s: T plays it (%s, %s)" % (name, g.s.get("scr"), g.s.get("map")))
+    g.send("key esc"); g.send("wait 2")                                  # the game menu: its main menu line, then Yes
+    if two:
+        g.send("click 300 250 L"); g.send("wait 2"); g.send("click 280 256 L")
+    else:
+        g.send("click 304 249 L"); g.send("wait 2"); g.send("click 280 254 L")
+    g.send("wait 5"); g.send("report")
+    check(g.s.get("scr") == "editor:map" and g.s.get("save") == save, "%s: leaving that game comes back to the editor on the map (%s)" % (name, g.s.get("scr")))
+    g.send("key esc"); g.send("wait 2"); g.send("key esc"); g.send("wait 3"); g.send("report")
+    check(g.s.get("scr") == "menu:main" and num(g, "scen") == scen0 + 1, "%s: back in the menus, the custom games list has it too (%s, %s games, %d before)" % (name, g.s.get("scr"), g.s.get("scen"), scen0))
+    if two:                                                              # chosen there (the last on the list), set up and started
+        g.send("click 254 263 L"); g.send("wait 3")
+        for _ in range(num(g, "scen")):
+            g.send("key down")
+        g.send("key return"); g.send("wait 3"); g.send("report")
+        check(g.s.get("scr") == "menu:setup", "%s: chosen from the list it opens the set-up screen (%s)" % (name, g.s.get("scr")))
+        g.send("key return"); g.send("wait 5"); g.send("report")
+        check(g.s.get("scr") == "play" and g.s.get("map") == save, "%s: and starts (%s, %s)" % (name, g.s.get("scr"), g.s.get("map")))
     quit(g)
     if not os.path.isfile(save):
         return
@@ -140,7 +160,7 @@ def main():
     exe = os.path.join(ROOT, "build", "rtsigh-asan" if a.asan else "rtsigh")
     one(exe, "ww1", a.ww1, False, a.out)
     one(exe, "ww2", a.ww2, True, a.out)
-    print("FAIL lines: %d" % fails)
+    print("editor: %d failed" % fails)
     return 1 if fails else 0
 
 

@@ -6,6 +6,7 @@
 #include "scenario.h"
 #include "ww1exe.h"
 #include "world.h"
+#include "../src/warmap2.h"
 #include <dirent.h>
 #include <strings.h>
 
@@ -626,10 +627,58 @@ static void netDraw(Menu *m, Surface *out, int here)
 }
 
 
+void menuOwnMaps(Menu *m, const char *own)
+{
+	DIR *d;
+	struct dirent *e;
+	int k;
+	if (!m->nscenGame) m->nscenGame = m->nscen;
+	m->nscen = m->nscenGame;
+	for (k = 0; k < m->nscen; k++) m->scenPath[k][0] = 0;
+	if (!own || !own[0] || !(d = opendir(own))) return;
+	while (m->nscen < MENU_MAX_SCENARIOS && (e = readdir(d))) {
+		size_t n = strlen(e->d_name);
+		char path[1024];
+		uint8_t head[WARMAP2_CELLS + 16];
+		Scenario sc;
+		FILE *f;
+		int two, at, j;
+		if (n < 5 || strcasecmp(e->d_name + n - 4, ".LVL") || n + strlen(own) >= sizeof m->scenPath[0]) continue;
+		snprintf(path, sizeof path, "%s%s", own, e->d_name);
+		if (!(f = fopen(path, "rb"))) continue;
+		two = warmap2Is(head, (uint32_t)fread(head, 1, sizeof head, f));   /* both games' maps begin "WARMAP" */
+		fclose(f);
+		if (two != m->two) continue;                   /* the other game's */
+		if (two ? !scenarioRead2Path(path, &sc) : !scenarioFind(m->dir, path, &sc)) memset(&sc, 0, sizeof sc);
+		for (at = m->nscen; at > m->nscenGame && strcasecmp(m->scenPath[at - 1], path) > 0; at--) ;   /* by file name */
+		for (j = m->nscen; j > at; j--) {
+			memcpy(m->scenTitle[j], m->scenTitle[j - 1], sizeof m->scenTitle[j]); memcpy(m->scenMap[j], m->scenMap[j - 1], sizeof m->scenMap[j]);
+			memcpy(m->scenTag[j], m->scenTag[j - 1], sizeof m->scenTag[j]); memcpy(m->scenPath[j], m->scenPath[j - 1], sizeof m->scenPath[j]);
+		}
+		snprintf(m->scenTitle[at], sizeof m->scenTitle[at], "* %.58s", sc.title[0] ? sc.title : e->d_name);
+		m->scenMap[at][0] = m->scenTag[at][0] = 0;
+		snprintf(m->scenPath[at], sizeof m->scenPath[at], "%.399s", path);
+		m->nscen++;
+	}
+	closedir(d);
+	if (m->scenPick >= m->nscen) m->scenPick = -1;
+	if (m->scenTop >= m->nscen) m->scenTop = 0;
+}
+
 void menuSetupOpen(Menu *m, int pick)
 {
 	int p;
-	if (pick < 0 || pick >= m->nscen || !(m->two ? scenarioRead2(m->dir, m->scenTag[pick], &m->sc) : scenarioRead(m->dir, m->scenTag[pick], &m->sc))) return;
+	if (pick < 0 || pick >= m->nscen) return;
+	if (m->scenPath[pick][0]) {                        /* a map of one's own: its scenario beside it (War Wind), or its header (War Wind II) */
+		if (m->net) { snprintf(m->netLine, sizeof m->netLine, "Maps of your own cannot be played over the network yet."); return; }
+		if (m->two ? !scenarioRead2Path(m->scenPath[pick], &m->sc) : !scenarioFind(m->dir, m->scenPath[pick], &m->sc)) {
+			memset(&m->sc, 0, sizeof m->sc);             /* none: two players, the person and the computer (ours) */
+			for (p = 1; p <= 8; p++) m->sc.race[p] = 4;
+			m->sc.type[1] = 1; m->sc.type[2] = 2;
+		}
+		m->sc.tag[0] = 0;                              /* found again by the map's path when it starts */
+		snprintf(m->sc.title, sizeof m->sc.title, "%s", m->scenTitle[pick] + 2);
+	} else if (!(m->two ? scenarioRead2(m->dir, m->scenTag[pick], &m->sc) : scenarioRead(m->dir, m->scenTag[pick], &m->sc))) return;
 	m->me = 0;
 	for (p = 1; p <= 8; p++) {
 		int t = m->sc.type[p];
@@ -639,7 +688,7 @@ void menuSetupOpen(Menu *m, int pick)
 		else m->who[p] = MENU_WHO_COMPUTER;            /* ours: a slot meant for another person is the computer's */
 	}
 	m->setupDescLines = wrap(&m->font, m->sc.description, m->two ? CAMP2_W : 520, m->setupDesc, sizeof m->setupDesc);
-	snprintf(m->map, sizeof m->map, "%s", m->scenMap[pick]);
+	snprintf(m->map, sizeof m->map, "%s", m->scenPath[pick][0] ? m->scenPath[pick] : m->scenMap[pick]);
 	m->screen = MENU_SETUP;
 }
 

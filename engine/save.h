@@ -18,7 +18,7 @@ enum { SAVE_PLAYING, SAVE_HALL };      /* where the game was: in a mission, or i
 
 typedef struct {
 	int stage;
-	char map[64];                      /* NETWORK/... or SCENARIO/LEVELS.DAT:slot */
+	char map[1024];                    /* NETWORK/... or SCENARIO/LEVELS.DAT:slot, or a map of one's own by its full path */
 	int slot;                          /* a campaign mission, -1 none */
 	long carried;                      /* influence carried into the next mission, -1 none */
 	char clan[64];
