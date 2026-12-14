@@ -211,9 +211,80 @@ int platInit(int w, int h, int scale, const char *title)
 	return 0;
 }
 
+/* The pointer. On a 68080 (a V4: SAGA's pointer, 32 x 32 of 256 colours) the game's picture goes
+ * straight into it: each pixel a word, palette index << 8 | opacity ($FF, or 0 with index 0 for
+ * clear), written as longs (two pixels; byte and word writes do not all arrive), its colours in
+ * the pointer's own palette ($DFF3A8 the entry, $DFF3AA its R8G8B8) from entry 4 up, so that the
+ * system pointer's 1-3 are left alone. Intuition is given a blank pointer whose offset is the
+ * picture's hotspot, so the sprite is placed where the picture wants it. The picture is written
+ * again with each picture shown while our window is the active one (in case the driver puts its
+ * own back). Elsewhere: a hidden pointer is a blank one, a shown one the system's. */
+static uint8_t ptrSlot[256];
+static int ptrOn, ptrSaga, ptrDirty, ptrBlankSet = -99;
+static uint32_t ptrImg[512];                           /* the SAGA picture, two pixels a long */
+
+static void ptrBlank(int hx, int hy)                   /* Intuition's pointer: nothing to see, its hotspot at hx, hy */
+{
+	if (!win) return;
+	if (!noPointer) noPointer = (UWORD *)AllocVec(6 * sizeof(UWORD), MEMF_CHIP | MEMF_CLEAR);
+	if (!noPointer || ptrBlankSet == hx * 64 + hy) return;
+	SetPointer(win, noPointer, 1, 16, (WORD)-hx, (WORD)-hy);
+	ptrBlankSet = hx * 64 + hy;
+}
+
+static void ptrColours(void)                           /* the picture's colours, as the palette shown has them */
+{
+	int i;
+	for (i = 1; i < 256; i++)
+		if (ptrSlot[i]) {
+			*(volatile UWORD *)0xDFF3A8 = ptrSlot[i];
+			*(volatile ULONG *)0xDFF3AA = (ULONG)pal[i * 3] << 16 | (ULONG)pal[i * 3 + 1] << 8 | pal[i * 3 + 2];
+		}
+}
+
+static void ptrWrite(void)
+{
+	volatile ULONG *d = (volatile ULONG *)0xDFD000;
+	int i;
+	if (!ptrSaga || ptrOn != 1 || !win || IntuitionBase->ActiveWindow != win) return;
+	for (i = 0; i < 512; i++) d[i] = ptrImg[i];
+	if (ptrDirty) { ptrColours(); ptrDirty = 0; }
+}
+
+void platIcon(const uint8_t *px, int w, int h, const uint8_t *rgb) { (void)px; (void)w; (void)h; (void)rgb; }   /* the .info file is the icon here */
+
+void platPointer(const uint8_t *px, int w, int h, int hx, int hy)
+{
+	int x, y, next = 4;
+	ptrSaga = (SysBase->AttnFlags & (1U << 10)) != 0;   /* AFB_68080 */
+	if (!px || w <= 0 || h <= 0) { ptrOn = 0; ptrBlank(0, 0); return; }
+	if (!ptrSaga) {                                      /* the system's own */
+		if (win && ptrOn != 2) { ClearPointer(win); ptrBlankSet = -99; }
+		ptrOn = 2; return;
+	}
+	if (w > 32) w = 32;
+	if (h > 32) h = 32;
+	memset(ptrSlot, 0, sizeof ptrSlot);
+	for (y = 0; y < 32; y++)
+		for (x = 0; x < 32; x++) {
+			uint8_t i = x < w && y < h ? px[y * w + x] : 0;
+			UWORD v = 0;
+			if (i) {
+				if (!ptrSlot[i] && next < 256) ptrSlot[i] = (uint8_t)next++;
+				v = ptrSlot[i] ? (UWORD)(ptrSlot[i] << 8 | 0xFF) : 0;
+			}
+			if (x & 1) ptrImg[(y * 32 + x) / 2] |= v;
+			else ptrImg[(y * 32 + x) / 2] = (ULONG)v << 16;
+		}
+	ptrOn = 1; ptrDirty = 1;
+	ptrBlank(hx, hy);                                    /* Intuition's pointer placed by the hotspot, drawing nothing */
+	ptrWrite();
+}
+
 void platPalette(const uint8_t rgb[768])
 {
 	memcpy(pal, rgb, 768); havePal = 1;
+	ptrDirty = 1;
 	darkest();
 	if (back < 0) loadPalette();
 	else palPending = 1;                                 /* with the next picture */
@@ -318,6 +389,7 @@ void platPresent(const Surface *s)
 			WriteChunkyPixels(rp, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
 		shownMs += platMillis() - t;
 	}
+	ptrWrite();                                          /* the game's pointer, kept in place */
 	if (back >= 0) {                                     /* shown at the next refresh, its colours with it */
 		int i;
 		for (i = 0; i < 50 && !ChangeScreenBuffer(scr, sbuf[back]); i++) WaitTOF();
@@ -460,7 +532,8 @@ void platQuit(void)
 	if (shown) printf("rtsigh: %lu pictures in %lu ms, %lu ms of it writing them to the screen (%lu of them into its memory)\n", shown, (unsigned long)(platMillis() - shownFrom), shownMs, directs);
 	shown = 0;                                           /* said once: this runs again at exit */
 	if (scr) buffersFree();
-	if (win) { CloseWindow(win); win = NULL; }
+	if (win) { ClearPointer(win); CloseWindow(win); win = NULL; }
+	ptrBlankSet = -99; ptrOn = 0;
 	if (scr) { CloseScreen(scr); scr = NULL; }
 	if (scaled) { FreeVec(scaled); scaled = NULL; }
 	if (noPointer) { FreeVec(noPointer); noPointer = NULL; }

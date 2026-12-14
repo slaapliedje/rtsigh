@@ -47,6 +47,8 @@
 #include "hall.h"
 #include "save.h"
 #include "menu.h"
+#include "pointer.h"
+#include "../src/peicon.h"
 #include "editor.h"
 #include "findgame.h"
 #include "cinema.h"
@@ -2260,6 +2262,7 @@ static char botMovie[400];             /* the cinematics shown since the last re
 static void moviesPlay(Game *g, Surface *screen, Input *in)
 {
 	int k, quit = 0;
+	if (!bot) pointerShow(NULL, POINTER_NONE);           /* no pointer over a film */
 	for (k = 0; k < g->nmovie && !quit; k++) {
 		{ size_t l = strlen(botMovie); if (l + strlen(g->movie[k]) + 2 < sizeof botMovie) snprintf(botMovie + l, sizeof botMovie - l, "%s%s", l ? "," : "", g->movie[k]); }
 		if (!bot) cinemaPlay(&g->cin, g->movie[k], g->snd, screen, g->opt.v[OPT_CINEMA], g->opt.v[OPT_SUBTITLES], &quit);
@@ -3172,6 +3175,13 @@ int main(int argc, char **argv)
 		noVsync = vsyncArg >= 0 ? !vsyncArg : !g.opt.v[OPT_VSYNC];
 		if (noVsync) platVsync(0);
 		if (fullArg || g.opt.v[OPT_FULLSCREEN]) platFullscreen(1);
+		{                                                /* the window's icon: the game's own, from its program */
+			static PeIcon ic;
+			char exe[1100];
+			snprintf(exe, sizeof exe, "%s/WARWIND2.EXE", dir);
+			if (peIconRead(exe, &ic)) { snprintf(exe, sizeof exe, "%s/WW.EXE", dir); if (peIconRead(exe, &ic)) ic.w = 0; }
+			if (ic.w) platIcon(ic.px, ic.w, ic.h, ic.rgb);
+		}
 	}
 	if (bot) { static Sound quiet; soundOpenQuiet(&quiet, dir); g.snd = botSnd = &quiet; }   /* no device: the effects asked for go into the reports */
 	if (!bot) {
@@ -3227,7 +3237,7 @@ int main(int argc, char **argv)
 				ourSettings(&g, vsyncArg, &noVsync);
 				menuDraw(&menu, &screen, &in);
 				if (bot) { if (r == MENU_STAY) botAfterFrame(&g, &menu, &screen); }
-				else { platPresent(&screen); platSleep(15); }
+				else { pointerShow(&menu.r1, menu.two ? 605 : 189); platPresent(&screen); platSleep(15); }
 			}
 			if (r == MENU_QUIT) break;
 			if (r == MENU_EDITOR) {                       /* the map editor, until it is left (editor.c) */
@@ -3254,6 +3264,7 @@ int main(int argc, char **argv)
 					if (ed.palChanged) { setPalette(editorPalette(&ed)); ed.palChanged = 0; }
 					in.pressed = in.released = 0; in.ntext = 0; in.ntyped = 0; memset(in.hit, 0, sizeof in.hit);
 					editorDraw(&ed, &screen, &in);
+					if (!bot) pointerShow(&menu.r1, menu.two ? 605 : 189);
 					if (bot) {
 #ifdef RTSIGH_SHOT
 						if (bot->shot[0]) { if (botPal && writeShot(bot->shot, &screen, botPal)) fprintf(stderr, "rtsigh: cannot write %s\n", bot->shot); bot->shot[0] = 0; }
@@ -3347,6 +3358,7 @@ int main(int argc, char **argv)
 			}
 			if (g.nmovie) { moviesPlay(&g, &screen, &in); g.newPalette = 1; next = platMillis(); }
 			soundFollow(&g, 0);
+			if (!bot) pointerShow(&menu.r1, menu.two ? 605 : 185 + (g.ui.race & 3));   /* WW.EXE: 185 + the race (0x4b342e); War Wind II's in play not read yet */
 			in.ntext = 0;
 			if (g.wantLoad && g.net.role != NET_OFF) { g.wantLoad = 0; uiMessageText(&g.ui, "No loading in a network game."); }   /* ours */
 			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */

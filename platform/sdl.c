@@ -2,6 +2,7 @@
  * Enter switches between the window and the whole display. */
 #include "plat.h"
 #include <SDL.h>
+#include <string.h>
 
 static SDL_AudioDeviceID audioDev;
 
@@ -35,10 +36,66 @@ int platInit(int w, int h, int scale, const char *title)
 	return tex && argb ? 0 : -1;
 }
 
+static uint8_t ptrPx[64 * 64];
+static int ptrW, ptrH, ptrX, ptrY, ptrOn = -1, ptrScale;   /* ptrOn -1: the system's arrow (nothing set yet) */
+static SDL_Cursor *ptrCursor;
+
+static void pointerMake(void)                          /* the game's picture as the cursor, as large as the window shows its pixels */
+{
+	SDL_Surface *c;
+	int w = 0, h = 0, sc, x, y;
+	if (ptrOn < 0) return;
+	if (!ptrOn) { SDL_ShowCursor(SDL_DISABLE); return; }
+	if (win && W > 0 && H > 0) SDL_GetWindowSize(win, &w, &h);
+	sc = W > 0 && w / W < h / H ? w / W : H > 0 ? h / H : 1;
+	if (sc < 1) sc = 1;
+	if (sc > 4) sc = 4;
+	c = SDL_CreateRGBSurfaceWithFormat(0, ptrW * sc, ptrH * sc, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!c) return;
+	for (y = 0; y < ptrH * sc; y++)
+		for (x = 0; x < ptrW * sc; x++) {
+			uint8_t i = ptrPx[(y / sc) * ptrW + x / sc];
+			((uint32_t *)((uint8_t *)c->pixels + y * c->pitch))[x] = i ? pal[i] : 0;
+		}
+	if (ptrCursor) SDL_FreeCursor(ptrCursor);
+	ptrCursor = SDL_CreateColorCursor(c, ptrX * sc, ptrY * sc);
+	SDL_FreeSurface(c);
+	ptrScale = sc;
+	if (ptrCursor) { SDL_SetCursor(ptrCursor); SDL_ShowCursor(SDL_ENABLE); }
+}
+
+void platIcon(const uint8_t *px, int w, int h, const uint8_t *rgb)
+{
+	SDL_Surface *s;
+	int i;
+	if (!win || !px || w < 1 || h < 1) return;
+	s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s) return;
+	for (i = 0; i < w * h; i++) {
+		const uint8_t *c = rgb + 3 * px[i];
+		((uint32_t *)((uint8_t *)s->pixels + (i / w) * s->pitch))[i % w] = px[i] ? 0xff000000u | (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2] : 0;
+	}
+	SDL_SetWindowIcon(win, s);
+	SDL_FreeSurface(s);
+}
+
+void platPointer(const uint8_t *px, int w, int h, int hx, int hy)
+{
+	if (!px || w <= 0 || h <= 0 || w > 64 || h > 64) { ptrOn = 0; pointerMake(); return; }
+	memcpy(ptrPx, px, (size_t)w * (size_t)h);
+	ptrW = w; ptrH = h; ptrX = hx; ptrY = hy; ptrOn = 1;
+	pointerMake();
+}
+
 void platPalette(const uint8_t rgb[768])
 {
-	int i;
-	for (i = 0; i < 256; i++) pal[i] = 0xff000000u | (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+	int i, same = 1;
+	for (i = 0; i < 256; i++) {
+		uint32_t c = 0xff000000u | (uint32_t)rgb[i * 3] << 16 | (uint32_t)rgb[i * 3 + 1] << 8 | rgb[i * 3 + 2];
+		if (c != pal[i]) same = 0;
+		pal[i] = c;
+	}
+	if (!same && ptrOn > 0) pointerMake();               /* its colours are the palette's */
 }
 
 void platVsync(int on) { if (ren) SDL_RenderSetVSync(ren, on ? 1 : 0); }
@@ -60,6 +117,7 @@ void platPresent(const Surface *s)
 		tex = t; argb = a; W = s->w; H = s->h;
 		SDL_RenderSetLogicalSize(ren, W, H);
 		resized = 1;
+		if (ptrOn > 0) pointerMake();
 	}
 	for (y = 0; y < H; y++)
 		for (x = 0; x < W; x++) argb[y * W + x] = pal[s->px[y * s->pitch + x]];
@@ -132,6 +190,7 @@ void platPoll(Input *in)
 		case SDL_WINDOWEVENT:
 			if (e.window.event == SDL_WINDOWEVENT_LEAVE) in->mouseIn = 0;
 			if (e.window.event == SDL_WINDOWEVENT_ENTER) in->mouseIn = 1;
+			if (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED && ptrOn > 0) pointerMake();   /* the pointer as large as the pixels now */
 			break;
 		}
 	}
@@ -149,6 +208,8 @@ void platSleep(uint32_t ms) { SDL_Delay(ms); }
 
 void platQuit(void)
 {
+	if (ptrCursor) SDL_FreeCursor(ptrCursor);
+	ptrCursor = NULL;
 	SDL_free(argb);
 	if (tex) SDL_DestroyTexture(tex);
 	if (ren) SDL_DestroyRenderer(ren);

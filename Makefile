@@ -3,7 +3,7 @@ CC     ?= cc
 CFLAGS ?= -O2 -g -Wall -Wextra -std=c99
 B = build
 
-TOOLS = $(B)/reslist $(B)/d3grdump $(B)/maprender $(B)/map2render
+TOOLS = $(B)/reslist $(B)/d3grdump $(B)/wwicon $(B)/maprender $(B)/map2render
 
 SDL_CFLAGS := $(shell pkg-config --cflags sdl2)
 SDL_LIBS   := $(shell pkg-config --libs sdl2)
@@ -14,9 +14,9 @@ SDL_LIBS   += $(shell pkg-config --libs alsa)
 else
 MIDI_SRC   := platform/midi_none.c
 endif
-ENGINE_SRC = engine/main.c engine/editor.c engine/findgame.c src/level.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/order.c engine/net.c platform/net_posix.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/smacker.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
+ENGINE_SRC = engine/main.c engine/pointer.c src/peicon.c engine/editor.c engine/findgame.c src/level.c engine/gfx.c engine/view.c engine/world_ww1.c engine/world_ww2.c engine/sim.c engine/order.c engine/net.c platform/net_posix.c engine/ww1exe.c engine/ww2exe.c engine/fog.c engine/fogdraw.c engine/scene.c engine/minimap.c engine/ui.c engine/ui2.c engine/scenario.c engine/ai.c engine/ai2.c engine/victory.c engine/hall.c engine/save.c engine/menu.c engine/options.c engine/optpanel.c engine/sound.c engine/midi.c engine/bot.c engine/script.c engine/movie.c engine/smacker.c engine/cinema.c platform/sdl.c $(MIDI_SRC) \
              src/warmap.c src/warmap2.c src/d3gr.c src/res.c tools/png.c
-ENGINE_HDR = engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/order.h engine/net.h platform/net.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h engine/smacker.h engine/editor.h engine/findgame.h src/level.h
+ENGINE_HDR = engine/pointer.h src/peicon.h engine/gfx.h engine/audit.h engine/view.h engine/world.h engine/sim.h engine/order.h engine/net.h platform/net.h engine/ww1exe.h engine/fog.h engine/minimap.h engine/ui.h engine/ui2.h engine/scenario.h engine/ai.h engine/victory.h engine/options.h engine/optpanel.h engine/sound.h engine/midi.h engine/bot.h engine/script.h engine/menu.h platform/plat.h src/warmap.h src/d3gr.h src/res.h tools/png.h engine/smacker.h engine/editor.h engine/findgame.h src/level.h
 
 all: $(B)/rtsigh $(TOOLS)
 
@@ -64,6 +64,13 @@ v4-check: $(B)/v4bench $(B)/v4/v4bench
 v4-tour: $(B)/rtsigh $(B)/v4/rtsigh
 	tools/v4/tour.sh $(B)/rtsigh $(B)/v4/rtsigh "$(WW)"
 # The same on a real V4 (V4_HOST=its address; V4_WW=the War Wind folder there, Games:WarWind), with timings
+# The V4's icons, made from the games' own Windows icons (no game art is kept here): the program's
+# from WW.EXE, the War Wind drawer's from WW.EXE, War Wind II's from WARWIND2.EXE.
+v4-icons: $(B)/wwicon | $(B)
+	mkdir -p $(B)/v4
+	$(B)/wwicon "$(WW)/WW.EXE" $(B)/v4/rtsigh.info tool
+	$(B)/wwicon "$(WW)/WW.EXE" $(B)/v4/WarWind.info drawer
+	if [ -f "$(WW2)/WARWIND2.EXE" ]; then $(B)/wwicon "$(WW2)/WARWIND2.EXE" $(B)/v4/WarWind2.info drawer; fi
 v4-hw: $(B)/v4bench $(B)/v4/v4bench
 	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)"
 	tools/v4/hw.sh $(B)/v4bench $(B)/v4/v4bench "$(WW)" "NETWORK/LEVEL50.LVL 60 orders" "NETWORK/LEVEL82.LVL 60 orders"
@@ -238,6 +245,8 @@ $(B):
 $(B)/reslist: tools/reslist.c src/res.c src/res.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/reslist.c src/res.c
 
+$(B)/wwicon: tools/wwicon.c src/peicon.c src/amigaicon.c src/peicon.h src/amigaicon.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tools/wwicon.c src/peicon.c src/amigaicon.c
 $(B)/d3grdump: tools/d3grdump.c tools/png.c src/d3gr.c src/res.c src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/d3grdump.c tools/png.c src/d3gr.c src/res.c -lz
 
@@ -247,7 +256,7 @@ $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c 
 clean:
 	rm -rf $(B)
 
-.PHONY: nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-net win win-net v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-editor bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
+.PHONY: v4-icons nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-net win win-net v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-editor bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

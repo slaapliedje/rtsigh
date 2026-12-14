@@ -25,10 +25,15 @@ typedef struct {
 } Input;
 
 int      platInit(int w, int h, int scale, const char *title);   /* window = w, h times scale; 0 on success */
+void     platIcon(const uint8_t *px, int w, int h, const uint8_t *rgb);   /* the window's icon: indices, 0 clear, into rgb */
 void     platPalette(const uint8_t rgb[768]);         /* 8-bit RGB */
 void     platPresent(const Surface *s);               /* a surface of any size, scaled into the window; the mouse is then in its pixels */
 void     platVsync(int on);                           /* show pictures in step with the display (on at first where it can be) */
 void     platFullscreen(int on);                      /* the whole display, at its own resolution */
+/* The mouse pointer: w x h palette indices (0 clear) in the colours of the palette shown, the
+ * hotspot at hx, hy; NULL hides it. The platform keeps a copy and recolours it when the palette
+ * changes. */
+void     platPointer(const uint8_t *px, int w, int h, int hx, int hy);
 void     platPoll(Input *in);
 uint32_t platMillis(void);
 void     platSleep(uint32_t ms);
