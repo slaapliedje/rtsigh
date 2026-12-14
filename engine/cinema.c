@@ -189,6 +189,7 @@ static int playSmk(Cinema *c, const char *name, Sound *snd, Surface *screen, int
 			showSmk(&m, screen);
 			platPresent(screen);
 			shown = frame; drawn++;
+			continue;                                   /* look again at once: no sleep after a picture */
 		}
 		platSleep(5);
 	}
@@ -208,11 +209,14 @@ static int openMovie(const Cinema *c, const char *name, Movie *m)
 
 static void show(const Cinema *c, const Movie *m, Surface *screen, int full, const Caption *cap, int ncap, int frame)
 {
-	Rect all = { 0, 0, screen->w, screen->h };
-	int scale = full ? (screen->w / m->w < screen->h / m->h ? screen->w / m->w : screen->h / m->h) : 1, i;
+	int scale = full ? (screen->w / m->w < screen->h / m->h ? screen->w / m->w : screen->h / m->h) : 1, i, x, y, w, h;
 	if (scale < 1) scale = 1;
-	gfxFill(screen, all, 0);
-	movieBlit(m, screen, (screen->w - m->w * scale) / 2, (screen->h - m->h * scale) / 2, scale, c->cube);
+	w = m->w * scale; h = m->h * scale; x = (screen->w - w) / 2; y = (screen->h - h) / 2;
+	if (x > 0 || y > 0) {                                 /* only the border round the picture: the picture covers the rest */
+		Rect top = { 0, 0, screen->w, y }, bottom = { 0, y + h, screen->w, screen->h }, left = { 0, y, x, y + h }, right = { x + w, y, screen->w, y + h };
+		gfxFill(screen, top, 0); gfxFill(screen, bottom, 0); gfxFill(screen, left, 0); gfxFill(screen, right, 0);
+	}
+	movieBlit(m, screen, x, y, scale, c->cube);
 	if (!full) for (i = 0; i < ncap; i++) if (frame >= cap[i].from && frame <= cap[i].to) { caption(c, screen, cap[i].text); break; }
 }
 
@@ -265,6 +269,7 @@ int cinemaPlay(Cinema *c, const char *name, Sound *snd, Surface *screen, int ful
 			show(c, &m, screen, full, cap, ncap, frame);
 			platPresent(screen);
 			shown = frame; drawn++;
+			continue;                                   /* look again at once: no sleep after a picture */
 		}
 		platSleep(5);
 	}

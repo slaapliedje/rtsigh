@@ -3,7 +3,8 @@
  * the surface's size if there is one), the picture copied into a graphics card screen's memory
  * or written with WriteChunkyPixels, the mouse and keys from IDCMP, the clock from timer.device's
  * E clock. The program runs on a stack of its own (a shell
- * gives 4 KB). Sound through ahi.device, from a process of its own.
+ * gives 4 KB). Sound from a process of its own: on a 68080 straight to one of the V4's Arne channels,
+ * elsewhere (or with RTSIGH_AHI set) through ahi.device.
  *
  * Without a keyboard or a monitor at hand it can be driven through files, looked for twice a
  * second: RAM:rtsigh-quit ends it, RAM:rtsigh-shot writes RAM:rtsigh-shot.png (if built with
@@ -52,7 +53,8 @@ static int sw, sh;                     /* the screen's size */
 static uint8_t *scaled;                /* a surface of another size, brought to the screen's */
 static int mapX, mapY, mapW, mapH, srcW, srcH;   /* where the last surface went on the screen, and its size */
 static uint8_t pal[768];
-static int havePal, blackPen, vsync = 1;
+static int havePal, blackPen, vsync = 1, changed;
+static uint32_t changedAt;
 /* Two pictures of the screen: the engine's next one is written into the one not shown, which is then
  * shown at the next refresh together with its colours (a palette loaded before its picture is there
  * showed the old picture in the new colours for a moment). RTSIGH_SINGLE: one, as before. */
@@ -305,6 +307,8 @@ void platPresent(const Surface *s)
 	if (x != mapX || y != mapY || w != mapW || h != mapH) clearN = back < 0 ? 1 : 2;
 	mapX = x; mapY = y; mapW = w; mapH = h; srcW = s->w; srcH = s->h;
 	rp = back < 0 ? &scr->RastPort : &brp[back];
+	if (back >= 0 && changed && platMillis() - changedAt < 21) WaitTOF();   /* the last switch may not have happened yet: this buffer could still be on the screen */
+	changed = 0;
 	if (clearN) { SetRast(rp, (ULONG)blackPen); clearN--; }
 	if (vsync && back < 0) WaitTOF();
 	{
@@ -317,8 +321,8 @@ void platPresent(const Surface *s)
 	if (back >= 0) {                                     /* shown at the next refresh, its colours with it */
 		int i;
 		for (i = 0; i < 50 && !ChangeScreenBuffer(scr, sbuf[back]); i++) WaitTOF();
-		if (vsync || palPending) WaitTOF();              /* it is on the screen now: the other may be written */
-		if (palPending) loadPalette();
+		if (palPending) { WaitTOF(); loadPalette(); }   /* the colours with the picture they belong to */
+		else { changed = 1; changedAt = platMillis(); }   /* the next picture waits for the refresh only if it comes within one */
 		rp = &brp[back];
 		back ^= 1;
 	}
@@ -476,7 +480,7 @@ void platSaveDir(char *out, int size)
 	snprintf(out, (size_t)size, "%s%s", home, home[n - 1] == ':' || home[n - 1] == '/' ? "" : "/");
 }
 
-/* Sound through ahi.device (on the V4 its driver plays through Arne): a process of its own keeps
+/* Sound through ahi.device (where Arne is not used): a process of its own keeps
  * two write requests in flight, mixing the next buffer while one plays, each linked to the one
  * before so they join without a gap. The device's request by its layout: no header for it comes
  * with the compiler. RTSIGH_NOSOUND set: no sound; RTSIGH_MUTE: played at volume 0 (to try the
@@ -503,13 +507,95 @@ static struct Task *sndMain;
 static BYTE sndSig = -1;
 static uint32_t sndFrom;
 
+/* Arne directly (the V4's own sound, SAGA's channels 4-15 at $DFF400): one of channels 12-15
+ * that nobody plays, two blocks of ARNE_FRAMES stereo frames, the next one queued while one plays
+ * (a new pointer and length take effect when the playing block ends); the request flag, polled
+ * every 5 ms, says a block has started, so the one before is filled and queued. No interrupt is
+ * enabled; DMACON2 and INTREQ2 are written only with the channel's own bit (bit 13 is Ethernet's).
+ * Measured on core 12846 (the vampire-v4-dev notes): length counts 2 frames, rate 3546895 /
+ * period, the flag set as each block starts. Used when the CPU is a 68080 and RTSIGH_AHI is not set. */
+#define ARNE_FRAMES 1024                 /* a block: 46 ms at 22050 Hz */
+#define ARNE_RW(a) (*(volatile UWORD *)(a))
+#define ARNE_RL(a) (*(volatile ULONG *)(a))
+#define ARNE_CH(n) (0xDFF400UL + (ULONG)(n) * 0x10)
+static int sndArne, arneCh;
+
+static void arneFill(int16_t *b)
+{
+	int i;
+	ObtainSemaphore(&sndLock);
+	sndFill(sndCtx, b, ARNE_FRAMES);
+	ReleaseSemaphore(&sndLock);
+	for (i = ARNE_FRAMES - 1; i >= 0; i--) b[2 * i] = b[2 * i + 1] = b[i];   /* each sample to both sides, from the end back */
+	sndBuffers++;
+}
+
+static int arneRun(void)                 /* 0: played until stopped; else could not start */
+{
+	struct MsgPort *port = CreateMsgPort();
+	struct timerequest *tr = port ? (struct timerequest *)CreateIORequest(port, sizeof(struct timerequest)) : NULL;
+	uint8_t *mem = (uint8_t *)AllocVec(2 * ARNE_FRAMES * 4 + 8, MEMF_ANY | MEMF_CLEAR);   /* AllocVec gives 4-byte alignment; stereo blocks want 8 */
+	int16_t *buf[2];
+	UWORD bit;
+	int n, cur, i;
+	buf[0] = mem ? (int16_t *)(void *)(mem + ((8 - ((ULONG)mem & 7)) & 7)) : NULL;
+	buf[1] = mem ? buf[0] + ARNE_FRAMES * 2 : NULL;
+	if (!tr || !mem || OpenDevice((STRPTR)"timer.device", UNIT_MICROHZ, (struct IORequest *)tr, 0)) {
+		if (mem) FreeVec(mem);
+		if (tr) DeleteIORequest((struct IORequest *)tr);
+		if (port) DeleteMsgPort(port);
+		return -1;
+	}
+	n = -1;
+	Forbid();                                            /* a free channel, taken before anyone else looks */
+	for (i = 15; i >= 12 && n < 0; i--) if (!(ARNE_RW(0xDFF202) & (1 << (i - 4)))) n = i;
+	if (n >= 0) { arneCh = n; bit = (UWORD)(1 << (n - 4)); ARNE_RW(0xDFF296) = bit; }   /* its DMA off */
+	Permit();
+	if (n < 0) { CloseDevice((struct IORequest *)tr); DeleteIORequest((struct IORequest *)tr); DeleteMsgPort(port); FreeVec(mem); return -1; }
+	bit = (UWORD)(1 << (n - 4));
+	arneFill(buf[0]); arneFill(buf[1]);
+	ARNE_RL(ARNE_CH(n)) = (ULONG)buf[0];
+	ARNE_RL(ARNE_CH(n) + 4) = ARNE_FRAMES / 2;
+	ARNE_RW(ARNE_CH(n) + 8) = sndMute ? 0 : 0xFFFF;      /* left << 8 | right */
+	ARNE_RW(ARNE_CH(n) + 10) = 0x0005;                  /* 16-bit stereo, looping */
+	ARNE_RW(ARNE_CH(n) + 12) = (UWORD)((3546895 + sndRate / 2) / sndRate);   /* the nearest period: 161, 22030 Hz for 22050 */
+	ARNE_RW(0xDFF29C) = bit;                             /* a stale request cleared */
+	ARNE_RW(0xDFF296) = (UWORD)(0x8000 | bit);           /* DMA on: block 0 starts */
+	sndUp = 1;
+	for (i = 0; i < 200 && !(ARNE_RW(0xDFF21E) & bit); i++) {   /* its start flagged (some 15 us) */
+		tr->tr_node.io_Command = TR_ADDREQUEST; tr->tr_time.tv_secs = 0; tr->tr_time.tv_micro = 1000;
+		DoIO((struct IORequest *)tr);
+	}
+	ARNE_RW(0xDFF29C) = bit;
+	ARNE_RL(ARNE_CH(n)) = (ULONG)buf[1];                 /* block 1 queued */
+	cur = 1;                                             /* the block queued, to start next */
+	while (!sndStop) {
+		tr->tr_node.io_Command = TR_ADDREQUEST; tr->tr_time.tv_secs = 0; tr->tr_time.tv_micro = 5000;
+		DoIO((struct IORequest *)tr);
+		if (!(ARNE_RW(0xDFF21E) & bit)) continue;
+		ARNE_RW(0xDFF29C) = bit;                         /* block cur has started: the other has played */
+		arneFill(buf[cur ^ 1]);
+		ARNE_RL(ARNE_CH(n)) = (ULONG)buf[cur ^ 1];
+		cur ^= 1;
+	}
+	ARNE_RW(0xDFF296) = bit;                             /* DMA off */
+	ARNE_RW(ARNE_CH(n) + 8) = 0;
+	tr->tr_node.io_Command = TR_ADDREQUEST; tr->tr_time.tv_secs = 0; tr->tr_time.tv_micro = 10000;
+	DoIO((struct IORequest *)tr);                        /* the channel stops reading the buffers; its flag stops re-raising */
+	ARNE_RW(0xDFF29C) = bit;
+	CloseDevice((struct IORequest *)tr); DeleteIORequest((struct IORequest *)tr); DeleteMsgPort(port);
+	FreeVec(mem);
+	return 0;
+}
+
 static void sndTask(void)
 {
 	struct MsgPort *port = CreateMsgPort();
 	struct AhiReq *req[2] = { NULL, NULL }, *link = NULL;
 	int16_t *buf[2] = { NULL, NULL };
-	int open = 0, cur = 0, u;
-	if (port) {
+	int open = 0, cur = 0, u, arned = sndArne && !arneRun();   /* played through Arne: the AHI part is skipped */
+	if (!arned) sndArne = 0;
+	if (port && !arned) {
 		req[0] = (struct AhiReq *)CreateIORequest(port, sizeof(struct AhiReq));
 		req[1] = (struct AhiReq *)AllocVec(sizeof(struct AhiReq), MEMF_PUBLIC);
 		buf[0] = (int16_t *)AllocVec(SND_FRAMES * 2 * sizeof(int16_t), MEMF_PUBLIC | MEMF_CLEAR);
@@ -521,7 +607,7 @@ static void sndTask(void)
 				if (!sndErr) { open = 1; sndUnit = u; }
 			}
 	}
-	if (!open && !sndErr) sndErr = -99;                 /* no memory or no port */
+	if (!open && !sndErr && !arned) sndErr = -99;       /* no memory or no port */
 	if (open) {
 		CopyMem(req[0], req[1], sizeof(struct AhiReq));
 		sndUp = 1;
@@ -571,6 +657,7 @@ int platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), v
 	if (GetVar((STRPTR)"RTSIGH_NOSOUND", (STRPTR)v, sizeof v, 0) >= 0) return -1;
 	sndMute = GetVar((STRPTR)"RTSIGH_MUTE", (STRPTR)v, sizeof v, 0) >= 0;
 	sndUnit = 0; sndUnitFixed = 0;
+	sndArne = (SysBase->AttnFlags & (1U << 10)) && GetVar((STRPTR)"RTSIGH_AHI", (STRPTR)v, sizeof v, 0) < 0;   /* AFB_68080: a Vampire */
 	if (GetVar((STRPTR)"RTSIGH_AHIUNIT", (STRPTR)v, sizeof v, 0) > 0) { sndUnit = atoi(v) & 3; sndUnitFixed = 1; }
 	InitSemaphore(&sndLock);
 	sndFill = fill; sndCtx = ctx; sndRate = rate; sndStop = 0; sndUp = 0; sndErr = 0; sndBuffers = 0;
@@ -610,7 +697,8 @@ void platAudioClose(void)
 	Wait(1UL << sndSig);                                 /* the process says when it is through */
 	FreeSignal(sndSig); sndSig = -1;
 	sndOn = 0;
-	if (sndBuffers) printf("rtsigh: sound: %lu buffers of %d samples at %d Hz in %lu ms, AHI unit %d%s\n", sndBuffers, SND_FRAMES, sndRate, (unsigned long)(platMillis() - sndFrom), sndUnit, sndMute ? ", at volume 0" : "");
+	if (sndBuffers && sndArne) printf("rtsigh: sound: %lu buffers of %d samples at %d Hz in %lu ms, Arne channel %d%s\n", sndBuffers, ARNE_FRAMES, sndRate, (unsigned long)(platMillis() - sndFrom), arneCh, sndMute ? ", at volume 0" : "");
+	else if (sndBuffers) printf("rtsigh: sound: %lu buffers of %d samples at %d Hz in %lu ms, AHI unit %d%s\n", sndBuffers, SND_FRAMES, sndRate, (unsigned long)(platMillis() - sndFrom), sndUnit, sndMute ? ", at volume 0" : "");
 }
 int  platTimerStart(void (*tick)(void *ctx, uint32_t now), void *ctx) { (void)tick; (void)ctx; return -1; }
 void platTimerLock(int lock) { (void)lock; }
