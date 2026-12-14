@@ -1,5 +1,5 @@
 # Game data comes from the user's own copy and never goes in the repository
-data-*/
+data-*
 data/
 out/
 build/
