@@ -250,6 +250,7 @@ static int run(Sim *s, const Order *o, OrderOut *out)
 	case ORD_TEST: return test(s, o);
 	case ORD_HIT:
 		for (i = 0; i < 9; i++) s->hitChance[i] = (uint8_t)(o->a[i / 4] >> (8 * (i % 4)));
+		for (i = 0; i < 9; i++) s->hitHarm[i] = (int8_t)(uint8_t)(o->a[3 + i / 4] >> (8 * (i % 4)));
 		return 0;
 	}
 	return -1;

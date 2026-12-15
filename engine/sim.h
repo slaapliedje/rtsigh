@@ -343,7 +343,8 @@ typedef struct {
 	 * clears nev; when full the oldest stay. Not part of the game's outcome. */
 	struct { uint8_t kind; uint16_t a; int16_t sx, sy; } ev[96];
 	int nev;
-	uint8_t hitChance[9];              /* per player: the base chance to hit, % (70; the options' difficulty changes it) */
+	uint8_t hitChance[9];              /* per player: the base chance to hit, % (70, War Wind II 65; the options' difficulty changes it) */
+	int8_t hitHarm[9];                 /* per player: % more damage its units take (War Wind; 0, the difficulty changes it) */
 } Sim;
 
 #define SIM_PUFF_STEP 3                /* steps per spark frame (1, 2, 3), then it is gone */

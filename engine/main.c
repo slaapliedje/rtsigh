@@ -1708,7 +1708,12 @@ static void runSteps(Game *g)
 	int p, differ = 0; Order o;
 	if (g->net.role != NET_CLIENT) {                    /* the difficulty setting, as an order when it changes (a replay, every machine); a network game's is the host's */
 		orderStart(g, &o, ORD_HIT, -1);
-		for (p = 0; p < 9; p++) { int h = optionsHitChance(&g->opt, g->net.role ? simPerson(&g->sim, p) : p == PLAYER); o.a[p / 4] |= (int32_t)((uint32_t)(uint8_t)h << 8 * (p % 4)); differ |= h != g->sim.hitChance[p]; }
+		for (p = 0; p < 9; p++) {
+			int human = g->net.role ? simPerson(&g->sim, p) : p == PLAYER, h = optionsHitChance(&g->opt, g->world.game, human);
+			int harm = g->net.role ? 0 : optionsHarm(&g->opt, g->world.game, human);   /* none in a network game (WW.EXE) */
+			o.a[p / 4] |= (int32_t)((uint32_t)(uint8_t)h << 8 * (p % 4)); o.a[3 + p / 4] |= (int32_t)((uint32_t)(uint8_t)(int8_t)harm << 8 * (p % 4));
+			differ |= h != g->sim.hitChance[p] || harm != g->sim.hitHarm[p];
+		}
 		if (differ && g->mapOn) give(g, &o, REP_NONE);
 	}
 	if (g->net.role != NET_OFF) {

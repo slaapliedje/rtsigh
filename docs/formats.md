@@ -3009,7 +3009,9 @@ pixel but for the cursor (and a few texture pixels inside the name boxes).
   measurements were all at the default). Difficulty: the base chance to hit, 55, 65, 70, 70, 80,
   90 for the computer's units and 90, 80, 70, 70, 60, 55 for the human's by level (so 70 % both at
   the default); then -10 against a moving target, -10 beyond 4 squares, +30 against a target in
-  one state not yet identified. Scroll speed: the scrolling speeds up by setting + 1 a frame.
+  one state not yet identified. The damage a unit takes then changes by a percentage, rounded,
+  by the same setting: -10, -10, 0, 0, +10, +15 % for the human's units (0x4b6daa) and +10, 0,
+  0, -10, -10, -10 % for everyone else's (0x4b6db6), used at 0x45c793; not in a network game. Scroll speed: the scrolling speeds up by setting + 1 a frame.
   Health bars: every unit in sight gets one.
 - Sound (WW.EXE): RES.002 holds 497 effects (mono WAVs, almost all 16-bit 11025 Hz), RES.003 17
   recordings (mono 16-bit 22050 Hz). Music: with RES.003 present the game plays RES.003 entry N,

@@ -38,7 +38,7 @@ same engine.
 **Where it stands (2026-12-08).** War Wind 1: every system is in (the boxes ticked below; the
 notes under each say what was measured and what is assumed) and all 28 missions and the network
 maps load and run, but nobody has played it through by hand: the test players win 6 of 28
-missions in an hour. Open for it: difficulty levels for the computer player, MIDI on the V4, the
+missions in an hour. Open for it: MIDI on the V4, the
 long path search, a few rules (the Ferry, Mondra Harth, two checks of Tha'Roon 7), and the 17
 assumptions marked in docs/rules.md. War Wind II: maps and tables are in (see its item), rules
 and interface are not. After that: bot testing of both games.
@@ -83,8 +83,10 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       times, costs, resource gathering rates, sight radius, veterancy thresholds, spell costs.
       Use the manual, the dependency chart PDF and the scenario editor's unit lists first;
       measure only what they don't say.
-- [ ] Record AI behaviour per difficulty (what it builds, when it attacks), at the level a
-      player can see.
+- [x] Record AI behaviour per difficulty (what it builds, when it attacks), at the level a
+      player can see. Read in the code (2026-12-15): in neither game does the setting change
+      what the computer player does. War Wind's changes the chance to hit and the damage taken
+      (by a percentage), War Wind II's the chance to hit only; both are in the engine.
 - Output: `docs/rules.md`: the game rules in our own words, with numbers and how each was found.
       WW1 started: tech tree of all four races (dependency chart + help), combat, movement,
       economy, research, influence, stealth and spells from the in-game help, relative unit stats
@@ -218,7 +220,8 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       trains (Production: warriors, scouts, mages or a mix), researches, defends its buildings,
       and with an Active or Aggressive stance sends waves of 6 or 4 fighters at the nearest
       enemy at most once a minute. `--no-ai` turns it off. To do: scouting, walls, spells,
-      vehicles, retreating, difficulty levels, the campaign missions' own setups.
+      vehicles, retreating, the campaign missions' own setups. Difficulty levels: done as the
+      games have them (hit chance and damage, not behaviour).
 - [ ] WW1 campaigns (all four races) playable start to finish.
 - [ ] WW2 differences (new races, units, rules), WW2 campaigns playable.
       Begun (2026-12-08): the engine opens a War Wind II folder when a map is named

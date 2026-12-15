@@ -445,7 +445,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	int i, n = 0, t;
 	simPathsForget();                                   /* another game: nothing kept about the last one's land */
 	memset(s, 0, sizeof *s);
-	memset(s->hitChance, 70, sizeof s->hitChance);
+	memset(s->hitChance, w->game == 2 ? 65 : 70, sizeof s->hitChance);
 	s->mission = -1;
 	s->world = w;
 	for (t = 0; t < 256; t++) { s->stats[t].hp = 50; s->stats[t].speed = 7; s->stats[t].range = 1; }
@@ -1388,7 +1388,7 @@ static void strike2(Sim *s, Unit *u, Unit *v, int ranged)
 	const UnitStats *a = &s->stats[u->type], *d = &s->stats[v->type];
 	int close = !ranged || a->kind == 9, shots = close ? a->shotsClose : a->shotsFar;
 	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged;
-	int chance = 65 + a->aim + (ranged ? 0 : 15) - (v->npath ? 10 : 0) - (v->air ? 20 : 0) + (d->cls == 2 ? 10 : 0) - (d->flags & 0x20000 ? 10 : 0) - starved2(s, u) * 30, total = 0, hit = 0, k;   /* 20 less at what is in the air (0x4518d0) */
+	int chance = (u->owner < 9 ? s->hitChance[u->owner] : 65) + a->aim + (ranged ? 0 : 15) - (v->npath ? 10 : 0) - (v->air ? 20 : 0) + (d->cls == 2 ? 10 : 0) - (d->flags & 0x20000 ? 10 : 0) - starved2(s, u) * 30, total = 0, hit = 0, k;   /* 20 less at what is in the air (0x4518d0) */
 	u->struck = s->tick ? s->tick : 1;
 	if (v->dormant) {
 		v->dormant = 0; v->waking = 1;
@@ -1412,7 +1412,7 @@ static void strikeBuilding2(Sim *s, Unit *u, int k, int ranged)
 {
 	const UnitStats *a = &s->stats[u->type];
 	int close = !ranged || a->kind == 9, shots = close ? a->shotsClose : a->shotsFar;
-	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged, chance = 65 + a->aim + 30 + (ranged ? 0 : 15) - starved2(s, u) * 30, total = 0, hit = 0, i;
+	int lo = close ? a->meleeMin : a->rangedMin, max = close ? a->melee : a->ranged, chance = (u->owner < 9 ? s->hitChance[u->owner] : 65) + a->aim + 30 + (ranged ? 0 : 15) - starved2(s, u) * 30, total = 0, hit = 0, i;
 	u->struck = s->tick ? s->tick : 1;
 	for (i = 0; i < shots && max; i++) {
 		if ((int)rnd(s, 100) >= chance) continue;
@@ -1450,6 +1450,8 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) + add + (u->bio & SIM_BIO_STRENGTH ? 3 : 0) - d->armour - !!(v->bio & SIM_BIO_RESILIENCE);   /* help: Strength +3 damage, Resilience +1 armour */
 	dmg += (u->effect == EFF_BOIL ? 10 : u->effect == EFF_QUEST ? 6 : 0) - (v->effect == EFF_BOIL ? 3 : 0);   /* Blood Boil +10 and +3 armour, Vision Quest +6 (WW.EXE) */
 	if (useRanged && carries(s, u, ITEM_ROUNDS)) dmg += 7;   /* Explosive Rounds: ranged hits +7 (WW.EXE 0x45b938) */
+	if (v->owner < 9 && s->hitHarm[v->owner] && dmg > 0)   /* the difficulty: a percentage more or less, rounded (WW.EXE 0x45c793) */
+		dmg += (dmg * s->hitHarm[v->owner] + (s->hitHarm[v->owner] > 0 ? 50 : -50)) / 100;
 	if (dmg < 1) dmg = 1;                                /* a hit does at least 1 (WW.EXE 0x45aa4c) */
 	s->hits++;
 	hurt(s, u, v, dmg);

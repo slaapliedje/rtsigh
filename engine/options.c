@@ -47,11 +47,25 @@ int optionsSave(const Options *o, const char *path)
 	return fclose(f) ? -1 : 0;
 }
 
-/* WW.EXE's hit chance before modifiers: the human's units and everyone else's get their own
- * table, by Opponent Difficulty 0-5; the default (2) gives both the help's 70 %. */
-int optionsHitChance(const Options *o, int human)
+/* The hit chance before modifiers: the human's units and everyone else's get their own table,
+ * by Opponent Difficulty 0-5. WW.EXE: the default (2) gives both the help's 70 %; WARWIND2.EXE
+ * (0x4c3be0 and 0x4c3bc8): 65 at the default. */
+int optionsHitChance(const Options *o, int game, int human)
 {
 	static const int mine[6] = { 90, 80, 70, 70, 60, 55 }, theirs[6] = { 55, 65, 70, 70, 80, 90 };
+	static const int mine2[6] = { 90, 78, 65, 65, 60, 55 }, theirs2[6] = { 55, 65, 65, 65, 80, 90 };
 	int d = o ? o->v[OPT_DIFFICULTY] : 2;
+	if (game == 2) return human ? mine2[d] : theirs2[d];
+	return human ? mine[d] : theirs[d];
+}
+
+/* War Wind: the damage a unit takes changes by a percentage by Opponent Difficulty, one table
+ * for the human's units and one for everyone else's (WW.EXE 0x4b6daa and 0x4b6db6, used at
+ * 0x45c793; 0 at the default and in a network game). War Wind II has none. */
+int optionsHarm(const Options *o, int game, int human)
+{
+	static const int mine[6] = { -10, -10, 0, 0, 10, 15 }, theirs[6] = { 10, 0, 0, -10, -10, -10 };
+	int d = o ? o->v[OPT_DIFFICULTY] : 2;
+	if (game == 2) return 0;
 	return human ? mine[d] : theirs[d];
 }

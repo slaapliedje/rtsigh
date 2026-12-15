@@ -1135,6 +1135,44 @@ static int soundEventsTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* War Wind's difficulty changes the damage a side's units take by a percentage (WW.EXE
+ * 0x45c793): the same fight does more damage at +50 % than at 0, and less at -50 %. */
+static int harmHits(const char *dir, const char *map, int harm)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, j, a = -1, b = -1, t, best = 1 << 30, hits;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *v = &s.unit[i];
+		if (v->state != UNIT_ALIVE || simIsVehicle(v->type) || v->owner < 1 || v->owner > 8 || !s.stats[v->type].melee || s.stats[v->type].group > 10) continue;
+		for (j = 0; j < s.nUnit; j++) {
+			const Unit *x = &s.unit[j];
+			int d = abs(x->sx - v->sx) + abs(x->sy - v->sy);
+			if (x->state != UNIT_ALIVE || simIsVehicle(x->type) || x->owner < 1 || x->owner > 8 || x->owner == v->owner || s.stats[x->type].group > 10 || !simHostile(&s, v, x)) continue;
+			if (d < best) { best = d; b = i; a = j; }
+		}
+	}
+	if (a < 0) { simFree(&s); worldFree(&w); return -1; }
+	s.hitHarm[s.unit[a].owner] = (int8_t)harm;
+	s.unit[a].hp = s.unit[b].hp = 60000;              /* neither falls: the damage done in five minutes is the measure */
+	simUnitAttack(&s, b, a);
+	for (t = 0; t < 300 * SIM_HZ; t++) { simStep(&s); s.nev = 0; }
+	hits = s.hits ? 60000 - (int)s.unit[a].hp : -1;
+	simFree(&s); worldFree(&w);
+	return hits;
+}
+
+static int harmTest(const char *dir, const char *map)
+{
+	int lo = harmHits(dir, map, -50), mid = harmHits(dir, map, 0), hi = harmHits(dir, map, 50);
+	if (lo < 0 || mid < 0 || hi < 0) { printf("difficulty damage: no fight on %s, skipped\n", map); return 0; }
+	if (!(hi > mid && mid > lo)) { printf("FAIL: difficulty damage: taken in 5 min at -50/0/+50 %%: %d/%d/%d\n", lo, mid, hi); return 1; }
+	printf("difficulty damage: taken in 5 min at -50/0/+50 %%: %d/%d/%d\n", lo, mid, hi);
+	return 0;
+}
+
 static int allyTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -1629,7 +1667,7 @@ int main(int argc, char **argv)
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "setup")) return setupTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || harmTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

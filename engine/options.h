@@ -25,5 +25,6 @@ int  optionsLoad(Options *o, const char *path);        /* 0 read; else the defau
 int  optionsSave(const Options *o, const char *path);  /* 0 written */
 int  optionsMax(int k);                                /* 5 for the sliders, 64 the volumes, 11 the track, 1 the rest */
 int  optionsMin(int k);                                /* 0, but 640 and 480 for the screen's size */
-int  optionsHitChance(const Options *o, int human);    /* the base chance to hit (WW.EXE, by difficulty) */
+int  optionsHitChance(const Options *o, int game, int human);   /* game 1 or 2 */
+int  optionsHarm(const Options *o, int game, int human);        /* % more damage a unit of that side takes (War Wind; 0 for War Wind II) */
 #endif

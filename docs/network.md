@@ -33,7 +33,9 @@ gave it, in the game's words, when it is applied.
 
 Also orders, because they change the game: the cheats that do (resources, influence, building
 at once, the Inns filling fast), the bots' shortcuts (`set res` and the like), and the hit
-chance the difficulty setting gives each side (given whenever the setting changes).
+chance the difficulty setting gives each side and, in War Wind, the change to the damage it takes
+(given whenever the setting changes; the damage change is never used in a network game, as in
+WW.EXE).
 
 Things the sim keeps that are not the game, and that each machine may have differently: the
 selection, the things' `hidden` flags (what the player sees; the sim never reads a unit's), the
