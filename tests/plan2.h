@@ -188,7 +188,12 @@ static int p2Enemy(const Sim *s, int p, const Unit *u)
 	int i;
 	if (!simAlive(u) || u->recruit || u->aboard || u->owner == p || u->owner > 8) return 0;
 	if (!s->stats[u->type].melee && !s->stats[u->type].ranged) return 0;
-	if (u->owner) return !simAllied(s, p, u->owner);
+	if (u->owner) {
+		if (simAllied(s, p, u->owner)) return 0;
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].sells && s->unit[i].owner == u->owner && simAlive(&s->unit[i])) break;
+		if (i < s->nUnit) return u->target && s->unit[u->target - 1].owner == p;   /* a trader's side (map 26's Tha'Roon): left alone unless it is at us */
+		return 1;
+	}
 	if (u->type >= 12) return 0;
 	if (u->target && s->unit[u->target - 1].owner == p) return 1;
 	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && simAlive(&s->unit[i]) && p2Dist(u->sx, u->sy, s->unit[i].sx, s->unit[i].sy) <= 3) return 1;
@@ -318,6 +323,74 @@ static void p2Gather(Sim *s, const Victory *v, int p, int leader)
 		if (p2TreeNear(s, i, x, y, &tx, &ty) || p2TreeNear(s, i, u->sx, u->sy, &tx, &ty)) simOrderMine(s, p, i, tx, ty);
 	}
 }
+
+/* A vehicle to bring that is not ours yet (map 26: player 2's Incinerator). One that is nobody's
+ * gets a unit of ours in; on map 26 only a unit holding the keys may get in, so the keys lying
+ * about are fetched, and bought from a trader who sells them when nobody has them (buying puts
+ * the vehicle's riders out). */
+static void p2GetVehicle(Sim *s, int p, int type, int leader)
+{
+	int i, j, k, veh = -1, keys = s->mission2 == 26, holder = -1;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->type != type || !simAlive(u)) continue;
+		if (u->owner == p) return;                         /* ours already: the convoy has it */
+		if (veh < 0 || !u->owner) veh = i;
+	}
+	if (veh < 0) return;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != p || !simAlive(u) || u->aboard) continue;
+		for (j = 0; j < SIM_SLOTS; j++) if (u->item[j] && simItemKind2(s, u->item[j] - 1) == 22) holder = i;
+		if (u->job == JOB_BOARD && u->aboard == veh + 1) return;   /* on its way in */
+	}
+	if (!s->unit[veh].owner && (!keys || holder >= 0)) {     /* in it goes, once nothing dangerous is near it (the army clears it first) */
+		int best = holder;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *e = &s->unit[i];
+			if (!simAlive(e) || e->owner == p || e->aboard || (!s->stats[e->type].melee && !s->stats[e->type].ranged) || e->sells) continue;
+			if ((e->owner ? p2Enemy(s, p, e) : e->type < 12) && p2Dist(e->sx, e->sy, s->unit[veh].sx, s->unit[veh].sy) <= 10) return;
+		}
+		if (best < 0) for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner != p || !simAlive(u) || u->recruit || u->aboard || i == leader || simIsVehicle(u->type) || !p2Idle(u)) continue;
+			if (best < 0 || p2Dist(u->sx, u->sy, s->unit[veh].sx, s->unit[veh].sy) < p2Dist(s->unit[best].sx, s->unit[best].sy, s->unit[veh].sx, s->unit[veh].sy)) best = i;
+		}
+		if (best >= 0 && p2Idle(&s->unit[best])) simOrderBoard(s, p, best, veh);
+		return;
+	}
+	if (!keys) return;
+	for (i = 0; i < s->nUnit; i++) {                        /* a trader is not picked as a target: ours hold back (reactive) while the vehicle is still to get, as a person would set them */
+		const Unit *t = &s->unit[i];
+		if (!t->sells || !simAlive(t)) continue;
+		for (j = 0; j < s->nUnit; j++) {
+			Unit *u = &s->unit[j];
+			if (u->owner == p && simAlive(u) && u->stance != STANCE2_REACTIVE && u->stance != STANCE2_EVASIVE) simUnitStance2(s, j, STANCE2_REACTIVE);
+		}
+	}
+	if (holder >= 0) return;
+	for (j = 0; j < s->world->nThing; j++) {                 /* the keys lying about: the nearest idle unit fetches them */
+		const Thing *t = &s->world->thing[j]; int best = -1, bd = 0;
+		if (t->kind != THING_FEATURE || t->hidden || simItemKind2(s, j) != 22) continue;
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && s->unit[i].job == JOB_TAKE && s->unit[i].takeT == j + 1) return;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i]; int d;
+			if (u->owner != p || !simAlive(u) || u->recruit || u->aboard || i == leader || simIsVehicle(u->type) || !p2Idle(u) || !simFreeSlots(s, u)) continue;
+			d = p2Dist(u->sx, u->sy, t->x / WORLD_SQ, t->y / WORLD_SQ);
+			if (best < 0 || d < bd) { best = i; bd = d; }
+		}
+		if (best >= 0) simOrderTake(s, p, best, j);
+		return;
+	}
+	for (i = 0; i < s->nUnit; i++) {                        /* none: bought */
+		uint8_t kk[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; int n = simShop2(s, i, kk, pr);
+		for (k = 0; k < n; k++) if (kk[k] == 22 && s->resources[p] >= pr[k]) {
+			int r = simOrderBuy2(s, p, i, 22);
+			if (getenv("PLAY_TRACE")) printf("  %u s: the keys bought from unit %d: %d\n", s->tick / SIM_HZ, i, r);
+			return;
+		}
+	}
+}
 /* p's sites going up with nobody at them (their builder dead or sent off): the nearest idle unit
  * that may build goes back to each. */
 static void p2Finish(Sim *s, int p, int leader)
@@ -370,6 +443,14 @@ static void p2Step(Sim *s, const Victory *v, int p)
 			for (k = 0; k < 4; k++) printf("  unit %d type %d lays %d: %d\n", i, u->type, k, simLayRoom2(s, i, k, u->sx, u->sy));
 		}
 	}
+	if (s->tick == 0 && getenv("PLAY_TRADERS"))                /* who sells, and what */
+		for (i = 0; i < s->nUnit; i++) {
+			uint8_t kk[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; int n = simShop2(s, i, kk, pr);
+			if (n <= 0) continue;
+			printf("  trader unit %d type %d owner %d at %d,%d:", i, s->unit[i].type, s->unit[i].owner, s->unit[i].sx, s->unit[i].sy);
+			for (k = 0; k < n; k++) printf(" %d for %d", kk[k], pr[k]);
+			printf("\n");
+		}
 	if (s->tick == 0 && getenv("PLAY_BRIDGES"))
 		for (i = 0; i < s->world->nThing; i++) {
 			const Thing *t = &s->world->thing[i];
@@ -553,7 +634,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 			if (!simAlive(u) || u->aboard || (t = p2EnemyNear(s, p, u->sx, u->sy, 5)) < 0) continue;
 			busy[i] = 1;
 			if (2 * u->hp < s->stats[u->type].hp || (!s->stats[u->type].melee && !s->stats[u->type].ranged)) { if (!u->npath) p2Retreat(s, p, i, homeX, homeY, leader); }
-			else if (!u->target && p2Dist(u->sx, u->sy, s->unit[t].sx, s->unit[t].sy) <= 2) simUnitAttack(s, i, t);   /* hits back at what is at it; no chasing */
+			else if (!u->target && (p2Dist(u->sx, u->sy, s->unit[t].sx, s->unit[t].sy) <= 2 || (simIsVehicle(u->type) && s->unit[t].hp < u->hp))) simUnitAttack(s, i, t);   /* hits back at what is at it, no chasing; an armed vehicle takes on a weaker one near (map 26's Incinerator and a Bonca that kept the convoy waiting) */
 			else busy[i] = 0;
 		}
 		/* the convoy on its way: no enemy near any of it; it goes on while its escort keeps up
@@ -579,7 +660,8 @@ static void p2Step(Sim *s, const Victory *v, int p)
 				for (j = 0; j < s->nUnit && rescue && lead == leader && others; j++) captive |= s->unit[j].owner == 10 && simAlive(&s->unit[j]);
 				if (!busy[lead] && !captive) {
 					int go = vipThreat < 0 && !behind && (near >= want || s->tick > 15u * 60 * SIM_HZ);
-					if (p2Dist(L->sx, L->sy, mx, my) <= (lead == leader ? 1 : 2)) { if (L->npath) simUnitMove(s, lead, L->sx, L->sy); }
+					if (getenv("PLAY_CONVOY") && s->tick % (60 * SIM_HZ) == 0) printf("  %u s: convoy lead %d at %d,%d threat %d behind %d near %d of %d go %d\n", s->tick / SIM_HZ, lead, L->sx, L->sy, vipThreat, behind, near, want, go);
+					if (p2Dist(L->sx, L->sy, mx, my) <= 1) { if (L->npath) simUnitMove(s, lead, L->sx, L->sy); }   /* the records' reach (+8) of 2 is within one square */
 					else if (!go) { if (L->npath) simUnitMove(s, lead, L->sx, L->sy); }   /* waits */
 					else if (!L->npath) simUnitMove(s, lead, mx, my);
 					busy[lead] = 1;
@@ -588,7 +670,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 					Unit *u = &s->unit[i];
 					if (i == lead || !p2Vip(s, v, p, i, leader) || busy[i] || u->aboard) continue;
 					busy[i] = 1;
-					if (p2Dist(u->sx, u->sy, mx, my) <= (i == leader ? 1 : 2)) { if (u->npath) simUnitMove(s, i, u->sx, u->sy); continue; }
+					if (p2Dist(u->sx, u->sy, mx, my) <= 1) { if (u->npath) simUnitMove(s, i, u->sx, u->sy); continue; }
 					if (p2Dist(L->sx, L->sy, mx, my) <= 3) { if (!u->npath) simUnitMove(s, i, mx, my); continue; }
 					if (p2Dist(u->sx, u->sy, L->sx, L->sy) > 2) simUnitMove(s, i, L->sx, L->sy);
 				}
@@ -673,6 +755,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		Unit *u = &s->unit[i]; int keep = 0, n = 0;
 		if (u->owner != p || !simAlive(u) || !simIsVehicle(u->type)) continue;
 		if (!p2Idle(u) && !(u->job == JOB_UNLOAD && !u->npath && u->nx < 0)) continue;   /* the game's computer player has a leader's boat unload where it floats, again every step: idle */
+		if (p2Vip(s, v, p, i, leader)) continue;          /* the vehicle to bring (map 26's Incinerator): its crew stays in */
 		for (k = 0; k < SIM_CARGO; k++) if (u->cargo[k]) { n++; keep |= u->cargo[k] - 1 == leader || p2Vip(s, v, p, u->cargo[k] - 1, leader); }
 		if (!n) continue;
 		if (getenv("PLAY_LAND") && s->tick % (30 * SIM_HZ) == 0) printf("  %u s: vehicle %d type %d at %d,%d with %d aboard, keep %d, water %d\n", s->tick / SIM_HZ, i, u->type, u->sx, u->sy, n, keep, !!(s->world->ground[u->sy * s->world->gw + u->sx] & GROUND_WATER));
@@ -734,6 +817,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 	for (k = 0; k < 10; k++) {
 		const uint8_t *e = r + 167 + 9 * k; int kind = e[0], type = e[1], reachR = e[8] > 1 ? e[8] - 1 : 0;
 		if (kind == 255 || !e[7]) continue;
+		if (kind == 2) p2GetVehicle(s, p, type, leader);   /* one not ours yet: got in */
 		if (kind == 1 || kind == 2) continue;             /* our units or vehicles of the type: the convoy, above */
 		if (kind == 3 && p2EnemyNear(s, p, mx, my, 10) < 0) p2Build(s, p, type, mx, my, leader);   /* not into an enemy town (map 30's marker): once it is clear */
 		else {                                            /* a thing: those carrying one there, the nearest idle unit with room fetches the rest */
