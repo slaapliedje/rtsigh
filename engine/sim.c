@@ -4187,11 +4187,18 @@ int simOrderCast(Sim *s, int owner, int ui, int spell, int target, int sx, int s
 }
 
 /* The unit goes to the owner (Command Voice, Nature's Voice): stops, forgets its orders and its
- * mission script's part. */
+ * mission script's part. Units no longer hostile to it that were attacking it stop (ours, not
+ * read from WW.EXE: the escort that wore Tha'Roon 4's Rubble Fiend down went on hitting it once it
+ * had joined, and killed it). */
 #define METEOR_SPRITE 261                 /* RES.001 (WW.EXE 0x80010105), on half the burning squares */
 static void giveUnit(Sim *s, Unit *v, int owner)
 {
+	int i, me = (int)(v - s->unit) + 1;
 	v->owner = (uint8_t)owner; s->world->thing[v->thing].owner = (uint8_t)owner;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *o = &s->unit[i];
+		if (o != v && (o->target == me || o->targetB == me) && !simHostile(s, o, v)) { if (o->target == me) o->target = 0; if (o->targetB == me) o->targetB = 0; }
+	}
 	v->target = 0; v->targetB = 0; v->npath = 0; v->job = JOB_NONE; v->cast = 0; v->selected = 0;
 	v->sflags = 0; v->squad = 0; v->trigs = 0; v->afraidUntil = 0;
 	if (v->dormant) { v->dormant = 0; v->waking = 1; }   /* a creature taken while lying low gets up: else it never walks for its new side (Tha'Roon 4's Rubble Fiend) */

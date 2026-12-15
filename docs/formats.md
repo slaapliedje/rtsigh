@@ -344,7 +344,10 @@ role and race (0x4b61ac: war college 1000/2000/1500/2000, technical 1000/1500/20
 arcanery 1500/2000/1500/1000 for Tha'Roon/Obblinox/Eaggra/Shama'Li); one open discovery is held
 back per research already under way. When it finishes, the 32 bit numbers are shuffled with
 rand() and the first open one is found; if none is open by then, the influence (capped at 5000)
-and the price are paid back.
+and the price are paid back. Nothing is kept from one campaign mission to the next: the
+mission's start (0x41ff67, which takes the map from the table at 0x4b2774 by race and mission)
+calls 0x41f64c, which zeroes every player's discoveries (+0x90 of the records at 0x5440f8 +
+0x101 x player) with the rest of the record. A unit from the Hall keeps the spells it knows.
 
 Spells (tables at 0x4b6310 and 0x4b63e8, code at 0x455674, 0x455a1c, 0x451768 and the
 handlers each spell record points at): spells are numbered 0-19 in the order of their commands
@@ -385,6 +388,9 @@ Touch, 6 Vision Quest); a new one ends the old with its bonuses.
   (RES.000 1038). The mana goes, and the unit joins the caster's side if rand() % 100 < 100 -
   its hit points / 2, else RES.000 945 "Attempt Failed."; the caster is stunned for 240 steps
   either way. No distance check was found beyond the record's range of 1 (the help says 3).
+  The engine also stops every unit no longer hostile to the new member that was attacking it
+  (ours, not read from WW.EXE: without it the escort that wore Tha'Roon 4's Rubble Fiend down
+  went on hitting it after it had joined, and killed it).
 - Blood Boil: not on a leader. +2 speed points, +3 armour, +10 damage a blow, half the delay
   between blows; the unit dies when it wears off.
 - Phantasm (self): a creature of a kind the map has (WW.EXE lists up to 11 kinds at load, not

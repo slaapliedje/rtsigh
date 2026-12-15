@@ -23,6 +23,8 @@ typedef struct {
 	int hireRank;              /* hire only recruits of this rank or higher (0: any) */
 	int noResearch;            /* our computer player leaves research to the plan */
 	int keep;                  /* 1 + a unit our computer player leaves alone, 0 none */
+	int laid;                  /* the mission's bridges are all down (mpBridges) */
+	int layer;                 /* 1 + the unit laying them, for our computer player to leave alone; 0 none */
 } MPlan;
 
 static int mpAllIn;
@@ -720,10 +722,67 @@ static MissionPlan mpFor(int slot)
 	return NULL;
 }
 
-/* Runs the slot's plan each second; 0 if it has none. */
+/* Bridges a mission needs before the general goal player can do the rest: where each run of
+ * pieces starts, in order (a run is laid from the land side into the water and stops after five
+ * pieces, so a wide crossing takes more than one). Found with sweep's SWEEP_REACH and SWEEP_LAY. */
+static const char *mpBridges(int slot)
+{
+	switch (slot) {
+	case 3: return "89,62";              /* Tha'Roon 4: from the south shore north to the end of the map's own bridge (89,56), three pieces */
+	case 23: return "131,178";           /* Shama'Li 3: to Adonna */
+	case 24: return "91,18 101,18";      /* Shama'Li 4: over the strait east of the mark */
+	}
+	return NULL;
+}
+
+/* Units a player would bring from the Hall of Heroes for a mission the goal player needs them for
+ * ("type[:spells],..." as SWEEP_HEROES), when the test names none: they come with what they knew. */
+static const char *mpHeroes(int slot)
+{
+	switch (slot) {
+	case 3: return "13,21:255";          /* Tha'Roon 4: a Servant for the bridge, a Psionic who knows Command Voice for the Rubble Fiend */
+	}
+	return NULL;
+}
+
+/* Lays the next run of bridge pieces in q, as a person would: a worker that may lay them is
+ * taken off what it does once the side can pay, and the next run waits for the one before. 1 when
+ * every run is down. */
+static int mpLay(Sim *s, MPlan *m, int p, const char *q, int verbose)
+{
+	int x, y, j;
+	m->layer = 0;
+	for (j = 0; j < s->nUnit; j++) if (s->unit[j].owner == p && simAlive(&s->unit[j]) && s->unit[j].job == JOB_LAY) { m->layer = j + 1; return 0; }   /* a run under way */
+	while (q && sscanf(q, "%d,%d", &x, &y) == 2) {
+		int done = 0, best = -1;
+		for (j = 0; j < s->world->nThing; j++) if (s->world->thing[j].kind == THING_BRIDGE && s->world->thing[j].x / WORLD_SQ == x && s->world->thing[j].y / WORLD_SQ == y) done = 1;
+		if (done) { q = strchr(q, ' '); if (q) q++; continue; }
+		for (j = 0; j < s->nUnit; j++) {                 /* the worker nearest the start that may lay one now */
+			const Unit *u = &s->unit[j];
+			if (u->owner != p || !simAlive(u) || u->recruit || u->target || simMayLay(s, j, PIECE_BRIDGE)) continue;
+			if (best < 0 || planDist(u->sx, u->sy, x, y) < planDist(s->unit[best].sx, s->unit[best].sy, x, y)) best = j;
+		}
+		if (verbose && s->tick % (60 * SIM_HZ) == 0)
+			for (j = 0; j < s->nUnit; j++) if (s->unit[j].owner == p && simAlive(&s->unit[j]) && !s->unit[j].recruit) printf("  %4u s: lay? unit %d type %d: %d (resources %ld)\n", s->tick / SIM_HZ, j, s->unit[j].type, simMayLay(s, j, PIECE_BRIDGE), (long)s->resources[p]);
+		if (best >= 0) {
+			int r = simOrderLay(s, p, best, PIECE_BRIDGE, x, y);
+			if (verbose) printf("  %4u s: unit %d lays a bridge from %d,%d: %d (resources %ld, a piece %d, at %d,%d)\n", s->tick / SIM_HZ, best, x, y, r, (long)s->resources[p], simPiecePrice(s, PIECE_BRIDGE, planRace(s->unit[best].type)), s->unit[best].sx, s->unit[best].sy);
+			if (!r) m->layer = best + 1;
+		}
+		return 0;
+	}
+	return 1;
+}
+
+/* Runs the slot's plan each second; 0 if it has none (the general goal player plays). */
 static int mpStep(Sim *s, MPlan *m, const Victory *v, int slot, int p)
 {
 	MissionPlan f = mpFor(slot);
+	if (!f && mpBridges(slot)) {                         /* the bridges first; the general goal player meanwhile */
+		if (s->tick % SIM_HZ == 0 && !m->laid) m->laid = mpLay(s, m, p, mpBridges(slot), m->verbose);
+		if (m->laid) m->layer = 0;
+		return 0;
+	}
 	if (!f) return 0;
 	if (s->tick % SIM_HZ) return 1;
 	mpAllIn = m->allIn;

@@ -179,9 +179,14 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) { printf("%-26s computer players would not start\n", map); return 1; }
 	if (campaign) simHeroMission(&s, exe, slot + 1);
 	if (getenv("SWEEP_DISC")) s.discovered[1] |= (uint32_t)strtoul(getenv("SWEEP_DISC"), NULL, 0);   /* research player 1 has done: the bits (e.g. 0x40, the Shama'Li bridge) */
-	if (campaign && getenv("SWEEP_HEROES")) {          /* "type,type,...": units brought from the Hall onto the map's hero places */
-		static SimHero h[8]; static uint8_t hs[8]; int lim[4][8], n = 0; const char *q = getenv("SWEEP_HEROES");
-		while (n < 8 && q && *q) { memset(&h[n], 0, sizeof h[n]); h[n].type = (uint8_t)atoi(q); hs[n] = (uint8_t)n; n++; q = strchr(q, ','); if (q) q++; }
+	if (campaign && (getenv("SWEEP_HEROES") || (mpHeroes(slot) && !getenv("SWEEP_FORCE")))) {   /* "type[:spells],...": units brought from the Hall onto the map's hero places, with the spells they know (the race's learn bits, 255 all); else what the goal player's plan wants */
+		static SimHero h[8]; static uint8_t hs[8]; int lim[4][8], n = 0; const char *q = getenv("SWEEP_HEROES") ? getenv("SWEEP_HEROES") : mpHeroes(slot);
+		while (n < 8 && q && *q) {
+			const char *c = strchr(q, ':'), *e = strchr(q, ',');
+			memset(&h[n], 0, sizeof h[n]); h[n].type = (uint8_t)atoi(q);
+			if (c && (!e || c < e)) h[n].spells = (uint8_t)atoi(c + 1);
+			hs[n] = (uint8_t)n; n++; q = e; if (q) q++;
+		}
 		printf("%-26s   heroes: the mission takes %d; %d placed\n", map, ww1ExeHeroLimits(exe, lim) ? -1 : lim[slot / 7][slot % 7], simPlaceHeroes(&s, 1, h, hs, n));
 	}
 	if (campaign && !getenv("SWEEP_NO_SCRIPT") && !simScriptStart(&s, exe, slot + 1))   /* the computer sides as WW.EXE's mission script runs them */
@@ -256,7 +261,11 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			}
 			if (!simAlive(&s.unit[f]) || !alive1) { printf("fight over at %.1f s: target %s, %d of ours standing\n", t / (double)SIM_HZ, simAlive(&s.unit[f]) ? "alive" : "dead", alive1); break; }
 		}
-		if (campaign && !mpFor(slot)) ai.keep[1] = planKeep;   /* the general goal player's fetcher */
+		if (campaign && !mpFor(slot)) ai.keep[1] = mp.layer ? mp.layer : planKeep;   /* the bridge layer (tests/plans.h), else the general goal player's fetcher */
+		{	static int on1 = -1;                           /* while a bridge is laid our computer player spends nothing for the side: the pieces are paid for as they go down */
+			if (t == 0) on1 = ai.on[1];
+			if (campaign && !mpFor(slot) && on1 > 0) ai.on[1] = mp.layer ? 0 : on1;
+		}
 		if (campaign && getenv("SWEEP_FORCE")) { for (p = 1; p <= 8; p++) ai.on[p] = 0; forceStep(&s, &v, t); }
 		if (campaign && getenv("SWEEP_GURUS") && t == 2 * SIM_HZ) {   /* Shama'Li 7: nine Gurus (type 51) of player 1 put round the place, as if trained (the goal player's work) */
 			int x, y, n = 0;
@@ -280,6 +289,37 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				q = strchr(q, ' '); if (q) q++;
 			}
 		}
+		if (getenv("SWEEP_REACH_AT") && t == (uint32_t)atoi(getenv("SWEEP_REACH_AT")) * SIM_HZ) {   /* the reach map of SWEEP_REACH's unit again, later on */
+			int u = atoi(getenv("SWEEP_REACH") ? getenv("SWEEP_REACH") : "0"), x, y;
+			printf("  reach at %u s of unit %d at %d,%d:\n", t / SIM_HZ, u, s.unit[u].sx, s.unit[u].sy);
+			for (y = 1; y < w.gh; y += 3) {
+				for (x = 1; x < w.gw; x += 3) {
+					int k = y * w.gw + x, c = (w.ground[k] & GROUND_WATER) && w.blocked[k] ? '~' : w.blocked[k] ? '#' : simPathLength(&s, u, x, y) >= 0 ? '+' : '.';
+					if (abs(x - s.unit[u].sx) <= 1 && abs(y - s.unit[u].sy) <= 1) c = '@';
+					putchar(c);
+				}
+				putchar('\n');
+			}
+		}
+		if (getenv("SWEEP_JOINED") && t == (uint32_t)(getenv("SWEEP_REACH_AT") ? atoi(getenv("SWEEP_REACH_AT")) : 0) * SIM_HZ) {   /* "x,y x,y ...": which squares the first one's land (every open square, no search limit) joins */
+			static uint8_t seen[1 << 18]; static int st[1 << 18]; int top = 0, x0, y0, x, y; const char *q = getenv("SWEEP_JOINED");
+			memset(seen, 0, sizeof seen);
+			if (sscanf(q, "%d,%d", &x0, &y0) == 2 && w.gw * w.gh <= (1 << 18)) {
+				seen[y0 * w.gw + x0] = 1; st[top++] = y0 * w.gw + x0;
+				while (top) { int k = st[--top], cx = k % w.gw, cy = k / w.gw, dx, dy;
+					for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) { int nx = cx + dx, ny = cy + dy, j = ny * w.gw + nx;
+						if (nx < 0 || ny < 0 || nx >= w.gw || ny >= w.gh || seen[j] || w.blocked[j]) continue;
+						seen[j] = 1; st[top++] = j; } }
+				{ int n = 0, k; for (k = 0; k < w.gw * w.gh; k++) n += seen[k]; printf("  joined at %u s: %d squares join %d,%d (blocked there: %d)\n", t / SIM_HZ, n, x0, y0, w.blocked[y0 * w.gw + x0]); }
+				while ((q = strchr(q, ' '))) { q++; if (sscanf(q, "%d,%d", &x, &y) == 2) { int dx, dy, near = 0;
+					for (dy = -3; dy <= 3; dy++) for (dx = -3; dx <= 3; dx++) if (x + dx >= 0 && y + dy >= 0 && x + dx < w.gw && y + dy < w.gh) near |= seen[(y + dy) * w.gw + x + dx];
+					printf("  joined at %u s: %d,%d to %d,%d: %s\n", t / SIM_HZ, x0, y0, x, y, near ? "yes" : "no"); } }
+			}
+		}
+		if (getenv("SWEEP_SPELLS") && t % (300 * SIM_HZ) == 0)   /* player 1's casters: the spells each knows and may learn, its mana; what is discovered */
+			for (i = 0; i < s.nUnit; i++) { const Unit *u = &s.unit[i];
+				if (u->owner == 1 && simAlive(u) && !u->recruit && (simKnownSpells(&s, i) || simLearnable(&s, i) || s.stats[u->type].mana))
+					printf("  %u s: unit %d type %d knows %x may learn %x mana %d; discovered %x influence %ld resources %ld\n", t / SIM_HZ, i, u->type, (unsigned)simKnownSpells(&s, i), (unsigned)simLearnable(&s, i), u->mana, (unsigned)s.discovered[1], (long)s.influence[1], (long)s.resources[1]); }
 		aiStep(&ai, &s);
 		if (campaign && !getenv("SWEEP_NO_PLAN") && !getenv("SWEEP_FORCE") && !mpStep(&s, &mp, &v, slot, 1)) planStep(&s, &v, 1);   /* the human's side plays the goals */
 		simStep(&s);
@@ -303,7 +343,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			}
 		}
 		if (getenv("SWEEP_RECRUITS") && s.tick % (60 * SIM_HZ) == 0) { int j; printf("  recruits %u s:", s.tick / SIM_HZ); for (j = 0; j < s.nUnit; j++) if (s.unit[j].recruit && simAlive(&s.unit[j])) printf(" %d(type %d owner %d)", j, s.unit[j].type, s.unit[j].owner); printf("\n"); }
-		if (getenv("SWEEP_WATCH") && s.tick % ((getenv("SWEEP_WATCH_EVERY") ? atoi(getenv("SWEEP_WATCH_EVERY")) : 15 * SIM_HZ)) == 0) { const Unit *u = &s.unit[atoi(getenv("SWEEP_WATCH"))]; printf("  watch %u s: at %d,%d job %d site %d target %d path %d goal %d,%d\n", s.tick / SIM_HZ, u->sx, u->sy, u->job, u->site, u->target, u->npath, u->npath ? u->path[0][0] : -1, u->npath ? u->path[0][1] : -1); if (u->site) { const Site *st = &s.site[u->site - 1]; printf("        site %d: state %d type %d at %d,%d owner %d\n", u->site - 1, st->state, st->type, st->sx, st->sy, st->owner); } }
+		if (getenv("SWEEP_WATCH") && s.tick % ((getenv("SWEEP_WATCH_EVERY") ? atoi(getenv("SWEEP_WATCH_EVERY")) : 15 * SIM_HZ)) == 0) { const Unit *u = &s.unit[atoi(getenv("SWEEP_WATCH"))]; printf("  watch %u s: at %d,%d job %d site %d target %d path %d goal %d,%d owner %d state %d hp %d spells %x recruit %d\n", s.tick / SIM_HZ, u->sx, u->sy, u->job, u->site, u->target, u->npath, u->npath ? u->path[0][0] : -1, u->npath ? u->path[0][1] : -1, u->owner, u->state, u->hp, u->spells, u->recruit); if (u->site) { const Site *st = &s.site[u->site - 1]; printf("        site %d: state %d type %d at %d,%d owner %d\n", u->site - 1, st->state, st->type, st->sx, st->sy, st->owner); } }
 		if (check(&s, s.tick)) { printf("%-26s broken after %u s (above)\n", map, t / SIM_HZ); return 1; }
 		if (campaign && s.tick % SIM_HZ == 0 && victoryStep(&v, &s, 1) != GAME_ON) break;
 		for (p = 1; p <= 8; p++) if (s.resources[p] < 0) { printf("%-26s player %d has %ld resources after %u s\n", map, p, (long)s.resources[p], t / SIM_HZ); return 1; }

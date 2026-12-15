@@ -190,8 +190,12 @@ static void planStep(Sim *s, const Victory *v, int p)
 			    (s->stats[u->type].melee || s->stats[u->type].ranged)) simUnitAttack(s, i, threat);
 		}
 	/* the leader to the mark: at once when it is on its own, else once it has an escort (or after ten minutes) */
-	if (g->reach && leader >= 0 && v->markX >= 0 && planIdle(&s->unit[leader]) && (others <= 1 || (threat < 0 && (nf >= 4 || s->tick > 10u * 60 * SIM_HZ))))
-		simUnitMove(s, leader, v->markX, v->markY);
+	if (g->reach && leader >= 0 && v->markX >= 0) {   /* the escort is with it: four fighters within 8, or all there are (Shama'Li 7: the leader starts alone, the army across the enemy) */
+		int with = 0;
+		for (i = 0; i < s->nUnit; i++) with += s->unit[i].owner == p && planFighter(s, &s->unit[i]) && planDist(s->unit[i].sx, s->unit[i].sy, lx, ly) <= 8;
+		if (others <= 1 || (threat < 0 && (with >= 4 || with >= nf || s->tick > 10u * 60 * SIM_HZ))) { if (planIdle(&s->unit[leader])) simUnitMove(s, leader, v->markX, v->markY); }
+		else if (s->unit[leader].npath && threat < 0) simUnitMove(s, leader, lx, ly);   /* waits for them */
+	}
 	/* things to gather */
 	if (planKeep && (planKeep > s->nUnit || !simAlive(&s->unit[planKeep - 1]) || s->unit[planKeep - 1].owner != p)) planKeep = 0;
 	if (g->gatherKind >= 0 && planGatherAt(s, v, &cx, &cy)) {
@@ -239,9 +243,62 @@ static void planStep(Sim *s, const Victory *v, int p)
 				Unit *u = &s->unit[i];
 				int type = g->gatherType + (g->gatherKind == 3 ? SIM_VEHICLE : 0);
 				if (u->type != type || !simAlive(u)) continue;
+				if (!u->owner && u->type < 12) {          /* a creature to capture (Tha'Roon 4's Rubble Fiend): a caster who knows Command Voice walks up and casts it */
+					int c = -1, bd = 0;
+					for (j = 0; j < s->nUnit; j++) {
+						const Unit *w = &s->unit[j];
+						int d;
+						if (w->owner != p || !simAlive(w) || w->recruit || !(simKnownSpells(s, j) >> SPELL_COMMAND_VOICE & 1)) continue;
+						d = planDist(w->sx, w->sy, u->sx, u->sy);
+						if (c < 0 || d < bd) { c = j; bd = d; }
+					}
+					if (getenv("PLAN_ITEMS") && s->tick % (60 * SIM_HZ) == 0) printf("  %u s: capture unit %d: caster %d (cast %d)\n", s->tick / SIM_HZ, i, c, c >= 0 ? s->unit[c].cast : -1);
+					if (c >= 0 && bd <= 8) {                 /* there: the escort wears it down (the weaker, the likelier the spell: 100 - hp / 2 in 100), then stands off with some to spare */
+						for (j = 0; j < s->nUnit; j++) {
+							Unit *e = &s->unit[j];
+							if (e->owner != p || j == c || !planFighter(s, e) || planDist(e->sx, e->sy, u->sx, u->sy) > 10) continue;
+							if (u->hp > 65) { if (planIdle(e)) simUnitAttack(s, j, i); }
+							else if (planDist(e->sx, e->sy, u->sx, u->sy) <= 6 && leader >= 0)   /* worn down: off out of its reach, homewards, while the caster casts */
+								simUnitMove(s, j, u->sx + (lx > u->sx ? 8 : lx < u->sx ? -8 : 0), u->sy + (ly > u->sy ? 8 : ly < u->sy ? -8 : 0));
+							else if (e->target == i + 1) simUnitMove(s, j, e->sx, e->sy);
+						}
+					}
+					if (c >= 0 && !s->unit[c].cast) {
+						int nesc = 0;
+						for (j = 0; j < s->nUnit; j++) nesc += s->unit[j].owner == p && j != c && planFighter(s, &s->unit[j]) && planDist(s->unit[j].sx, s->unit[j].sy, u->sx, u->sy) <= 10;
+						int r = bd <= 3 && (u->hp <= 65 || !nesc) && s->tick >= s->unit[c].stunUntil ? simOrderCast(s, p, c, SPELL_COMMAND_VOICE, i, -1, -1) : -1;
+						if (s->unit[c].mana < s->spell[SPELL_COMMAND_VOICE].cost && bd <= 6 && leader >= 0)   /* not enough mana yet: it backs off too and comes again */
+							simUnitMove(s, c, u->sx + (lx > u->sx ? 8 : lx < u->sx ? -8 : 0), u->sy + (ly > u->sy ? 8 : ly < u->sy ? -8 : 0));
+						if (getenv("PLAN_ITEMS") && r != -1) printf("  %u s: unit %d (mana %d) casts Command Voice at unit %d (hp %d): %d\n", s->tick / SIM_HZ, c, s->unit[c].mana, i, u->hp, r);
+						int bx = -1, by = -1, dx, dy;
+						for (dy = -2; dy <= 2 && bx < 0 && r; dy++) for (dx = -2; dx <= 2 && bx < 0; dx++)   /* a square by it the caster can get to */
+							if ((dx || dy) && simPathLength(s, c, u->sx + dx, u->sy + dy) >= 0) { bx = u->sx + dx; by = u->sy + dy; }
+						if (bx < 0 && r) {                    /* too far to find a way from here: by a bridge of ours, the last piece laid, first */
+							for (j = s->world->nThing - 1; j >= 0 && bx < 0; j--) {
+								const Thing *t = &s->world->thing[j];
+								if (t->kind == THING_BRIDGE && t->owner == p && !t->hidden && planDist(s->unit[c].sx, s->unit[c].sy, t->x / WORLD_SQ, t->y / WORLD_SQ) > 2) { bx = t->x / WORLD_SQ; by = t->y / WORLD_SQ; }
+							}
+						}
+						if (r && bx >= 0 && bd > 3 && s->unit[c].mana >= s->spell[SPELL_COMMAND_VOICE].cost) {   /* once there is a way (a bridge laid first) and it has the mana, with the fighters along: it waits for them */
+							int nf2 = 0, near = 0;
+							for (j = 0; j < s->nUnit; j++) {
+								Unit *e = &s->unit[j];
+								if (e->owner != p || j == c || !planFighter(s, e)) continue;
+								nf2++;
+								if (planDist(e->sx, e->sy, s->unit[c].sx, s->unit[c].sy) <= 5) near++;
+								else if (planIdle(e) || e->npath) simUnitMove(s, j, s->unit[c].sx, s->unit[c].sy);
+							}
+							if (2 * near >= nf2) { if (planIdle(&s->unit[c])) simUnitMove(s, c, bx, by); }
+							else if (s->unit[c].npath) simUnitMove(s, c, s->unit[c].sx, s->unit[c].sy);
+						}
+						if (getenv("PLAN_ITEMS") && s->tick % (60 * SIM_HZ) == 0) printf("  %u s: caster %d at %d,%d, %d from unit %d at %d,%d; goes to %d,%d\n", s->tick / SIM_HZ, c, s->unit[c].sx, s->unit[c].sy, bd, i, u->sx, u->sy, bx, by);
+						planKeep = c + 1;
+					}
+					continue;
+				}
 				if (u->owner == 9 || u->owner == 10) {   /* still to be won over: somebody walks up to it (one that must live, once there is an army) */
 					int sent = 0;
-					if (g->keyType == u->type && !g->keyWins && nf < 6) continue;
+					if (g->keyType == u->type && !g->keyWins && nf < 6 && s->tick < 10u * 60 * SIM_HZ && (leader < 0 || planDist(lx, ly, u->sx, u->sy) > 20)) continue;   /* one that must live: once there is an army, at once when it is near, else after ten minutes (Shama'Li 3: Adonna waits by a party of three that trains nobody) */
 					for (j = 0; j < s->nUnit; j++) if (s->unit[j].owner == p && planFighter(s, &s->unit[j]) && planIdle(&s->unit[j])) { simUnitMove(s, j, u->sx, u->sy); sent++; }
 					if (!sent && !nf && leader >= 0 && planIdle(&s->unit[leader])) simUnitMove(s, leader, u->sx, u->sy);
 					continue;
@@ -250,10 +307,10 @@ static void planStep(Sim *s, const Victory *v, int p)
 				planKeep = i + 1;
 				if (planDist(u->sx, u->sy, cx, cy) <= g->radius / 2) continue;
 				{	/* a convoy: it waits while an enemy is near or its escort is behind; the escort keeps up */
-					int foe = planFoe(s, p, u->sx, u->sy, 8, NULL, v), lag = 0, esc = 0;
+					int foe = planFoe(s, p, u->sx, u->sy, s->stats[u->type].melee || s->stats[u->type].ranged ? 8 : 12, NULL, v), lag = 0, esc = 0;   /* one that cannot fight stops further off */
 					for (j = 0; j < s->nUnit; j++) {
 						Unit *e = &s->unit[j];
-						if (j == i || e->owner != p || !planFighter(s, e)) continue;
+						if (j == i || e->owner != p || !(planFighter(s, e) || (j == leader && !g->reach && nf < 3 && (s->stats[e->type].melee || s->stats[e->type].ranged)))) continue;   /* a small army: the leader escorts too */
 						esc++;
 						if (foe >= 0) { if (planIdle(e)) simUnitAttack(s, j, foe); continue; }
 						if (planDist(e->sx, e->sy, u->sx, u->sy) > 4) { lag++; if (!e->target) simUnitMove(s, j, u->sx, u->sy); }
