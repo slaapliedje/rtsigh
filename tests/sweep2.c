@@ -3466,6 +3466,132 @@ static int allowCheck(Sim *s, World *w, const char *map)
 	return 0;
 }
 
+
+/* SWEEP_FORCE (with SWEEP_GOALS): a campaign map's winning state put in place, to show its goals
+ * can be met at all: enemies of the races and sides to wipe and the objects to destroy gone, the
+ * sides' buildings razed, creatures gone if they must be, those waiting rescued, the resources set,
+ * and the leader and the things to bring walked there. Buildings to build and units to own are left. */
+static void force2Place(const Sim *s, const Victory *v, const uint8_t *e, int *cx, int *cy)
+{
+	const World *w = s->world; int i, cls = e[2] | e[3] << 8, type = e[4] | e[5] << 8;
+	*cx = v->markX; *cy = v->markY;
+	if (e[7]) return;
+	*cx = *cy = -1;
+	for (i = 0; i < w->nThing && *cx < 0 && cls == 3; i++) { const Thing *t = &w->thing[i]; if (t->kind == THING_BUILDING && t->type == type && s->bhp[i] > 0) { *cx = t->x / WORLD_SQ + s->bstats[t->type].w / 2; *cy = t->y / WORLD_SQ + s->bstats[t->type].h / 2; } }
+	for (i = 0; i < s->nUnit && *cx < 0 && (cls == 1 || cls == 2); i++) if (simAlive(&s->unit[i]) && s->unit[i].type == type) { *cx = s->unit[i].sx; *cy = s->unit[i].sy; }
+}
+static int force2Brought(const uint8_t *r, int type)    /* a unit type that is to be brought somewhere */
+{
+	int k;
+	for (k = 0; k < 10; k++) { const uint8_t *e = r + 167 + 9 * k; if ((e[0] == 1 || e[0] == 2) && e[1] == type) return 1; }
+	return 0;
+}
+static int force2Spare(const Sim *s, const Unit *u)  /* one whose death loses the map: must live, holds a quest object, or carries such a one */
+{
+	int j, c;
+	if (u->must) return 1;
+	for (j = 0; j < SIM_SLOTS; j++) if (u->item[j] && s->item[u->item[j] - 1] - 1 >= ITEM2_QUEST) return 1;
+	for (c = 0; c < SIM_CARGO; c++) if (u->cargo[c] && force2Spare(s, &s->unit[u->cargo[c] - 1])) return 1;
+	return 0;
+}
+static void force2Step(Sim *s, const Victory *v, uint32_t t, int level)
+{
+	const uint8_t *r = v->goal2; const World *w = s->world; int i, k, p;
+	if (t >= SIM_HZ && t % (5 * SIM_HZ) == SIM_HZ) {      /* at 1 s and every 5 s after: who is trained or arrives later goes too */
+		long res = (long)(r[0] | r[1] << 8 | r[2] << 16 | (uint32_t)r[3] << 24);
+		if (s->resources[1] < res) s->resources[1] = res;
+		for (i = 0; i < s->nUnit; i++) {
+			Unit *u = &s->unit[i]; int kill = 0;
+			if (!simAlive(u) || force2Brought(r, u->type) || u->owner == 1) continue;
+			if (u->owner == 10 && r[261] != 255) { simGiveUnit(s, i, 1); continue; }
+			for (k = 0; k < 3; k++) if ((r[160 + 2 * k] == 1 || r[160 + 2 * k] == 2) && r[161 + 2 * k] == u->type) { if (level == 46) { simGiveUnit(s, i, 1); kill = 0; break; } kill = 1; }   /* map 46: the Elder Mates captured */
+			if (u->type < 12) kill = 1;                 /* creatures: a player fights them off, whether the goal asks or not */
+			if (u->owner >= 2 && u->owner <= 8 && (!simAllied(s, 1, u->owner) || (level == 23 && u->owner <= 3)) && s->stats[u->type].cls == 1) kill = 1;   /* map 23's second part comes when players 2 and 3 are gone */
+			if (level == 9 && u->owner == 2 && u->type == 31) {   /* map 9: its Prime Minister pacified, out of his vehicle first */
+				if (u->state == UNIT_ABOARD && u->aboard) simHurtUnit(s, u->aboard - 1, 30000);
+				else u->fx2 |= FX2_SOOTHED;
+				continue;
+			}
+			if (kill && force2Spare(s, u)) kill = 0;
+			if (kill && u->state == UNIT_ABOARD && u->aboard) { if (!force2Spare(s, &s->unit[u->aboard - 1])) simHurtUnit(s, u->aboard - 1, 30000); }   /* a rider: its vehicle is destroyed, as a player would (it gets out or goes down with it) */
+			else if (kill) simHurtUnit(s, i, 30000);
+		}
+		for (i = 0; i < w->nThing; i++)                    /* barricades not one's own knocked down, as a player would (map 19's bridge is shut in by them) */
+			if (w->thing[i].kind == THING_WALL && w->thing[i].type == WW2_BARRICADE && s->bhp[i] && w->thing[i].owner != 1 && !simAllied(s, 1, w->thing[i].owner)) simHurtBuilding(s, i, 30000);
+		for (i = 0; i < w->nThing; i++) {                  /* enemy mines found and cleared, as a careful player would (map 11 is a minefield) */
+			Thing *th = &s->world->thing[i];
+			if ((th->type != WW2_TRIP && th->type != WW2_REMOTE) || th->kind == THING_GONE || th->owner == 1) continue;
+			th->kind = THING_GONE; th->hidden = 1;
+			s->world->ground[(th->y / WORLD_SQ) * w->gw + th->x / WORLD_SQ] &= (uint8_t)~GROUND_MINE;
+		}
+		for (i = 0; i < w->nThing; i++) {
+			const Thing *th = &w->thing[i]; int raze = 0;
+			if (th->kind != THING_BUILDING || th->type >= 45 || s->bhp[i] <= 0) continue;
+			for (k = 0; k < 3; k++) if (r[160 + 2 * k] == 3 && r[161 + 2 * k] == th->type) raze = 1;
+			if (r[261] != 255 && th->owner == 10) raze = 1;
+			if (level == 15 && th->type == 0) raze = 1;
+			for (k = 0; k < 3; k++) { p = k + 2; if (r[257 + k] != 255 && v->side2[p] && th->owner == p && (r[257] == v->side2[p] || r[258] == v->side2[p] || r[259] == v->side2[p])) raze = 1; }
+			if (raze) simHurtBuilding(s, i, 30000);
+		}
+	}
+	if (t < 2 * SIM_HZ || t % (5 * SIM_HZ)) return;
+	if (getenv("SWEEP_LAY")) {                           /* "x,y x,y ...": bridge pieces, one at a time, by player 1's first worker that may lay one */
+		static int next = 0; const char *q = getenv("SWEEP_LAY"); int n, x, y, who = -1;
+		for (i = 0; i < s->nUnit && who < 0; i++) if (s->unit[i].owner == 1 && s->unit[i].state == UNIT_ALIVE && simMayLay2(s, i, LAY2_BRIDGE) == 0) who = i;
+		for (n = 0; q && n < next; n++) { q = strchr(q, ' '); if (q) q++; }
+		if (who < 0 && q && *q && s->resources[1] < s->laid2[LAY2_BRIDGE].ask) {   /* what gathering would have brought: the price of the pieces (the sweep's stock check is told, SWEEP_LAY) */
+			s->resources[1] = s->laid2[LAY2_BRIDGE].ask * 4;
+			for (i = 0; i < s->nUnit && who < 0; i++) if (s->unit[i].owner == 1 && s->unit[i].state == UNIT_ALIVE && simMayLay2(s, i, LAY2_BRIDGE) == 0) who = i;
+		}
+		if (who >= 0 && q && *q && !s->unit[who].job && !s->unit[who].npath && sscanf(q, "%d,%d", &x, &y) == 2) {
+			printf("  %u s: unit %d type %d at %d,%d lays a bridge at %d,%d: %d\n", t / SIM_HZ, who, s->unit[who].type, s->unit[who].sx, s->unit[who].sy, x, y, simOrderLay2(s, 1, who, LAY2_BRIDGE, x, y));
+			next++;
+		}
+		if (who < 0 && t == 5 * SIM_HZ) {
+			printf("  lay: player 1 has nobody who may lay a bridge (resources %ld, a bridge asks %ld)\n", (long)s->resources[1], (long)s->laid2[LAY2_BRIDGE].ask);
+			for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == 1 && s->unit[i].state == UNIT_ALIVE && simSkill2(s, &s->unit[i], 2) > 0) printf("  lay: unit %d type %d Building %d: %d\n", i, s->unit[i].type, simSkill2(s, &s->unit[i], 2), simMayLay2(s, i, LAY2_BRIDGE));
+		}
+	}
+	if (v->hasAlt2 && getenv("SWEEP_FORCE_ALT")) r = v->alt2;   /* the map's other way to win */
+	if (r[166]) {                                         /* the leader to the end marker, or the level's own place */
+		int lead = simLeader2(s, 1), x = v->markX, y = v->markY;
+		if (level == 5) { x = 2; y = 51; } else if (level == 42) { x = 121; y = 21; } else if (level == 44) { x = 109; y = 5; } else if (level == 48) { x = 99; y = 101; }
+		if (lead >= 0 && s->unit[lead].state == UNIT_ALIVE && x >= 0 && (abs(s->unit[lead].sx - x) > 1 || abs(s->unit[lead].sy - y) > 1)) {
+			simUnitMove(s, lead, x, y);
+			if (getenv("SWEEP_TRACE")) printf("  %u s: leader %d type %d at %d,%d to %d,%d: way %d\n", t / SIM_HZ, lead, s->unit[lead].type, s->unit[lead].sx, s->unit[lead].sy, x, y, simPathLength(s, lead, x, y));
+		}
+		else if (getenv("SWEEP_TRACE") && t % (60 * SIM_HZ) == 0) printf("  %u s: leader %d state %d at %d,%d\n", t / SIM_HZ, lead, lead >= 0 ? s->unit[lead].state : -1, lead >= 0 ? s->unit[lead].sx : -1, lead >= 0 ? s->unit[lead].sy : -1);
+	}
+	for (k = 0; k < 10; k++) {                            /* things to bring */
+		const uint8_t *e = r + 167 + 9 * k; int cx, cy, n = 0;
+		if (e[0] == 255) continue;
+		force2Place(s, v, e, &cx, &cy);
+		if (cx < 0) continue;
+		for (i = 0; i < s->nUnit && (e[0] == 1 || e[0] == 2); i++) {
+			Unit *u = &s->unit[i];
+			if (u->state != UNIT_ALIVE || u->type != e[1] || n >= e[6]) continue;
+			n++;
+			if (u->owner != 1) simGiveUnit(s, i, 1);
+			if (abs(u->sx - cx) > 1 || abs(u->sy - cy) > 1) {
+				simUnitMove(s, i, cx, cy);
+				if (getenv("SWEEP_TRACE")) printf("  %u s: unit %d type %d owner %d state %d at %d,%d to %d,%d: way %d\n", t / SIM_HZ, i, u->type, u->owner, u->state, u->sx, u->sy, cx, cy, simPathLength(s, i, cx, cy));
+			}
+		}
+		for (i = 0; i < w->nThing && (e[0] == 6 || e[0] == 7); i++) {
+			Thing *th = &s->world->thing[i]; int j;
+			if (simItemKind2(s, i) != e[1]) continue;
+			if (th->kind == THING_FEATURE && !th->hidden) { th->x = cx * WORLD_SQ; th->y = cy * WORLD_SQ; continue; }
+			for (j = 0; j < s->nUnit; j++) {
+				Unit *u = &s->unit[j]; int q, has = 0;
+				for (q = 0; q < SIM_SLOTS; q++) has |= u->item[q] == i + 1;
+				if (!has || !simAlive(u)) continue;
+				if (u->owner != 1) simGiveUnit(s, j, 1);
+				if (abs(u->sx - cx) > 1 || abs(u->sy - cy) > 1) simUnitMove(s, j, cx, cy);
+			}
+		}
+	}
+}
+
 static int sweepMap(const char *dir, const char *map, int minutes)
 {
 	static World w; static Sim s; static Ai ai; static Victory v; int useAi = getenv("SWEEP_AI") != NULL || getenv("SWEEP_PLAY") != NULL, level = 0, play = getenv("SWEEP_PLAY") != NULL;
@@ -3515,6 +3641,20 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		}
 		if (!v.leader[1]) { printf("%-34s level %d: player 1 has no leader\n", map, level); return 1; }
 		if (victoryStep(&v, &s, 1) != GAME_ON) { printf("%-34s level %d is %s before anything moves\n", map, level, v.state == GAME_WON ? "won" : "lost"); return 1; }
+	}
+	if (getenv("SWEEP_REACH")) {                        /* the squares unit N can reach, by the sim's own path length, 1 char per 3 x 3 */
+		int u = atoi(getenv("SWEEP_REACH")), x, y;
+		for (y = 1; y < w.gh; y += 3) {
+			for (x = 1; x < w.gw; x += 3) {
+				int k = y * w.gw + x, c = (w.ground[k] & GROUND_WATER) ? '~' : w.blocked[k] ? '#' : simPathLength(&s, u, x, y) >= 0 ? '+' : '.';
+				if (abs(x - s.unit[u].sx) <= 1 && abs(y - s.unit[u].sy) <= 1) c = '@';
+				if (v.markX >= 0 && abs(x - v.markX) <= 1 && abs(y - v.markY) <= 1) c = 'M';
+				putchar(c);
+			}
+			putchar('\n');
+		}
+		if (getenv("SWEEP_REACH_BOX")) { int x0, y0, x1, y1; if (sscanf(getenv("SWEEP_REACH_BOX"), "%d,%d,%d,%d", &x0, &y0, &x1, &y1) == 4) for (y = y0; y <= y1; y++) { printf("%3d ", y); for (x = x0; x <= x1; x++) { int k = y * w.gw + x; putchar(x == v.markX && y == v.markY ? 'M' : (w.ground[k] & GROUND_WATER) ? '~' : w.blocked[k] ? '#' : simPathLength(&s, u, x, y) >= 0 ? '+' : '.'); } putchar('\n'); } }
+		for (i = 0; i < s.nUnit; i++) if ((s.unit[i].owner == 1 || s.unit[i].type == 25) && simAlive(&s.unit[i])) printf("player %d: unit %d type %d state %d at %d,%d move %02x swims %d amphib %d cargo room %d\n", s.unit[i].owner, i, s.unit[i].type, s.unit[i].state, s.unit[i].sx, s.unit[i].sy, s.stats[s.unit[i].type].move, s.unit[i].swims, s.unit[i].amphib, simIsVehicle(s.unit[i].type));
 	}
 	for (i = 0; i < s.capUnit; i++) { sx[i] = sy[i] = -1; moved[i] = 0; }
 	for (i = 0; i < s.nUnit; i++) { start += simAlive(&s.unit[i]); owner0[i] = s.unit[i].owner; type0[i] = s.unit[i].type; }
@@ -3730,11 +3870,12 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 	for (t = 0; t < steps; t++) {
 		if (useAi) aiStep(&ai, &s);
 		if (level && v.state == GAME_ON && t % SIM_HZ == 0) victoryStep(&v, &s, 1);
+		if (getenv("SWEEP_FORCE") && level) { if (v.state != GAME_ON) break; force2Step(&s, &v, t, level); }
 		if (play && level) {                                /* SWEEP_PLAY: the goal player on the human's side, until the map ends */
 			if (v.state != GAME_ON) break;
 			p2Step(&s, &v, 1);
 		}
-		if (!useAi && t % SIM_HZ == 0)
+		if (!useAi && !getenv("SWEEP_FORCE") && t % SIM_HZ == 0)
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i]; int best = -1, bd = 0;
 				int x, y;
@@ -3856,7 +3997,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			long lim = simStoreLimit(&s, p);
 			if (lim < wasLim[p] && wasR[p] > most[p]) most[p] = wasR[p];   /* a store fell: what it held then it keeps (what the game does with it is not known) */
 			wasLim[p] = lim;
-			if (s.resources[p] < 0 || s.resources[p] > (most[p] > lim ? most[p] : lim)) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld; it had %ld a step before, and since the start never less than %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim, wasR[p], most[p]); return 1; }
+			if (s.resources[p] < 0 || (s.resources[p] > (most[p] > lim ? most[p] : lim) && !(p == 1 && getenv("SWEEP_LAY")))) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld; it had %ld a step before, and since the start never less than %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim, wasR[p], most[p]); return 1; }
 			if (s.resources[p] < most[p]) most[p] = s.resources[p] > lim ? s.resources[p] : lim;   /* above the limit only what it started with, and only downwards */
 		}
 		if (check(&s, t + 1)) { printf("%-34s broken after %.1f s (above)\n", map, (t + 1) / (double)SIM_HZ); return 1; }
@@ -3887,6 +4028,33 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		printf("%-34s level %2d: %s", map, level, v.state == GAME_ON ? "open" : v.state == GAME_WON ? "WON" : "lost");
 		if (v.state != GAME_ON) printf(" after %u s", (unsigned)(v.endTick / SIM_HZ));
 		printf("%s; end marker %d,%d; player 1 has %d units, %d wait to be rescued\n", v.playable2 ? "" : " (cannot be won yet)", w.markX, w.markY, own, held);
+		if (v.state == GAME_LOST && getenv("SWEEP_FORCE")) for (i = 0; i < w.nThing; i++) if (w.thing[i].type == WW2_TRIP || w.thing[i].type == WW2_REMOTE) printf("%-34s   mine: thing %d type %d kind %d owner %d at %d,%d\n", map, i, w.thing[i].type, w.thing[i].kind, w.thing[i].owner, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
+		if (v.state == GAME_LOST && getenv("SWEEP_FORCE")) for (i = 0; i < s.nUnit; i++) if (s.unit[i].must) printf("%-34s   must live: unit %d type %d owner %d state %d at %d,%d hp %d\n", map, i, s.unit[i].type, s.unit[i].owner, s.unit[i].state, s.unit[i].sx, s.unit[i].sy, s.unit[i].hp);
+		if (v.state == GAME_LOST && getenv("SWEEP_FORCE")) printf("%-34s level %2d: lost with %d units, the leader %s, events %d\n", map, level, own, simLeader2(&s, 1) >= 0 ? "alive" : "gone", s.ev2);
+		if (getenv("SWEEP_ITEM")) for (i = 0; i < w.nThing; i++) if (simItemKind2(&s, i) == atoi(getenv("SWEEP_ITEM"))) {
+			int j, q, by = -1;
+			for (j = 0; j < s.nUnit && by < 0; j++) for (q = 0; q < SIM_SLOTS; q++) if (s.unit[j].item[q] == i + 1) by = j;
+			printf("%-34s   item %d kind %d thing-kind %d hidden %d at %d,%d held by %d", map, i, simItemKind2(&s, i), w.thing[i].kind, w.thing[i].hidden, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, by);
+			if (by >= 0) printf(" (type %d owner %d state %d at %d,%d)", s.unit[by].type, s.unit[by].owner, s.unit[by].state, s.unit[by].sx, s.unit[by].sy);
+			putchar('\n');
+		}
+		if (getenv("SWEEP_BOX")) { int x0, y0, x1, y1; if (sscanf(getenv("SWEEP_BOX"), "%d,%d,%d,%d", &x0, &y0, &x1, &y1) == 4) for (i = 0; i < w.nThing; i++) { const Thing *th = &w.thing[i]; int x = th->x / WORLD_SQ, y = th->y / WORLD_SQ; if (th->kind != THING_GONE && th->kind != THING_FEATURE && x >= x0 && x <= x1 && y >= y0 && y <= y1) printf("%-34s   thing %d kind %d type %d owner %d at %d,%d hp %d\n", map, i, th->kind, th->type, th->owner, x, y, s.bhp[i]); } }
+		if (getenv("SWEEP_LAY")) {
+			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BRIDGE) printf("%-34s   bridge: thing %d type %d kind %d frame %d owner %d at %d,%d hp %d\n", map, i, w.thing[i].type, w.thing[i].kind, w.thing[i].frame, w.thing[i].owner, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, s.bhp[i]);
+			for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && simAlive(&s.unit[i]) && simMayLay2(&s, i, LAY2_BRIDGE) == 0) { printf("%-34s   layer: unit %d at %d,%d job %d path %d\n", map, i, s.unit[i].sx, s.unit[i].sy, s.unit[i].job, s.unit[i].npath); break; }
+		}
+		if (v.state == GAME_ON && getenv("SWEEP_FORCE")) for (int k = 0; k < 2; k++) {
+			const uint8_t *r = k ? v.alt2 : v.goal2; int e;
+			if (k && !v.hasAlt2) break;
+			printf("%-34s   %s: leader %d;", map, k ? "other way" : "goal", r[166]);
+			for (e = 0; e < 10; e++) if (r[167 + 9 * e] != 255) printf(" bring kind %d type %d x%d to %s (class %d type %d) within %d;", r[167 + 9 * e], r[168 + 9 * e], r[173 + 9 * e], r[174 + 9 * e] ? "the marker" : "an object", r[169 + 9 * e] | r[170 + 9 * e] << 8, r[171 + 9 * e] | r[172 + 9 * e] << 8, r[175 + 9 * e]);
+			putchar('\n');
+		}
+		if (v.state == GAME_ON && getenv("SWEEP_FORCE")) {
+			const char *why = victoryUnmet(), *at = strstr(why, ": unit ");
+			printf("%-34s level %2d: unmet: %s\n", map, level, why);
+			if (at) { const Unit *u = &s.unit[atoi(at + 7)]; printf("%-34s   that unit: state %d aboard %d allied %d hp %d\n", map, u->state, u->aboard, simAllied(&s, 1, u->owner), u->hp); }
+		}
 		if (play) {                                         /* where a win leads, by either answer to the map's question; why it was lost */
 			int ask = 0, n0 = v.state == GAME_WON ? victoryNext2(&v, &s, 0, &ask) : 0;
 			if (v.state == GAME_LOST) printf("%-34s level %2d: lost with %d units, the leader %s, events %s%s\n", map, level, own, simLeader2(&s, 1) >= 0 ? "alive" : "gone",

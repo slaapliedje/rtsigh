@@ -4196,6 +4196,7 @@ static void giveUnit(Sim *s, Unit *v, int owner)
 	v->sflags = 0; v->squad = 0; v->trigs = 0; v->afraidUntil = 0;
 	if (v->dormant) { v->dormant = 0; v->waking = 1; }   /* a creature taken while lying low gets up: else it never walks for its new side (Tha'Roon 4's Rubble Fiend) */
 }
+void simHurtBuilding(Sim *s, int thing, int dmg) { if (thing >= 0 && thing < s->world->nThing) hurtBuilding(s, NULL, thing, dmg); }
 void simGiveUnit(Sim *s, int unit, int owner) { if (unit >= 0 && unit < s->nUnit) giveUnit(s, &s->unit[unit], owner); }
 
 /* The free square nearest (x, y), searching rings out to 4; 1 and the square, or 0. */

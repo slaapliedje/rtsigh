@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "victory.h"
 #include <stdlib.h>
 #include <string.h>
@@ -209,16 +210,16 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 {
 	const World *w = s->world;
 	int i, k, own[104] = { 0 }, built[45] = { 0 }, lead = leaderUnit2(s, human), level = v->level2;
-	if (s->resources[human] < (long)(r[0] | r[1] << 8 | r[2] << 16 | (uint32_t)r[3] << 24)) return 0;
+	if (s->resources[human] < (long)(r[0] | r[1] << 8 | r[2] << 16 | (uint32_t)r[3] << 24)) { unmet = "resources"; return 0; }
 	for (i = 0; i < w->nThing; i++) {
 		const Thing *t = &w->thing[i];
 		if (t->kind != THING_BUILDING || t->type >= 45 || s->bhp[i] <= 0) continue;
-		for (k = 0; k < 3; k++) if (r[160 + 2 * k] == 3 && r[161 + 2 * k] == t->type) return 0;
-		if (r[261] != 255 && t->owner == 10) return 0;
+		for (k = 0; k < 3; k++) if (r[160 + 2 * k] == 3 && r[161 + 2 * k] == t->type) { unmet = "a building to destroy stands"; return 0; }
+		if (r[261] != 255 && t->owner == 10) { unmet = "player 10 has a building"; return 0; }
 		if (t->owner == human && simStanding2(s, i)) built[t->type]++;   /* up, not a site still rising (ours: the game's own count, at +0x0c of the player's record, is filled where not traced; simFinished knows War Wind 1's buildings only) */
-		if (level == 15 && t->type == 0) return 0;      /* the Gardens of level 15, whoever's they are */
+		if (level == 15 && t->type == 0) { unmet = "the Gardens stand"; return 0; }      /* the Gardens of level 15, whoever's they are */
 	}
-	for (k = 0; k < 45; k++) if (built[k] < r[4 + k]) return 0;
+	for (k = 0; k < 45; k++) if (built[k] < r[4 + k]) { unmet = "buildings"; return 0; }
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (!simAlive(u) || u->type >= 104) continue;
@@ -226,17 +227,18 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 		for (k = 0; k < 3; k++) {
 			if ((r[160 + 2 * k] != 1 && r[160 + 2 * k] != 2) || r[161 + 2 * k] != u->type) continue;
 			if (level == 46 && u->owner == human) return 1;   /* the Elder Mates captured */
-			return 0;
+			unmet = "a unit to destroy lives"; return 0;
 		}
-		if (r[260] && u->type < 12) return 0;
-		if (r[261] != 255 && u->owner == 10 && (level == 6 ? u->type == 98 : level == 39 ? u->type == 97 : 1)) return 0;
+		if (r[260] && u->type < 12) { unmet = "a creature lives"; return 0; }
+		if (r[261] != 255 && u->owner == 10 && (level == 6 ? u->type == 98 : level == 39 ? u->type == 97 : 1)) { unmet = "someone waits to be rescued"; return 0; }
 		if (u->owner < 1 || u->owner > 8 || u->owner == human || s->stats[u->type].cls != 1) continue;
-		for (k = 0; k < 4; k++) if (r[49 + k] == raceOf2(s, u->type)) return 0;
-		for (k = 0; k < 3; k++) if (r[53 + k] == sideOf2(u->type)) return 0;
+		for (k = 0; k < 4; k++) if (r[49 + k] == raceOf2(s, u->type)) { static char why[80]; snprintf(why, sizeof why, "an enemy of the race lives: unit %d type %d owner %d at %d,%d", i, u->type, u->owner, u->sx, u->sy); unmet = why; return 0; }
+		for (k = 0; k < 3; k++) if (r[53 + k] == sideOf2(u->type)) { static char why[80]; snprintf(why, sizeof why, "an enemy of the side lives: unit %d type %d owner %d at %d,%d", i, u->type, u->owner, u->sx, u->sy); unmet = why; return 0; }
 	}
-	for (k = 0; k < 104; k++) if (own[k] < r[56 + k]) return 0;
+	for (k = 0; k < 104; k++) if (own[k] < r[56 + k]) { unmet = "own units"; return 0; }
 	if (r[166]) {                                       /* the leader at the end marker; four levels have their own place */
 		int x, y;
+		unmet = "leader not at the end marker";
 		if (lead < 0 || s->unit[lead].state != UNIT_ALIVE) return 0;   /* on its own feet (assumed) */
 		x = s->unit[lead].sx; y = s->unit[lead].sy;
 		if (level == 5) { if (x < 1 || x > 4 || y < 49 || y > 53) return 0; }
@@ -249,6 +251,7 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 		const uint8_t *e = r + 167 + 9 * k;
 		int kind = e[0], cx = v->markX, cy = v->markY, got = 0;
 		if (kind == 255) continue;
+		unmet = "not brought";
 		if (kind != 1 && kind != 2 && kind != 3 && kind != 6 && kind != 7) return 0;
 		if (!e[7]) {                                    /* to an object of a class and type: a building's middle */
 			int cls = e[2] | e[3] << 8, type = e[4] | e[5] << 8;
@@ -260,7 +263,7 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 			for (i = 0; i < s->nUnit && cx < 0 && (cls == 1 || cls == 2); i++)
 				if (simAlive(&s->unit[i]) && s->unit[i].type == type) { cx = s->unit[i].sx; cy = s->unit[i].sy; }
 		}
-		if (cx < 0 && e[7]) return 0;
+		if (cx < 0 && e[7]) { static char why[96]; snprintf(why, sizeof why, "not brought: entry %d (kind %d type %d) has no place", k, kind, e[1]); unmet = why; return 0; }
 		for (i = 0; i < s->nUnit && kind < 3; i++) {
 			const Unit *u = &s->unit[i];
 			if (u->state == UNIT_ALIVE && u->type == e[1] && inBox2(u->sx, u->sy, cx, cy, e[8])) got++;
@@ -285,15 +288,16 @@ static int goal2Met(const Victory *v, const Sim *s, int human, const uint8_t *r)
 			for (y = y0; y < y0 + s->bstats[t->type].h; y++)
 				for (x = x0; x < x0 + s->bstats[t->type].w; x++) got += inBox2(x, y, cx, cy, e[8]);
 		}
-		if (got < e[6]) return 0;
+		if (got < e[6]) { static char why[120]; snprintf(why, sizeof why, "not brought: entry %d kind %d type %d, %d of %d within %d of %d,%d (to %s)", k, kind, e[1], got, e[6], e[8], cx, cy, e[7] ? "the marker" : "an object"); unmet = why; return 0; }
 	}
 	for (k = 0; k < 3; k++) {                           /* players 2-4 of these sides: no building left */
 		int p = k + 2, side = v->side2[p], j, n = 0;
 		if (r[257 + k] == 255 || !side) continue;
 		if (r[257] != side && r[258] != side && r[259] != side) continue;
 		for (j = 0; j < w->nThing; j++) n += w->thing[j].kind == THING_BUILDING && w->thing[j].owner == p && s->bhp[j] > 0;
-		if (n) return 0;
+		if (n) { unmet = "a side still has buildings"; return 0; }
 	}
+	unmet = "";
 	return 1;
 }
 

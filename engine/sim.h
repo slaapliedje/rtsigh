@@ -497,6 +497,7 @@ int  simSeesMine2(const Sim *s, int p, int k);
 int  simNature2(const Sim *s, int p);
 int  simWorldly2(const Sim *s, int p);
 void simHurtUnit(Sim *s, int unit, int dmg);       /* for tests: that much harm from nobody */
+void simHurtBuilding(Sim *s, int thing, int dmg);  /* for tests: that much harm to a building or wall piece from nobody */
 void simGiveUnit(Sim *s, int unit, int owner);    /* for tests: the unit changes sides, as Command Voice does it */
 int  simAddUnit(Sim *s, int type, int owner, int sx, int sy);   /* for tests: a new unit on a free square; its number, or -1 (Sim.unit may move) */
 
