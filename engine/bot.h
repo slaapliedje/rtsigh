@@ -15,7 +15,7 @@
  *   census              the report with every unit and building of the player's, wherever they are
  *   look SX SY          the view centred on that square (the bots' own way to get somewhere)
  *   set NAME N          the player's res(ources) or inf(luence) to N; quick (work in no time) or inn (fills fast) on or off;
- *                       disc: every discovery made; pause on or off; autobar 1 or 0 (the bar on selecting; off at the start in bot mode); msg: the message on screen away;
+ *                       disc: every discovery made; pause on or off; autobar 1 or 0 (the bar on selecting; off at the start in bot mode); msg: the message on screen away; play: the computer plays our side as well (for films);
  *                       seen: the whole map explored; time: RTSIGH_TIME's count starts again here; War Wind II: give K
  *                       puts a thing of kind K into the first selected unit's hands, hp N sets its life, but N the player's butanium,
  *                       unit N puts another unit of the first selected one's type on the free square x + 256 * y, hurt N takes N life
