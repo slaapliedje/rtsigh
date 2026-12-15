@@ -259,10 +259,32 @@ $(B)/d3grdump: tools/d3grdump.c tools/png.c src/d3gr.c src/res.c src/d3gr.h src/
 $(B)/maprender: tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c src/warmap.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/maprender.c tools/png.c src/warmap.c src/d3gr.c src/res.c -lz
 
+# Release archives (no game data in any): build/dist/rtsigh-VERSION-PLATFORM.*; VERSION from git
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+DIST = $(B)/dist
+$(B)/mkicon: tools/mkicon.c src/amigaicon.c src/amigaicon.h | $(B)
+	$(CC) -O2 -Wall -Wextra -std=c99 -o $@ tools/mkicon.c src/amigaicon.c -lm
+dist-linux: $(B)/rtsigh
+	rm -rf $(DIST)/linux && mkdir -p $(DIST)/linux/rtsigh
+	cp $(B)/rtsigh README.md COPYING $(DIST)/linux/rtsigh/
+	tar -C $(DIST)/linux -czf $(DIST)/rtsigh-$(VERSION)-linux-x86_64.tar.gz rtsigh
+dist-win: $(B)/win/rtsigh.exe
+	rm -rf $(DIST)/win && mkdir -p $(DIST)/win/RTSigh
+	cp $(B)/win/rtsigh.exe $(B)/win/SDL2.dll $(DIST)/win/RTSigh/
+	sed 's/$$/\r/' README.md > $(DIST)/win/RTSigh/README.txt; sed 's/$$/\r/' COPYING > $(DIST)/win/RTSigh/COPYING.txt
+	cd $(DIST)/win && rm -f ../rtsigh-$(VERSION)-windows-x86_64.zip && zip -qr ../rtsigh-$(VERSION)-windows-x86_64.zip RTSigh
+# The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program and game drawer icons from the game on first start
+dist-v4: $(B)/v4/rtsigh $(B)/mkicon
+	rm -rf $(DIST)/v4 && mkdir -p $(DIST)/v4/RTSigh
+	cp $(B)/v4/rtsigh $(DIST)/v4/RTSigh/ && cp README.md $(DIST)/v4/RTSigh/README.txt && cp COPYING $(DIST)/v4/RTSigh/COPYING
+	$(B)/mkicon $(DIST)/v4/RTSigh.info drawer
+	cd $(DIST)/v4 && rm -f ../rtsigh-$(VERSION)-vampire-v4.zip && zip -qr ../rtsigh-$(VERSION)-vampire-v4.zip RTSigh RTSigh.info
+dist: dist-linux dist-win dist-v4
+
 clean:
 	rm -rf $(B)
 
-.PHONY: mac v4-icons nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-net win win-net v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-editor bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
+.PHONY: dist dist-linux dist-win dist-v4 mac v4-icons nettest bot-net bot-replay sweep2 sweep2-ai sweep2-gameai campaign2-check play2-check v4-check v4-hw v4-net win win-net v4-tour movie-test campaign-check campaign-odds bot-walk bot-ww2 bot-ww2-mission bot-ww2-campaigns bot-ww2-items bot-ww2-stances bot-ww2-use bot-ww2-sets bot-ww2-walls bot-ww2-makes bot-ww2-spells bot-ww2-trader bot-ww2-cmds bot-ww2-fly bot-ww2-animals bot-ww2-burrow bot-ww2-last bot-ww2-spells2 bot-ww2-gameai bot-ww2-menu bot-ww2-skirmish bot-editor bot-ww2-story bot-ww2-allow bot-ww2-carry bot-ww2-brief bot-monkey bot-monkey2 bot-scenarios smktest bot-fleet test sweep all clean
 
 $(B)/map2render: tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c src/warmap2.h src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/map2render.c tools/png.c src/warmap2.c src/d3gr.c src/res.c -lz

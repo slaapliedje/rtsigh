@@ -2,7 +2,7 @@
 
 A new engine for DreamForge/SSI's real-time strategy games **War Wind** (1996) and **War Wind II:
 Human Onslaught** (1997). It reads the games' own data files, so you play the original campaigns,
-maps, art, sound and music, on Linux, Windows and the Apollo Vampire V4 (68080, SAGA). Later it
+maps, art, sound and music, on Linux, Windows, macOS and the Apollo Vampire V4 (68080, SAGA). Later it
 will also run a game of our own, with original art, units and campaign.
 
 The originals are hard to run today: black screens, a fixed 640x480, no Linux, network play over
@@ -35,10 +35,29 @@ The GOG and Steam copies hold the same game files, byte for byte, and both are t
 | Map editor | yes | yes |
 | Linux | yes | yes |
 | Windows (64-bit) | yes, tried on Windows 10 | builds; not tried on Windows yet |
+| macOS (Apple silicon, Intel) | builds and plays (tried headless on Apple silicon) | builds; not tried yet |
 | Vampire V4 | runs on its own screen: menus, films, play, about 40 pictures a second | not tried on the machine yet |
 
 Not there yet: campaigns of your own (a text file of maps, goals and triggers), your own maps
-over the network, a person at the V4's mouse and keyboard. [PLAN.md](PLAN.md) has the details.
+over the network. [PLAN.md](PLAN.md) has the details.
+
+## Installing a release
+
+Each release has an archive per system; none holds any game data. Install the games from GOG or
+Steam first.
+
+- **Linux:** unpack `rtsigh-VERSION-linux-x86_64.tar.gz` and run `rtsigh/rtsigh`. It needs SDL2
+  (and ALSA for MIDI) from your distribution.
+- **Windows:** unpack `rtsigh-VERSION-windows-x86_64.zip` and run `RTSigh\rtsigh.exe`.
+- **macOS:** unpack `rtsigh-VERSION-macos-arm64.zip` (Apple silicon) or `-x86_64.zip` (Intel) and
+  open `RTSigh.app`; it is not signed, so the first time right-click it and choose Open.
+- **Vampire V4:** unpack `rtsigh-VERSION-vampire-v4.zip` (UnZip comes with ApolloOS) where you
+  like, and copy the game folder over from a PC (the folder with WW.EXE or WARWIND2.EXE; the
+  `VIDS` films can be left out to save room). Start `rtsigh` from its icon or the shell with the
+  game folder's path; it makes its own icon and the game folders' icons from the game's art the
+  first time. It needs a 640x480 RTG mode and AHI for sound.
+
+RTSigh finds an installed game by itself on Linux, Windows and macOS; otherwise name the folder.
 
 ## Building
 
@@ -60,6 +79,10 @@ Every push is built for Linux, Windows and macOS (Apple silicon and Intel) by Gi
 **Vampire V4:** with bebbo's `m68k-amigaos-gcc`, `make build/v4/rtsigh`. It needs an RTG screen
 mode of 640x480 and, for sound, AHI.
 
+**Release archives:** `make dist-linux`, `make dist-win` (with `WIN_SDL` as above) and
+`make dist-v4` put them in `build/dist`. A tag `v*` pushed to GitHub builds Linux, Windows and
+macOS and makes a draft release from them; the V4's archive is added to it by hand.
+
 ## Running
 
     rtsigh                                             the game played last, else an installed copy
@@ -74,7 +97,8 @@ them on Linux and Windows, and in the folder it is started from. GAME_DIR is the
 installed the game into (the one with WW.EXE or WARWIND2.EXE). Unit stats and rules are read from
 those programs, so they must be there.
 
-In play: left click or drag selects, right click orders, right click on a unit opens its commands.
+In play: left click or drag selects, and the selection's commands show in the strip at the bottom
+(an option; right click on a unit opens them beside it as in the original); right click orders.
 F1 is the game's help, Tab or Pause a tactical pause, F5 quick save, F8 quick load, Escape the
 game menu. Options, both the original's and ours, are kept in `options.cfg` next to the saves.
 [docs/playing.md](docs/playing.md) has every key and option, [docs/editor.md](docs/editor.md) the
