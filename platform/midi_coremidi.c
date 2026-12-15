@@ -1,8 +1,12 @@
 /* MIDI out through CoreMIDI (macOS): our own client and output port, sent to one destination,
  * each message at once. macOS has no General MIDI synth as a CoreMIDI destination: this reaches
  * a hardware port, a software synth's input or the IAC bus. */
+#define Rect MacRect                      /* MacTypes.h has a Rect of its own: ours (gfx.h) is the one in plat.h */
+#define Point MacPoint
 #include <CoreMIDI/CoreMIDI.h>
 #include <CoreFoundation/CoreFoundation.h>
+#undef Rect
+#undef Point
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

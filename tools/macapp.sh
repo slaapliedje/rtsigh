@@ -29,5 +29,17 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 dylibbundler -od -b -x "$app/Contents/MacOS/rtsigh" -d "$app/Contents/libs" -p @executable_path/../libs/
-codesign --force --deep -s - "$app" 2>/dev/null || true   # ad-hoc: required to run on Apple silicon
+# Homebrew's sdl2 is sdl2-compat: SDL 2 calls passed to SDL 3, which it loads when the program
+# starts (not a link dylibbundler sees). Without it there the program stops at an error box.
+if strings "$app/Contents/libs/libSDL2-2.0.0.dylib" 2>/dev/null | grep -q 'libSDL3'; then
+	sdl3=$(pkg-config --variable=libdir sdl3 2>/dev/null)/libSDL3.0.dylib
+	[ -f "$sdl3" ] || { echo "macapp.sh: SDL2 here is sdl2-compat but libSDL3.0.dylib was not found (brew install sdl3)" >&2; exit 1; }
+	cp "$sdl3" "$app/Contents/libs/libSDL3.dylib"   # the name sdl2-compat looks for beside itself
+	chmod +w "$app/Contents/libs/libSDL3.dylib"
+	install_name_tool -id @executable_path/../libs/libSDL3.dylib "$app/Contents/libs/libSDL3.dylib" 2>/dev/null
+fi
+# Ad-hoc signatures, required to run on Apple silicon: each library first (a changed one's old
+# signature no longer matches, and the app's --deep does not reach Contents/libs), then the app.
+for l in "$app"/Contents/libs/*.dylib; do codesign --force -s - "$l"; done
+codesign --force --deep -s - "$app"
 echo "made $app"
