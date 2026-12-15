@@ -7,10 +7,11 @@ static const char *const name[OPT_COUNT] = {
 	"Game Speed", "Opponent Difficulty", "Screen Scroll Speed", "Cinematic Subtitles",
 	"Enemy Health Bars", "Show Tips", "Full Screen Cinematics",
 	"Sound FX Status", "Sound FX Volume", "Music Volume", "Music Status", "Music Selection", "MIDI Music", "Smooth Fog",
-	"Screen Width", "Screen Height", "VSync", "Fullscreen", "Fix Computer Players",
+	"Screen Width", "Screen Height", "VSync", "Fullscreen", "Fix Computer Players", "Commands On Select",
 };
-/* WW.EXE's defaults (the tips' default is assumed); smooth fog on, as before the option existed. */
-static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 1, 64, 64, 1, 0, 0, 1, 640, 480, 1, 0, 0 };
+/* WW.EXE's defaults (the tips' default is assumed); smooth fog on, as before the option existed;
+ * the command bar on selecting, as newer games do (off: the original's right click). */
+static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 1, 64, 64, 1, 0, 0, 1, 640, 480, 1, 0, 0, 1 };
 
 void optionsDefault(Options *o) { memcpy(o->v, deflt, sizeof o->v); o->midiPort[0] = 0; }
 int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : k == OPT_SFXVOL || k == OPT_MUSICVOL ? 64 : k == OPT_TRACK ? 9 : k == OPT_WIDTH ? 2560 : k == OPT_HEIGHT ? 1600 : 1; }

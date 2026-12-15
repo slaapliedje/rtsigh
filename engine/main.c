@@ -177,6 +177,7 @@ typedef struct {
 	int caster;                        /* the unit whose spell (pending = CMD_SPELLS + spell) waits for its target */
 	uint8_t okColour, badColour;
 	int dragging, dx0, dy0;            /* left button held: where it went down (screen) */
+	int autoSig, autoOff;              /* the selection the command bar was last opened for (OPT_AUTOBAR); autoOff: never (bot mode) */
 	int lining, lx0, ly0;              /* War Wind II: the button went down for a road, barricade or fence: the square the line starts on */
 	uint8_t selColour, dragColour;
 } Game;
@@ -605,6 +606,33 @@ static int leaderSquare(const Game *g, int *x, int *y)
  * last fight; Backspace selects every unit of the player's on the screen; + and - change the game
  * speed, < and > the music track. */
 static void recruitPlan(Game *g, int plan);
+
+/* Ours (OPT_AUTOBAR): when the selection changes, the first selected unit's command bar opens, as
+ * newer games show a unit's commands on selecting it; with several, the commands they share. The
+ * original opens it on a right click on a selected unit, which still works. A click elsewhere
+ * closes it and does its own work as before. */
+static void autoBar(Game *g)
+{
+	int i, first = -1, n = 0, sig;
+	if (!g->opt.v[OPT_AUTOBAR] || g->autoOff) { g->autoSig = -1; return; }
+	for (i = 0; i < g->sim.nUnit; i++) {
+		const Unit *u = &g->sim.unit[i];
+		if (!u->selected || u->owner != PLAYER || u->state != UNIT_ALIVE) continue;
+		if (first < 0) first = i;
+		n++;
+	}
+	sig = first < 0 ? -1 : first * 4096 + n;
+	if (sig == g->autoSig) return;
+	g->autoSig = sig;
+	if (first < 0 || g->placing >= 0 || g->pending >= 0 || g->selB >= 0) return;
+	if (g->two) { if (!g->ui2.bar.open) ui2BarOpen(&g->ui2, &g->sim, first, g->view.screen, g->view.x, g->view.y); return; }
+	if (!g->ui.bar.open) {
+		const Thing *th = &g->world.thing[g->sim.unit[first].thing];
+		uiBarOpen(&g->ui, &g->sim, first, g->view.screen.x0 - g->view.x + th->x, g->view.screen.y0 - g->view.y + th->y, g->view.screen);
+		if (n > 1) uiBarShare(&g->ui, &g->sim);
+	}
+}
+
 static void playKeys(Game *g, Input *in)
 {
 	int d, i, x, y;
@@ -1929,6 +1957,7 @@ static void step(Game *g, Input *in)
 		in->ntyped = in->ntext = 0; memset(in->hit, 0, sizeof in->hit);
 	} else if (in->hit[KEY_RETURN]) { in->hit[KEY_RETURN] = 0; g->saying = 1; g->say[0] = 0; in->ntyped = in->ntext = 0; }
 	playKeys(g, in);
+	autoBar(g);
 	if (in->hit[KEY_F1]) { in->hit[KEY_F1] = 0; g->ui.bar.open = 0; g->pending = -1; g->placing = -1; uiHelpOpen(&g->ui, &g->world); return; }   /* F1: the help (WW.EXE) */
 	if (g->victory.state == GAME_ON && g->sim.tick % SIM_HZ == 0) victoryStep(&g->victory, &g->sim, PLAYER);
 	if (g->victory.state != GAME_ON && g->sim.tick - g->victory.endTick >= END_DELAY) { endScreen(g, g->victory.state); return; }
@@ -2905,7 +2934,7 @@ int main(int argc, char **argv)
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
 	while (a < argc && argv[a][0] == '-' && argv[a][1] == '-') {
 		if (!strcmp(argv[a], "--shot") && a + 1 < argc) shot = argv[a + 1], a += 2;
-		else if (!strcmp(argv[a], "--bot")) { static Bot b; botOpen(&b, stdin); bot = &b; a++; }   /* commands on standard input (bot.h) */
+		else if (!strcmp(argv[a], "--bot")) { static Bot b; botOpen(&b, stdin); bot = &b; g.autoOff = 1; a++; }   /* commands on standard input (bot.h) */
 		else if (!strcmp(argv[a], "--at") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &ax, &ay) == 2) a += 2;
 		else if (!strcmp(argv[a], "--move") && a + 1 < argc && sscanf(argv[a + 1], "%d,%d", &mvx, &mvy) == 2) a += 2;
 		else if (!strcmp(argv[a], "--attack")) attack = 1, a++;
@@ -3342,6 +3371,7 @@ int main(int argc, char **argv)
 						}
 					if (done) ;
 					else if (!strcmp(bot->set, "pause")) g.paused = bot->setTo != 0;
+					else if (!strcmp(bot->set, "autobar")) g.autoOff = bot->setTo == 0;   /* the bar on selecting (off in bot mode unless asked for) */
 					else if (!strcmp(bot->set, "time")) { botPlayFrames = 0; memset(lapMs, 0, sizeof lapMs); }   /* RTSIGH_TIME counts from the next frame */
 					else if (!strcmp(bot->set, "seen")) { memset(g.fog.explored, 1, (size_t)g.fog.gw * (size_t)g.fog.gh); g.fog.seen++; }   /* the whole map explored: buildings may be placed anywhere open */
 					else if (!strcmp(bot->set, "msg")) g.ui.msgTicks = 0;   /* the message on screen away, so the next is the next order's */
