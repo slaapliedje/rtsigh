@@ -46,7 +46,16 @@ over the network, a person at the V4's mouse and keyboard. [PLAN.md](PLAN.md) ha
 
 **Windows:** cross-built with MinGW-w64 and SDL2's MinGW development package:
 `make win WIN_SDL=path/to/SDL2-2.x/x86_64-w64-mingw32` gives `build/win/rtsigh.exe` and
-`SDL2.dll`.
+`SDL2.dll`. MIDI goes to the system's MIDI mapper unless a device is chosen.
+
+**macOS:** the Xcode command line tools and, from Homebrew, `sdl2`, `pkg-config` and
+`dylibbundler`. `make mac` gives `build/RTSigh.app` with SDL2 inside. It is not signed: start it
+the first time with right-click, Open. MIDI goes out through CoreMIDI to a device or a software
+synth (macOS has no built-in General MIDI synth there). The games are found beside the app, in
+Steam, GOG Galaxy, CrossOver or Whisky, or wherever you point it.
+
+Every push is built for Linux, Windows and macOS (Apple silicon and Intel) by GitHub Actions
+(`.github/workflows/build.yml`).
 
 **Vampire V4:** with bebbo's `m68k-amigaos-gcc`, `make build/v4/rtsigh`. It needs an RTG screen
 mode of 640x480 and, for sound, AHI.

@@ -1,0 +1,51 @@
+# Builds the engine for Linux, Windows and macOS on every push; each build is kept as a download
+# on the run's page. No game data is involved: the tests that need War Wind run locally.
+name: build
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev libasound2-dev zlib1g-dev
+      - run: make build/rtsigh
+      - run: mkdir -p dist && cp build/rtsigh README.md dist/
+      - uses: actions/upload-artifact@v4
+        with: { name: rtsigh-linux-x86_64, path: dist }
+
+  windows:
+    runs-on: ubuntu-latest
+    env:
+      SDL_VER: 2.32.10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - run: |
+          curl -fsSL -o sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VER/SDL2-devel-$SDL_VER-mingw.tar.gz
+          mkdir -p sdl && tar -xzf sdl.tar.gz -C sdl
+      - run: make win WIN_SDL=$PWD/sdl/SDL2-$SDL_VER/x86_64-w64-mingw32
+      - run: mkdir -p dist && cp build/win/rtsigh.exe build/win/SDL2.dll README.md dist/
+      - uses: actions/upload-artifact@v4
+        with: { name: rtsigh-windows-x86_64, path: dist }
+
+  macos:
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-14, arch: arm64 }
+          - { runner: macos-13, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: brew install sdl2 dylibbundler pkg-config
+      - run: make mac
+      - run: ditto -c -k --keepParent build/RTSigh.app RTSigh-macos-${{ matrix.arch }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rtsigh-macos-${{ matrix.arch }}
+          path: RTSigh-macos-${{ matrix.arch }}.zip

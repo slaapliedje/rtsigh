@@ -104,6 +104,26 @@ static void steam(List *l, const char *root)
 
 static void plain(List *l, const char *dir) { add(l, dir); }
 
+#if defined(__APPLE__) && defined(CAN_LIST)
+/* Windows bottles (CrossOver, Whisky): each bottle's GOG and Steam folders. */
+static void bottles(List *l, const char *dir)
+{
+	static const char *const in[] = { "drive_c/GOG Games", "drive_c/Program Files (x86)/GOG Galaxy/Games", "drive_c/Program Files/GOG Galaxy/Games" };
+	DIR *d = opendir(dir);
+	struct dirent *e;
+	char p[FIND_PATH];
+	unsigned i;
+	if (!d) return;
+	while ((e = readdir(d))) {
+		if (e->d_name[0] == '.') continue;
+		for (i = 0; i < sizeof in / sizeof *in; i++)
+			if ((size_t)snprintf(p, sizeof p, "%s/%s/%s", dir, e->d_name, in[i]) < sizeof p) addUnder(l, p);
+		if ((size_t)snprintf(p, sizeof p, "%s/%s/drive_c/Program Files (x86)/Steam", dir, e->d_name) < sizeof p) steam(l, p);
+	}
+	closedir(d);
+}
+#endif
+
 int findGames(const char *argv0, FoundGame *out, int max)
 {
 	List l; char p[FIND_PATH];
@@ -117,6 +137,17 @@ int findGames(const char *argv0, FoundGame *out, int max)
 		{ char *t = strrchr(p, '\\'); if (t && (!s || t > s)) s = t; }
 #endif
 		if (s) { *s = 0; add(&l, p); addUnder(&l, p); }
+#ifdef __APPLE__
+		{                                                /* in RTSigh.app/Contents/MacOS: the app's own Resources, and the folder the app is in */
+			char *app = strstr(p, ".app/Contents/MacOS");
+			char q[FIND_PATH];
+			if (app && (size_t)snprintf(q, sizeof q, "%.*s.app/Contents/Resources", (int)(app - p), p) < sizeof q) { add(&l, q); addUnder(&l, q); }
+			if (app) {
+				*app = 0;
+				if ((s = strrchr(p, '/'))) { *s = 0; add(&l, p); addUnder(&l, p); }
+			}
+		}
+#endif
 	}
 #ifdef _WIN32
 	{
@@ -143,7 +174,11 @@ int findGames(const char *argv0, FoundGame *out, int max)
 		static const char *const heroic[] = { ".config/heroic/gog_store/installed.json",
 		                                      ".var/app/com.heroicgameslauncher.hgl/config/heroic/gog_store/installed.json" };
 		static const char *const dirs[] = { "Games/Heroic", "Games", "GOG Games", ".wine/drive_c/GOG Games",
-		                                    ".wine/drive_c/Program Files (x86)/GOG Galaxy/Games" };
+		                                    ".wine/drive_c/Program Files (x86)/GOG Galaxy/Games"
+#ifdef __APPLE__
+		                                    , "Applications", "Documents", "Desktop", "Downloads", "Library/Application Support/GOG.com/Galaxy/Applications"
+#endif
+		                                  };
 		unsigned i;
 		if (home && *home) {
 			for (i = 0; i < sizeof steams / sizeof *steams; i++)
@@ -152,7 +187,15 @@ int findGames(const char *argv0, FoundGame *out, int max)
 				if ((size_t)snprintf(p, sizeof p, "%s/%s", home, heroic[i]) < sizeof p) eachValue(&l, p, "install_path", plain);
 			for (i = 0; i < sizeof dirs / sizeof *dirs; i++)
 				if ((size_t)snprintf(p, sizeof p, "%s/%s", home, dirs[i]) < sizeof p) addUnder(&l, p);
+#ifdef __APPLE__
+			if ((size_t)snprintf(p, sizeof p, "%s/Library/Application Support/Steam", home) < sizeof p) steam(&l, p);
+			if ((size_t)snprintf(p, sizeof p, "%s/Library/Application Support/CrossOver/Bottles", home) < sizeof p) bottles(&l, p);
+			if ((size_t)snprintf(p, sizeof p, "%s/Library/Containers/com.isaacmarovitz.Whisky/Bottles", home) < sizeof p) bottles(&l, p);
+#endif
 		}
+#ifdef __APPLE__
+		addUnder(&l, "/Applications");
+#endif
 	}
 #else
 	add(&l, "Games:WarWind");                             /* the engine joins folder and file with "/": no bare volumes */
