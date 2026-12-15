@@ -75,6 +75,8 @@ void victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY, c
  *   +262  the map's own number on maps 5, 42 and 44, whose two ways to win lead to different maps
  * The human loses when its leader dies, or a unit that has to live (Unit.must). */
 void victoryCampaign2(Victory *v, const Sim *s, int level, int markX, int markY, const uint8_t *goal, const uint8_t *alt);
+/* For tests and bots: which goal the last check found unmet ("" when all held). */
+const char *victoryUnmet(void);
 /* Once a second or so; returns the state. */
 /* War Wind II: the map that follows a won one (WARWIND2.EXE 0x45fec0, 0x4657a0, 0x45f013): 1-48,
  * or 0 when the campaign is over. Some maps end in a question with two answers: with choice 0

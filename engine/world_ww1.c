@@ -226,7 +226,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 			else addThing(w, o.x, o.y, THING_BUILDING, o.type, o.player, worldSet(w, o.archive == 5, o.entry), o.frame);
 			break;
 		case 2:
-			if (o.type == 254) break;                             /* start position marker */
+			if (o.type == 254 && o.player < 90) break;            /* start position marker; owner 90+k is hero place k (simInit takes it): several maps mark their places so (Tha'Roon 3-7, Obblinox 3-4, Shama'Li 3) */
 			if ((ue = unitEntry(o.type)) >= 0) addThing(w, o.x, o.y, THING_UNIT, o.type, o.player, worldSet(w, 0, (unsigned)ue), 0);
 			else addThing(w, o.x, o.y, THING_UNIT, o.type, o.player, worldSet(w, o.archive == 5, o.entry), o.frame);
 			break;

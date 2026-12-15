@@ -4194,7 +4194,9 @@ static void giveUnit(Sim *s, Unit *v, int owner)
 	v->owner = (uint8_t)owner; s->world->thing[v->thing].owner = (uint8_t)owner;
 	v->target = 0; v->targetB = 0; v->npath = 0; v->job = JOB_NONE; v->cast = 0; v->selected = 0;
 	v->sflags = 0; v->squad = 0; v->trigs = 0; v->afraidUntil = 0;
+	if (v->dormant) { v->dormant = 0; v->waking = 1; }   /* a creature taken while lying low gets up: else it never walks for its new side (Tha'Roon 4's Rubble Fiend) */
 }
+void simGiveUnit(Sim *s, int unit, int owner) { if (unit >= 0 && unit < s->nUnit) giveUnit(s, &s->unit[unit], owner); }
 
 /* The free square nearest (x, y), searching rings out to 4; 1 and the square, or 0. */
 static int freeNear(const Sim *s, int x, int y, int *ox, int *oy)
@@ -8574,17 +8576,25 @@ const char *simUnitName(const Sim *s, const Unit *u)
 
 int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int n)
 {
-	World *w = s->world; int k, came = 0;
-	for (k = 0; k < n && k < SIM_HERO_PLACES; k++) {
-		int x = s->heroX[k], y = s->heroY[k], r, ui, j, cx, cy, found;
+	World *w = s->world; int k, place = 0, came = 0;
+	for (k = 0; k < n; k++) {
+		int x, y, r, ui, j, cx, cy, found, boat = -1;
 		Unit *u;
-		if (x < 0) break;                                   /* no more places: the rest stay home */
-		for (r = 0, found = 0; r <= 3 && !found; r++)       /* the place, or the nearest free square to it */
+		while (place < SIM_HERO_PLACES && s->heroX[place] < 0) place++;   /* in the places' order, past numbers the map leaves out (Tha'Roon 3 has only 91) */
+		if (place >= SIM_HERO_PLACES) break;                /* no more places: the rest stay home */
+		x = s->heroX[place]; y = s->heroY[place]; place++;
+		if (w->ground[y * w->gw + x] & GROUND_WATER)        /* a place on the water: aboard the owner's vehicle there (Tha'Roon 6's barges) */
+			for (j = 0; j < s->nUnit && boat < 0; j++) {
+				const Unit *v = &s->unit[j];
+				if (simIsVehicle(v->type) && v->owner == owner && simAlive(v) && simPassengers(v) < SIM_CARGO && abs(v->sx - x) <= 2 && abs(v->sy - y) <= 2) boat = j;
+			}
+		for (r = 0, found = boat >= 0; r <= 3 && !found; r++)   /* the place, or the nearest free square to it */
 			for (cy = y - r; cy <= y + r && !found; cy++)
 				for (cx = x - r; cx <= x + r && !found; cx++)
-					if (cx >= 0 && cy >= 0 && cx < w->gw && cy < w->gh && !w->blocked[cy * w->gw + cx] && !s->occ[cy * w->gw + cx]) { x = cx; y = cy; found = 1; }
-		if (!found || (ui = addUnit(s, h[k].type, owner, x, y)) < 0) continue;
+					if (cx >= 0 && cy >= 0 && cx < w->gw && cy < w->gh && !w->blocked[cy * w->gw + cx] && !(w->ground[cy * w->gw + cx] & GROUND_WATER) && !s->occ[cy * w->gw + cx]) { x = cx; y = cy; found = 1; }
+		if (!found || (ui = addUnit(s, h[k].type, owner, boat >= 0 ? s->unit[boat].sx : x, boat >= 0 ? s->unit[boat].sy : y)) < 0) continue;
 		u = &s->unit[ui];
+		if (boat >= 0) { s->occ[u->sy * w->gw + u->sx] = (uint16_t)(boat + 1); getIn(s, u, boat); }
 		u->mana = s->stats[u->type].mana;                    /* full hit points (addUnit) and mana */
 		if (rules2) { u->trained = h[k].trained; u->magic = h[k].magic; u->stance = h[k].stance; heroItems2(s, u, &h[k]); came++; continue; }   /* 0x459900 */
 		u->spells = h[k].spells; u->bio = h[k].bio;

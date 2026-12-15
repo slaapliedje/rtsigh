@@ -74,6 +74,9 @@ void victoryCampaign(Victory *v, const Sim *s, int slot, int markX, int markY, c
 static int near(int x, int y, int cx, int cy, int r) { return abs(x - cx) <= r && abs(y - cy) <= r; }
 
 /* Whether the human has met every goal (the game checks every 160 steps; we check every second). */
+static const char *unmet = "";
+const char *victoryUnmet(void) { return unmet; }
+
 static int goalsMet(const Victory *v, const Sim *s, int human)
 {
 	const Goals *g = &v->goals;
@@ -82,8 +85,8 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 		for (i = 0; i < s->nUnit; i++) if (simAlive(&s->unit[i]) && s->unit[i].type == g->keyType) break;
 		if (i == s->nUnit) return 1;
 	}
-	if (!g->found || !g->playable) return 0;
-	if (s->resources[human] < g->resources) return 0;
+	if (!g->found || !g->playable) { unmet = "no record, or a goal not checked"; return 0; }
+	if (s->resources[human] < g->resources) { unmet = "resources"; return 0; }
 	for (i = 0; i < s->nUnit; i++) {                    /* the leader's race counts the ranks */
 		const Unit *u = &s->unit[i];
 		if (u->owner == human && simAlive(u) && !u->recruit && simRank(u->type) == 1) {
@@ -91,26 +94,26 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 			if (v->markX >= 0 && near(u->sx, u->sy, v->markX, v->markY, 2)) reached = 1;
 		}
 	}
-	if (g->reach && !reached) return 0;
+	if (g->reach && !reached) { unmet = "leader not at the mark"; return 0; }
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		int r = raceOfType(u->type);
 		if (!simAlive(u) || u->recruit) continue;
-		for (k = 0; k < 3; k++) if (g->killClass[k] == 2 && u->type == g->killType[k]) return 0;
-		if (g->slaves && (u->owner == 9 || u->owner == 10)) return 0;
+		for (k = 0; k < 3; k++) if (g->killClass[k] == 2 && u->type == g->killType[k]) { unmet = "a unit to kill lives"; return 0; }
+		if (g->slaves && (u->owner == 9 || u->owner == 10)) { unmet = "slaves not freed"; return 0; }
 		if (u->owner == human) {
 			if (r == leaderRace && simRank(u->type) >= 1 && simRank(u->type) <= 10) rank[simRank(u->type) - 1]++;
 			continue;
 		}
 		if (u->owner >= 1 && u->owner <= 8 && r >= 0)
-			for (k = 0; k < 3; k++) if (g->race[k] == r) return 0;
+			for (k = 0; k < 3; k++) if (g->race[k] == r) { unmet = "an enemy of the race lives"; return 0; }
 	}
-	for (k = 0; k < 10; k++) if (rank[k] < g->rank[k]) return 0;
+	for (k = 0; k < 10; k++) if (rank[k] < g->rank[k]) { unmet = "ranks"; return 0; }
 	for (i = 0; i < s->world->nThing; i++) {
 		const Thing *t = &s->world->thing[i];
 		if (t->owner == human && t->kind == THING_BUILDING && t->type < 24 && simFinished(s, i)) n[t->type % 6]++;
 	}
-	for (k = 0; k < 6; k++) if (n[k] < g->build[k]) return 0;
+	for (k = 0; k < 6; k++) if (n[k] < g->build[k]) { unmet = "buildings"; return 0; }
 	if (g->gatherKind == 2 || g->gatherKind == 3 || g->gatherKind == 5 || g->gatherKind == 6) {   /* units, or items, of a type near the location or a building */
 		int cx = v->markX, cy = v->markY, j;
 		for (j = 0; !g->useMark && j < s->world->nThing; j++) {
@@ -119,7 +122,7 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 				cx = t->x / WORLD_SQ + s->bstats[t->type & 31].w / 2; cy = t->y / WORLD_SQ + s->bstats[t->type & 31].h / 2; break;
 			}
 		}
-		if (cx < 0) return 0;
+		if (cx < 0) { unmet = "no place to gather at"; return 0; }
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
 			if (!simAlive(u) || !near(u->sx, u->sy, cx, cy, g->radius)) continue;
@@ -130,15 +133,16 @@ static int goalsMet(const Victory *v, const Sim *s, int human)
 			const Thing *t = &s->world->thing[i];
 			if (t->kind == THING_FEATURE && s->item[i] == g->gatherType && near(t->x / WORLD_SQ, t->y / WORLD_SQ, cx, cy, g->radius)) got++;
 		}
-		if (got < g->gatherCount) return 0;
+		if (got < g->gatherCount) { unmet = "not gathered"; return 0; }
 	}
 	if (g->id == 28) {                                  /* Shama'Li 7: exactly nine Gurus round the place */
 		for (i = got = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
 			if (simAlive(u) && u->type == 51 && u->sx >= 62 && u->sx <= 70 && u->sy >= 29 && u->sy <= 37) got++;
 		}
-		if (got != 9) return 0;
+		if (got != 9) { unmet = "not nine Gurus round the place"; return 0; }
 	}
+	unmet = "";
 	return 1;
 }
 
