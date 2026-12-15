@@ -39,7 +39,7 @@ The GOG and Steam copies hold the same game files, byte for byte, and both are t
 | Vampire V4 | runs on its own screen: menus, films, play, about 40 pictures a second | not tried on the machine yet |
 
 Not there yet: campaigns of your own (a text file of maps, goals and triggers), your own maps
-over the network. [PLAN.md](PLAN.md) has the details.
+over the network, saved games that move between a V4 and a PC (each loads only its own). [PLAN.md](PLAN.md) has the details.
 
 ## Installing a release
 

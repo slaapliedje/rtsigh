@@ -13,7 +13,8 @@ setup: click a slot's player or race to change it, Accept again plays), the diam
 saved game, show the credits or quit. Given your War Wind II folder, it starts at War Wind II's own main menu: a side's emblem opens that campaign's screen, with its opening briefing and Start, the mortarboard the tutorial, the arrow loads the saved game, the bottom button quits; the credits roll from it and from a campaign's screen, whose options and sound buttons open War Wind II's panels; multi-player and the editor are not in yet. Its maps end on the side's Victory or Defeat picture with the six counts, then the game's film for that map won or the side's lost film. Between two campaign maps comes the game's own Hall of Heroes screen: survivors dragged into its eight slots, then into the next map's places, and the leader chosen. The opening film plays at the start and from the menu's film button, and a campaign's films button replays the films of its maps won. MAP is a map under `Data/` (`NETWORK/LEVEL50.LVL` is Confluence; campaign
 maps are `SCENARIO/LEVELS.DAT:0` to `:27`). In play: left click or drag selects, right click
 orders, right click on a unit opens its commands; F5 saves and F8 loads (one quick save in your
-user data folder); F1 is the game's help, Tab or Pause a tactical pause (orders are still taken); F9-F12 choose who
+user data folder; a saved game, like a network game's record, loads only on the kind of machine
+that made it: a V4's not on a PC, nor the other way round); F1 is the game's help, Tab or Pause a tactical pause (orders are still taken); F9-F12 choose who
 your Inns attract; Alt + right click sets way points (end on the unit for a patrol), Ctrl + right
 click moves a leader's group in formation, Space + right click attacks hand to hand; hold the
 right button on a unit's picture for its numbers, "[" and "]" for the Inn and projects lists;
