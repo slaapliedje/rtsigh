@@ -312,8 +312,19 @@ int worldAddThing(World *w, int x, int y, int kind, unsigned type, unsigned owne
 	return n;
 }
 
-static int before(const Thing *p, const Thing *q)
+/* Roads and bridges lie on the ground: drawn before everything that stands, whatever their depth
+ * (by depth alone a road square lower on the screen was drawn over the unit walking on it). */
+static int flat(const World *w, const Thing *t)
 {
+	if (t->kind == THING_BRIDGE) return 1;
+	if (t->kind != THING_WALL) return 0;
+	return w->game == 2 ? t->type == WW2_ROAD_HUMAN || t->type == WW2_ROAD_YAVAUN : t->type == 3 || t->type == 4;
+}
+
+static int before(const World *w, const Thing *p, const Thing *q)
+{
+	int a = flat(w, p), b = flat(w, q);
+	if (a != b) return a;
 	return p->y != q->y ? p->y < q->y : p->x < q->x;
 }
 
@@ -323,8 +334,8 @@ void worldSortDepth(World *w)
 	for (i = 1; i < w->nThing; i++) {                  /* insertion sort: nearly sorted already */
 		int k = w->order[i];
 		const Thing *p = &w->thing[k], *q = &w->thing[w->order[i - 1]];
-		if (q->y < p->y || (q->y == p->y && q->x <= p->x)) continue;   /* in its place, as nearly all are: said here, without a call each */
-		for (j = i; j > 0 && before(p, &w->thing[w->order[j - 1]]); j--) w->order[j] = w->order[j - 1];
+		if (!before(w, p, q)) continue;                  /* in its place, as nearly all are */
+		for (j = i; j > 0 && before(w, p, &w->thing[w->order[j - 1]]); j--) w->order[j] = w->order[j - 1];
 		w->order[j] = k;
 	}
 }
