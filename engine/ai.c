@@ -437,9 +437,10 @@ static int buildingNear(const Sim *s, int p, int x, int y, int reach)
 
 /* The land in pieces: squares one can walk between get one number (water, forest and buildings
  * part them; a bridge joins them). Worked out again every REGION_EVERY, as forests are cut and
- * bridges laid. */
+ * bridges laid. War Wind II's water is not in `blocked` (its bridges take the water off). */
+#define SHUT(k) (w->blocked[k] || (w->game == 2 && (w->ground[k] & GROUND_WATER)))
 #define REGION_EVERY (30 * SIM_HZ)
-static void regions(Ai *ai, const Sim *s)
+void aiRegions(Ai *ai, const Sim *s)
 {
 	const World *w = s->world;
 	int n = w->gw * w->gh, k, next = 0, *stack;
@@ -448,7 +449,7 @@ static void regions(Ai *ai, const Sim *s)
 	memset(ai->region, 0, sizeof *ai->region * (size_t)n);
 	for (k = 0; k < n; k++) {
 		int top = 0;
-		if (ai->region[k] || w->blocked[k]) continue;
+		if (ai->region[k] || SHUT(k)) continue;
 		if (next == 65535) break;
 		ai->region[k] = (uint16_t)++next; stack[top++] = k;
 		while (top) {
@@ -456,13 +457,20 @@ static void regions(Ai *ai, const Sim *s)
 			for (dy = -1; dy <= 1; dy++)
 				for (dx = -1; dx <= 1; dx++) {
 					int nx = x + dx, ny = y + dy, j = ny * w->gw + nx;
-					if (nx < 0 || ny < 0 || nx >= w->gw || ny >= w->gh || ai->region[j] || w->blocked[j]) continue;
+					if (nx < 0 || ny < 0 || nx >= w->gw || ny >= w->gh || ai->region[j] || SHUT(j)) continue;
 					ai->region[j] = (uint16_t)next; stack[top++] = j;
 				}
 		}
 	}
 	free(stack);
 	ai->regionTick = s->tick ? s->tick : 1;
+}
+#undef SHUT
+
+int aiRegionOf(const Ai *ai, const Sim *s, int x, int y)   /* of the square itself; 0 blocked or not worked out */
+{
+	const World *w = s->world;
+	return ai->region && x >= 0 && y >= 0 && x < w->gw && y < w->gh ? ai->region[y * w->gw + x] : 0;
 }
 
 static int regionAt(const Ai *ai, const Sim *s, int x, int y)    /* of the square, or of the land right round it (a building's) */
@@ -528,7 +536,7 @@ static int cross(Ai *ai, Sim *s, int p, int hx, int hy)
 {
 	const World *w = s->world;
 	int homeR, b, ex = 0, ey = 0, enemyR, i, k, nb = 0, slot;
-	regions(ai, s);
+	aiRegions(ai, s);
 	int under = 0;
 	for (k = 0; k < AI_FERRIES; k++) under |= ai->ferry[p][k].unit != 0;
 	if (!under && (s->tick / THINK) % 5) return 0;        /* with no barge: a look every 5 seconds */
@@ -710,7 +718,7 @@ void aiStep(Ai *ai, Sim *s)
 		upgrade(ai, s, p, reserve);
 		repair(ai, s, p, hx, hy, reserve);
 		cast(ai, s, p, reserve);
-		regions(ai, s);
+		aiRegions(ai, s);
 		if (waveSize[ai->stance[p]]) drone(ai, s, p, hx, hy, reserve);
 		fight(ai, s, p, hx, hy);
 	}

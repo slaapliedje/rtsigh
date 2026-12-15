@@ -136,10 +136,14 @@ static void p2Build(Sim *s, int p, int type, int x, int y, int leader)
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i]; int d;
 			if (u->owner != p || !simAlive(u) || u->recruit || u->aboard || i == leader) continue;
+			if (!p2Idle(u) && (u->loads || (u->job != JOB_MINE && u->job != JOB_HOME))) continue;   /* standing, or gathering with nothing in hand */
 			d = p2Dist(u->sx, u->sy, t->x / WORLD_SQ - 1, t->y / WORLD_SQ - 1);
 			if (best < 0 || d < bd) { best = i; bd = d; }
 		}
-		if (best >= 0 && p2Idle(&s->unit[best])) simUnitMove(s, best, t->x / WORLD_SQ - 1, t->y / WORLD_SQ - 1);
+		if (best >= 0) {
+			const Unit *u = &s->unit[best]; int tx = t->x / WORLD_SQ - 1, ty = t->y / WORLD_SQ - 1;
+			if ((u->sx != tx || u->sy != ty) && !(u->npath && u->path[0][0] == tx && u->path[0][1] == ty)) simUnitMove(s, best, tx, ty);   /* once: not again while it walks there */
+		}
 		at = 1;
 	}
 	if (at) return;

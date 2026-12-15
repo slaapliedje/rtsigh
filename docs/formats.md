@@ -1207,12 +1207,17 @@ research wanted it is given every discovery; the plan reads the waiting steps of
 every side; a step it has no entry for comes back as another (type less 14); the Sec. Office's
 need looks at the Garage's step; the trainee nearest the building is measured with the
 building's y for its x; the creatures' stances are set again every step, so a pacified creature
-on a campaign map is evasive for one step only.
+on a campaign map is evasive for one step only. Not a slip but a gap the option also fills: the
+player never lowers its own control bridges (only a click sends order 0xdd), so on Border War
+sides 3 and 4, whose workers start across the water from their stores, gather nothing all game;
+with the option on, a computer player lowers its raised control bridges.
 
 **In the engine** (engine/ai2.c): the same, through the simulation's orders. Ours or assumed:
 the gift sets the 21 discoveries, not the whole word; a building place is one the builder can
 walk to (the game's 0x440b50 is taken as that); the tree search is a square ring, not the
-game's pattern; the Elder Bonca's grazing is not there (it mills); "busy" for a building means
+game's pattern, out to 64 squares, passing over trees with none of the worker's land beside them
+(on Border War the trees near a store were all across a cliff and the nearest one in reach 26
+squares off: with the first search, 12 squares, the workers stood for the rest of the game); the Elder Bonca's grazing is not there (it mills); "busy" for a building means
 researching; the scatter of an outing is the engine's wander. Not read: the Lab size copy's
 effect in the build order. `SWEEP_GAMEAI=1 build/sweep2` checks it.
 

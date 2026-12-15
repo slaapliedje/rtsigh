@@ -467,13 +467,26 @@ static void doStep(Ai *ai, Sim *s, int p, int step)
 
 /* ---- its units (0x406a10, 0x406060, 0x403b10) ---- */
 
-static int treeNear(const Sim *s, int cx, int cy, int *ox, int *oy)   /* the nearest tree (the game's own search pattern, 0x409b70, is not followed) */
+/* ours: the nearest tree to (cx, cy) that unit i can walk up to, up to 64 squares out. Trees with
+ * none of the worker's land next to them (across water or a cliff) are passed over, and a way is
+ * tried to at most 8. On Border War the trees near a store were all across a cliff, the nearest
+ * one a worker could reach 26 squares off, and the workers stood for the rest of the game. */
+static int treeReach(Ai *ai, const Sim *s, int i, int cx, int cy, int *ox, int *oy)
 {
-	int r, x, y;
-	for (r = 0; r <= 12; r++)
+	const Unit *u = &s->unit[i];
+	int r, x, y, tries = 0, home;
+	aiRegions(ai, s);
+	home = aiRegionOf(ai, s, u->sx, u->sy);
+	for (r = 0; r <= 64; r++)
 		for (y = cy - r; y <= cy + r; y++)
 			for (x = cx - r; x <= cx + r; x += (y == cy - r || y == cy + r || !r) ? 1 : 2 * r)
-				if (simIsSource(s, x, y)) { *ox = x; *oy = y; return 1; }
+				if (simIsSource(s, x, y)) {
+					int dx, dy, near = !home;
+					for (dy = -1; dy <= 1 && !near; dy++) for (dx = -1; dx <= 1 && !near; dx++) near = aiRegionOf(ai, s, x + dx, y + dy) == home;
+					if (!near) continue;
+					if (simPathLength(s, i, x, y) >= 0) { *ox = x; *oy = y; return 1; }
+					if (++tries >= 8) return 0;
+				}
 	return 0;
 }
 
@@ -509,21 +522,19 @@ static void gather(Ai *ai, Sim *s, int p, int i)
 		return;
 	}
 	if (best >= 0) { x = w->thing[best].x / WORLD_SQ + s->bstats[w->thing[best].type].w / 2; y = w->thing[best].y / WORLD_SQ + s->bstats[w->thing[best].type].h / 2; }
-	/* ours: a tree it can walk up to (the one by the store may be across water: the bots found a
-	 * worker sent to such a one again and again, stopping by a fellow at work); else the one
-	 * nearest the worker; else it waits a while */
-	if (treeNear(s, x, y, &tx, &ty) && simPathLength(s, i, tx, ty) < 0) {
-		if (!treeNear(s, u->sx, u->sy, &tx, &ty) || simPathLength(s, i, tx, ty) < 0) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0); return; }
-	} else if (!treeNear(s, x, y, &tx, &ty) && !treeNear(s, u->sx, u->sy, &tx, &ty)) {
+	/* ours: the nearest tree it can walk up to (the game's own search pattern, 0x409b70, is not
+	 * followed; the one by the store may be across water: the bots found a worker sent to such a
+	 * one again and again), by the store, else by the worker, else by a fellow at work; else it
+	 * waits a while */
+	if (!treeReach(ai, s, i, x, y, &tx, &ty) && !treeReach(ai, s, i, u->sx, u->sy, &tx, &ty)) {
 		int j, near = -1, nd = 9999999;
 		for (j = 0; j < s->nUnit; j++) {                     /* by its nearest fellow at work (0x4457c0; what 0x4456f0 asks of it is assumed) */
 			const Unit *v = &s->unit[j]; int d;
 			if (j == i || v->owner != p || !gathering(v)) continue;
 			if ((d = apart(u->sx, u->sy, v->sx, v->sy)) < nd) { nd = d; near = j; }
 		}
-		if (near < 0 || !treeNear(s, s->unit[near].sx, s->unit[near].sy, &tx, &ty)) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xa0); return; }
+		if (near < 0 || !treeReach(ai, s, i, s->unit[near].sx, s->unit[near].sy, &tx, &ty)) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xa0); return; }
 	}
-	if (simPathLength(s, i, tx, ty) < 0) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0); return; }   /* ours: whichever way it was found, a tree it cannot walk up to is left alone */
 	if (safeGather[p] && enemyAt(s, p, tx, ty, safeGather[p])) { ai->wave[i] = (uint8_t)((ai->wave[i] & 0x0f) | 0xf0); return; }   /* a plan's choice: not into enemies */
 	if (!simOrderMine(s, p, i, tx, ty)) ai->two.gathers[p]++;
 }
@@ -723,6 +734,11 @@ void ai2Step(Ai *ai, Sim *s)
 		if (a->kind[p] == 0xff || a->kind[p] == 1) continue;
 		if (!ai->on[p]) continue;                        /* the person's own units are left to them */
 		if (a->attacks[p]) outings(ai, s, p);
+		if (a->fix && a->steps % 160 == (uint32_t)p) {             /* FIX: the game's player never lowers its control bridges (only a click does, docs/formats.md); on Border War sides 3 and 4 start with their workers across the water from their stores */
+			const World *w = s->world;
+			for (k = 0; k < w->nThing; k++)
+				if (w->thing[k].kind == THING_BRIDGE && w->thing[k].type == WW2_CONTROL && w->thing[k].owner == p && !w->thing[k].frame) simToggleBridge2(s, p, k);
+		}
 		if (a->kind[p] >= 3 && a->kind[p] <= 7 && side >= 1 && side <= 4) {
 			plan(ai, s, p, side);
 			if ((step = pick(ai, s, p, side)) >= 0) doStep(ai, s, p, step);

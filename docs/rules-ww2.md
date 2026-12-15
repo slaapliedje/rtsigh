@@ -278,14 +278,17 @@ each player whether it only moves its units, builds, or goes out, and the creatu
   greater, send a unit to extended training. Its workers cut trees and bring the loads to the
   nearest store they can walk to (ours: the game takes the nearest; one on another island kept
   two workers going to the shore and back for good, found by the bots).
-  Likewise a worker is sent only to a tree it can walk up to: the one nearest its store, else
-  the one nearest itself, else it waits a while (ours, for the same reason).
+  Likewise a worker is sent only to a tree it can walk up to: the nearest one to its store, else
+  to itself, else to a fellow at work, up to 64 squares away; else it waits a while (ours, for
+  the same reason).
 - Outings: more than three fighters standing, and up to three near each other walk eight
   squares from its leader the way the leader looks, then wander on. It never marches on an
   enemy; fights start where they meet one. Its vehicles wander.
 - Creatures: each kind its stance; some mill about, some wander off.
 - The game's own slips are kept: given every discovery when it runs out of things to do, a
-  few table mistakes, and on a campaign map a pacified creature taking its stance back at once. The option "Fix Computer" (Options, More) puts them right.
+  few table mistakes, and on a campaign map a pacified creature taking its stance back at once. The option "Fix Computer" (Options, More) puts them right. It also has a computer player lower
+  its own control bridges, which the game's never does (on Border War two sides are cut off
+  from their stores without it).
 - Not there: the Elder Bonca grazing; computer players casting, flying, laying, walling or
   taming (the game's never do either).
 

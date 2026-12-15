@@ -66,7 +66,9 @@ void aiFree(Ai *ai);
  * machine leaves): as aiInit and ai2Setup would have set it up for a computer slot on a map played
  * on its own, balanced and active. */
 void aiTakeOver(Ai *ai, const Sim *s, int p);
-void ai2TakeOver(Ai *ai, const Sim *s, int p);   /* War Wind II's part; aiTakeOver calls it */
+void ai2TakeOver(Ai *ai, const Sim *s, int p);
+void aiRegions(Ai *ai, const Sim *s);                /* the land in pieces one can walk between (again every 30 s) */
+int aiRegionOf(const Ai *ai, const Sim *s, int x, int y);   /* that square's piece; 0 blocked or not known */   /* War Wind II's part; aiTakeOver calls it */
 void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
 /* The goal players' choice (tests/plan2.h; ours, kept out of Ai so saves are unchanged): War
  * Wind II's computer helper sends none of player p's workers to a tree with an enemy fighter
