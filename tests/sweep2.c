@@ -3486,6 +3486,120 @@ static int force2Brought(const uint8_t *r, int type)    /* a unit type that is t
 	for (k = 0; k < 10; k++) { const uint8_t *e = r + 167 + 9 * k; if ((e[0] == 1 || e[0] == 2) && e[1] == type) return 1; }
 	return 0;
 }
+
+/* The forced test builds what a goal counts, by order: player 1's first free unit that may build
+ * the type (or the building it lacks first), on the nearest place round (cx, cy) it can reach.
+ * The price is given (what play would have gathered; the stock checks are told, SWEEP_FORCE). */
+static int force2Have(const Sim *s, int type)          /* player 1's of that building type: standing or going up */
+{
+	const World *w = s->world; int i, n = 0;
+	for (i = 0; i < w->nThing; i++) n += w->thing[i].kind == THING_BUILDING && w->thing[i].type == type && w->thing[i].owner == 1 && s->bhp[i] > 0;
+	for (i = 0; i < SIM_MAXSITES; i++) n += s->site[i].state != SITE_FREE && s->site[i].owner == 1 && s->site[i].type == type && s->site[i].thing < 0;
+	return n;
+}
+static void force2Base(const Sim *s, int *cx, int *cy);
+static int force2Trainer(Sim *s, int level, uint32_t t)   /* nobody with that Building skill: one trained into a type that has it, in a building of player 1's that trains it */
+{
+	const World *w = s->world; int i, j, k, r;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == 1 && s->unit[i].job == JOB_TRAIN) return 0;   /* one on its way already */
+	for (k = 0; k < w->nThing; k++) {
+		const Thing *th = &w->thing[k];
+		if (th->kind != THING_BUILDING || th->type >= 45 || th->owner != 1 || !simStanding2(s, k)) continue;
+		for (j = 0; j < 3; j++) {
+			int to = s->bstats[th->type].trains[j]; Unit tmp;
+			if (!to) continue;
+			memset(&tmp, 0, sizeof tmp); tmp.type = (uint8_t)to;
+			if (simSkill2(s, &tmp, 2) < level) continue;
+			for (i = 0; i < s->nUnit; i++) {
+				Unit *u = &s->unit[i];
+				if (u->owner != 1 || u->state != UNIT_ALIVE || u->job || !simTrainsInto2(s, u->type, to)) continue;
+				s->resources[1] += 20000;
+				r = simOrderTrain(s, 1, i, to);
+				printf("  %u s: unit %d type %d trained into type %d (Building %d) at building type %d: %d\n", t / SIM_HZ, i, u->type, to, simSkill2(s, &tmp, 2), th->type, r);
+				if (!r) return 1;
+			}
+		}
+	}
+	return 0;
+}
+static int force2Build(Sim *s, int type, int cx, int cy, int depth, uint32_t t)   /* 1 an order given */
+{
+	int i, r, d, x, y, from = -1;
+	const World *w = s->world;
+	if (depth > 4) return 0;
+	for (i = 0; i < 45; i++) if (s->bstats[i].greater == type) from = i;   /* a greater one: made from a standing building of another type */
+	if (from >= 0) {
+		int best = -1, bd = 1 << 30;
+		for (i = 0; i < w->nThing; i++) {
+			const Thing *th = &w->thing[i]; int dd;
+			if (th->kind != THING_BUILDING || th->type != from || th->owner != 1 || !simStanding2(s, i)) continue;
+			dd = abs(th->x / WORLD_SQ - cx) + abs(th->y / WORLD_SQ - cy);
+			if (dd < bd) { bd = dd; best = i; }
+		}
+		if (best >= 0 && bd <= 6) {
+			if (simMayGreater2(s, 1, best) == SIM_NEED_RESOURCES) s->resources[1] += 20000;
+			r = simMayGreater2(s, 1, best);
+			if (r <= SIM_NEED_BUILDING && r > SIM_NEED_UNIT) { int need = SIM_NEED_BUILDING - r; int bx, by; force2Base(s, &bx, &by); return force2Have(s, need) ? 0 : force2Build(s, need, bx, by, depth + 1, t); }   /* the building the greater one needs first */
+			r = simOrderGreater2(s, 1, best);
+			printf("  %u s: building %d (type %d) made into type %d: %d\n", t / SIM_HZ, best, from, type, r);
+			return !r;
+		}
+		if (!force2Have(s, from)) return force2Build(s, from, cx, cy, depth + 1, t);
+		return 0;
+	}
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		if (u->owner != 1 || u->state != UNIT_ALIVE || u->job || u->site || u->npath) continue;
+		r = simMayBuild(s, i, type);
+		if (r == SIM_NEED_RESOURCES) { s->resources[1] += 20000; r = simMayBuild(s, i, type); }
+		if (r <= SIM_NEED_BUILDING && r > SIM_NEED_UNIT) { int need = SIM_NEED_BUILDING - r; if (force2Have(s, need)) return 0; return force2Build(s, need, cx, cy, depth + 1, t); }   /* the building it needs first, if not going up already */
+		if (r) continue;
+		for (d = 0; d < 40; d++)                          /* rings round the place, nearest first */
+			for (y = cy - d; y <= cy + d; y++)
+				for (x = cx - d; x <= cx + d; x++) {
+					if (abs(x - cx) != d && abs(y - cy) != d) continue;
+					if (!simCanPlace(s, type, x, y, i) || simPathLength(s, i, x, y) < 0) continue;
+					r = simOrderBuild(s, 1, i, type, x, y);
+					printf("  %u s: unit %d type %d builds type %d at %d,%d: %d\n", t / SIM_HZ, i, u->type, type, x, y, r);
+					if (!r) return 1;
+				}
+		if (t % (60 * SIM_HZ) == 0) printf("  %u s: unit %d type %d may build type %d but finds no place it can reach round %d,%d\n", t / SIM_HZ, i, u->type, type, cx, cy);
+	}
+	{                                                     /* nobody with the skill: train one */
+		int need = 0;
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == 1 && s->unit[i].state == UNIT_ALIVE) { r = simMayBuild(s, i, type); if (r < SIM_NEED_BUILDER && r > SIM_NEED_BUILDER - 4 && SIM_NEED_BUILDER - r > need) need = SIM_NEED_BUILDER - r; }
+		if (need && force2Trainer(s, need, t)) return 1;
+		if (need) for (i = 0; i < s->nUnit; i++) {      /* or one hired: the nearest townsperson whose hired type has the skill */
+			Unit *u = &s->unit[i]; int j, best = -1, bd = 1 << 30;
+			if (u->owner != 1 || u->state != UNIT_ALIVE || u->job == JOB_HIRE || simHirePrice2(s, i) < 0) continue;
+			for (j = 0; j < s->nUnit; j++) {
+				const Unit *q = &s->unit[j]; Unit tmp; int dd;
+				if (q->state != UNIT_ALIVE || (q->owner != 9 && q->owner != 11) || q->type < 12) continue;
+				memset(&tmp, 0, sizeof tmp); tmp.type = (uint8_t)simHiredType2(s, i, q->type);
+				if (simSkill2(s, &tmp, 2) < need) continue;
+				dd = abs(q->sx - u->sx) + abs(q->sy - u->sy);
+				if (dd < bd) { bd = dd; best = j; }
+			}
+			if (best < 0) continue;
+			s->resources[1] += 20000; s->supplies[1] += 200;
+			r = simOrderHire2(s, 1, i, best);
+			printf("  %u s: unit %d type %d hires unit %d type %d (%d away): %d\n", t / SIM_HZ, i, u->type, best, s->unit[best].type, bd, r);
+			if (!r) return 1;
+		}
+	}
+	if (t % (60 * SIM_HZ) == 0) {
+		printf("  %u s: nobody of player 1 builds type %d:", t / SIM_HZ, type);
+		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == 1 && s->unit[i].state == UNIT_ALIVE) printf(" %d(t%d j%d s%d)=%d", i, s->unit[i].type, s->unit[i].job, s->unit[i].site, simMayBuild(s, i, type));
+		putchar('\n');
+	}
+	return 0;
+}
+static void force2Base(const Sim *s, int *cx, int *cy)  /* where player 1 builds: by its leader, else its first unit */
+{
+	int i = simLeader2(s, 1);
+	if (i < 0) for (i = 0; i < s->nUnit && !(s->unit[i].owner == 1 && s->unit[i].state == UNIT_ALIVE); i++) ;
+	*cx = i < s->nUnit ? s->unit[i].sx : 64; *cy = i < s->nUnit ? s->unit[i].sy : 64;
+}
 static int force2Spare(const Sim *s, const Unit *u)  /* one whose death loses the map: must live, holds a quest object, or carries such a one */
 {
 	int j, c;
@@ -3535,6 +3649,24 @@ static void force2Step(Sim *s, const Victory *v, uint32_t t, int level)
 		}
 	}
 	if (t < 2 * SIM_HZ || t % (5 * SIM_HZ)) return;
+	{                                                     /* buildings to own, and buildings to bring (put up at the place) */
+		int bx, by;
+		force2Base(s, &bx, &by);
+		for (k = 0; k < 45; k++) if (r[4 + k] && force2Have(s, k) < r[4 + k] && force2Build(s, k, bx, by, 0, t)) break;
+		for (k = 0; k < 10; k++) {
+			const uint8_t *e = r + 167 + 9 * k; int cx, cy;
+			if (e[0] != 3) continue;
+			force2Place(s, v, e, &cx, &cy);
+			if (cx < 0 || force2Have(s, e[1]) >= e[6]) continue;
+			for (i = 0; i < w->nThing; i++) {                /* others' buildings at the place razed, as a player would (map 30's marker is in player 2's town) */
+				const Thing *th = &w->thing[i]; const BuildingStats *bs;
+				if (th->kind != THING_BUILDING || th->type >= 45 || s->bhp[i] <= 0 || th->owner == 1 || simAllied(s, 1, th->owner)) continue;
+				bs = &s->bstats[th->type];
+				if (th->x / WORLD_SQ <= cx + 6 && th->x / WORLD_SQ + bs->w >= cx - 6 && th->y / WORLD_SQ <= cy + 6 && th->y / WORLD_SQ + bs->h >= cy - 6) simHurtBuilding(s, i, 30000);
+			}
+			force2Build(s, e[1], cx, cy, 0, t);
+		}
+	}
 	if (getenv("SWEEP_LAY")) {                           /* "x,y x,y ...": bridge pieces, one at a time, by player 1's first worker that may lay one */
 		static int next = 0; const char *q = getenv("SWEEP_LAY"); int n, x, y, who = -1;
 		for (i = 0; i < s->nUnit && who < 0; i++) if (s->unit[i].owner == 1 && s->unit[i].state == UNIT_ALIVE && simMayLay2(s, i, LAY2_BRIDGE) == 0) who = i;
@@ -3985,7 +4117,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		}
 		if (audit) { const char *bad = auditStep(&aud, &s); if (bad) { printf("%-34s at %u: %s\n", map, s.tick, bad); auditFree(&aud); return 1; } }
 		for (p = 1; p <= 8; p++) {                              /* neither stock below nothing, and neither grows past what the stores hold */
-			if (s.butanium[p] < 0 || s.supplies[p] < 0 || s.influence[p] < 0 || s.influence[p] > 5000 || (s.butanium[p] > wasB[p] && s.butanium[p] > limB[p]) || (s.supplies[p] > wasS[p] && s.supplies[p] > limS[p]) || (!s.food && (s.supplies[p] != wasS[p] || s.hungry[p]))) {
+			if (s.butanium[p] < 0 || s.supplies[p] < 0 || s.influence[p] < 0 || s.influence[p] > 5000 || (!(p == 1 && getenv("SWEEP_FORCE")) && ((s.butanium[p] > wasB[p] && s.butanium[p] > limB[p]) || (s.supplies[p] > wasS[p] && s.supplies[p] > limS[p]) || (!s.food && (s.supplies[p] != wasS[p] || s.hungry[p]))))) {
 				printf("%-34s player %d has %ld butanium (was %ld, stores hold %ld), %ld supplies (was %ld, hold %ld), %ld influence after %.1f s\n", map, p, s.butanium[p], wasB[p], limB[p], s.supplies[p], wasS[p], limS[p], s.influence[p], (t + 1) / (double)SIM_HZ);
 				return 1;
 			}
@@ -3997,7 +4129,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			long lim = simStoreLimit(&s, p);
 			if (lim < wasLim[p] && wasR[p] > most[p]) most[p] = wasR[p];   /* a store fell: what it held then it keeps (what the game does with it is not known) */
 			wasLim[p] = lim;
-			if (s.resources[p] < 0 || (s.resources[p] > (most[p] > lim ? most[p] : lim) && !(p == 1 && getenv("SWEEP_LAY")))) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld; it had %ld a step before, and since the start never less than %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim, wasR[p], most[p]); return 1; }
+			if (s.resources[p] < 0 || (s.resources[p] > (most[p] > lim ? most[p] : lim) && !(p == 1 && (getenv("SWEEP_LAY") || getenv("SWEEP_FORCE"))))) { printf("%-34s player %d has %ld resources after %.1f s (stores hold %ld; it had %ld a step before, and since the start never less than %ld)\n", map, p, (long)s.resources[p], (t + 1) / (double)SIM_HZ, lim, wasR[p], most[p]); return 1; }
 			if (s.resources[p] < most[p]) most[p] = s.resources[p] > lim ? s.resources[p] : lim;   /* above the limit only what it started with, and only downwards */
 		}
 		if (check(&s, t + 1)) { printf("%-34s broken after %.1f s (above)\n", map, (t + 1) / (double)SIM_HZ); return 1; }
