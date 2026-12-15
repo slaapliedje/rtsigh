@@ -4005,6 +4005,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (getenv("SWEEP_FORCE") && level) { if (v.state != GAME_ON) break; force2Step(&s, &v, t, level); }
 		if (play && level) {                                /* SWEEP_PLAY: the goal player on the human's side, until the map ends */
 			if (v.state != GAME_ON) break;
+			if (t == 0 && useAi) for (int k = 0; k < 10; k++) if (v.goal2[167 + 9 * k] == 3) ai.on[1] = 0;   /* a building to put up at a place: the goal player keeps the money for it (the computer player spent map 5's on its own plan) */
 			p2Step(&s, &v, 1);
 		}
 		if (!useAi && !getenv("SWEEP_FORCE") && t % SIM_HZ == 0)

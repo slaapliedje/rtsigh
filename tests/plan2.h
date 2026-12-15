@@ -30,10 +30,17 @@ static int p2Idle(const Unit *u) { return !u->target && !u->targetB && !u->npath
 static int p2Race(const Sim *s, int t) { unsigned f = s->stats[t].flags >> 16; return f & 0x80 ? 0 : f & 0x100 ? 2 : f & 0x200 ? 3 : f & 0x40 ? 1 : 4; }   /* as victory.c */
 static int p2Side(int t) { static const uint8_t town[10] = { 3, 1, 1, 2, 2, 3, 1, 1, 2, 2 }; return t >= 86 && t < 96 ? town[t - 86] : simSide2(t); }
 
+static int p2Builders(const Sim *s, int p)            /* p's units that may build */
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit; i++) n += s->unit[i].owner == p && simAlive(&s->unit[i]) && !s->unit[i].aboard && simSkill2(s, &s->unit[i], 2) >= 1;
+	return n;
+}
 static int p2Fighter(const Sim *s, int p, int i, int leader)
 {
 	const Unit *u = &s->unit[i];
-	return i != leader && u->owner == p && simAlive(u) && !u->recruit && !u->aboard && (s->stats[u->type].melee || s->stats[u->type].ranged);
+	return i != leader && u->owner == p && simAlive(u) && !u->recruit && !u->aboard && (s->stats[u->type].melee || s->stats[u->type].ranged) &&
+	       !(u->site || (simSkill2(s, u, 2) >= 1 && p2Builders(s, p) <= 2));   /* a builder at work, or one of the last two, stays out of the army */
 }
 
 /* An enemy unit the record wants gone. */
@@ -96,7 +103,22 @@ static int p2Nearest(const Sim *s, const Victory *v, int p, int from, int units)
  * three), one of player 10's gets a unit walking up to it, else one is put up near (x, y). */
 static void p2Build(Sim *s, int p, int type, int x, int y, int leader)
 {
-	int i, j, r, dx, dy, at = 0;
+	int i, j, r, dx, dy, at = 0, from = -1;
+	for (i = 0; i < 45; i++) if (s->bstats[i].greater == type) from = i;
+	if (from >= 0) {                                     /* a greater building (map 30's Base): the one it grows from, put up there, then made into it */
+		for (j = 0; j < s->world->nThing; j++) {
+			const Thing *t = &s->world->thing[j]; int m;
+			if (t->kind != THING_BUILDING || t->type != from || t->owner != p || !simStanding2(s, j) || p2Dist(t->x / WORLD_SQ, t->y / WORLD_SQ, x, y) > 6) continue;
+			m = simMayGreater2(s, p, j);
+			if (m <= SIM_NEED_BUILDING && m > SIM_NEED_UNIT) {
+				int need = SIM_NEED_BUILDING - m, k2, have = 0;
+				for (k2 = 0; k2 < s->world->nThing; k2++) have += s->world->thing[k2].kind == THING_BUILDING && s->world->thing[k2].owner == p && s->world->thing[k2].type == need && s->bhp[k2] > 0;
+				if (!have) p2Build(s, p, need, leader >= 0 ? s->unit[leader].sx : x, leader >= 0 ? s->unit[leader].sy : y, leader);
+			} else if (!m) simOrderGreater2(s, p, j);
+			return;
+		}
+		type = from;                                     /* not there yet: put that one up */
+	}
 	for (j = 0; j < SIM_MAXSITES; j++) {
 		const Site *st = &s->site[j]; int n = 0;
 		if ((st->state != SITE_RISING && st->state != SITE_WAITING) || st->owner != p || st->type != type) continue;
@@ -126,8 +148,16 @@ static void p2Build(Sim *s, int p, int type, int x, int y, int leader)
 		if (u->owner == p && simAlive(u) && u->site && s->site[u->site - 1].type == type) return;   /* one going up */
 	}
 	for (i = 0; i < s->nUnit; i++) {
-		const Unit *u = &s->unit[i];
-		if (u->owner != p || !simAlive(u) || u->recruit || u->aboard || i == leader || !p2Idle(u)) continue;
+		const Unit *u = &s->unit[i]; int m;
+		if (u->owner != p || !simAlive(u) || u->recruit || u->aboard || i == leader || !(p2Idle(u) || (!u->loads && (u->job == JOB_MINE || u->job == JOB_HOME)))) continue;
+		m = simMayBuild(s, i, type);
+		if (m <= SIM_NEED_BUILDING && m > SIM_NEED_UNIT) {   /* a building it needs first (map 5's Temple wants a Lookout Tower): put up by the leader */
+			int need = SIM_NEED_BUILDING - m, k2, have = 0;
+			for (k2 = 0; k2 < s->world->nThing; k2++) have += s->world->thing[k2].kind == THING_BUILDING && s->world->thing[k2].owner == p && s->world->thing[k2].type == need && s->bhp[k2] > 0;
+			if (!have && need != type) p2Build(s, p, need, leader >= 0 ? s->unit[leader].sx : u->sx, leader >= 0 ? s->unit[leader].sy : u->sy, leader);
+			return;
+		}
+		if (s->resources[p] < s->bstats[type].price) return;   /* gathering first */
 		for (r = 2; r < 14; r++)
 			for (dy = -r; dy <= r; dy++)
 				for (dx = -r; dx <= r; dx++) {
@@ -242,6 +272,52 @@ static void p2Left(const Sim *s, const Victory *v, int p, const char *map)
 	}
 }
 
+
+/* Gathering, when the map wants buildings the player cannot pay for: p's idle workers (hired
+ * townspeople and Workbots, as the game's computer player has it) cut the nearest tree they can
+ * walk to (round their nearest store, else round them) and bring the loads home; builders too
+ * while there is nothing they can afford. The person's side gets no such orders from the game's
+ * computer player (its kind 0). */
+static int p2Worker(const Sim *s, const Unit *u) { int f = s->stats[u->type].from; return (f >= 86 && f <= 95) || u->type == 83 || simSkill2(s, u, 2) >= 1; }
+static int p2TreeNear(const Sim *s, int unit, int cx, int cy, int *ox, int *oy)   /* the nearest tree round (cx, cy) the unit can walk up to: of the first eight found */
+{
+	int r, x, y, tries = 0;
+	for (r = 0; r <= 80 && tries < 8; r++)
+		for (y = cy - r; y <= cy + r && tries < 8; y++)
+			for (x = cx - r; x <= cx + r && tries < 8; x += (y == cy - r || y == cy + r || !r) ? 1 : 2 * r) {
+				if (x < 0 || y < 0 || x >= s->world->gw || y >= s->world->gh || !simIsSource(s, x, y)) continue;
+				tries++;
+				if (simPathLength(s, unit, x, y) >= 0) { *ox = x; *oy = y; return 1; }
+			}
+	return 0;
+}
+static void p2Gather(Sim *s, const Victory *v, int p, int leader)
+{
+	const World *w = s->world; const uint8_t *r = v->goal2; int i, k, need = 0, cheapest = 1 << 30;
+	for (k = 0; k < 45; k++) if (r[4 + k]) {
+		int n = 0;
+		for (i = 0; i < w->nThing; i++) n += w->thing[i].kind == THING_BUILDING && w->thing[i].owner == p && w->thing[i].type == k && s->bhp[i] > 0;
+		if (n < r[4 + k]) { need = 1; if (s->bstats[k].price < cheapest) cheapest = s->bstats[k].price; }
+	}
+	for (k = 0; k < 10; k++) if (r[167 + 9 * k] == 3) { int t = r[167 + 9 * k + 1]; need = 1; if (s->bstats[t].price < cheapest) cheapest = s->bstats[t].price; }
+	if (!need) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i]; int j, best = -1, bd = 1 << 30, x, y, tx, ty;
+		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit || i == leader || u->site || !p2Worker(s, u)) continue;
+		if (simSkill2(s, u, 2) >= 1 && s->resources[p] >= cheapest) continue;   /* a builder with something it can pay for: p2Build has it */
+		if (!p2Idle(u)) continue;
+		for (j = 0; j < w->nThing; j++) {                  /* its nearest store */
+			const Thing *t = &w->thing[j]; int d;
+			if (t->kind != THING_BUILDING || t->owner != p || t->type >= 45 || !s->bstats[t->type].store || !simStanding2(s, j)) continue;
+			d = p2Dist(u->sx, u->sy, t->x / WORLD_SQ, t->y / WORLD_SQ);
+			if (d < bd) { bd = d; best = j; }
+		}
+		if (best < 0) continue;                           /* nowhere to bring the loads */
+		if (u->loads) { simOrderReturn(s, p, i); continue; }
+		x = w->thing[best].x / WORLD_SQ + s->bstats[w->thing[best].type].w / 2; y = w->thing[best].y / WORLD_SQ + s->bstats[w->thing[best].type].h / 2;
+		if (p2TreeNear(s, i, x, y, &tx, &ty) || p2TreeNear(s, i, u->sx, u->sy, &tx, &ty)) simOrderMine(s, p, i, tx, ty);
+	}
+}
 /* p's sites going up with nobody at them (their builder dead or sent off): the nearest idle unit
  * that may build goes back to each. */
 static void p2Finish(Sim *s, int p, int leader)
@@ -284,6 +360,14 @@ static void p2Step(Sim *s, const Victory *v, int p)
 			const Unit *u = &s->unit[i];
 			if (u->owner != p || !simAlive(u)) continue;
 			printf("  own unit %d type %d at %d,%d vehicle %d flies %d canfly %d burrow %d melee %d ranged %d hp %d\n", i, u->type, u->sx, u->sy, simIsVehicle(u->type), simFlies2(s, u->type), simCanFly2(s, i), simCanBurrow2(s, i), s->stats[u->type].melee, s->stats[u->type].ranged, u->hp);
+		}
+	}
+	if (s->tick == 0 && getenv("PLAY_MAKES")) {               /* the machines each of p's units may make now, and why not */
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner != p || !simAlive(u)) continue;
+			for (k = 0; k < 128; k++) if (simMakeKind2(s, k) >= 0) { int m = simMayMake2(s, i, k); if (m != -1) printf("  unit %d type %d makes type %d (kind %d): %d\n", i, u->type, k, simMakeKind2(s, k), m); }
+			for (k = 0; k < 4; k++) printf("  unit %d type %d lays %d: %d\n", i, u->type, k, simLayRoom2(s, i, k, u->sx, u->sy));
 		}
 	}
 	if (s->tick == 0 && getenv("PLAY_BRIDGES"))
@@ -583,7 +667,38 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		}
 		if (best >= 0 && bd > 1 && (getenv("PLAY_ANY_TREE") || p2EnemyNear(s, p, bx, by, 8) < 0)) simUnitMove(s, leader, bx, by);   /* not into the enemies round it */
 	}
+	/* vehicles of ours standing idle with units aboard let them out (maps 25 and 37 start with every
+	 * builder inside one); not those carrying the leader or a unit to bring, nor on water */
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i]; int keep = 0, n = 0;
+		if (u->owner != p || !simAlive(u) || !simIsVehicle(u->type)) continue;
+		if (!p2Idle(u) && !(u->job == JOB_UNLOAD && !u->npath && u->nx < 0)) continue;   /* the game's computer player has a leader's boat unload where it floats, again every step: idle */
+		for (k = 0; k < SIM_CARGO; k++) if (u->cargo[k]) { n++; keep |= u->cargo[k] - 1 == leader || p2Vip(s, v, p, u->cargo[k] - 1, leader); }
+		if (!n) continue;
+		if (getenv("PLAY_LAND") && s->tick % (30 * SIM_HZ) == 0) printf("  %u s: vehicle %d type %d at %d,%d with %d aboard, keep %d, water %d\n", s->tick / SIM_HZ, i, u->type, u->sx, u->sy, n, keep, !!(s->world->ground[u->sy * s->world->gw + u->sx] & GROUND_WATER));
+		if (s->world->ground[u->sy * s->world->gw + u->sx] & GROUND_WATER) {   /* a boat at sea: to the nearest shore it can reach, everyone off, when the map wants buildings */
+			const World *w = s->world; int want = 0, d, x, y, done = 0;
+			for (k = 0; k < 45; k++) want |= r[4 + k];
+			for (k = 0; k < 10; k++) want |= r[167 + 9 * k] == 3;
+			if (!want) continue;
+			for (d = 1; d < 48 && !done; d++)
+				for (y = u->sy - d; y <= u->sy + d && !done; y++)
+					for (x = u->sx - d; x <= u->sx + d && !done; x++) {
+						int g, c, near = 0;
+						if ((abs(x - u->sx) != d && abs(y - u->sy) != d) || x < 1 || y < 1 || x >= w->gw - 1 || y >= w->gh - 1) continue;
+						g = y * w->gw + x;
+						if (w->blocked[g] || (w->ground[g] & GROUND_WATER) || s->occ[g]) continue;
+						for (c = 0; c < 4; c++) near |= w->ground[g + (c == 0 ? 1 : c == 1 ? -1 : c == 2 ? w->gw : -w->gw)] & GROUND_WATER;
+						if (!near || simPathLength(s, i, x, y) < 0) continue;
+						done = simOrderUnload2(s, p, i, x, y) == 0;
+						if (getenv("PLAY_LAND")) printf("  %u s: boat %d at %d,%d lands at %d,%d: %d (way %d)\n", s->tick / SIM_HZ, i, u->sx, u->sy, x, y, done, simPathLength(s, i, x, y));
+					}
+			continue;
+		}
+		if (!keep) simOrderUnload2(s, p, i, u->sx, u->sy);
+	}
 	p2Finish(s, p, leader);
+	p2Gather(s, v, p, leader);
 	/* buildings to have: near the leader (or the first building of ours) */
 	{
 		int bx = lx, by = ly, built[45] = { 0 }, going[45] = { 0 };
@@ -620,7 +735,7 @@ static void p2Step(Sim *s, const Victory *v, int p)
 		const uint8_t *e = r + 167 + 9 * k; int kind = e[0], type = e[1], reachR = e[8] > 1 ? e[8] - 1 : 0;
 		if (kind == 255 || !e[7]) continue;
 		if (kind == 1 || kind == 2) continue;             /* our units or vehicles of the type: the convoy, above */
-		if (kind == 3) p2Build(s, p, type, mx, my, leader);
+		if (kind == 3 && p2EnemyNear(s, p, mx, my, 10) < 0) p2Build(s, p, type, mx, my, leader);   /* not into an enemy town (map 30's marker): once it is clear */
 		else {                                            /* a thing: those carrying one there, the nearest idle unit with room fetches the rest */
 			for (i = 0; i < s->nUnit; i++) {
 				Unit *u = &s->unit[i];
