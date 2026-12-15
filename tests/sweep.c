@@ -211,6 +211,15 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			putchar('\n');
 		}
 	}
+	if (getenv("SWEEP_REACH") && getenv("SWEEP_REACH_BOX")) {   /* the same, square by square, in a box "x0,y0,x1,y1" */
+		int u = atoi(getenv("SWEEP_REACH")), x0, y0, x1, y1, x, y;
+		if (sscanf(getenv("SWEEP_REACH_BOX"), "%d,%d,%d,%d", &x0, &y0, &x1, &y1) == 4)
+			for (y = y0; y <= y1 && y < w.gh; y++) {
+				printf("%3d ", y);
+				for (x = x0; x <= x1 && x < w.gw; x++) { int k = y * w.gw + x; putchar(x == v.markX && y == v.markY ? 'M' : (w.ground[k] & GROUND_WATER) ? '~' : w.blocked[k] ? '#' : simPathLength(&s, u, x, y) >= 0 ? '+' : '.'); }
+				putchar('\n');
+			}
+	}
 	if (getenv("SWEEP_DUMP")) {                         /* what each side starts with */
 		if (getenv("SWEEP_PATH")) { int u = atoi(getenv("SWEEP_PATH")), tx, ty; const char *q = getenv("SWEEP_TO"); while (q && sscanf(q, "%d,%d", &tx, &ty) == 2) { printf("path unit %d to %d,%d: %d\n", u, tx, ty, simPathLength(&s, u, tx, ty)); q = strchr(q, ' '); if (q) q++; } }
 		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_FEATURE && s.item[i]) printf("item %d kind %d at %d,%d\n", i, s.item[i], w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
@@ -249,6 +258,12 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		}
 		if (campaign && !mpFor(slot)) ai.keep[1] = planKeep;   /* the general goal player's fetcher */
 		if (campaign && getenv("SWEEP_FORCE")) { for (p = 1; p <= 8; p++) ai.on[p] = 0; forceStep(&s, &v, t); }
+		if (campaign && getenv("SWEEP_GURUS") && t == 2 * SIM_HZ) {   /* Shama'Li 7: nine Gurus (type 51) of player 1 put round the place, as if trained (the goal player's work) */
+			int x, y, n = 0;
+			for (i = 0; i < s.nUnit; i++) n += simAlive(&s.unit[i]) && s.unit[i].type == 51 && s.unit[i].sx >= 62 && s.unit[i].sx <= 70 && s.unit[i].sy >= 29 && s.unit[i].sy <= 37;
+			for (y = 29; y <= 37 && n < 9; y++) for (x = 62; x <= 70 && n < 9; x++) n += simAddUnit(&s, 51, 1, x, y) >= 0;
+			printf("%-34s   Gurus round the place: %d\n", map, n);
+		}
 		if (getenv("SWEEP_LAY") && t % (10 * SIM_HZ) == SIM_HZ) {   /* "x,y x,y": player 1's first free unit that may lays a bridge piece at each */
 			const char *q = getenv("SWEEP_LAY"); int x, y, j;
 			while (q && sscanf(q, "%d,%d", &x, &y) == 2) {
@@ -257,6 +272,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				for (j = 0; !done && j < s.nUnit; j++) { const Unit *u = &s.unit[j]; int r;
 					if (u->owner != 1 || !simAlive(u) || u->recruit || u->job) continue;
 					r = simMayLay(&s, j, PIECE_BRIDGE);
+					if (r == SIM_NEED_RESOURCES && s.resources[1] < 2000) { s.resources[1] = 2000; r = simMayLay(&s, j, PIECE_BRIDGE); }   /* what gathering would have brought: the forced test pays */
 					if (t < 2 * SIM_HZ) printf("  lay: unit %d type %d may lay a bridge: %d\n", j, u->type, r);
 					if (r) continue;
 					r = simOrderLay(&s, 1, j, PIECE_BRIDGE, x, y); printf("  %u s: unit %d lays a bridge at %d,%d: %d\n", t / SIM_HZ, j, x, y, r); break; }
