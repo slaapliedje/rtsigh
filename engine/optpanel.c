@@ -28,7 +28,7 @@ static const short moreSize[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, 
                                      { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 } };
 #define MORE_SIZES ((int)(sizeof moreSize / sizeof moreSize[0]))
 static const int moreOpt[5] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX, OPT_AUTOBAR };
-static const char *const moreLabel[6] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Bar On Select" };
+static const char *const moreLabel[6] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Command Strip" };
 #define MORE_N 5                                    /* the off/on rows */
 #define MORE_ROW 2                                  /* the first off/on row */
 

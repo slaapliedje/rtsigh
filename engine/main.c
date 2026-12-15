@@ -607,14 +607,18 @@ static int leaderSquare(const Game *g, int *x, int *y)
  * speed, < and > the music track. */
 static void recruitPlan(Game *g, int plan);
 
-/* Ours (OPT_AUTOBAR): when the selection changes, the first selected unit's command bar opens, as
- * newer games show a unit's commands on selecting it; with several, the commands they share. The
- * original opens it on a right click on a selected unit, which still works. A click elsewhere
- * closes it and does its own work as before. */
+/* Ours (OPT_AUTOBAR): the selection's commands stay in the bottom bar while it lasts, as newer
+ * games show them in a fixed place: the first selected unit's, with several the ones they share;
+ * a row they open (Build, training) comes up just above. The original's bar beside the unit, on a
+ * right click on a selected unit, still works. War Wind II: its row opens when the selection
+ * changes. */
 static void autoBar(Game *g)
 {
 	int i, first = -1, n = 0, sig;
-	if (!g->opt.v[OPT_AUTOBAR] || g->autoOff) { g->autoSig = -1; return; }
+	if (!g->opt.v[OPT_AUTOBAR] || g->autoOff) {
+		if (g->ui.bar.open && g->ui.bar.strip) g->ui.bar.open = 0;
+		g->autoSig = -1; return;
+	}
 	for (i = 0; i < g->sim.nUnit; i++) {
 		const Unit *u = &g->sim.unit[i];
 		if (!u->selected || u->owner != PLAYER || u->state != UNIT_ALIVE) continue;
@@ -622,14 +626,25 @@ static void autoBar(Game *g)
 		n++;
 	}
 	sig = first < 0 ? -1 : first * 4096 + n;
-	if (sig == g->autoSig) return;
+	if (g->two) {
+		if (sig == g->autoSig) return;
+		g->autoSig = sig;
+		if (first >= 0 && g->placing < 0 && g->pending < 0 && !g->ui2.bar.open) ui2BarOpen(&g->ui2, &g->sim, first, g->view.screen, g->view.x, g->view.y);
+		return;
+	}
 	g->autoSig = sig;
-	if (first < 0 || g->placing >= 0 || g->pending >= 0 || g->selB >= 0) return;
-	if (g->two) { if (!g->ui2.bar.open) ui2BarOpen(&g->ui2, &g->sim, first, g->view.screen, g->view.x, g->view.y); return; }
-	if (!g->ui.bar.open) {
-		const Thing *th = &g->world.thing[g->sim.unit[first].thing];
-		uiBarOpen(&g->ui, &g->sim, first, g->view.screen.x0 - g->view.x + th->x, g->view.screen.y0 - g->view.y + th->y, g->view.screen);
+	if (first < 0) { if (g->ui.bar.open && g->ui.bar.strip) g->ui.bar.open = 0; return; }
+	if (g->placing >= 0 || g->pending >= 0) return;
+	if (g->ui.bar.open && (!g->ui.bar.strip || g->ui.bar.sub)) return;   /* the bar beside a unit, or a row open: left as it is */
+	{                                                  /* every frame: the commands follow what the units can do now */
+		UiBar *b = &g->ui.bar;
+		uiBarOpen(&g->ui, &g->sim, first, g->view.screen.x0, g->view.screen.y0, g->view.screen);
 		if (n > 1) uiBarShare(&g->ui, &g->sim);
+		if (!b->open) return;
+		if (b->left)
+			for (i = 0; i < b->n / 2; i++) { int t = b->cmd[i]; b->cmd[i] = b->cmd[b->n - 1 - i]; b->cmd[b->n - 1 - i] = t; }
+		b->left = 0; b->strip = 1;
+		b->x = 32; b->y = UI_VIEW_H + 1 + g->ui.oy;
 	}
 }
 

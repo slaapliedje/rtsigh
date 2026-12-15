@@ -37,6 +37,7 @@ typedef struct {                       /* a unit's command bar, open beside it o
 	int from;                          /* the bar command that opened that row */
 	int viewBottom;                    /* the map view's bottom: a row that won't fit under opens above */
 	int viewLeft, viewRight;           /* and its sides: a row is kept between them */
+	int strip;                         /* ours: in the bottom bar, for the selection (OPT_AUTOBAR), not beside the unit */
 } UiBar;
 
 typedef struct {

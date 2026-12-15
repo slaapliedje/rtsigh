@@ -434,7 +434,7 @@ void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)
 	const Unit *un = &s->unit[u];
 	int right = un->facing >= 1 && un->facing <= 3;          /* opens on the side it faces (seen) */
 	b->n = commands(s, un, b->cmd);
-	b->open = b->n > 0; b->unit = u; b->sub = 0; b->viewBottom = view.y1; b->viewLeft = view.x0; b->viewRight = view.x1;
+	b->open = b->n > 0; b->unit = u; b->sub = 0; b->strip = 0; b->viewBottom = view.y1; b->viewLeft = view.x0; b->viewRight = view.x1;
 	{                                                        /* seen: "Hire Initiate (900R)" */
 		char name[32];
 		if (!string(ui, UNIT_NAMES + un->type, name, sizeof name)) name[0] = 0;
@@ -500,9 +500,12 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 			if (f >= 0) draw(w, out, SET_ICONS, f + (ui->bar.subcmd[i] == hover), ui->bar.subx + i * ICON, ui->bar.suby);
 		}
 	i = hover >= 0 ? hover : ui->hint;
-	if (i == CMD_HIRE) text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, ui->hire);
-	else if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))
-		text(worldSet(w, 0, FONT + 4 * ui->race), out, HINT_AT, buf);
+	{
+		int hx = ui->bar.open && ui->bar.strip ? ui->bar.x + ui->bar.n * ICON + 8 : 30;   /* the commands in the bottom bar: the hint after them */
+		if (i == CMD_HIRE) text(worldSet(w, 0, FONT + 4 * ui->race), out, hx, 460 + ui->oy, ui->hire);
+		else if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))
+			text(worldSet(w, 0, FONT + 4 * ui->race), out, hx, 460 + ui->oy, buf);
+	}
 	if (ui->msgTicks) {                                 /* wrapped at word gaps to the view's width */
 		const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race);
 		const char *p = ui->msg; char line[256]; int y = 0, n;
