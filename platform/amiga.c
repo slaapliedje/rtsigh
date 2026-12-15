@@ -220,7 +220,7 @@ int platInit(int w, int h, int scale, const char *title)
  * again with each picture shown while our window is the active one (in case the driver puts its
  * own back). Elsewhere: a hidden pointer is a blank one, a shown one the system's. */
 static uint8_t ptrSlot[256];
-static int ptrOn, ptrSaga, ptrDirty, ptrBlankSet = -99;
+static int ptrOn, ptrSaga, ptrDirty, ptrBlankSet = -99, ptrHx, ptrHy;
 static uint32_t ptrImg[512];                           /* the SAGA picture, two pixels a long */
 
 static void ptrBlank(int hx, int hy)                   /* Intuition's pointer: nothing to see, its hotspot at hx, hy */
@@ -247,8 +247,15 @@ static void ptrWrite(void)
 	volatile ULONG *d = (volatile ULONG *)0xDFD000;
 	int i;
 	if (!ptrSaga || ptrOn != 1 || !win || IntuitionBase->ActiveWindow != win) return;
+	/* All of it each time: the system's graphics driver writes its own pointer (the blank one)
+	 * into the same image, colours and position when a screen buffer is shown, and may hide it
+	 * by moving it off the screen. So this runs after the buffers are swapped. */
 	for (i = 0; i < 512; i++) d[i] = ptrImg[i];
-	if (ptrDirty) { ptrColours(); ptrDirty = 0; }
+	ptrColours(); ptrDirty = 0;
+	if (scr) {
+		*(volatile UWORD *)0xDFF1D0 = (UWORD)(scr->MouseX - ptrHx + 16);
+		*(volatile UWORD *)0xDFF1D2 = (UWORD)(scr->MouseY - ptrHy + 8);
+	}
 }
 
 void platIcon(const uint8_t *px, int w, int h, const uint8_t *rgb) { (void)px; (void)w; (void)h; (void)rgb; }   /* the .info file is the icon here */
@@ -276,7 +283,7 @@ void platPointer(const uint8_t *px, int w, int h, int hx, int hy)
 			if (x & 1) ptrImg[(y * 32 + x) / 2] |= v;
 			else ptrImg[(y * 32 + x) / 2] = (ULONG)v << 16;
 		}
-	ptrOn = 1; ptrDirty = 1;
+	ptrOn = 1; ptrDirty = 1; ptrHx = hx; ptrHy = hy;
 	ptrBlank(hx, hy);                                    /* Intuition's pointer placed by the hotspot, drawing nothing */
 	ptrWrite();
 }
@@ -389,7 +396,6 @@ void platPresent(const Surface *s)
 			WriteChunkyPixels(rp, (ULONG)x, (ULONG)y, (ULONG)(x + w - 1), (ULONG)(y + h - 1), (UBYTE *)src, pitch);
 		shownMs += platMillis() - t;
 	}
-	ptrWrite();                                          /* the game's pointer, kept in place */
 	if (back >= 0) {                                     /* shown at the next refresh, its colours with it */
 		int i;
 		for (i = 0; i < 50 && !ChangeScreenBuffer(scr, sbuf[back]); i++) WaitTOF();
@@ -398,6 +404,7 @@ void platPresent(const Surface *s)
 		rp = &brp[back];
 		back ^= 1;
 	}
+	ptrWrite();                                          /* the game's pointer, after the swap that may have overwritten it */
 	if (presents % 16 == 8 && trigger("RAM:rtsigh-check")) {   /* is the picture on the screen? Asked of the system, pixel by pixel */
 		unsigned long bad = 0;
 		int i, j;
@@ -509,6 +516,10 @@ void platPoll(Input *in)
 	struct IntuiMessage *m;
 	uint32_t now;
 	if (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) in->quit = 1;   /* Break from a shell */
+	if (ptrSaga && ptrOn == 1 && scr && win && IntuitionBase->ActiveWindow == win) {   /* the pointer follows the mouse between pictures too */
+		*(volatile UWORD *)0xDFF1D0 = (UWORD)(scr->MouseX - ptrHx + 16);
+		*(volatile UWORD *)0xDFF1D2 = (UWORD)(scr->MouseY - ptrHy + 8);
+	}
 	if (win)
 		while ((m = (struct IntuiMessage *)GetMsg(win->UserPort))) {
 			switch (m->Class) {
