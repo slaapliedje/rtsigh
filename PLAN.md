@@ -39,7 +39,7 @@ same engine.
 notes under each say what was measured and what is assumed) and all 28 missions and the network
 maps load and run, but nobody has played it through by hand: the test players win 6 of 28
 missions in an hour. Open for it: MIDI on the V4, the
-long path search, a few rules (the Ferry, Mondra Harth, two checks of Tha'Roon 7), and the 17
+long path search, a few rules (Mondra Harth, two checks of Tha'Roon 7), and the 17
 assumptions marked in docs/rules.md. War Wind II: maps and tables are in (see its item), rules
 and interface are not. After that: bot testing of both games.
 
@@ -207,7 +207,7 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       not the original's .SAV). Hall of Heroes done (units kept between missions, chosen
       ones on the hero places). Vehicles done: map
       vehicles are units with the table's stats, carry four, Unload, start loaded (Eaggra 2); building
-      them and the Ferry's and Mondra Harth's own rules are still to do. Items done: picked up, carried in the two slots, dropped, left where a unit
+      them and Mondra Harth's own rules are still to do; the Ferry done (2026-12-15). Items done: picked up, carried in the two slots, dropped, left where a unit
       falls, counted by the gather goals (picking up is assumed; the rest from WW.EXE).
       Done: the briefing screen before each campaign mission (pixel-exact but for the game's own
       cursor; --clan sets the clan's name). To do: the campaign map, the Hall

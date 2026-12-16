@@ -361,6 +361,7 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 		return u->state == UNIT_ALIVE ? n : 0;
 	}
 	if (group == SIM_VEHICLE_GROUP) {                       /* vehicles (assumed): move, attack if armed, let them out */
+		if (u->ferry) return 0;                             /* the Ferry is offered nothing (WW.EXE 0x44ce00) */
 		cmd[n++] = CMD_MOVE;
 		if (s->stats[u->type].melee || s->stats[u->type].ranged) cmd[n++] = CMD_ATTACK;
 		cmd[n++] = CMD_STOP;

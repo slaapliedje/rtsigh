@@ -437,6 +437,7 @@ static void takeSpot(const Sim *s, const Unit *u, int x, int y, int *tx, int *ty
 
 static void getIn(Sim *s, Unit *p, int vi);
 static void board(Sim *s, Unit *u);
+static int unloadAll(Sim *s, Unit *v);
 static void walkToVehicle(Sim *s, Unit *u, const Unit *v);
 
 int simInit(Sim *s, World *w, const char *exe)
@@ -550,6 +551,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		                                                                 only the Rubble Fiend and the Slink Weed lie low, as in War Wind 1 (assumed: the game's code for it not read) */
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		if (simIsVehicle(u->type)) u->facing = 0;           /* vehicles: the map's frame, 0 or 1 on every campaign map: facing north */
+		if (!rules2 && u->type == SIM_VEHICLE + 3) u->ferry = (uint8_t)(1 + (th->frame == 1 ? 2 : 0));   /* the Ferry (WW.EXE 0x43c590): frame 1 sails east first, else north; under way from the start */
 		if (rules2 && th->face) u->facing = (uint8_t)(th->face - 1);   /* War Wind II's maps say which way (the game's frame routines go by it) */
 		setFrame(s, u);
 		if (u->owner >= 1 && u->owner <= 8 && s->stats[u->type].group != 11) s->clan[u->owner]++;   /* creatures aside */
@@ -1145,7 +1147,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		int sx, sy, k, tries = 0;
-		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || (rules2 && (u->fx2 & FX2_EARTH))) continue;   /* War Wind II: a tree takes no order (0x40b420) */
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || (rules2 && (u->fx2 & FX2_EARTH)) || u->ferry) continue;   /* War Wind II: a tree takes no order (0x40b420); the Ferry goes its own way (WW.EXE 0x429028) */
 		if (simIsDrone(u->type)) { launch(s, u, tx, ty); continue; }   /* any order sends a drone off (WW.EXE) */
 		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
 		sx = u->nx >= 0 ? u->nx : u->sx; sy = u->nx >= 0 ? u->ny : u->sy;   /* finish the step under way */
@@ -6028,13 +6030,75 @@ static void droneStep(Sim *s, Unit *u)
 	}
 }
 
+/* War Wind's Ferry (WW.EXE 0x43e314, each step; it takes no orders, 0x429028 and 0x44ce00): it
+ * sails straight its own way, riders or not, to the next dock (a piece of class 5 type 5 on its
+ * line), lies there 0x70 steps with its way turned round (0x426ef8), and sails back. Its riders
+ * get out at the dock (the help); a Ferry nobody is left in belongs to nobody again (0x43bebc).
+ * One that finds no dock ahead or cannot get on turns round and waits the same. Our Ferry stops
+ * on the water square nearest the dock (the game's stops a square or two short of it). */
+static int ferryDock(const World *w, int x, int y)
+{
+	int i;
+	for (i = 0; i < w->nThing; i++) {
+		const Thing *t = &w->thing[i];
+		if (t->kind == THING_WALL && t->type == 5 && !t->hidden && t->x / WORLD_SQ == x && t->y / WORLD_SQ == y) return 1;
+	}
+	return 0;
+}
+
+static int ferryAhead(const World *w, const Unit *u, int d)   /* squares to the next dock that way, 0 none */
+{
+	int k, dx = d == 2 ? 1 : d == 6 ? -1 : 0, dy = d == 0 ? -1 : d == 4 ? 1 : 0;
+	for (k = 1; k < w->gw; k++) {
+		int x = u->sx + dx * k, y = u->sy + dy * k;
+		if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
+		if (ferryDock(w, x, y)) return k;
+	}
+	return 0;
+}
+
+static void ferries(Sim *s)
+{
+	World *w = s->world;
+	int i;
+	if (rules2) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		int d, dx, dy, k, tx = -1, ty = -1;
+		if (!u->ferry || u->state != UNIT_ALIVE) continue;
+		if (u->ferryWait) { u->ferryWait--; continue; }
+		if (u->nx >= 0 || u->npath) continue;               /* under way */
+		d = u->ferry - 1;
+		if (!ferryAhead(w, u, d) && !ferryAhead(w, u, (d + 4) & 7) && (ferryAhead(w, u, (d + 2) & 7) || ferryAhead(w, u, (d + 6) & 7)))
+			d = ferryAhead(w, u, (d + 2) & 7) ? (d + 2) & 7 : (d + 6) & 7;   /* no dock along its way but across it: the docks say which way it runs (its map frame did not, on Shama'Li 3) */
+		u->ferry = (uint8_t)(d + 1);
+		dx = d == 2 ? 1 : d == 6 ? -1 : 0; dy = d == 0 ? -1 : d == 4 ? 1 : 0;
+		for (k = 1; k < w->gw && tx < 0; k++) {               /* the next dock ahead, and the last water square before it */
+			int x = u->sx + dx * k, y = u->sy + dy * k, j;
+			if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) break;
+			if (!ferryDock(w, x, y)) continue;
+			for (j = k - 1; j >= 0 && tx < 0; j--) if (j == 0 || canStand(w, u, u->sx + dx * j, u->sy + dy * j)) { tx = u->sx + dx * j; ty = u->sy + dy * j; }
+		}
+		if (tx >= 0 && (tx != u->sx || ty != u->sy)) {
+			findPath(s, u, u->sx, u->sy, tx, ty, 0);
+			if (u->npath) continue;
+		}
+		if (tx == u->sx && ty == u->sy && simPassengers(u)) {   /* docked: everybody out */
+			unloadAll(s, u);
+			if (!simPassengers(u)) { u->owner = 0; w->thing[u->thing].owner = 0; }
+		}
+		u->ferry = (uint8_t)(1 + ((d + 4) & 7));             /* round, and lie a while */
+		u->ferryWait = FERRY_WAIT;
+	}
+}
+
 void simStep(Sim *s)
 {
 	int i;
 	fieldForget();                                      /* the kept search is for one step's orders */
 	stepPops = 0;
 	findStealth(s);
-	if (!rules2) winOver(s);
+	if (!rules2) { winOver(s); ferries(s); }
 	else if (s->tick % 4 == 0) rescue2(s);
 	if (rules2 && s->tick == 0 && !s->food)                 /* without Use Food the game takes the Supplies off the map (0x40c9f0) */
 		for (i = 0; i < s->world->nThing; i++)
@@ -8454,6 +8518,10 @@ static void getIn(Sim *s, Unit *p, int vi)
 	int j, pi = (int)(p - s->unit);
 	for (j = 0; j < SIM_CARGO && v->cargo[j]; j++) ;
 	if (j == SIM_CARGO) return;
+	if (v->ferry) {                                          /* a ride costs 100 (the help, RES.000 1504; where the game takes it was not found: on boarding, assumed) */
+		if (p->owner < 1 || p->owner > 8 || s->resources[p->owner] < FERRY_FARE) { p->job = JOB_NONE; p->aboard = 0; return; }
+		s->resources[p->owner] -= FERRY_FARE;
+	}
 	if (!v->owner) { v->owner = p->owner; s->world->thing[v->thing].owner = p->owner; if (rules2) setFrame(s, v); }   /* nobody's vehicle: whoever gets in takes it (assumed) */
 	v->cargo[j] = (uint16_t)(pi + 1);
 	release(s, p);
@@ -8510,16 +8578,23 @@ static void board(Sim *s, Unit *u)
 		if (abs(u->sx - v->sx) <= reach && abs(u->sy - v->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }
 	}
 	if (u->nx >= 0 || u->npath) return;                      /* still walking */
+	if (v->ferry && !v->ferryWait) return;                   /* a Ferry under way: wait for it to dock */
 	if (++u->tries > 6) { u->job = JOB_NONE; u->aboard = 0; return; }
 	walkToVehicle(s, u, v);                                  /* it may have moved, or we stopped short */
 }
 
 int simOrderUnload(Sim *s, int owner, int vi)
 {
-	Unit *v; World *w = s->world; int j, out = 0;
+	Unit *v;
 	if (vi < 0 || vi >= s->nUnit) return -1;
 	v = &s->unit[vi];
-	if (v->owner != owner || v->state != UNIT_ALIVE || !simIsVehicle(v->type)) return -1;
+	if (v->owner != owner || v->state != UNIT_ALIVE || !simIsVehicle(v->type) || v->ferry) return -1;   /* the Ferry is offered no Unload (WW.EXE 0x44ce00): it unloads at its docks */
+	return unloadAll(s, v);
+}
+
+static int unloadAll(Sim *s, Unit *v)                     /* everybody out onto free squares round it; 0 if anybody got out */
+{
+	World *w = s->world; int j, out = 0;
 	for (j = 0; j < SIM_CARGO; j++) {
 		Unit *p; int r, x = -1, y = -1, best = 1 << 30, cx, cy;
 		if (!v->cargo[j]) continue;

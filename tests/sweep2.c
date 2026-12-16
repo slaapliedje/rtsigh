@@ -3774,6 +3774,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (!v.leader[1]) { printf("%-34s level %d: player 1 has no leader\n", map, level); return 1; }
 		if (victoryStep(&v, &s, 1) != GAME_ON) { printf("%-34s level %d is %s before anything moves\n", map, level, v.state == GAME_WON ? "won" : "lost"); return 1; }
 	}
+	if (getenv("SWEEP_BLDS"))                          /* every building at the start: type, owner, place */
+		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING) printf("building %d type %d owner %d at %d,%d\n", i, w.thing[i].type, w.thing[i].owner, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
 	if (getenv("SWEEP_REACH")) {                        /* the squares unit N can reach, by the sim's own path length, 1 char per 3 x 3 */
 		int u = atoi(getenv("SWEEP_REACH")), x, y;
 		for (y = 1; y < w.gh; y += 3) {

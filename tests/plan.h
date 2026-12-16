@@ -36,6 +36,14 @@ static int planFoe(const Sim *s, int p, int x, int y, int r, int (*want)(const S
 	return best;
 }
 
+static const Unit *planConvoy;                      /* the unit a convoy takes somewhere */
+static int planThreat(const Sim *s, const Victory *v, const Unit *u)   /* awake (not a script's passive unit standing still: Shama'Li 3's Obblinox village) and able to get to the convoy (not across the water from it) */
+{
+	(void)v;
+	if ((u->sflags & SF_PASSIVE) && !u->target) return 0;
+	return !planConvoy || simPathLength(s, (int)(u - s->unit), planConvoy->sx, planConvoy->sy) >= 0;
+}
+
 static int planHuntable(const Sim *s, const Victory *v, const Unit *u)
 {
 	const Goals *g = &v->goals; int k, r = planRace(u->type);
@@ -124,6 +132,42 @@ static int planShore(const Sim *s, int i, int x, int y, int *bx, int *by)
 	return 0;
 }
 
+/* Unit i cannot walk to (x, y): over the water by a Ferry, as a person would, to the Ferry's dock
+ * it can walk to and on board when the Ferry comes in (its riders get out at the far dock). 1 if
+ * it is on its way or aboard, 0 when no Ferry helps. */
+static int planFerry(Sim *s, int p, int i, int x, int y)
+{
+	const World *w = s->world;
+	Unit *u = &s->unit[i];
+	int f, best = -1, bf = -1, bx = 0, by = 0;
+	(void)x; (void)y;                                  /* any crossing will do: the far side is where it cannot walk to */
+	if (u->state == UNIT_ABOARD) return s->unit[u->aboard - 1].ferry != 0;
+	if (u->job == JOB_BOARD) return 1;
+	for (f = 0; f < s->nUnit; f++) {
+		const Unit *v = &s->unit[f];
+		int d, nd = 0, dk[4][2], L[4], near = -1, far = 0;
+		if (!v->ferry || v->state != UNIT_ALIVE || (v->owner && v->owner != p)) continue;
+		for (d = 0; d < 8; d += 2) {                      /* its docks: pieces of class 5 type 5 straight out from it */
+			int k, dx = d == 2 ? 1 : d == 6 ? -1 : 0, dy = d == 0 ? -1 : d == 4 ? 1 : 0;
+			for (k = 1; k < w->gw; k++) {
+				int qx = v->sx + dx * k, qy = v->sy + dy * k, j, dock = 0;
+				if (qx < 0 || qy < 0 || qx >= w->gw || qy >= w->gh) break;
+				for (j = 0; j < w->nThing && !dock; j++) dock = w->thing[j].kind == THING_WALL && w->thing[j].type == 5 && w->thing[j].x / WORLD_SQ == qx && w->thing[j].y / WORLD_SQ == qy;
+				if (!dock) continue;
+				dk[nd][0] = qx; dk[nd][1] = qy; L[nd] = simPathLength(s, i, qx, qy); nd++;
+				break;
+			}
+		}
+		for (d = 0; d < nd; d++) { if (L[d] >= 0 && (near < 0 || L[d] < L[near])) near = d; far += L[d] < 0; }
+		if (near < 0 || !far) continue;                   /* a crossing: one dock it can walk to and one it cannot */
+		if (best < 0 || L[near] < best) { best = L[near]; bf = f; bx = dk[near][0]; by = dk[near][1]; }
+	}
+	if (bf < 0 || s->resources[p] < FERRY_FARE) return 0;
+	if (planDist(u->sx, u->sy, bx, by) > 1) { if (planIdle(u) || u->npath) simUnitMove(s, i, bx, by); }
+	else simOrderBoard(s, p, i, bf);                     /* at the dock: on board as it comes in */
+	return 1;
+}
+
 static void planStep(Sim *s, const Victory *v, int p)
 {
 	const Goals *g = &v->goals;
@@ -152,7 +196,7 @@ static void planStep(Sim *s, const Victory *v, int p)
 	}
 	for (i = 0; i < s->nUnit; i++) {                     /* our vehicles with riders: to the mark if they can get there, then everybody out */
 		Unit *u = &s->unit[i];
-		if (u->owner != p || !simAlive(u) || !simIsVehicle(u->type) || !simPassengers(u) || !planIdle(u)) continue;
+		if (u->owner != p || !simAlive(u) || !simIsVehicle(u->type) || !simPassengers(u) || !planIdle(u) || u->ferry) continue;   /* a Ferry goes its own way */
 		if (!g->reach && others <= 2 && simPassengers(u) == 1 && leader >= 0 && s->unit[leader].state == UNIT_ABOARD) continue;   /* only the leader aboard, with nowhere it must go: it stays safe */
 		int bx, by, tx = v->markX, ty = v->markY;
 		if (tx < 0 && leader >= 0) { tx = lx; ty = ly; }
@@ -299,18 +343,45 @@ static void planStep(Sim *s, const Victory *v, int p)
 				if (u->owner == 9 || u->owner == 10) {   /* still to be won over: somebody walks up to it (one that must live, once there is an army) */
 					int sent = 0;
 					if (g->keyType == u->type && !g->keyWins && nf < 6 && s->tick < 10u * 60 * SIM_HZ && (leader < 0 || planDist(lx, ly, u->sx, u->sy) > 20)) continue;   /* one that must live: once there is an army, at once when it is near, else after ten minutes (Shama'Li 3: Adonna waits by a party of three that trains nobody) */
-					for (j = 0; j < s->nUnit; j++) if (s->unit[j].owner == p && planFighter(s, &s->unit[j]) && planIdle(&s->unit[j])) { simUnitMove(s, j, u->sx, u->sy); sent++; }
+					int guard = g->keyType == u->type ? planFoe(s, p, u->sx, u->sy, 10, NULL, v) : -1, there = 0, all = 0;   /* one that must live: its captors near it go first (Shama'Li 4: the rebels kill the Druid the moment he is ours) */
+					if (guard >= 0) {                        /* together: the fighters that can get to them wait till eight (or all there are) can */
+						for (j = 0; j < s->nUnit; j++) {
+							const Unit *e = &s->unit[j];
+							if (e->owner != p || !planFighter(s, e)) continue;
+							all++;
+							if (e->state != UNIT_ABOARD && e->job != JOB_BOARD && simPathLength(s, j, s->unit[guard].sx, s->unit[guard].sy) >= 0) there++;
+						}
+					}
+					for (j = 0; j < s->nUnit; j++) {
+						Unit *e = &s->unit[j];
+						if (e->owner != p || !planFighter(s, e) || !(planIdle(e) || e->state == UNIT_ABOARD || e->job == JOB_BOARD)) continue;
+						if (guard >= 0 && e->state != UNIT_ABOARD && e->job != JOB_BOARD && simPathLength(s, j, s->unit[guard].sx, s->unit[guard].sy) >= 0) {
+							if (planIdle(e) && there >= (all < 8 ? all : 8)) simUnitAttack(s, j, guard);
+							sent++; continue;
+						}
+						if (e->state == UNIT_ABOARD || e->job == JOB_BOARD || simPathLength(s, j, u->sx, u->sy) < 0) {   /* cannot walk there: through a wall round it, else over the water first (Shama'Li 4: the Druid penned in across the sea) */
+							int wall = e->state == UNIT_ABOARD || e->job == JOB_BOARD ? -1 : planWallIn(s, j, u->sx, u->sy);
+							if (wall >= 0 && guard < 0) { if (planIdle(e)) planBreak(s, p, j, wall); sent++; continue; }
+							if (wall >= 0) { if (planIdle(e) && planDist(e->sx, e->sy, u->sx, u->sy) > 14) simUnitMove(s, j, u->sx + (e->sx > u->sx ? 12 : -12), u->sy + (e->sy > u->sy ? 12 : -12)); sent++; continue; }   /* there, but its captors not all found yet: wait near */
+							if (planFerry(s, p, j, u->sx, u->sy)) { sent++; continue; }
+						}
+						if (planIdle(e)) { simUnitMove(s, j, u->sx, u->sy); sent++; }
+					}
 					if (!sent && !nf && leader >= 0 && planIdle(&s->unit[leader])) simUnitMove(s, leader, u->sx, u->sy);
 					continue;
 				}
 				if (u->owner != p) continue;
 				planKeep = i + 1;
 				if (planDist(u->sx, u->sy, cx, cy) <= g->radius / 2) continue;
+				if ((u->state == UNIT_ABOARD || simPathLength(s, i, cx, cy) < 0) && planFerry(s, p, i, cx, cy)) continue;   /* over the water first */
 				{	/* a convoy: it waits while an enemy is near or its escort is behind; the escort keeps up */
-					int foe = planFoe(s, p, u->sx, u->sy, s->stats[u->type].melee || s->stats[u->type].ranged ? 8 : 12, NULL, v), lag = 0, esc = 0;   /* one that cannot fight stops further off */
+					int foe, lag = 0, esc = 0;
+					planConvoy = u;
+					foe = planFoe(s, p, u->sx, u->sy, s->stats[u->type].melee || s->stats[u->type].ranged ? 8 : 12, planThreat, v);   /* one that cannot fight stops further off */
 					for (j = 0; j < s->nUnit; j++) {
 						Unit *e = &s->unit[j];
 						if (j == i || e->owner != p || !(planFighter(s, e) || (j == leader && !g->reach && nf < 3 && (s->stats[e->type].melee || s->stats[e->type].ranged)))) continue;   /* a small army: the leader escorts too */
+						if (e->state == UNIT_ABOARD || simPathLength(s, j, u->sx, u->sy) < 0) continue;   /* across the water from it: no escort */
 						esc++;
 						if (foe >= 0) { if (planIdle(e)) simUnitAttack(s, j, foe); continue; }
 						if (planDist(e->sx, e->sy, u->sx, u->sy) > 4) { lag++; if (!e->target) simUnitMove(s, j, u->sx, u->sy); }

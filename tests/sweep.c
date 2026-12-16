@@ -233,6 +233,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			if (simAlive(u)) printf("unit %3d owner %2d type %2d group %2d hp %3d at %3d,%3d flags %d squad %d%s\n", i, u->owner, u->type, s.stats[u->type].group, u->hp, u->sx, u->sy, u->sflags, u->squad, u->recruit ? " recruit" : "");
 		}
 		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BRIDGE) printf("bridge %3d at %3d,%3d frame %d\n", i, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, w.thing[i].frame);
+		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_WALL && w.thing[i].type == 5) printf("piece 5 %3d at %3d,%3d frame %d owner %d\n", i, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, w.thing[i].frame, w.thing[i].owner);
+		for (i = 0; i < s.nUnit; i++) if (s.unit[i].type == SIM_VEHICLE + 3 && simAlive(&s.unit[i])) printf("ferry unit %d at %d,%d owner %d\n", i, s.unit[i].sx, s.unit[i].sy, s.unit[i].owner);
 		for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING) printf("building %3d owner %2d type %2d at %3d,%3d\n", i, w.thing[i].owner, w.thing[i].type, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ);
 		for (p = 1; p <= 8; p++) printf("player %d resources %ld ai %d scripted %d\n", p, (long)s.resources[p], ai.on[p], s.scripted[p]);
 	}
@@ -321,6 +323,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 				if (u->owner == 1 && simAlive(u) && !u->recruit && (simKnownSpells(&s, i) || simLearnable(&s, i) || s.stats[u->type].mana))
 					printf("  %u s: unit %d type %d knows %x may learn %x mana %d; discovered %x influence %ld resources %ld\n", t / SIM_HZ, i, u->type, (unsigned)simKnownSpells(&s, i), (unsigned)simLearnable(&s, i), u->mana, (unsigned)s.discovered[1], (long)s.influence[1], (long)s.resources[1]); }
 		aiStep(&ai, &s);
+		if (getenv("SWEEP_FERRY") && t % (2 * SIM_HZ) == 0)   /* where each Ferry is */
+			for (i = 0; i < s.nUnit; i++) if (s.unit[i].ferry && simAlive(&s.unit[i])) printf("  %u s: ferry %d at %d,%d way %d wait %d riders %d owner %d\n", t / SIM_HZ, i, s.unit[i].sx, s.unit[i].sy, s.unit[i].ferry - 1, s.unit[i].ferryWait, simPassengers(&s.unit[i]), s.unit[i].owner);
 		if (campaign && !getenv("SWEEP_NO_PLAN") && !getenv("SWEEP_FORCE") && !mpStep(&s, &mp, &v, slot, 1)) planStep(&s, &v, 1);   /* the human's side plays the goals */
 		simStep(&s);
 		if (getenv("SWEEP_TRACE")) {                   /* each fallen unit of player 1: who stood nearest */

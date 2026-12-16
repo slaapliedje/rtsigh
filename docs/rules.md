@@ -505,7 +505,11 @@ Other unit facts [help]:
   rough and slows units. Ruins slow by forcing detours.
 - Vehicles move only with at least one unit aboard; each holds up to 4 units, all of one race;
   any race may use any race's vehicle. Ferries are pre-placed and cost 100 resources per trip;
-  units leave a ferry by themselves when it docks.
+  units leave a ferry by themselves when it docks. The Ferry sails between its two docks all game,
+  lying 0x70 steps at each, and takes no orders [code: docs/formats.md, Vehicles]. Assumed: the
+  100 is paid on boarding (a unit whose side has less does not get in); a unit sent to a Ferry
+  under way waits for it to dock; our Ferry stops on the water square nearest the dock; when its
+  map frame gives a way with no dock on it, the docks decide (Shama'Li 3).
 - Bridges and other contested structures are held by the strongest force nearby.
 
 ## Economy [help]

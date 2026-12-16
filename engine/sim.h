@@ -57,6 +57,8 @@ enum { ITEM_LUMBER = 1, ITEM_CRYSTAL, ITEM_RESOURCES, ITEM_TREASURE, ITEM_BIOSLA
 #define SIM_DRONE (SIM_VEHICLE + 6)
 #define SIM_DRONE_GROUP 15
 #define SIM_CARGO 4
+#define FERRY_FARE 100                 /* War Wind: a Ferry ride (the help) */
+#define FERRY_WAIT 0x70                /* War Wind: steps a Ferry lies at a dock (WW.EXE 0x43e465) */
 /* A unit kept in the Hall of Heroes between campaign missions (WW.EXE): what it brings to the next
  * mission. It comes back at full hit points and mana; of its items only the kinds the game keeps. */
 #define SIM_NAME 40                    /* a unit's name with its end: 39 characters (WW.EXE) */
@@ -200,6 +202,8 @@ typedef struct {
 	uint16_t fx2;                      /* War Wind II: the spells on it, FX2_ bits (the game's own, object +0x48) */
 	uint16_t join;                     /* War Wind II: 1 + the next caster joined to it for one spell, 0 none (the game's chain, object +0x219) */
 	uint32_t fx2Until[FX2_TIMED];      /* the step each timed one wears off (FX2T_) */
+	uint8_t ferry;                     /* War Wind's Ferry: 1 + the way it sails (0 north, 2 east, 4 south, 6 west), 0 not a ferry */
+	uint16_t ferryWait;                /* steps it still lies at a dock, 0 under way */
 } Unit;
 enum { EFF_NONE, EFF_SHIELD, EFF_BOIL, EFF_LANDVISION, EFF_GROUNDFRIEND, EFF_REGEN, EFF_QUEST };   /* WW.EXE's object +0x1b */
 

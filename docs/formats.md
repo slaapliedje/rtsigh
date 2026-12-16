@@ -2879,6 +2879,19 @@ Read in WW.EXE's code and tables; getting in and out was not found and is assume
   full when all four are set. The race-wipe and gather goals count units inside vehicles. When a
   vehicle is lost the game runs its death routine for every passenger.
 - Units placed on a vehicle's square start in it (Eaggra 2: two Barges with 2 and 4 units).
+- **The Ferry** (subtype 3; on Tha'Roon 2 and 6, Eaggra 2, Shama'Li 3 and 4) takes no orders: the
+  command bar offers it nothing (0x44ce00) and a right click with it selected skips it (0x429028).
+  Its docks are class 5 type 5 pieces (the "?" piece), one on each shore, in a straight line with
+  it. At load (0x43c590) its way (vehicle record +0x17, the eight directions of 0x4b3ac2) is set to
+  east if record +0x15 holds 1 at that moment, else north, and it is set going. Each step
+  (0x43e314) it sails straight on; when the square ahead (two ahead going east or south) holds a
+  dock piece, it stops, turns round (+4) and queues a timed event of 0x70 steps (0x426ef8; the
+  queue at 0x5425b8 counts down and sets bit 1 << type in object +0x14 when it runs out,
+  0x426f58); with that bit set it sets off again with a sound (0x47c264). Riders or not, it
+  goes to and fro. When it cannot go on it waits the same and turns round. When the last rider
+  gets out of any vehicle it belongs to nobody again (0x43bebc). The help (RES.000 1504): units
+  board by being sent to it, are unloaded when it docks, and a ride costs 100R; where the code
+  takes the 100 was not found.
 - Map units of owner 90 and up are the hero places: see Hall of Heroes (WW1).
 
 Engine, assumed: a unit walks up to an own vehicle, or one nobody owns (which becomes its side's),
