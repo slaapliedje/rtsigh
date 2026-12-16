@@ -8,6 +8,34 @@ int warmap2Is(const uint8_t *d, uint32_t size)
 	       le32(d + WARMAP2_CELLS) == 8 && le32(d + WARMAP2_CELLS + 4) == WARMAP2_W * WARMAP2_H;
 }
 
+/* After the object list: the build plan (4, 1080), then a few small blocks, then the players'
+ * records (1762, 12). The game loads its player records from them (resources, supplies,
+ * butanium, influence), not from the header's four arrays, which it reads and never uses: the
+ * original starts Monster Isle's players on 20 000, the records' figure, where the header says
+ * 14 000. */
+uint8_t *warmap2Records(const uint8_t *d, uint32_t size)
+{
+	uint32_t p = WARMAP2_CELLS + 8 + 8 * WARMAP2_W * WARMAP2_H + 8 + 6u * WARMAP2_GW * WARMAP2_GH, q;
+	int k;
+	if (!warmap2Is(d, size)) return NULL;
+	while (p + 8 <= size) {
+		uint32_t sz = le32(d + p + 4);
+		if ((sz != 0 && sz != WARMAP2_OBJSIZE) || p + 8 + sz > size) break;
+		p += 8 + sz;
+	}
+	for (q = p; q < p + 16 && q + 8 + 4u * 1080 <= size; q++)
+		if (le32(d + q) == 4 && le32(d + q + 4) == 1080) break;
+	if (q >= p + 16 || q + 8 + 4u * 1080 > size) return NULL;
+	q += 8 + 4u * 1080;
+	for (k = 0; k < 8 && q + 8 <= size; k++) {
+		uint32_t n = le32(d + q), c = le32(d + q + 4);
+		if (n == WARMAP2_RECSIZE && c == 12) return q + 8 + 12u * WARMAP2_RECSIZE <= size ? (uint8_t *)(d + q + 8) : NULL;
+		if (!n || !c || (uint64_t)n * c > size - q - 8) return NULL;
+		q += 8 + n * c;
+	}
+	return NULL;
+}
+
 int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 {
 	uint32_t p = WARMAP2_CELLS + 8 + 8 * WARMAP2_W * WARMAP2_H;
@@ -56,6 +84,14 @@ int warmap2Parse(Warmap2 *m, const uint8_t *d, uint32_t size)
 	{ uint32_t q;                          /* the plan comes a byte or so after the list's end */
 	  for (q = p; q < p + 16 && q + 8 + 4u * 1080 <= size; q++)
 		if (le32(d + q) == 4 && le32(d + q + 4) == 1080) { m->plan = d + q + 8; break; } }
+	if ((m->records = warmap2Records(d, size))) {
+		int k;
+		for (k = 0; k < 8; k++) {
+			const uint8_t *r = m->records + k * WARMAP2_RECSIZE;
+			m->resources[k] = le32(r + WARMAP2_REC_RESOURCES); m->supplies[k] = le32(r + WARMAP2_REC_SUPPLIES);
+			m->butanium[k] = le32(r + WARMAP2_REC_BUTANIUM); m->influence[k] = le32(r + WARMAP2_REC_INFLUENCE);
+		}
+	}
 	return 0;
 }
 

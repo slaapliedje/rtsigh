@@ -575,7 +575,7 @@ SCENARIO/LEVELS/LEVELS.DAT (RES layout, 58 maps: 48 campaign maps and 10 tutoria
 | 0x14a | u32 game type: 0 Build Your Forces, 1 Battle Royal, 2 Team Up, 3 Computer Opponent, 4 Rabbit (the game's "Show Me" list; matches the descriptions) |
 | 0x14e | u32 victory condition (values 0-2 seen) |
 | 0x152 | three blocks, each a header (u32 1, u32 8) and a byte a player slot, as the game's reader names them (0x47e720): stance (bytes at 0x15a), production (0x16a) and type (0x17a). Type: 0 closed, 1 human, 2 computer, 3 either (all 0 on 47 of the 58 campaign maps). Stance is what the player's units start with and what a unit it hires is told (0x427630, 0x42f830): 0 Defensive, 1 Reactive, 2 Evasive, 3 Aggressive, the four buttons of a unit's plate; 0 on nearly every map. Production: 0 on all but two maps (0-3, as War Wind's balanced, warriors, stealth, magic) |
-| 0x182 | four arrays of 8 x u32 without headers, one number a player slot, in the order the game's own reader and writer take them (0x47e720; its error messages name them): butanium (0x182), resources (0x1a2: 10 000-12 000 on most multiplayer maps, 1000 on Badlands, 0 to 25 000 in the campaign maps), influence (0x1c2, 0-5000) and supplies (0x1e2). |
+| 0x182 | four arrays of 8 x u32 without headers, one number a player slot, in the order the game's own reader and writer take them (0x47e720; its error messages name them): butanium (0x182), resources (0x1a2: 10 000-12 000 on most multiplayer maps, 1000 on Badlands, 0 to 25 000 in the campaign maps), influence (0x1c2, 0-5000) and supplies (0x1e2). The game reads and writes them but never uses them: what a player starts with is in its record after the object list (below); the editor's player screen shows the records and sets both. |
 | 0x202 | u8 climate: 0 = RES.008 tile sets 0-2 (dirt), 1 = sets 3-5 (snow). Checked in-game on Badlands (1) |
 | 0x203 | block (8, 1024): 32 x 32 cells of 96 x 96 pixels (the map is 3072 pixels square) |
 | then | block (6, 16384): 128 x 128 squares of 24 pixels (the counterpart of WW1 block 3), below |
@@ -964,8 +964,26 @@ pages (RES.000 from 1405) carry each unit's life, speed, attack and damage figur
 
 The campaign maps carry no title, description or player settings (all zero), like WW1's.
 The owner of each object is byte +78 of its record (found from the three player bases on Badlands).
-After the object list comes a (1024, 276480) header and a block that looks like a dump of game
-state, with pointer-like values in it; not decoded.
+After the object list come the build plan (4, 1080), three small blocks ((4, 1), (24, 250), (4, 1),
+(4, 1)) and then the players' records, a block (1762, 12): players 1-12, each the game's player
+record as it stands in memory from 0x8ee0de + 0x6e2 x player (so a field the notes give as +n of
+the record at 0x8ee000 + 0x6e2 x player is at +n - 0xde here). Read with the game running (its
+memory read through ReadProcessMemory under Wine, 2026-12-15), a player starts with exactly what
+its record says, not the header's arrays: Monster Isle's sides start on 20 000 resources (header
+14 000), and Labyrinth Intercept's closed slots on 4000. The fields:
+
+| record offset | memory offset | contents |
+|---|---|---|
+| +0x2a | +0x108 | the side, 1-4 |
+| +0x2f2 | +0x3d0 | resources |
+| +0x30a | +0x3e8 | supplies in stock |
+| +0x31e | +0x3fc | butanium in stock (the green figure at the top of the screen) |
+| +0x326 | +0x404 | influence (the game's code caps it at 5000) |
+
+The records differ from the header on most maps (Badlands 2800 against 1000, Gauntlet Gorge and
+Melee Mountain 25 000, campaign map 8 2900 against 25 000). `warmap2Records` (src/warmap2.c) finds
+the block. Before this the tail was noted as a (1024, 276480) header: that was the build plan's
+header read one byte early.
 
 #### What a mission asks for (WARWIND2.EXE, read from its code)
 The order of the maps is a table of 32-bit numbers at 0x4c617c, read as [campaign x 13 + mission]

@@ -15,12 +15,18 @@
 #define WARMAP2_VICTORY  0x14e         /* u32 */
 #define WARMAP2_CLIMATE  0x202         /* u8: 0 = RES.008 sets 0-2, 1 = sets 3-5 */
 #define WARMAP2_CELLS    0x203         /* block header of the 32 x 32 cell grid */
+#define WARMAP2_RECSIZE  1762           /* a player's record in the block of 12 after the build plan (players 1-12) */
+#define WARMAP2_REC_RESOURCES 0x2f2     /* fields of such a record: the game's player record at 0x8ee0de + 0x6e2 x player */
+#define WARMAP2_REC_SUPPLIES  0x30a     /* the supplies in stock */
+#define WARMAP2_REC_BUTANIUM  0x31e     /* the butanium in stock */
+#define WARMAP2_REC_INFLUENCE 0x326
 
 typedef struct {
 	char title[65], desc[257];
 	uint32_t gameType, victory;
-	uint32_t resources[8];         /* +0x1a2: what each player slot starts with (the second of four arrays of 8 at +0x182) */
-	uint32_t butanium[8], influence[8], supplies[8];   /* +0x182, +0x1c2, +0x1e2: the other three, as the game's own reader names them (WARWIND2.EXE 0x47e720) */
+	uint32_t resources[8];         /* what each player slot starts with: from its record (below) where the map has the records, else the header's +0x1a2 */
+	uint32_t butanium[8], influence[8], supplies[8];   /* the same; the header's are +0x182, +0x1c2, +0x1e2 (WARWIND2.EXE 0x47e720 reads and writes them, but the game never uses them) */
+	const uint8_t *records;        /* the players' records, 12 x WARMAP2_RECSIZE: what the game starts each player with; NULL none */
 	uint8_t stance[8], production[8], type[8];   /* +0x15a, +0x16a, +0x17a (each after a block header of 8 bytes): a player slot's stance (0 defensive, 1 reactive, 2 evasive, 3 aggressive: what its units start with, 0x427630), production and type (0 closed, 1 human, 2 computer, 3 either) */
 	unsigned climate;
 	const uint8_t *cells;          /* 1024 x 8 bytes */
@@ -33,6 +39,9 @@ typedef struct {
 	const uint8_t *plan;           /* the build plan's targets (WARWIND2.EXE 0x47e720 reads it into 0x4cd1a0): a block (4, 1080) just after the object list, 36 x 30 int32, block j for side j % 4 + 1 and computer kind j / 4; NULL none */
 	uint8_t forbid[4][27];         /* the last four blocks (0x47e620), a side each, of 27, 27, 24 and 25 bytes: not 0 = this map lets nobody make that thing (world.h has which byte is what) */
 } Warmap2;
+
+/* where a map's player records are (12 x WARMAP2_RECSIZE, players 1-12), or NULL */
+uint8_t *warmap2Records(const uint8_t *d, uint32_t size);
 
 /* One placed object: a 644-byte record. Offsets are u16 unless noted. */
 typedef struct {

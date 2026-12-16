@@ -697,6 +697,9 @@ static void set32(uint8_t *p, long v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >>
 
 #define H2(off) (e->lev.size > 0x202 ? e->lev.data + (off) : NULL)
 
+/* War Wind II's columns 3-6 in a player's record (warmap2.h) */
+static const int rec2[4] = { WARMAP2_REC_RESOURCES, WARMAP2_REC_BUTANIUM, WARMAP2_REC_INFLUENCE, WARMAP2_REC_SUPPLIES };
+
 /* the value in player p's column c as a number, and the text shown for it */
 static long plValue(Editor *e, int p, int c, char *buf, int n)
 {
@@ -716,7 +719,9 @@ static long plValue(Editor *e, int p, int c, char *buf, int n)
 		static const int at[PL_COLS] = { 0x17a, 0x15a, 0x16a, 0x1a2, 0x182, 0x1c2, 0x1e2 };
 		const uint8_t *h = H2(0);
 		if (!h) { buf[0] = 0; return 0; }
+		const uint8_t *r = c >= 3 ? warmap2Records(e->lev.data, e->lev.size) : NULL;
 		if (c < 3) v = h[at[c] + p - 1];
+		else if (r) v = get32(r + (p - 1) * WARMAP2_RECSIZE + rec2[c - 3]);   /* the player's record: what the game goes by */
 		else v = get32(h + at[c] + 4 * (p - 1));
 		if (c == 0) snprintf(buf, (size_t)n, "%s", plType[v & 3]);
 		else if (c == 1) snprintf(buf, (size_t)n, "%s", plStance2[v & 3]);
@@ -755,8 +760,12 @@ static void plChange(Editor *e, int p, int c, int by, int big)
 		static const int at[PL_COLS] = { 0x17a, 0x15a, 0x16a, 0x1a2, 0x182, 0x1c2, 0x1e2 };
 		uint8_t *h = H2(0);
 		if (!h) return;
+		uint8_t *r = c >= 3 ? warmap2Records(e->lev.data, e->lev.size) : NULL;
 		if (c < 3) h[at[c] + p - 1] = (uint8_t)v;
-		else set32(h + at[c] + 4 * (p - 1), v);
+		else {
+			set32(h + at[c] + 4 * (p - 1), v);                                  /* the header, kept the same */
+			if (r) set32(r + (p - 1) * WARMAP2_RECSIZE + rec2[c - 3], v);      /* and the record, which the game reads */
+		}
 	}
 	e->changed = 1; e->warned = 0;
 }
