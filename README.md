@@ -55,7 +55,7 @@ Steam first.
   double-click **Install-RTSigh** in the `RTSigh-Install` drawer. It makes an `RTSigh` drawer
   where you choose, then gets the games' files one of three ways:
   - **over the network from your PC:** it starts v4recv, which shows a code; on the PC run
-    v4send (`v4send warwind`; a download of its own), which finds your Steam or
+    [v4send](https://github.com/slaapliedje/v4send) (`v4send warwind`), which finds your Steam or
     GOG copy and the Vampire by itself;
   - **from a drawer:** a copy of the game's folder on a USB stick, a CD or a network share;
   - **later:** put the game's folder (the one with WW.EXE or WARWIND2.EXE) in the RTSigh drawer as
@@ -87,7 +87,7 @@ Every push is built for Linux, Windows and macOS (Apple silicon and Intel) by Gi
 
 **Vampire V4:** with bebbo's `m68k-amigaos-gcc`, `make build/v4/rtsigh`. It needs an RTG screen
 mode of 640x480 and, for sound, AHI. `make dist-v4` also takes v4recv from the
-v4send repo, cloned next to this one (`V4SEND=path` for
+[v4send](https://github.com/slaapliedje/v4send) repo, cloned next to this one (`V4SEND=path` for
 another place).
 
 **Release archives:** `make dist-linux`, `make dist-win` (with `WIN_SDL` as above) and
