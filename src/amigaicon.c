@@ -53,6 +53,11 @@ static size_t rle(Buf *o, const uint8_t *v, size_t n, int depth)
 
 int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, const uint8_t *rgb, const uint8_t *rgbSel, int colours, long stack)
 {
+	return amigaIconWriteFull(path, type, px, w, h, rgb, rgbSel, colours, stack, NULL, NULL);
+}
+
+int amigaIconWriteFull(const char *path, int type, const uint8_t *px, int w, int h, const uint8_t *rgb, const uint8_t *rgbSel, int colours, long stack, const char *defaultTool, const char *const *toolTypes)
+{
 	Buf o = { NULL, 0, 0, 0 };
 	FILE *f;
 	int x, y, p, depth, rowBytes = (w + 15) / 16 * 2;
@@ -65,7 +70,7 @@ int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, 
 	u32(&o, 1); u32(&o, 0); u32(&o, 0); u32(&o, 0); u32(&o, 0); u16(&o, 0);   /* render (an image follows), select, text, exclude, special, id */
 	u32(&o, 1);                                          /* user data: revision 1 (OS 2 and on) */
 	u8(&o, (unsigned)type); u8(&o, 0);
-	u32(&o, 0); u32(&o, 0);                              /* no default tool, no tool types */
+	u32(&o, defaultTool ? 1 : 0); u32(&o, toolTypes && toolTypes[0] ? 1 : 0);   /* each, if any, after the image */
 	u32(&o, 0x80000000UL); u32(&o, 0x80000000UL);        /* no place: the Workbench puts it */
 	u32(&o, type == AMIGAICON_DRAWER ? 1 : 0); u32(&o, 0);   /* drawer data follows; tool window */
 	u32(&o, (unsigned long)(type == AMIGAICON_TOOL ? stack : 0));
@@ -92,6 +97,13 @@ int amigaIconWrite(const char *path, int type, const uint8_t *px, int w, int h, 
 				}
 				u8(&o, b);
 			}
+	if (defaultTool) { size_t k = strlen(defaultTool) + 1; u32(&o, (unsigned long)k); put(&o, defaultTool, k); }   /* length with its 0, then the text */
+	if (toolTypes && toolTypes[0]) {                     /* the tool types: 4 x (count + 1), then each as length (with its 0) and text */
+		int n;
+		for (n = 0; toolTypes[n]; n++) {}
+		u32(&o, (unsigned long)(n + 1) * 4);
+		for (p = 0; p < n; p++) { size_t k = strlen(toolTypes[p]) + 1; u32(&o, (unsigned long)k); put(&o, toolTypes[p], k); }
+	}
 	if (type == AMIGAICON_DRAWER) { u32(&o, 0); u16(&o, 0); }   /* struct DrawerData2 (revision 1): flags, view mode */
 	/* FORM ICON: FACE, IMAG */
 	for (depth = 1; (1 << depth) < colours; depth++) {}

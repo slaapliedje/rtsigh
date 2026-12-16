@@ -274,11 +274,18 @@ dist-win: $(B)/win/rtsigh.exe
 	sed 's/$$/\r/' README.md > $(DIST)/win/RTSigh/README.txt; sed 's/$$/\r/' COPYING > $(DIST)/win/RTSigh/COPYING.txt
 	cd $(DIST)/win && rm -f ../rtsigh-$(VERSION)-windows-x86_64.zip && zip -qr ../rtsigh-$(VERSION)-windows-x86_64.zip RTSigh
 # The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program and game drawer icons from the game on first start
+# The V4 archive: an RTSigh-Install drawer with the Installer script, the program and v4recv (from
+# the v4send repo, next to this one: V4SEND=...), to get the games' files from a PC.
+V4SEND ?= ../v4send
 dist-v4: $(B)/v4/rtsigh $(B)/mkicon
-	rm -rf $(DIST)/v4 && mkdir -p $(DIST)/v4/RTSigh
-	cp $(B)/v4/rtsigh $(DIST)/v4/RTSigh/ && cp README.md $(DIST)/v4/RTSigh/README.txt && cp COPYING $(DIST)/v4/RTSigh/COPYING
-	$(B)/mkicon $(DIST)/v4/RTSigh.info drawer
-	cd $(DIST)/v4 && rm -f ../rtsigh-$(VERSION)-vampire-v4.zip && zip -qr ../rtsigh-$(VERSION)-vampire-v4.zip RTSigh RTSigh.info
+	$(MAKE) -C $(V4SEND) build/amiga/v4recv build/mkicon
+	rm -rf $(DIST)/v4 && mkdir -p $(DIST)/v4/RTSigh-Install
+	cp $(B)/v4/rtsigh $(DIST)/v4/RTSigh-Install/ && $(B)/mkicon $(DIST)/v4/RTSigh-Install/rtsigh.info tool
+	cp $(V4SEND)/build/amiga/v4recv $(DIST)/v4/RTSigh-Install/ && $(V4SEND)/build/mkicon $(DIST)/v4/RTSigh-Install/v4recv.info
+	cp tools/v4/Install-RTSigh $(DIST)/v4/RTSigh-Install/ && $(B)/mkicon $(DIST)/v4/RTSigh-Install/Install-RTSigh.info install
+	cp README.md $(DIST)/v4/RTSigh-Install/README.txt && cp COPYING $(DIST)/v4/RTSigh-Install/COPYING
+	$(B)/mkicon $(DIST)/v4/RTSigh-Install.info drawer
+	cd $(DIST)/v4 && rm -f ../rtsigh-$(VERSION)-vampire-v4.zip && zip -qr ../rtsigh-$(VERSION)-vampire-v4.zip RTSigh-Install RTSigh-Install.info
 dist: dist-linux dist-win dist-v4
 
 clean:

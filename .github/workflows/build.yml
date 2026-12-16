@@ -1,7 +1,7 @@
 # Builds the engine for Linux, Windows and macOS on every push; each build is kept as a download
 # on the run's page. No game data is involved: the tests that need War Wind run locally.
 # A tag v* also makes a draft release with the archives; the Vampire V4's (make dist-v4, needs
-# bebbo's m68k-amigaos-gcc) is added to it by hand: gh release upload TAG build/dist/*-vampire-v4.zip
+# bebbo's m68k-amigaos-gcc and the v4send repo next to this one, for v4recv) is added to it by hand: gh release upload TAG build/dist/*-vampire-v4.zip
 name: build
 on:
   push:

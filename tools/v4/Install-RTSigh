@@ -1,0 +1,124 @@
+; Install-RTSigh: the Amiga Installer script for RTSigh on a Vampire V4 (or any 68k Amiga with
+; an FPU and a chunky screen). It makes an RTSigh drawer with the program, then gets the games'
+; files: sent from a PC with v4send (v4recv is in this archive), copied from a drawer, or left
+; for later. RTSigh looks for the games in WarWind and WarWind2 inside its own drawer, and in
+; Games:WarWind and Games:WarWind2.
+
+(set @app-name "RTSigh")
+(complete 0)
+
+(welcome
+	(cat "This installs RTSigh, an engine that plays War Wind and War Wind II.\n\n"
+	     "The games are not included: you need your own copies, from GOG or Steam. "
+	     "This installer can fetch their files from your PC over the network, "
+	     "or copy them from a drawer (a USB stick, a CD, a network share)."))
+
+; ---- the program ----
+(set #defdir (if (= (exists "Games:" (noreq)) 2) "Games:" "SYS:"))
+(set #where
+	(askdir
+		(prompt "Where should the RTSigh drawer be made?")
+		(help "A drawer called RTSigh is made here, with the program in it. "
+		      "The games' files go into WarWind and WarWind2 drawers inside it, where RTSigh looks for them.")
+		(default #defdir)))
+(set #rdir (tackon #where "RTSigh"))
+(set @default-dest #rdir)
+(makedir #rdir (infos))
+(copyfiles (prompt "Copying RTSigh") (help @copyfiles-help) (source "rtsigh") (dest #rdir) (infos))
+(copyfiles (prompt "Copying v4recv") (help @copyfiles-help) (source "v4recv") (dest #rdir) (infos))
+(copyfiles (prompt "Copying the documents") (help @copyfiles-help) (source "") (dest #rdir) (pattern "(README.txt|COPYING)"))
+(complete 20)
+
+; ---- which games, and how ----
+(set #games
+	(askoptions
+		(prompt "Which games do you want to play? You need your own copy of each.")
+		(help "Each game's files are put in a drawer of its own in the RTSigh drawer: "
+		      "WarWind (War Wind, about 210 MB) and WarWind2 (War Wind II, about 360 MB).")
+		(choices "War Wind" "War Wind II: Human Onslaught")
+		(default 1)))
+(if (= #games 0) (exit (cat "RTSigh is in " #rdir ". It needs a game's files before it can play.")))
+
+(set #films
+	(askbool
+		(prompt "Copy the films too?")
+		(help "The films are the opening and the stories between the missions: "
+		      "218 MB for War Wind, 241 MB for War Wind II. RTSigh plays without them.")
+		(choices "Yes" "No")
+		(default 0)))
+
+(set #how
+	(askchoice
+		(prompt "How should the games' files get here?")
+		(help "From a PC: run v4send there (from RTSigh's PC download, or its own); "
+		      "it finds your Steam or GOG copy and this Amiga by itself, over the network.\n\n"
+		      "From a drawer: copy the game's folder from your PC to a USB stick, a CD or a network share first, "
+		      "then choose that folder here.")
+		(choices "Send them from my PC over the network (v4send)"
+		         "Copy them from a drawer (USB stick, CD, network share)"
+		         "Not now: I will put them in place myself")
+		(default 0)))
+
+; ---- one game: NAME, the manifest v4send knows it by, its drawer here, the file it must have ----
+(procedure P_GAME #name #manifest #drawer #exe #data
+	(set #gdir (tackon #rdir #drawer))
+	(if (= #how 0)
+		(
+			(makedir #gdir (infos))
+			(message
+				(cat #name "\n\n"
+				     "v4recv now opens a window here with a code.\n\n"
+				     "On your PC, run:\n\n"
+				     "    v4send " (if #films "--with films " "") #manifest "\n\n"
+				     "and type the code when it asks. When the window says Done, close it.")
+			)
+			(run (cat "\"" (tackon #rdir "v4recv") "\" DEST=\"" #gdir "\" WINDOW"))
+			(if (<> (exists (tackon #gdir #exe) (noreq)) 1)
+				(message
+					(cat #name " did not arrive. You can send it later: double-click v4recv in the RTSigh drawer, "
+					     "give it DEST=" #gdir " in its icon's tool types, and run v4send on the PC.")))
+		)
+	)
+	(if (= #how 1)
+		(
+			(set #src
+				(askdir
+					(prompt (cat "Where is " #name "? Choose the drawer that holds " #exe "."))
+					(help "The game's folder as the store installed it on your PC, copied here.")
+					(default #where)))
+			(while (<> (exists (tackon #src #exe) (noreq)) 1)
+				(set #src
+					(askdir
+						(prompt (cat #exe " is not in " #src ". Choose the drawer that holds it."))
+						(help "The game's folder as the store installed it on your PC, copied here.")
+						(default #src))))
+			(makedir #gdir (infos))
+			(copyfiles (prompt (cat "Copying " #exe)) (help @copyfiles-help) (source (tackon #src #exe)) (dest #gdir))
+			(makedir (tackon #gdir #data) (infos))
+			(copyfiles
+				(prompt (cat "Copying " #name "'s data"))
+				(help @copyfiles-help)
+				(source (tackon #src #data))
+				(dest (tackon #gdir #data))
+				(pattern (if #films "#?" "~(VIDS)"))
+				(infos))
+			(if (= (exists (tackon #src "Editor/Data") (noreq)) 2)
+				(
+					(makedir (tackon #gdir "Editor") (infos))
+					(makedir (tackon #gdir "Editor/Data") (infos))
+					(copyfiles (prompt "Copying the editor's map") (help @copyfiles-help) (source (tackon #src "Editor/Data")) (dest (tackon #gdir "Editor/Data")) (all))
+				)
+			)
+		)
+	)
+)
+
+(if (BITAND #games 1) (P_GAME "War Wind" "warwind" "WarWind" "WW.EXE" "Data"))
+(complete 60)
+(if (BITAND #games 2) (P_GAME "War Wind II" "warwind2" "WarWind2" "WARWIND2.EXE" "DATA"))
+(complete 100)
+
+(exit (cat "RTSigh is in " #rdir ". Double-click rtsigh there to play.\n\n"
+           "It finds the games in WarWind and WarWind2 in its drawer. "
+           "Press F1 in a game for help.")
+      (quiet))

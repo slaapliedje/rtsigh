@@ -51,11 +51,20 @@ Steam first.
 - **Windows:** unpack `rtsigh-VERSION-windows-x86_64.zip` and run `RTSigh\rtsigh.exe`.
 - **macOS:** unpack `rtsigh-VERSION-macos-arm64.zip` (Apple silicon) or `-x86_64.zip` (Intel) and
   open `RTSigh.app`; it is not signed, so the first time right-click it and choose Open.
-- **Vampire V4:** unpack `rtsigh-VERSION-vampire-v4.zip` (UnZip comes with ApolloOS) where you
-  like, and copy the game folder over from a PC (the folder with WW.EXE or WARWIND2.EXE; the
-  `VIDS` films can be left out to save room). Start `rtsigh` from its icon or the shell with the
-  game folder's path; it makes its own icon and the game folders' icons from the game's art the
-  first time. It needs a 640x480 RTG mode and AHI for sound.
+- **Vampire V4:** unpack `rtsigh-VERSION-vampire-v4.zip` (UnZip comes with ApolloOS) and
+  double-click **Install-RTSigh** in the `RTSigh-Install` drawer. It makes an `RTSigh` drawer
+  where you choose, then gets the games' files one of three ways:
+  - **over the network from your PC:** it starts v4recv, which shows a code; on the PC run
+    v4send (`v4send warwind`; a download of its own), which finds your Steam or
+    GOG copy and the Vampire by itself;
+  - **from a drawer:** a copy of the game's folder on a USB stick, a CD or a network share;
+  - **later:** put the game's folder (the one with WW.EXE or WARWIND2.EXE) in the RTSigh drawer as
+    `WarWind` or `WarWind2` yourself. The `VIDS` films can be left out to save room.
+
+  RTSigh looks for the games in `WarWind` and `WarWind2` in its own drawer and in
+  `Games:WarWind` and `Games:WarWind2`, or takes a folder's path in the Shell. It makes the game
+  folders' icons from the game's art the first time. It needs a 640x480 RTG mode and AHI for
+  sound.
 
 RTSigh finds an installed game by itself on Linux, Windows and macOS; otherwise name the folder.
 
@@ -77,7 +86,9 @@ Every push is built for Linux, Windows and macOS (Apple silicon and Intel) by Gi
 (`.github/workflows/build.yml`).
 
 **Vampire V4:** with bebbo's `m68k-amigaos-gcc`, `make build/v4/rtsigh`. It needs an RTG screen
-mode of 640x480 and, for sound, AHI.
+mode of 640x480 and, for sound, AHI. `make dist-v4` also takes v4recv from the
+v4send repo, cloned next to this one (`V4SEND=path` for
+another place).
 
 **Release archives:** `make dist-linux`, `make dist-win` (with `WIN_SDL` as above) and
 `make dist-v4` put them in `build/dist`. A tag `v*` pushed to GitHub builds Linux, Windows and

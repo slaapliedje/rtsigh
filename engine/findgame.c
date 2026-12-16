@@ -7,6 +7,8 @@
 #if !defined(__amigaos__) && !defined(__AMIGA__)
 #include <dirent.h>
 #define CAN_LIST 1
+#else
+#include <proto/dos.h>
 #endif
 #ifdef _WIN32
 #include <windows.h>
@@ -198,6 +200,17 @@ int findGames(const char *argv0, FoundGame *out, int max)
 #endif
 	}
 #else
+	{                                                     /* the program's own drawer, and WarWind and WarWind2 in it: where the installer puts them */
+		BPTR d = GetProgramDir();
+		if (d && NameFromLock(d, (STRPTR)p, sizeof p - 16)) {
+			char q[FIND_PATH + 16];
+			size_t n = strlen(p);
+			const char *sep = n && p[n - 1] == ':' ? "" : "/";
+			if (*sep) add(&l, p);                         /* the engine joins folder and file with "/": no bare volumes */
+			snprintf(q, sizeof q, "%s%sWarWind", p, sep); add(&l, q);
+			snprintf(q, sizeof q, "%s%sWarWind2", p, sep); add(&l, q);
+		}
+	}
 	add(&l, "Games:WarWind");                             /* the engine joins folder and file with "/": no bare volumes */
 	add(&l, "Games:WarWind2");
 	(void)steam;

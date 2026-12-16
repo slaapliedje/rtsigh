@@ -1,6 +1,7 @@
 /* mkicon: RTSigh's own Amiga icons (no game art): a whirlwind on a dark sky, as a drawer icon for
  * the release archive's folder and a tool icon for the program.
- *   mkicon OUT.info drawer|tool */
+ *   mkicon OUT.info drawer|tool|install
+ * install: a project icon for the Installer script (default tool Installer, its tool types). */
 #include "../src/amigaicon.h"
 #include <math.h>
 #include <stdio.h>
@@ -17,7 +18,8 @@ int main(int argc, char **argv)
 	static const uint8_t sel[8 * 3] = { 0,0,0, 20,22,30, 60,80,130, 80,104,150, 130,160,190, 175,200,215, 215,230,240, 255,255,255 };
 	uint8_t px[W * H];
 	int x, y, k, tool;
-	if (argc != 3 || (strcmp(argv[2], "drawer") && strcmp(argv[2], "tool"))) { fprintf(stderr, "usage: mkicon OUT.info drawer|tool\n"); return 2; }
+	static const char *const installTypes[] = { "APPNAME=RTSigh", "MINUSER=AVERAGE", "DEFUSER=AVERAGE", NULL };
+	if (argc != 3 || (strcmp(argv[2], "drawer") && strcmp(argv[2], "tool") && strcmp(argv[2], "install"))) { fprintf(stderr, "usage: mkicon OUT.info drawer|tool|install\n"); return 2; }
 	tool = !strcmp(argv[2], "tool");
 	for (y = 0; y < H; y++)
 		for (x = 0; x < W; x++) {
@@ -42,6 +44,7 @@ int main(int argc, char **argv)
 		FILE *f = fopen(getenv("MKICON_PPM"), "wb");
 		if (f) { fprintf(f, "P6 %d %d 255\n", W, H); for (k = 0; k < W * H; k++) fwrite(&rgb[px[k] * 3], 3, 1, f); fclose(f); }
 	}
-	if (amigaIconWrite(argv[1], tool ? AMIGAICON_TOOL : AMIGAICON_DRAWER, px, W, H, rgb, sel, 8, 400000)) { fprintf(stderr, "mkicon: cannot write %s\n", argv[1]); return 1; }
+	if (!strcmp(argv[2], "install") ? amigaIconWriteFull(argv[1], AMIGAICON_PROJECT, px, W, H, rgb, sel, 8, 0, "Installer", installTypes)
+	    : amigaIconWrite(argv[1], tool ? AMIGAICON_TOOL : AMIGAICON_DRAWER, px, W, H, rgb, sel, 8, 400000)) { fprintf(stderr, "mkicon: cannot write %s\n", argv[1]); return 1; }
 	return 0;
 }
