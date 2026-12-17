@@ -1,5 +1,6 @@
 /* MIDI out through the ALSA sequencer (Linux): our own client and port, connected to the chosen
  * port, each message sent at once. */
+#include <alloca.h>                              /* ALSA's _alloca macros use it; Ubuntu's headers do not include it */
 #include <alsa/asoundlib.h>
 #include <stdio.h>
 #include <string.h>
