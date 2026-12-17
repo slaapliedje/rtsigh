@@ -421,6 +421,7 @@ void platPresent(const Surface *s)
 
 void platVsync(int on) { vsync = on; }
 void platFullscreen(int on) { (void)on; }               /* always the whole screen */
+int platDisplaySize(int *w, int *h) { (void)w; (void)h; return 0; }   /* the screen is opened at the play screen's size */
 
 static int keyIndex(int code)
 {

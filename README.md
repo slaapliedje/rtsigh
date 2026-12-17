@@ -105,7 +105,7 @@ macOS and makes a draft release from them; the V4's archive is added to it by ha
     rtsigh --editor [--game 2]                         straight into the map editor; leaving it quits
     rtsigh "path/to/War Wind"                          the menus, as in the original
     rtsigh "path/to/War Wind II - Human Onslaught"     the same for War Wind II
-    rtsigh --size 1024x768 --fullscreen GAME_DIR       a larger play screen, the whole display
+    rtsigh --size 1920x600 --fullscreen GAME_DIR       a larger play screen (640x480 to 7680x4320), the whole display
     rtsigh --host GAME_DIR / --join ADDRESS GAME_DIR   network play (TCP port 47112)
 
 With no folder named, RTSigh looks for the games where Steam, GOG Galaxy, Heroic and Wine put

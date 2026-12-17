@@ -106,6 +106,15 @@ void platFullscreen(int on)
 	if (win) SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 }
 
+int platDisplaySize(int *w, int *h)
+{
+	SDL_DisplayMode m;
+	int d = win ? SDL_GetWindowDisplayIndex(win) : 0;
+	if (!SDL_WasInit(SDL_INIT_VIDEO) || SDL_GetDesktopDisplayMode(d < 0 ? 0 : d, &m) || m.w < 1 || m.h < 1) return 0;
+	*w = m.w; *h = m.h;
+	return 1;
+}
+
 void platPresent(const Surface *s)
 {
 	int x, y;

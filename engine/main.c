@@ -14,7 +14,7 @@
  *   --bar         (with --select) open the first selected unit's command bar
  *   --resources N the resource counter shows N (until the economy keeps it)
  *   --fog STYLE   smooth (default), classic (the original's checkerboard) or off
- *   --size WxH    the play screen's size (640x480, the original's, to 2560x1600); menus stay 640x480
+ *   --size WxH    the play screen's size (640x480, the original's, to 7680x4320); menus stay 640x480
  *   --fullscreen  the whole display (Alt + Enter switches); --vsync 0|1
  * Mouse: left click or drag selects, right click sends the selected units there; right click on
  * one of your selected units opens its command bar (or press the command's letter: M move, A
@@ -3024,7 +3024,7 @@ int main(int argc, char **argv)
 			a += 2;
 		}
 		else if (!strcmp(argv[a], "--scale") && a + 1 < argc && (scale = atoi(argv[a + 1])) > 0) a += 2;
-		else if (!strcmp(argv[a], "--size") && a + 1 < argc && sscanf(argv[a + 1], "%dx%d", &sizeW, &sizeH) == 2) a += 2;   /* the play screen, 640x480 to 2560x1600 */
+		else if (!strcmp(argv[a], "--size") && a + 1 < argc && sscanf(argv[a + 1], "%dx%d", &sizeW, &sizeH) == 2) a += 2;   /* the play screen, 640x480 to 7680x4320 */
 		else if (!strcmp(argv[a], "--fullscreen")) fullArg = 1, a++;
 		else if (!strcmp(argv[a], "--vsync") && a + 1 < argc) vsyncArg = atoi(argv[a + 1]) != 0, a += 2;
 		else if (!strcmp(argv[a], "--midi") && a + 1 < argc) midiArg = argv[a + 1], a += 2;   /* PORT, or "" for the first */
@@ -3252,6 +3252,7 @@ int main(int argc, char **argv)
 
 	if (!scale) scale = g.big.px ? 1 : 2;               /* the window: twice the original's size, or the larger play screen as it is */
 	if (!bot && platInit(g.W, g.H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
+	{ int dw, dh; if (!bot && platDisplaySize(&dw, &dh)) optPanelSizes(dw, dh); }   /* the sizes the options offer */
 	if (!bot) {
 		noVsync = vsyncArg >= 0 ? !vsyncArg : !g.opt.v[OPT_VSYNC];
 		if (noVsync) platVsync(0);

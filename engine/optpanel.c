@@ -24,9 +24,39 @@ enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON =
 /* Our own page, in the original panel's box and with its parts: the play screen's size on the
  * first row's slider (one of these; it counts from the next start), then three off/on rows. The
  * word that turns the page is centred at x+161, pen y 353, between Accept and Back. */
-static const short moreSize[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1366, 768 },
-                                     { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 } };
-#define MORE_SIZES ((int)(sizeof moreSize / sizeof moreSize[0]))
+static const short stockSize[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1366, 768 },
+                                      { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 } };
+#define STOCK_SIZES ((int)(sizeof stockSize / sizeof stockSize[0]))
+#define SIZES_MAX (STOCK_SIZES + 4)
+static short moreSize[SIZES_MAX][2];
+static int MORE_SIZES;                              /* 0 until the list is made */
+
+static void sizeAdd(int w, int h)                   /* kept in order of width, then height; one of each */
+{
+	int k, j;
+	for (k = 0; k < MORE_SIZES && (moreSize[k][0] < w || (moreSize[k][0] == w && moreSize[k][1] < h)); k++) {}
+	if (k < MORE_SIZES && moreSize[k][0] == w && moreSize[k][1] == h) return;
+	if (MORE_SIZES >= SIZES_MAX) return;
+	for (j = MORE_SIZES; j > k; j--) { moreSize[j][0] = moreSize[j - 1][0]; moreSize[j][1] = moreSize[j - 1][1]; }
+	moreSize[k][0] = (short)w; moreSize[k][1] = (short)h;
+	MORE_SIZES++;
+}
+
+/* The sizes offered. With the display's size known (dw, dh > 0): the stock sizes that fit it, the
+ * display's own, and its half, third and quarter where those are no smaller than the original's
+ * 640 x 480 (the picture then fills the display with every pixel 2, 3 or 4 across: a 3840 x 1200
+ * display offers 1920 x 600 too). Not known: the stock sizes. */
+void optPanelSizes(int dw, int dh)
+{
+	int k, n;
+	MORE_SIZES = 0;
+	for (k = 0; k < STOCK_SIZES; k++)
+		if (dw <= 0 || (stockSize[k][0] <= dw && stockSize[k][1] <= dh)) sizeAdd(stockSize[k][0], stockSize[k][1]);
+	if (dw > 0 && dw <= optionsMax(OPT_WIDTH) && dh <= optionsMax(OPT_HEIGHT))
+		for (n = 1; n <= 4; n++)
+			if (dw / n >= optionsMin(OPT_WIDTH) && dh / n >= optionsMin(OPT_HEIGHT)) sizeAdd(dw / n, dh / n);
+	if (!MORE_SIZES) sizeAdd(640, 480);
+}
 static const int moreOpt[5] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX, OPT_AUTOBAR };
 static const char *const moreLabel[6] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Command Strip" };
 #define MORE_N 5                                    /* the off/on rows */
@@ -35,6 +65,7 @@ static const char *const moreLabel[6] = { "Screen Size", "Full Screen", "VSync",
 static int moreSizeAt(const int *v)                 /* the listed size nearest to the setting */
 {
 	int k, best = 0, bd = 1 << 30;
+	if (!MORE_SIZES) optPanelSizes(0, 0);
 	for (k = 0; k < MORE_SIZES; k++) {
 		int d = abs(moreSize[k][0] - v[OPT_WIDTH]) + abs(moreSize[k][1] - v[OPT_HEIGHT]);
 		if (d < bd) { bd = d; best = k; }
@@ -309,7 +340,7 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		put(p->kit, out, 0, 505 + dx, y);
 		if (held == OC_LEFT && here == held) put(p->kit, out, 12, 505 + dx, y);
 		if (held == OC_RIGHT && here == held) put(p->kit, out, 13, 505 + dx, y);
-		put(p->kit, out, 1, 521 + dx + at * 57 / (MORE_SIZES - 1), y);
+		put(p->kit, out, 1, 521 + dx + (MORE_SIZES > 1 ? at * 57 / (MORE_SIZES - 1) : 0), y);
 		text(p->font, out, 505 + dx + (96 - textWidth(p->font, size)) / 2, y + 18, size);
 		for (k = 0; k < MORE_N; k++) {
 			int on = v[moreOpt[k]];

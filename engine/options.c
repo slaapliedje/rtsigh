@@ -14,7 +14,7 @@ static const char *const name[OPT_COUNT] = {
 static const int deflt[OPT_COUNT] = { 3, 2, 1, 0, 0, 1, 1, 1, 64, 64, 1, 0, 0, 1, 640, 480, 1, 0, 0, 1 };
 
 void optionsDefault(Options *o) { memcpy(o->v, deflt, sizeof o->v); o->midiPort[0] = 0; }
-int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : k == OPT_SFXVOL || k == OPT_MUSICVOL ? 64 : k == OPT_TRACK ? 9 : k == OPT_WIDTH ? 2560 : k == OPT_HEIGHT ? 1600 : 1; }
+int  optionsMax(int k) { return k <= OPT_SCROLL ? 5 : k == OPT_SFXVOL || k == OPT_MUSICVOL ? 64 : k == OPT_TRACK ? 9 : k == OPT_WIDTH ? 7680 : k == OPT_HEIGHT ? 4320 : 1; }
 int  optionsMin(int k) { return k == OPT_WIDTH ? 640 : k == OPT_HEIGHT ? 480 : 0; }
 
 int optionsLoad(Options *o, const char *path)

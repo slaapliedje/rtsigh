@@ -30,6 +30,7 @@ void     platPalette(const uint8_t rgb[768]);         /* 8-bit RGB */
 void     platPresent(const Surface *s);               /* a surface of any size, scaled into the window; the mouse is then in its pixels */
 void     platVsync(int on);                           /* show pictures in step with the display (on at first where it can be) */
 void     platFullscreen(int on);                      /* the whole display, at its own resolution */
+int      platDisplaySize(int *w, int *h);             /* the display the window is on, in pixels; 0 when not known */
 /* The mouse pointer: w x h palette indices (0 clear) in the colours of the palette shown, the
  * hotspot at hx, hy; NULL hides it. The platform keeps a copy and recolours it when the palette
  * changes. */
