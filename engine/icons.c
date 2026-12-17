@@ -5,6 +5,11 @@
 #include "../src/amigaicon.h"
 #include <stdio.h>
 #include <string.h>
+#if defined(__amigaos__) || defined(__AMIGA__)
+#include <proto/exec.h>
+#include <proto/icon.h>
+#include <workbench/workbench.h>
+#endif
 
 typedef struct { int w, h; uint8_t px[96 * 96]; } Pic;   /* indices into the game's palette */
 
@@ -80,6 +85,24 @@ int iconMake(int which, const char *dir, int game, const char *path)
 	return err ? -1 : 0;
 }
 
+/* A game drawer gets the Workbench's own drawer icon, as any drawer made on the Amiga does
+ * (only the program has an icon from the game). 0 on success. */
+static int drawerIcon(const char *dir)
+{
+#if defined(__amigaos__) || defined(__AMIGA__)
+	struct Library *IconBase = OpenLibrary((CONST_STRPTR)"icon.library", 36);
+	struct DiskObject *d;
+	int r = -1;
+	if (!IconBase) return -1;
+	if ((d = GetDefDiskObject(WBDRAWER))) { r = PutDiskObject((CONST_STRPTR)dir, d) ? 0 : -1; FreeDiskObject(d); }
+	CloseLibrary(IconBase);
+	return r;
+#else
+	(void)dir;
+	return -1;
+#endif
+}
+
 static int have(const char *path)
 {
 	FILE *f = fopen(path, "rb");
@@ -124,7 +147,7 @@ void iconsMakeMissing(const char *argv0, const char *dir)
 		if (j < k) continue;                            /* found twice */
 		if (prog < 0 || (c[k].game == 1 && c[prog].game != 1)) prog = k;
 		snprintf(path, sizeof path, "%.500s.info", c[k].dir);
-		if (!have(path) && !iconMake(c[k].game == 2 ? ICON_DRAWER2 : ICON_DRAWER1, c[k].dir, c[k].game, path)) made++;
+		if (!have(path) && !drawerIcon(c[k].dir)) made++;
 	}
 	if (argv0 && argv0[0] && prog >= 0) {
 		snprintf(path, sizeof path, "%s.info", argv0);

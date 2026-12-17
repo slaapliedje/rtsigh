@@ -67,8 +67,9 @@ v4-check: $(B)/v4bench $(B)/v4/v4bench
 v4-tour: $(B)/rtsigh $(B)/v4/rtsigh
 	tools/v4/tour.sh $(B)/rtsigh $(B)/v4/rtsigh "$(WW)"
 # The same on a real V4 (V4_HOST=its address; V4_WW=the War Wind folder there, Games:WarWind), with timings
-# The V4's icons as rtsigh makes them there when they are missing (engine/icons.c), from the
-# games' own pictures (no game art is kept here).
+# Icons from the games' own pictures (no game art is kept here): rtsigh's is the one rtsigh makes
+# on the V4 when it is missing (engine/icons.c); the drawers' are spares (rtsigh gives the game
+# drawers the Workbench's drawer icon).
 v4-icons: $(B)/wwicon | $(B)
 	mkdir -p $(B)/v4
 	$(B)/wwicon --art program "$(WW)" 1 $(B)/v4/rtsigh.info
@@ -273,7 +274,7 @@ dist-win: $(B)/win/rtsigh.exe
 	cp $(B)/win/rtsigh.exe $(B)/win/SDL2.dll $(DIST)/win/RTSigh/
 	sed 's/$$/\r/' README.md > $(DIST)/win/RTSigh/README.txt; sed 's/$$/\r/' COPYING > $(DIST)/win/RTSigh/COPYING.txt
 	cd $(DIST)/win && rm -f ../rtsigh-$(VERSION)-windows-x86_64.zip && zip -qr ../rtsigh-$(VERSION)-windows-x86_64.zip RTSigh
-# The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program and game drawer icons from the game on first start
+# The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program icon from the game, and plain drawer icons for the game drawers, on first start
 # The V4 archive: an RTSigh-Install drawer with the Installer script, the program and v4recv (from
 # the v4send repo, next to this one: V4SEND=...), to get the games' files from a PC.
 V4SEND ?= ../v4send
