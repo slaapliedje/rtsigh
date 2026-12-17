@@ -7,6 +7,7 @@
 #include <string.h>
 #if defined(__amigaos__) || defined(__AMIGA__)
 #include <proto/exec.h>
+#include <proto/dos.h>
 #include <proto/icon.h>
 #include <workbench/workbench.h>
 #endif
@@ -42,6 +43,8 @@ static int size(const Res *r, int entry, int *w, int *h)
 	return 0;
 }
 
+static const char *launchTool;                          /* ICON_LAUNCH: the program it starts */
+
 int iconMake(int which, const char *dir, int game, const char *path)
 {
 	static Pic p;
@@ -63,7 +66,7 @@ int iconMake(int which, const char *dir, int game, const char *path)
 		p.w = bw * 2 + 2; p.h = bh * 2 + 2;
 		for (k = 0; k < 4 && !err; k++) err = put(&p, &r, 203 + k, (k & 1) * (bw + 2), (k >> 1) * (bh + 2)) != 0;
 	} else {
-		int e = which == ICON_DRAWER2 && game == 2 ? 798 : which == ICON_PROGRAM ? (game == 2 ? 784 : 274) : -1;
+		int e = which == ICON_DRAWER2 && game == 2 ? 798 : which == ICON_PROGRAM || which == ICON_LAUNCH ? (game == 2 ? 784 : 274) : -1;
 		if (e < 0 || size(&r, e, &p.w, &p.h)) err = 1;
 		else err = put(&p, &r, e, 0, 0) != 0;
 	}
@@ -79,7 +82,11 @@ int iconMake(int which, const char *dir, int game, const char *path)
 		}
 		for (i = 0; i < n * 3; i++) sel[i] = (uint8_t)(rgb[i] * 13 / 10 > 255 ? 255 : rgb[i] * 13 / 10 + 12);   /* selected: brighter */
 	}
-	if (!err) err = amigaIconWrite(path, which == ICON_PROGRAM ? AMIGAICON_TOOL : AMIGAICON_DRAWER, out, p.w, p.h, rgb, sel, n < 2 ? 2 : n, 400000) != 0;
+	if (!err && which == ICON_LAUNCH) {
+		static const char *const tt1[] = { "GAME=1", NULL }, *const tt2[] = { "GAME=2", NULL };
+		err = amigaIconWriteFull(path, AMIGAICON_PROJECT, out, p.w, p.h, rgb, sel, n < 2 ? 2 : n, 400000,
+		                         launchTool ? launchTool : "rtsigh", game == 2 ? tt2 : tt1) != 0;
+	} else if (!err) err = amigaIconWrite(path, which == ICON_PROGRAM ? AMIGAICON_TOOL : AMIGAICON_DRAWER, out, p.w, p.h, rgb, sel, n < 2 ? 2 : n, 400000) != 0;
 	d3grFree(&pal);
 	resClose(&r);
 	return err ? -1 : 0;
@@ -153,5 +160,34 @@ void iconsMakeMissing(const char *argv0, const char *dir)
 		snprintf(path, sizeof path, "%s.info", argv0);
 		if (!have(path) && !iconMake(ICON_PROGRAM, c[prog].dir, c[prog].game, path)) made++;
 	}
+#if defined(__amigaos__) || defined(__AMIGA__)
+	{                                                   /* a launch icon for each game, beside the program */
+		static const char *const title[] = { "", "War Wind", "War Wind II" };
+		char pd[FIND_PATH], file[FIND_PATH + 32], tool[FIND_PATH + 16];
+		BPTR lock = GetProgramDir();
+		int g;
+		if (lock && NameFromLock(lock, (STRPTR)pd, sizeof pd)) {
+			size_t pl = strlen(pd);
+			const char *sep = pl && pd[pl - 1] == ':' ? "" : "/";
+			const char *base = argv0 && argv0[0] ? argv0 + strlen(argv0) : NULL;
+			while (base && base > argv0 && base[-1] != '/' && base[-1] != ':') base--;
+			snprintf(tool, sizeof tool, "%s", base && *base ? base : "rtsigh");   /* found in the icon's own drawer */
+			launchTool = tool;
+			for (g = 1; g <= 2; g++) {
+				for (k = 0; k < nc && c[k].game != g; k++) {}
+				if (k == nc) continue;                  /* that game isn't here */
+				snprintf(file, sizeof file, "%s%s%s", pd, sep, title[g]);
+				snprintf(path, sizeof path, "%s.info", file);
+				if (have(path)) continue;
+				if (!have(file)) {                      /* the project the icon belongs to */
+					FILE *f = fopen(file, "w");
+					if (f) { fprintf(f, "Double-click this icon to play %s with RTSigh.\n", title[g]); fclose(f); }
+				}
+				if (!iconMake(ICON_LAUNCH, c[k].dir, g, path)) made++;
+			}
+			launchTool = NULL;
+		}
+	}
+#endif
 	if (made) printf("rtsigh: %d icon%s made\n", made, made == 1 ? "" : "s");
 }

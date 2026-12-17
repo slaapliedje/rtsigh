@@ -55,4 +55,8 @@ const char *platMidiName(void);        /* the port opened, for messages */
 int      platTimerStart(void (*tick)(void *ctx, uint32_t now), void *ctx);
 void     platTimerLock(int lock);
 void     platTimerStop(void);
+#if defined(__amigaos__) || defined(__AMIGA__)
+/* Started from a project icon (War Wind, War Wind II): its GAME tooltype, 1 or 2; else 0. */
+int platWorkbenchGame(void);
+#endif
 #endif

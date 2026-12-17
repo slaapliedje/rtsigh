@@ -2953,7 +2953,7 @@ int main(int argc, char **argv)
 	int sizeW = 0, sizeH = 0, fullArg = 0, vsyncArg = -1, noVsync = 0;
 	int i, ax = -1, ay = -1, scale = 0, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
 	const char *movieShot = NULL;
-	int gameArg = 0;
+	int gameArg = 0, iconsOnly = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
@@ -2966,6 +2966,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
 		else if (!strcmp(argv[a], "--row") && a + 1 < argc) bar = 1, row = atoi(argv[a + 1]), a += 2;   /* --bar, then that bar command (shots of the rows) */
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
+		else if (!strcmp(argv[a], "--icons")) iconsOnly = 1, a++;   /* the Amiga's icons only (the installer runs it), then quit */
 		else if (!strcmp(argv[a], "--no-intro")) noIntro = 1, a++;
 		else if (!strcmp(argv[a], "--game") && a + 1 < argc) gameArg = atoi(argv[a + 1]) == 2 ? 2 : 1, a += 2;   /* with no folder: which game to look for */   /* straight to the menu */
 		else if (!strcmp(argv[a], "--campaign") && a + 1 < argc) {   /* RACE[:MISSION], race by name or 0-3 */
@@ -3020,6 +3021,9 @@ int main(int argc, char **argv)
 		fprintf(stderr, "usage: rtsigh [--host [--port N] | --join ADDRESS[:PORT]] [--name NAME] [--record FILE | --replay FILE] [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N] | --game 1|2] [GAME_DIR [MAP]]\n");
 		return 1;
 	}
+#if defined(__amigaos__) || defined(__AMIGA__)
+	if (argc == 0 && !gameArg) gameArg = platWorkbenchGame();   /* a "War Wind II" icon: GAME=2 */
+#endif
 	if (a < argc) dir = argv[a];
 	else {                                              /* no folder named: the one played last, else an installed copy */
 		static FoundGame found[FIND_MAX]; static char last[FIND_PATH]; char sd[400];
@@ -3040,6 +3044,7 @@ int main(int argc, char **argv)
 #if defined(__amigaos__) || defined(__AMIGA__)
 	if (!bot) iconsMakeMissing(argc > 0 ? argv[0] : NULL, dir);   /* the Workbench's icons, where there are none yet */
 #endif
+	if (iconsOnly) return 0;
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
 	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }

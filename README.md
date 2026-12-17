@@ -62,10 +62,12 @@ Steam first.
   - **later:** put the game's folder (the one with WW.EXE or WARWIND2.EXE) in the RTSigh drawer as
     `WarWind` or `WarWind2` yourself. The `VIDS` films can be left out to save room.
 
-  RTSigh looks for the games in `WarWind` and `WarWind2` in its own drawer and in
-  `Games:WarWind` and `Games:WarWind2`, or takes a folder's path in the Shell. It makes the game
-  drawers' icons (the Workbench's drawer icon) the first time. It needs a 640x480 RTG mode and AHI for
-  sound.
+  To play, double-click **War Wind** or **War Wind II** in the `RTSigh` drawer: the installer
+  makes an icon for each game it finds, from the game's own art (rtsigh makes any that are
+  missing when it starts, and `rtsigh --icons` only makes them). Double-clicking `rtsigh` itself
+  plays the game played last. RTSigh looks for the games in `WarWind` and `WarWind2` in its own
+  drawer and in `Games:WarWind` and `Games:WarWind2`, or takes `--game 2` or a folder's path in
+  the Shell. It needs a 640x480 RTG mode and AHI for sound.
 
 RTSigh finds an installed game by itself on Linux, Windows and macOS; otherwise name the folder.
 

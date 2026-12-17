@@ -1,7 +1,7 @@
 /* v4scr: look at and drive the Amiga's screen from a remote shell, for testing GUI programs
  * (the Installer, requesters) on a machine nobody is sitting at.
  *   v4scr shot FILE            the front screen as a PPM picture (P6, 8-bit RGB)
- *   v4scr click X Y [right]    move the pointer to X,Y on the front screen and click
+ *   v4scr click X Y [right|double]  move the pointer to X,Y on the front screen and click
  *   v4scr move X Y             only move the pointer
  *   v4scr key CODE             press and release a raw key (hex, e.g. 44 = Return, 45 = Esc)
  *   v4scr type TEXT            type text (letters, digits, space, : / . - _)
@@ -141,12 +141,15 @@ int main(int argc, char **argv)
 		io = (struct IOStdReq *)CreateIORequest(port, sizeof(*io));
 		if (!io || OpenDevice((CONST_STRPTR)"input.device", 0, (struct IORequest *)io, 0)) { printf("no input.device\n"); return 20; }
 		if (!strcmp(argv[1], "click") && argc > 3) {
-			int right = argc > 4 && !strcmp(argv[4], "right");
+			int right = argc > 4 && !strcmp(argv[4], "right"), twice = argc > 4 && !strcmp(argv[4], "double"), i;
 			moveTo(atoi(argv[2]), atoi(argv[3]));
 			Delay(5);
-			button(right, 0);
-			Delay(5);
-			button(right, 1);
+			for (i = 0; i <= twice; i++) {
+				button(right, 0);
+				Delay(3);
+				button(right, 1);
+				Delay(3);
+			}
 		} else if (!strcmp(argv[1], "move") && argc > 3) moveTo(atoi(argv[2]), atoi(argv[3]));
 		else if (!strcmp(argv[1], "key") && argc > 2) key(strtol(argv[2], NULL, 16), 0);
 		else if (!strcmp(argv[1], "type") && argc > 2) {

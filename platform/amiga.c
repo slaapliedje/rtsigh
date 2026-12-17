@@ -31,6 +31,9 @@
 #include <proto/graphics.h>
 #include <proto/timer.h>
 #include <proto/keymap.h>
+#include <proto/icon.h>
+#include <workbench/startup.h>
+#include <workbench/workbench.h>
 #undef Input                            /* dos.library has an Input() of its own */
 #define Input PlatInput
 #include "plat.h"
@@ -799,6 +802,27 @@ static struct StackSwapStruct swap;
 static UBYTE *stackMem;
 static int mainArgc, mainResult;
 static char **mainArgv;
+
+int platWorkbenchGame(void)
+{
+	extern struct WBStartup *_WBenchMsg;
+	struct WBStartup *wb = _WBenchMsg;
+	struct Library *IconBase;
+	int game = 0, k;
+	if (!wb || !(IconBase = OpenLibrary((CONST_STRPTR)"icon.library", 36))) return 0;
+	for (k = wb->sm_NumArgs - 1; k >= 0 && !game; k--) {   /* the project first, then the program's own icon */
+		struct DiskObject *d;
+		BPTR old = CurrentDir(wb->sm_ArgList[k].wa_Lock);
+		if ((d = GetDiskObject(wb->sm_ArgList[k].wa_Name))) {
+			STRPTR v = FindToolType((CONST_STRPTR *)d->do_ToolTypes, (CONST_STRPTR)"GAME");
+			if (v) game = atoi((const char *)v) == 2 ? 2 : atoi((const char *)v) == 1 ? 1 : 0;
+			FreeDiskObject(d);
+		}
+		CurrentDir(old);
+	}
+	CloseLibrary(IconBase);
+	return game;
+}
 
 /* Started from a Workbench icon, libnix sends what rtsigh prints to this window: it opens on the
  * first line printed and closes when rtsigh ends (libnix's own default waits to be closed). */
