@@ -281,7 +281,7 @@ V4SEND ?= ../v4send
 dist-v4: $(B)/v4/rtsigh $(B)/mkicon
 	$(MAKE) -C $(V4SEND) build/amiga/v4recv build/mkicon
 	rm -rf $(DIST)/v4 && mkdir -p $(DIST)/v4/RTSigh-Install
-	cp $(B)/v4/rtsigh $(DIST)/v4/RTSigh-Install/ && $(B)/mkicon $(DIST)/v4/RTSigh-Install/rtsigh.info tool
+	cp $(B)/v4/rtsigh $(DIST)/v4/RTSigh-Install/   # no icon: the games and editors get theirs (rtsigh --icons)
 	cp $(V4SEND)/build/amiga/v4recv $(DIST)/v4/RTSigh-Install/ && $(V4SEND)/build/mkicon $(DIST)/v4/RTSigh-Install/v4recv.info
 	cp tools/v4/Install-RTSigh $(DIST)/v4/RTSigh-Install/ && $(B)/mkicon $(DIST)/v4/RTSigh-Install/Install-RTSigh.info install
 	cp README.md $(DIST)/v4/RTSigh-Install/README.txt && cp COPYING $(DIST)/v4/RTSigh-Install/COPYING

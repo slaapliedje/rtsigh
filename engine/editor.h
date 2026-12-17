@@ -44,7 +44,9 @@ typedef struct {
 	char line[160]; uint32_t lineUntil;
 	int palChanged;                    /* the palette to show is world.palette */
 	uint8_t black, panel, edge, mark, wet, shore, bad;   /* colours of the panel and marks, picked from the world's palette */
-	World look; int lookOk;            /* the world the list is drawn with (the first map), for its palette and font */
+	World look; int lookOk;            /* the world the list is drawn with (the first map), for its palette and font, */
+	D3gr listFont; int listFontOk;     /* or, quicker, the font from the menus' archive and their palette */
+	uint8_t listPal[768];
 	EditorKind *kind; int nKinds, kindsTried;   /* gathered when the Objects tool is first used */
 	unsigned owner;                    /* the owner the Objects tool gives, as the file stores it */
 	Scenario sc; int scOk;             /* War Wind: the players' set-up, from the scenario file beside the map (or the game's for it) */
@@ -52,7 +54,10 @@ typedef struct {
 	int team[9];                       /* War Wind: the players' sides as the page shows them, 0 none, 1-4 A-D */
 } Editor;
 
-int  editorOpen(Editor *e, const char *dir, int two, const char *own);   /* the list; 0, -1 no maps */
+/* The list; 0, -1 no maps. r1 and pal, when given, are the menus' RES.001 and palette: the list
+ * is drawn with them instead of loading a map for its font and palette (a whole RES.001: half a
+ * minute on a V4). */
+int  editorOpen(Editor *e, const char *dir, int two, const char *own, const Res *r1, const uint8_t *pal);
 int  editorStep(Editor *e, Input *in);
 int  editorOpenPath(Editor *e, const char *path);                   /* the map at path, from the list; 0, -1 not there */
 void editorDraw(Editor *e, Surface *out, const Input *in);

@@ -43,7 +43,7 @@ static int size(const Res *r, int entry, int *w, int *h)
 	return 0;
 }
 
-static const char *launchTool;                          /* ICON_LAUNCH: the program it starts */
+static const char *launchTool;                          /* ICON_LAUNCH, ICON_EDIT: the program they start */
 
 int iconMake(int which, const char *dir, int game, const char *path)
 {
@@ -56,17 +56,18 @@ int iconMake(int which, const char *dir, int game, const char *path)
 	Res r;
 	D3gr pal;
 	int i, n = 1, w, h, err = 0;
+	int pic = which == ICON_EDIT ? (game == 2 ? ICON_DRAWER2 : ICON_DRAWER1) : which == ICON_LAUNCH ? ICON_PROGRAM : which;
 	snprintf(rp, sizeof rp, game == 2 ? "%s/DATA/RES.001" : "%s/Data/RES.001", dir);
 	if (resOpen(&r, rp)) return -1;
 	if (!(pd = resEntry(&r, 0, &pn)) || d3grParse(&pal, pd, pn) || !pal.palette) { resClose(&r); return -1; }
 	memset(&p, 0, sizeof p);
-	if (which == ICON_DRAWER1 && game == 1) {           /* the banners, two by two */
+	if (pic == ICON_DRAWER1 && game == 1) {             /* the banners, two by two */
 		int bw = 0, bh = 0, k;
 		for (k = 0; k < 4; k++) { if (size(&r, 203 + k, &w, &h)) err = 1; else { if (w > bw) bw = w; if (h > bh) bh = h; } }
 		p.w = bw * 2 + 2; p.h = bh * 2 + 2;
 		for (k = 0; k < 4 && !err; k++) err = put(&p, &r, 203 + k, (k & 1) * (bw + 2), (k >> 1) * (bh + 2)) != 0;
 	} else {
-		int e = which == ICON_DRAWER2 && game == 2 ? 798 : which == ICON_PROGRAM || which == ICON_LAUNCH ? (game == 2 ? 784 : 274) : -1;
+		int e = pic == ICON_DRAWER2 && game == 2 ? 798 : pic == ICON_PROGRAM ? (game == 2 ? 784 : 274) : -1;
 		if (e < 0 || size(&r, e, &p.w, &p.h)) err = 1;
 		else err = put(&p, &r, e, 0, 0) != 0;
 	}
@@ -82,10 +83,10 @@ int iconMake(int which, const char *dir, int game, const char *path)
 		}
 		for (i = 0; i < n * 3; i++) sel[i] = (uint8_t)(rgb[i] * 13 / 10 > 255 ? 255 : rgb[i] * 13 / 10 + 12);   /* selected: brighter */
 	}
-	if (!err && which == ICON_LAUNCH) {
-		static const char *const tt1[] = { "GAME=1", NULL }, *const tt2[] = { "GAME=2", NULL };
+	if (!err && (which == ICON_LAUNCH || which == ICON_EDIT)) {
+		static const char *const tt[4][3] = { { "GAME=1", NULL }, { "GAME=2", NULL }, { "GAME=1", "EDITOR", NULL }, { "GAME=2", "EDITOR", NULL } };
 		err = amigaIconWriteFull(path, AMIGAICON_PROJECT, out, p.w, p.h, rgb, sel, n < 2 ? 2 : n, 400000,
-		                         launchTool ? launchTool : "rtsigh", game == 2 ? tt2 : tt1) != 0;
+		                         launchTool ? launchTool : "rtsigh", tt[(which == ICON_EDIT) * 2 + (game == 2)]) != 0;
 	} else if (!err) err = amigaIconWrite(path, which == ICON_PROGRAM ? AMIGAICON_TOOL : AMIGAICON_DRAWER, out, p.w, p.h, rgb, sel, n < 2 ? 2 : n, 400000) != 0;
 	d3grFree(&pal);
 	resClose(&r);
@@ -93,7 +94,7 @@ int iconMake(int which, const char *dir, int game, const char *path)
 }
 
 /* A game drawer gets the Workbench's own drawer icon, as any drawer made on the Amiga does
- * (only the program has an icon from the game). 0 on success. */
+ * (the play and editor icons are the ones drawn from the game). 0 on success. */
 static int drawerIcon(const char *dir)
 {
 #if defined(__amigaos__) || defined(__AMIGA__)
@@ -131,7 +132,7 @@ void iconsMakeMissing(const char *argv0, const char *dir)
 {
 	static FoundGame found[FIND_MAX], c[FIND_MAX * 3];
 	char path[FIND_PATH + 16];
-	int n = findGames(argv0, found, FIND_MAX), nc = 0, k, j, made = 0, prog = -1;
+	int n = findGames(argv0, found, FIND_MAX), nc = 0, k, j, made = 0;
 	size_t l;
 	if (dir && named(dir, &l) && (k = findGameKind(dir)) != 0) { snprintf(c[nc].dir, FIND_PATH, "%.*s", (int)l, dir); c[nc++].game = k; }
 	for (k = 0; k < n; k++)
@@ -152,17 +153,12 @@ void iconsMakeMissing(const char *argv0, const char *dir)
 	for (k = 0; k < nc; k++) {
 		for (j = 0; j < k && strcmp(c[j].dir, c[k].dir); j++) {}
 		if (j < k) continue;                            /* found twice */
-		if (prog < 0 || (c[k].game == 1 && c[prog].game != 1)) prog = k;
 		snprintf(path, sizeof path, "%.500s.info", c[k].dir);
 		if (!have(path) && !drawerIcon(c[k].dir)) made++;
 	}
-	if (argv0 && argv0[0] && prog >= 0) {
-		snprintf(path, sizeof path, "%s.info", argv0);
-		if (!have(path) && !iconMake(ICON_PROGRAM, c[prog].dir, c[prog].game, path)) made++;
-	}
 #if defined(__amigaos__) || defined(__AMIGA__)
-	{                                                   /* a launch icon for each game, beside the program */
-		static const char *const title[] = { "", "War Wind", "War Wind II" };
+	{                                                   /* for each game, beside the program: an icon to play it and one to edit its maps */
+		static const char *const title[] = { "", "War Wind", "War Wind II", "", "War Wind Editor", "War Wind II Editor" };
 		char pd[FIND_PATH], file[FIND_PATH + 32], tool[FIND_PATH + 16];
 		BPTR lock = GetProgramDir();
 		int g;
@@ -173,17 +169,19 @@ void iconsMakeMissing(const char *argv0, const char *dir)
 			while (base && base > argv0 && base[-1] != '/' && base[-1] != ':') base--;
 			snprintf(tool, sizeof tool, "%s", base && *base ? base : "rtsigh");   /* found in the icon's own drawer */
 			launchTool = tool;
-			for (g = 1; g <= 2; g++) {
-				for (k = 0; k < nc && c[k].game != g; k++) {}
+			for (g = 1; g <= 5; g++) {
+				int game = g > 3 ? g - 3 : g;
+				if (g == 3) continue;
+				for (k = 0; k < nc && c[k].game != game; k++) {}
 				if (k == nc) continue;                  /* that game isn't here */
 				snprintf(file, sizeof file, "%s%s%s", pd, sep, title[g]);
 				snprintf(path, sizeof path, "%s.info", file);
 				if (have(path)) continue;
 				if (!have(file)) {                      /* the project the icon belongs to */
 					FILE *f = fopen(file, "w");
-					if (f) { fprintf(f, "Double-click this icon to play %s with RTSigh.\n", title[g]); fclose(f); }
+					if (f) { fprintf(f, g > 3 ? "Double-click this icon to edit %s maps with RTSigh.\n" : "Double-click this icon to play %s with RTSigh.\n", title[game]); fclose(f); }
 				}
-				if (!iconMake(ICON_LAUNCH, c[k].dir, g, path)) made++;
+				if (!iconMake(g > 3 ? ICON_EDIT : ICON_LAUNCH, c[k].dir, game, path)) made++;
 			}
 			launchTool = NULL;
 		}

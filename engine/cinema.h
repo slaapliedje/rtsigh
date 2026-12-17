@@ -19,7 +19,10 @@ typedef struct {
 	uint8_t pal[768], cube[216];
 } Cinema;
 
-void cinemaOpen(Cinema *c, const char *dir);   /* dir: the game's folder */
+/* dir: the game's folder. r1 and text, when given, are its RES.001 and RES.000 already read (the
+ * menus'): borrowed, not read again (War Wind II's RES.001 is 50 MB, 7 seconds on a V4). They must
+ * outlive the Cinema. */
+void cinemaOpen(Cinema *c, const char *dir, const Res *r1, const Res *text);
 void cinemaClose(Cinema *c);
 /* name: the file under Data/VIDS without ".AVI", as "TH/TH1MS". Plays to the end, or until
  * Escape, Return, Space or a mouse button. 1 played, 2 cut short, 0 not there or unreadable.

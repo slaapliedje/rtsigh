@@ -62,10 +62,11 @@ Steam first.
   - **later:** put the game's folder (the one with WW.EXE or WARWIND2.EXE) in the RTSigh drawer as
     `WarWind` or `WarWind2` yourself. The `VIDS` films can be left out to save room.
 
-  To play, double-click **War Wind** or **War Wind II** in the `RTSigh` drawer: the installer
-  makes an icon for each game it finds, from the game's own art (rtsigh makes any that are
-  missing when it starts, and `rtsigh --icons` only makes them). Double-clicking `rtsigh` itself
-  plays the game played last. RTSigh looks for the games in `WarWind` and `WarWind2` in its own
+  To play, double-click **War Wind** or **War Wind II** in the `RTSigh` drawer; **War Wind
+  Editor** and **War Wind II Editor** open the map editor. The installer makes these icons for
+  each game it finds, from the game's own art (rtsigh makes any that are missing when it starts,
+  and `rtsigh --icons` only makes them). The program `rtsigh` has no icon of its own; from the
+  Shell it plays the game played last. RTSigh looks for the games in `WarWind` and `WarWind2` in its own
   drawer and in `Games:WarWind` and `Games:WarWind2`, or takes `--game 2` or a folder's path in
   the Shell. It needs a 640x480 RTG mode and AHI for sound.
 
@@ -101,6 +102,7 @@ macOS and makes a draft release from them; the V4's archive is added to it by ha
 
     rtsigh                                             the game played last, else an installed copy
     rtsigh --game 2                                    the same, War Wind II
+    rtsigh --editor [--game 2]                         straight into the map editor; leaving it quits
     rtsigh "path/to/War Wind"                          the menus, as in the original
     rtsigh "path/to/War Wind II - Human Onslaught"     the same for War Wind II
     rtsigh --size 1024x768 --fullscreen GAME_DIR       a larger play screen, the whole display

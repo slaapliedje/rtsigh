@@ -26,8 +26,8 @@ static const char *const toolName[TOOL_COUNT] = { "Terrain", "Ground", "Objects"
 
 static const D3gr *font(Editor *e)
 {
-	World *w = e->open ? &e->world : &e->look;
-	return worldSet(w, 0, e->two ? WW2_FONT : WW1_FONT);
+	if (!e->open && e->listFontOk) return &e->listFont;
+	return worldSet(e->open ? &e->world : &e->look, 0, e->two ? WW2_FONT : WW1_FONT);
 }
 
 static void say(Editor *e, const char *t)
@@ -153,7 +153,7 @@ static void relist(Editor *e)
 	if (e->sel >= e->nMaps) e->sel = e->nMaps ? e->nMaps - 1 : 0;
 }
 
-int editorOpen(Editor *e, const char *dir, int two, const char *own)
+int editorOpen(Editor *e, const char *dir, int two, const char *own, const Res *r1, const uint8_t *pal)
 {
 	char err[256];
 	memset(e, 0, sizeof *e);
@@ -167,7 +167,17 @@ int editorOpen(Editor *e, const char *dir, int two, const char *own)
 	}
 	relist(e);
 	if (!e->nMaps) return -1;
-	{   /* the list is drawn with the palette and the font of a map of the game */
+	if (r1 && pal) {                                    /* the menus' font and palette */
+		uint32_t sz; const uint8_t *f = resEntry(r1, two ? WW2_FONT : WW1_FONT, &sz);
+		e->listFontOk = f && sz >= 4 && !memcmp(f, "D3GR", 4) && !d3grParse(&e->listFont, f, sz);
+	}
+	if (e->listFontOk) {
+		memcpy(e->listPal, pal, sizeof e->listPal);
+		colours(e, e->listPal);
+		e->palChanged = 1;
+		return 0;
+	}
+	{   /* else the list is drawn with the palette and the font of a map of the game */
 		uint32_t size; uint8_t *d = readAll(e->path[e->nMaps - 1], &size);
 		e->lookOk = d && !worldLoadBytes(&e->look, dir, "look", d, size, err, sizeof err);
 		free(d);
@@ -178,7 +188,7 @@ int editorOpen(Editor *e, const char *dir, int two, const char *own)
 	return 0;
 }
 
-const uint8_t *editorPalette(const Editor *e) { return e->open ? e->world.palette : e->look.palette; }
+const uint8_t *editorPalette(const Editor *e) { return e->open ? e->world.palette : e->listFontOk ? e->listPal : e->look.palette; }
 
 static void closeMap(Editor *e)
 {
@@ -191,7 +201,8 @@ void editorClose(Editor *e)
 {
 	closeMap(e);
 	if (e->lookOk) worldFree(&e->look);
-	e->lookOk = 0;
+	if (e->listFontOk) d3grFree(&e->listFont);
+	e->lookOk = e->listFontOk = 0;
 	free(e->kind); e->kind = NULL; e->nKinds = 0; e->kindsTried = 0;
 }
 

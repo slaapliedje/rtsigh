@@ -57,6 +57,9 @@ Not tried yet: a map saved this way in the original games (under Wine).
 ## The editor screen (engine/editor.c)
 
 **Opening it:**
+- `rtsigh --editor` (with `--game 2` for War Wind II's), or on the Amiga the War Wind Editor and
+  War Wind II Editor icons: straight into the list, with no films and no sound until a map is
+  tried; leaving the list quits.
 - War Wind II: its main menu's editor button.
 - War Wind: its main menu has no editor button (the game's editor was a program of its own),
   so E opens it; the hint line says so when the pointer is on no button (ours).

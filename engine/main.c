@@ -423,6 +423,18 @@ static int midiFile(Game *g, int track, char *out, size_t n)
 
 /* The music for what is on screen: with MIDI chosen and a port open, the track's MIDI file (as
  * the original does without RES.003), else, or when the file is missing, the recording. */
+static void openSound(Game *g, const char *dir)
+{
+	static Sound snd;
+	char exe[1100];
+	soundOpen(&snd, dir); g->snd = &snd;
+	snprintf(g->midiDir, sizeof g->midiDir, "%s/Data/MIDI", dir);
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (ww1ExeMidiNames(exe, g->midiName)) memset(g->midiName, 0, sizeof g->midiName);
+	g->midiTrack = -1;
+	if (!snd.on) fprintf(stderr, "rtsigh: no sound\n");
+}
+
 static void soundFollow(Game *g, int inMenu)
 {
 	static int lastFx = -1, lastMusic = -1;
@@ -2953,7 +2965,7 @@ int main(int argc, char **argv)
 	int sizeW = 0, sizeH = 0, fullArg = 0, vsyncArg = -1, noVsync = 0;
 	int i, ax = -1, ay = -1, scale = 0, mvx = -1, mvy = -1, ticks = 0, fog = FOG_SMOOTH, a = 1, attack = 0, pick = -1, pickB = -1, bar = 0, row = -1, noAi = 0, endWant = 0, gmenuShot = -1, helpShot = -1, movieFrame = 0, movieFull = 0, noIntro = 0;
 	const char *movieShot = NULL;
-	int gameArg = 0, iconsOnly = 0;
+	int gameArg = 0, iconsOnly = 0, editorFirst = 0, editorOnly = 0;
 	long endStats[6] = { -1, 0, 0, 0, 0, 0 };
 	uint32_t next;
 	g.resources = -1; g.slot = -1; g.carried = -1; g.clan = "House Rtsigh"; g.hallState = -1;
@@ -2967,6 +2979,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--row") && a + 1 < argc) bar = 1, row = atoi(argv[a + 1]), a += 2;   /* --bar, then that bar command (shots of the rows) */
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
 		else if (!strcmp(argv[a], "--icons")) iconsOnly = 1, a++;   /* the Amiga's icons only (the installer runs it), then quit */
+		else if (!strcmp(argv[a], "--editor")) editorFirst = editorOnly = 1, noIntro = 1, a++;   /* straight into the map editor (with --game 2: War Wind II's); leaving it quits */
 		else if (!strcmp(argv[a], "--no-intro")) noIntro = 1, a++;
 		else if (!strcmp(argv[a], "--game") && a + 1 < argc) gameArg = atoi(argv[a + 1]) == 2 ? 2 : 1, a += 2;   /* with no folder: which game to look for */   /* straight to the menu */
 		else if (!strcmp(argv[a], "--campaign") && a + 1 < argc) {   /* RACE[:MISSION], race by name or 0-3 */
@@ -3018,11 +3031,16 @@ int main(int argc, char **argv)
 		else break;
 	}
 	if (argc - a > 2) {
-		fprintf(stderr, "usage: rtsigh [--host [--port N] | --join ADDRESS[:PORT]] [--name NAME] [--record FILE | --replay FILE] [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N] | --game 1|2] [GAME_DIR [MAP]]\n");
+		fprintf(stderr, "usage: rtsigh [--host [--port N] | --join ADDRESS[:PORT]] [--name NAME] [--record FILE | --replay FILE] [--at X,Y] [--scale N] [--size WxH] [--fullscreen] [--vsync 0|1] [--fog smooth|classic|off] [--no-ai] [--editor] [--campaign RACE[:MISSION]] [--shot F.png [--move SX,SY | --attack] [--ticks N] | --game 1|2] [GAME_DIR [MAP]]\n");
 		return 1;
 	}
 #if defined(__amigaos__) || defined(__AMIGA__)
-	if (argc == 0 && !gameArg) gameArg = platWorkbenchGame();   /* a "War Wind II" icon: GAME=2 */
+	if (argc == 0) {                                    /* an icon: "War Wind II" has GAME=2, the editors EDITOR too */
+		int wg = 0, we = 0;
+		platWorkbenchArgs(&wg, &we);
+		if (!gameArg) gameArg = wg;
+		if (we) editorFirst = editorOnly = 1, noIntro = 1;
+	}
 #endif
 	if (a < argc) dir = argv[a];
 	else {                                              /* no folder named: the one played last, else an installed copy */
@@ -3093,7 +3111,7 @@ int main(int argc, char **argv)
 #ifdef RTSIGH_SHOT
 	if (shot && movieShot) {
 		static Cinema cin;
-		cinemaOpen(&cin, dir);
+		cinemaOpen(&cin, dir, &menu.r1, &menu.text);
 		if (gfxInit(&screen, SCREEN_W, SCREEN_H)) return 1;
 		if (cinemaStill(&cin, movieShot, movieFrame, &screen, movieFull, 1)) { fprintf(stderr, "rtsigh: cannot show %s\n", movieShot); return 1; }
 		if (writeShot(shot, &screen, cin.pal)) { fprintf(stderr, "rtsigh: cannot write %s\n", shot); return 1; }
@@ -3247,18 +3265,9 @@ int main(int argc, char **argv)
 		}
 	}
 	if (bot) { static Sound quiet; soundOpenQuiet(&quiet, dir); g.snd = botSnd = &quiet; }   /* no device: the effects asked for go into the reports */
-	if (!bot) {
-		static Sound snd;
-		char exe[1100];
-		soundOpen(&snd, dir); g.snd = &snd;
-		snprintf(g.midiDir, sizeof g.midiDir, "%s/Data/MIDI", dir);
-		snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
-		if (ww1ExeMidiNames(exe, g.midiName)) memset(g.midiName, 0, sizeof g.midiName);
-		g.midiTrack = -1;
-		if (!snd.on) fprintf(stderr, "rtsigh: no sound\n");
-	}
+	if (!bot && !editorOnly) openSound(&g, dir);         /* started as the editor: only when a map is tried */
 	memset(&in, 0, sizeof in);
-	cinemaOpen(&g.cin, dir);
+	cinemaOpen(&g.cin, dir, &menu.r1, &menu.text);
 	{
 		char od[400];
 		platSaveDir(od, sizeof od);
@@ -3273,7 +3282,8 @@ int main(int argc, char **argv)
 	for (;;) {
 		if (fromMenu && g.exitAll) break;
 		if (fromMenu) {                                 /* the menus, until a game is chosen */
-			int r = tryBack ? MENU_EDITOR : MENU_STAY;   /* a map tried from the editor: back to the editor */
+			int r = tryBack || editorFirst ? MENU_EDITOR : MENU_STAY;   /* a map tried from the editor: back to the editor */
+			editorFirst = 0;
 			if (g.net.role == NET_OFF) menu.net = 0;          /* a network game ended: this machine's own menus again */
 			menuShowScreen(&menu);
 			setPalette(menuPalette(&menu));
@@ -3308,7 +3318,7 @@ int main(int argc, char **argv)
 				char own[400];
 				platSaveDir(own, sizeof own);
 				int tried = 0;
-				if (editorOpen(&ed, dir, menu.two, own)) { fprintf(stderr, "rtsigh: the editor found no maps\n"); editorClose(&ed); tryBack = 0; continue; }
+				if (editorOpen(&ed, dir, menu.two, own, &menu.r1, menuPalette(&menu))) { fprintf(stderr, "rtsigh: the editor found no maps\n"); editorClose(&ed); tryBack = 0; continue; }
 				if (tryBack) { editorOpenPath(&ed, tryPath); tryBack = 0; }
 				if (bot && botOwed) {                     /* the command that opened it ends here, before the next is read */
 					if (ed.palChanged) { setPalette(editorPalette(&ed)); ed.palChanged = 0; }
@@ -3338,7 +3348,9 @@ int main(int argc, char **argv)
 				}
 				editorClose(&ed);
 				menuOwnMaps(&menu, own);                  /* a map saved in it is on the list */
+				if (!tried && editorOnly) break;          /* started as the editor: leaving it quits */
 				if (!tried) continue;
+				if (!g.snd && !bot) openSound(&g, dir);
 				r = MENU_TRY;
 			}
 			endMap(&g);

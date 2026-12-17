@@ -117,12 +117,13 @@
 (if (BITAND #games 1) (P_GAME "War Wind" "warwind" "WarWind" "WW.EXE" "Data"))
 (complete 60)
 (if (BITAND #games 2) (P_GAME "War Wind II" "warwind2" "WarWind2" "WARWIND2.EXE" "DATA"))
-; rtsigh makes its icons from the games' own pictures: a "War Wind" and a "War Wind II" icon to
-; start each game, and the program's own
+; rtsigh makes its icons from the games' own pictures: for each game one to play it ("War Wind",
+; "War Wind II") and one to edit its maps ("War Wind Editor", "War Wind II Editor")
 (run (cat "\"" (tackon #rdir "rtsigh") "\" --icons") (safe))
 (complete 100)
 
-(exit (cat "RTSigh is in " #rdir ". Double-click \"War Wind\" or \"War Wind II\" there to play.\n\n"
+(exit (cat "RTSigh is in " #rdir ". Double-click \"War Wind\" or \"War Wind II\" there to play,\n"
+           "or \"War Wind Editor\" or \"War Wind II Editor\" to make maps.\n\n"
            "The games are in WarWind and WarWind2 in that drawer. "
            "Press F1 in a game for help.")
       (quiet))

@@ -18,13 +18,15 @@
 
 typedef struct { int from, to, text; } Caption;
 
-void cinemaOpen(Cinema *c, const char *dir)
+void cinemaOpen(Cinema *c, const char *dir, const Res *r1, const Res *text)
 {
 	char path[1100]; uint32_t n; const uint8_t *p; int i;
 	memset(c, 0, sizeof *c);
 	snprintf(c->dir, sizeof c->dir, "%s", dir);
-	snprintf(path, sizeof path, "%s/Data/RES.001", dir); c->r1Ok = !resOpen(&c->r1, path);
-	snprintf(path, sizeof path, "%s/Data/RES.000", dir); c->textOk = !resOpen(&c->text, path);
+	if (r1) { c->r1 = *r1; c->r1Ok = 2; }               /* 2: borrowed, not closed here */
+	else { snprintf(path, sizeof path, "%s/Data/RES.001", dir); c->r1Ok = !resOpen(&c->r1, path); }
+	if (text) { c->text = *text; c->textOk = 2; }
+	else { snprintf(path, sizeof path, "%s/Data/RES.000", dir); c->textOk = !resOpen(&c->text, path); }
 	for (i = 0; i < 216; i++) {                         /* the cube after the spare entries */
 		c->cube[i] = (uint8_t)(SPARE + i);
 		c->pal[(SPARE + i) * 3] = (uint8_t)(i / 36 * 51); c->pal[(SPARE + i) * 3 + 1] = (uint8_t)(i / 6 % 6 * 51); c->pal[(SPARE + i) * 3 + 2] = (uint8_t)(i % 6 * 51);
@@ -41,8 +43,8 @@ void cinemaOpen(Cinema *c, const char *dir)
 void cinemaClose(Cinema *c)
 {
 	if (c->fontOk) d3grFree(&c->font);
-	if (c->r1Ok) resClose(&c->r1);
-	if (c->textOk) resClose(&c->text);
+	if (c->r1Ok == 1) resClose(&c->r1);
+	if (c->textOk == 1) resClose(&c->text);
 	memset(c, 0, sizeof *c);
 }
 
