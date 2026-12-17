@@ -41,7 +41,7 @@
 
 (set #films
 	(askbool
-		(prompt "Copy the films too?")
+		(prompt "Copy the films too?\n\nThey are the opening and the stories between the missions,\nabout 220 MB a game. RTSigh plays without them.")
 		(help "The films are the opening and the stories between the missions: "
 		      "218 MB for War Wind, 241 MB for War Wind II. RTSigh plays without them.")
 		(choices "Yes" "No")
@@ -68,9 +68,10 @@
 			(message
 				(cat #name "\n\n"
 				     "v4recv now opens a window here with a code.\n\n"
-				     "On your PC, run:\n\n"
+				     "On your PC, in the manifests folder of RTSigh's PC download, run\n\n"
 				     "    v4send " (if #films "--with films " "") #manifest "\n\n"
-				     "and type the code when it asks. When the window says Done, close it.")
+				     "(v4send: github.com/slaapliedje/v4send) and type the code when it asks.\n"
+				     "When the window says Done, close it.")
 			)
 			(run (cat "\"" (tackon #rdir "v4recv") "\" DEST=\"" #gdir "\" WINDOW"))
 			(if (<> (exists (tackon #gdir #exe) (noreq)) 1)

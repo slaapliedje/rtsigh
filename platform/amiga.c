@@ -800,17 +800,31 @@ static UBYTE *stackMem;
 static int mainArgc, mainResult;
 static char **mainArgv;
 
+/* Started from a Workbench icon, libnix sends what rtsigh prints to this window: it opens on the
+ * first line printed and closes when rtsigh ends (libnix's own default waits to be closed). */
+const char *__stdiowin = "CON:0/12/640/120/RTSigh/AUTO/CLOSE";
+
+static int finish(int argc, int rc)
+{
+	if (rc && argc == 0) {                  /* a failure after a Workbench start: let it be read */
+		printf("\nPress Return, or close this window.\n");
+		fflush(stdout);
+		getchar();
+	}
+	return rc;
+}
+
 int main(int argc, char **argv)
 {
 	struct Task *task = FindTask(NULL);
 	mainArgc = argc; mainArgv = argv;
-	if ((ULONG)task->tc_SPUpper - (ULONG)task->tc_SPLower >= STACK_SIZE) return rtsighMain(argc, argv);
-	if (!(stackMem = AllocVec(STACK_SIZE, MEMF_ANY))) { printf("rtsigh: no memory for its stack\n"); return 20; }
+	if ((ULONG)task->tc_SPUpper - (ULONG)task->tc_SPLower >= STACK_SIZE) return finish(argc, rtsighMain(argc, argv));
+	if (!(stackMem = AllocVec(STACK_SIZE, MEMF_ANY))) { printf("rtsigh: no memory for its stack\n"); return finish(argc, 20); }
 	swap.stk_Lower = stackMem; swap.stk_Upper = (ULONG)(stackMem + STACK_SIZE); swap.stk_Pointer = (APTR)(stackMem + STACK_SIZE);
 	StackSwap(&swap);
 	mainResult = rtsighMain(mainArgc, mainArgv);
 	closeAll();
 	StackSwap(&swap);
 	FreeVec(stackMem);
-	return mainResult;
+	return finish(argc, mainResult);
 }
