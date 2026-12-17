@@ -267,11 +267,11 @@ $(B)/mkicon: tools/mkicon.c src/amigaicon.c src/amigaicon.h | $(B)
 	$(CC) -O2 -Wall -Wextra -std=c99 -o $@ tools/mkicon.c src/amigaicon.c -lm
 dist-linux: $(B)/rtsigh
 	rm -rf $(DIST)/linux && mkdir -p $(DIST)/linux/rtsigh
-	cp $(B)/rtsigh README.md COPYING $(DIST)/linux/rtsigh/
+	cp $(B)/rtsigh README.md COPYING $(DIST)/linux/rtsigh/ && cp -r manifests $(DIST)/linux/rtsigh/
 	tar -C $(DIST)/linux -czf $(DIST)/rtsigh-$(VERSION)-linux-x86_64.tar.gz rtsigh
 dist-win: $(B)/win/rtsigh.exe
 	rm -rf $(DIST)/win && mkdir -p $(DIST)/win/RTSigh
-	cp $(B)/win/rtsigh.exe $(B)/win/SDL2.dll $(DIST)/win/RTSigh/
+	cp $(B)/win/rtsigh.exe $(B)/win/SDL2.dll $(DIST)/win/RTSigh/ && cp -r manifests $(DIST)/win/RTSigh/
 	sed 's/$$/\r/' README.md > $(DIST)/win/RTSigh/README.txt; sed 's/$$/\r/' COPYING > $(DIST)/win/RTSigh/COPYING.txt
 	cd $(DIST)/win && rm -f ../rtsigh-$(VERSION)-windows-x86_64.zip && zip -qr ../rtsigh-$(VERSION)-windows-x86_64.zip RTSigh
 # The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program icon from the game, and plain drawer icons for the game drawers, on first start

@@ -50,13 +50,14 @@ Steam first.
   (and ALSA for MIDI) from your distribution.
 - **Windows:** unpack `rtsigh-VERSION-windows-x86_64.zip` and run `RTSigh\rtsigh.exe`.
 - **macOS:** unpack `rtsigh-VERSION-macos-arm64.zip` (Apple silicon) or `-x86_64.zip` (Intel) and
-  open `RTSigh.app`; it is not signed, so the first time right-click it and choose Open.
+  open `RTSigh/RTSigh.app`; it is not signed, so the first time right-click it and choose Open.
 - **Vampire V4:** unpack `rtsigh-VERSION-vampire-v4.zip` (UnZip comes with ApolloOS) and
   double-click **Install-RTSigh** in the `RTSigh-Install` drawer. It makes an `RTSigh` drawer
   where you choose, then gets the games' files one of three ways:
   - **over the network from your PC:** it starts v4recv, which shows a code; on the PC run
-    [v4send](https://github.com/slaapliedje/v4send) (`v4send warwind`), which finds your Steam or
-    GOG copy and the Vampire by itself;
+    [v4send](https://github.com/slaapliedje/v4send) in the `manifests` folder of RTSigh's PC
+    download (`v4send warwind` or `v4send warwind2`), which finds your Steam or GOG copy and the
+    Vampire by itself;
   - **from a drawer:** a copy of the game's folder on a USB stick, a CD or a network share;
   - **later:** put the game's folder (the one with WW.EXE or WARWIND2.EXE) in the RTSigh drawer as
     `WarWind` or `WarWind2` yourself. The `VIDS` films can be left out to save room.

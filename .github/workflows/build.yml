@@ -46,7 +46,7 @@ jobs:
         with: { fetch-depth: 0 }
       - run: brew install sdl2 dylibbundler pkg-config
       - run: make mac
-      - run: ditto -c -k --keepParent build/RTSigh.app rtsigh-$(git describe --tags --always)-macos-${{ matrix.arch }}.zip
+      - run: mkdir -p build/macpkg/RTSigh && cp -R build/RTSigh.app manifests build/macpkg/RTSigh/ && ditto -c -k --keepParent build/macpkg/RTSigh rtsigh-$(git describe --tags --always)-macos-${{ matrix.arch }}.zip
       - uses: actions/upload-artifact@v4
         with:
           name: rtsigh-macos-${{ matrix.arch }}
