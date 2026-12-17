@@ -729,11 +729,18 @@ attacking it (it did not in 10 s at 6 squares).
 
 ## A larger play screen, vsync and the whole display (ours; all optional)
 - The original's 640 x 480 is the default and is drawn exactly as before. `Screen Width` and
-  `Screen Height` in options.cfg (or `--size WxH`, up to 2560 x 1600) give a larger play screen:
+  `Screen Height` in options.cfg (or `--size WxH`, up to 7680 x 4320) give a larger play screen:
   the map view takes the extra room, the sidebar keeps to the right edge and the bottom bar to
   the bottom. A map smaller than the view is shown whole with black beside it.
 - The sidebar's lowest box (the empty one) repeats down to the bottom bar, and a plain stretch
   of the bottom bar repeats between its two ends; which rows and columns repeat is our choice.
+- War Wind II the same: the map view takes the extra room between its left strip, top bar, panel
+  and bottom bar. The top bar's 488 columns stay left and the panel (with its minimap) goes to
+  the right edge; a plain stretch of the top bar (between its first two counters) and of the
+  bottom bar repeat between them, the left strip repeats downwards, and under the panel its
+  empty middle box does. The boxes over the map (a mission's words, a unit's words, a trader's
+  list, the question a map ends in) are drawn in the middle of the screen, the bottom bar's line
+  where the bar is. The screen between two campaign maps stays 640 x 480.
 - The game menu and the options panels sit in the middle of the play screen. Menus, the
   briefing, the Hall of Heroes, the help, the end screens and the cinematics stay 640 x 480 and
   are scaled to the window.
@@ -742,12 +749,15 @@ attacking it (it did not in 10 s at 6 squares).
 - `VSync=0` (or `--vsync 0`) stops waiting for the display; the game then draws one picture a
   step. `Fullscreen=1` (or `--fullscreen`) uses the whole display at its own resolution; Alt +
   Enter switches while playing (not kept in options.cfg).
-- Not done: a size chosen in the panel counts from the next start, not at once; the bots play at
-  640 x 480 but for one step of the walk at 1024 x 768.
+- Not done: a size chosen in the panel counts from the next start, not at once. The bots play at
+  640 x 480 unless RTSIGH_BOT_SIZE=WxH is set for their engine: the same tests then run on a
+  larger screen (panel buttons are reported where they are on the screen).
 - These settings have a page of their own in the options panel (over the menus and in play): the
   word between Accept and Back, or Tab, turns to it and back. It is drawn with the original
-  panel's own parts: the size on a slider (thirteen sizes from 640 x 480 to 2560 x 1600; it counts
-  from the next start), Full Screen, VSync and Smooth Fog off or on. Those three count at once,
+  panel's own parts: the size on a slider (it counts from the next start; the sizes are made for
+  the display the window is on: the stock ones that fit it, from 640 x 480 up, the display's own
+  size, and its half, third and quarter where no smaller than 640 x 480, which full screen shows
+  with every pixel 2, 3 or 4 across: a 3840 x 1200 display offers 3840 x 1200 and 1920 x 600), Full Screen, VSync and Smooth Fog off or on. Those three count at once,
   and Back puts them back. MIDI music is not on it (it needs a port: options.cfg).
 - Messages wrap at the view's width as it is on a larger screen.
 

@@ -198,6 +198,8 @@ static uint8_t nearestColour(const uint8_t *pal, int r, int g, int b)
 	return (uint8_t)best;
 }
 
+static void shiftRect(Rect *r, int dx, int dy) { r->x0 += dx; r->x1 += dx; r->y0 += dy; r->y1 += dy; }
+
 static void shiftMouse(Input *in, int dx, int dy)
 {
 	in->mx += dx; in->pmx += dx; in->rmx += dx;
@@ -867,6 +869,38 @@ static void groupMove(Game *g, int sx, int sy, int anchor)
 	give(g, &o, REP_GROUP);
 }
 
+/* Where the map shows when it is as large as the screen lets it be. War Wind II's frame keeps its
+ * widths: the left strip, the top bar, the panel and the bottom bar round UI2_VIEW. */
+#define SIDE2_W (SCREEN_W - 488)       /* War Wind II's panel */
+#define TOP2_H 26
+#define LEFT2_W 8
+#define BAR2_H (SCREEN_H - 457)
+static Rect playRect(const Game *g)
+{
+	if (g->two) return (Rect){ LEFT2_W, TOP2_H, g->W - SIDE2_W, g->H - BAR2_H };
+	return (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
+}
+
+/* War Wind II on a larger screen: a point of the screen as the interface's 640 x 480 has it (its
+ * panel has moved right, its bottom bar down); 0 when the point is on none of its parts (the map,
+ * the stretches between). At the original's size every point is its own. */
+static int panelPoint2(const Game *g, int x, int y, int *px, int *py)
+{
+	int ox = g->W - SCREEN_W, oy = g->H - SCREEN_H;
+	*px = x; *py = y;
+	if (!g->big.px) return 1;
+	if (x >= g->W - SIDE2_W) {
+		*px = x - ox;
+		if (y < SCREEN_H - BAR2_H) return 1;
+		if (y >= g->H - BAR2_H) { *py = y - oy; return 1; }
+		return 0;
+	}
+	if (y >= g->H - BAR2_H) { *py = y - oy; return x < SCREEN_W - SIDE2_W; }
+	if (y < TOP2_H) return x < SCREEN_W - SIDE2_W;
+	if (x < LEFT2_W) return y < SCREEN_H - BAR2_H;
+	return 0;
+}
+
 static int inView(const Game *g, int x, int y) { return x >= g->view.screen.x0 && y >= g->view.screen.y0 && x < g->view.screen.x1 && y < g->view.screen.y1; }
 
 /* War Wind II: the game's own words for a refusal (RES.000 953-958). */
@@ -901,7 +935,7 @@ static void wayBarAt(Game *g, int x, int y)
 static void orderAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
-	if (minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) answerSound(g);   /* a point on the minimap */
+	if (minimapToMap(&g->minimap, &g->world, x - (g->W - SCREEN_W), y, &mx, &my)) answerSound(g);   /* a point on the minimap (it has moved right with its panel on a larger screen) */
 	else if (!inView(g, x, y)) return;                                    /* elsewhere on the interface */
 	else {
 		answerSound(g);                                                                /* on another side's unit: attack it */
@@ -1401,7 +1435,7 @@ static void pendingAt(Game *g, int x, int y)
 {
 	int mx = g->view.x + x - g->view.screen.x0, my = g->view.y + y - g->view.screen.y0;
 	answerSound(g);
-	if (!minimapToMap(&g->minimap, &g->world, x, y, &mx, &my)) {
+	if (!minimapToMap(&g->minimap, &g->world, x - (g->W - SCREEN_W), y, &mx, &my)) {   /* the minimap is where its panel is */
 		int t = viewThingAt(&g->view, &g->world, x, y, THING_UNIT);
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
 		int sx = mx / WORLD_SQ, sy = my / WORLD_SQ, vi = v ? (int)(v - g->sim.unit) : -1;
@@ -2024,7 +2058,8 @@ static void step(Game *g, Input *in)
 		else g->ui2.bar.open = 0;
 	}
 	if ((pressed & 1) && g->two) {                     /* and a button of its panel */
-		const Ui2Button *b = ui2ButtonAt(&g->ui2, in->pmx, in->pmy);
+		int px, py;
+		const Ui2Button *b = panelPoint2(g, in->pmx, in->pmy, &px, &py) ? ui2ButtonAt(&g->ui2, px, py) : NULL;
 		if (b) { fx(g, 145); g->placing = -1; button2(g, b); pressed &= ~1u; }
 	}
 	if ((pressed & 1) && g->ui.bar.open) {             /* a click on the bar, or anywhere: it closes */
@@ -2135,10 +2170,43 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 #define SIDE_TILE_Y 396                /* the sidebar's lowest box starts here */
 #define BAR_L 60                       /* the bottom bar's left end, with its orb */
 #define BAR_R 180                      /* and its right end, under the sidebar */
+/* War Wind II's: the top bar's 488 columns stay left and the panel goes to the right edge, the
+ * bottom bar's ends go to its corners; between them a plain stretch of each bar again and again.
+ * The left strip repeats downwards, and under the panel its empty middle box does. Which
+ * stretches repeat is our choice. */
+#define TOP2_PLAIN 141                 /* the top bar between its first two counters: 64 plain columns */
+#define TOP2_PLAIN_W 64
+#define SIDE2_PLAIN 100                /* the panel's middle box, inside its edges: 210 rows */
+#define SIDE2_PLAIN_H 210
+static void chrome2ToScreen(const Game *g, Surface *s)
+{
+	const Surface *p = &g->panel, *c = &g->chrome;
+	int vx = SCREEN_W - SIDE2_W, vy = SCREEN_H - BAR2_H, W = g->W, H = g->H, x, y;
+	for (y = 0; y < H; y++) {
+		uint8_t *dst = s->px + y * s->pitch;
+		if (y < TOP2_H) {                               /* the top bar */
+			memcpy(dst, p->px + y * p->pitch, (size_t)vx);
+			for (x = vx; x < W - SIDE2_W; x++) dst[x] = c->px[y * c->pitch + TOP2_PLAIN + (x - vx) % TOP2_PLAIN_W];
+		} else if (y >= H - BAR2_H) {                   /* the bottom bar */
+			const uint8_t *row = p->px + (vy + y - (H - BAR2_H)) * p->pitch, *plain = c->px + (vy + y - (H - BAR2_H)) * c->pitch;
+			memcpy(dst, row, (size_t)vx);
+			for (x = vx; x < W - SIDE2_W; x++) dst[x] = plain[LEFT2_W + (x - vx) % (vx - LEFT2_W)];
+			memcpy(dst + W - SIDE2_W, row + vx, SIDE2_W);
+			continue;
+		} else {                                        /* the left strip */
+			int sy = y < vy ? y : TOP2_H + (y - vy) % (vy - TOP2_H);
+			memcpy(dst, (y < vy ? p : c)->px + sy * p->pitch, LEFT2_W);
+		}
+		if (y < vy) memcpy(dst + W - SIDE2_W, p->px + y * p->pitch + vx, SIDE2_W);   /* the panel */
+		else memcpy(dst + W - SIDE2_W, c->px + (SIDE2_PLAIN + (y - vy) % SIDE2_PLAIN_H) * c->pitch + vx, SIDE2_W);
+	}
+}
+
 static void chromeToScreen(const Game *g, Surface *s)
 {
 	int vw = g->W - SIDE_W, vh = g->H - BAR_H, x, y;
 	const Surface *p = &g->panel, *c = &g->chrome;
+	if (g->two) { chrome2ToScreen(g, s); return; }
 	for (y = 0; y < vh; y++) {
 		const Surface *src = y < UI_VIEW_H ? p : c;
 		int sy = y < UI_VIEW_H ? y : SIDE_TILE_Y + (y - UI_VIEW_H) % (UI_VIEW_H - SIDE_TILE_Y);
@@ -2176,8 +2244,8 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	if (g->ended && g->two && !g->ask2) { ui2EndDraw(&g->ui2, &g->world, s, g->ended == GAME_WON, g->endStat); return s; }   /* War Wind II: its end picture; the question some maps end in comes over the map */
 	if (g->big.px) {
 		s = &g->big; panel = &g->panel;
-		if (g->view.screen.x1 < g->W - SIDE_W || g->view.screen.y1 < g->H - BAR_H)   /* a map smaller than the view: black beside it */
-			gfxFill(s, (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H }, g->fog.black);
+		Rect all = playRect(g);
+		if (g->view.screen.x1 < all.x1 || g->view.screen.y1 < all.y1) gfxFill(s, all, g->fog.black);   /* a map smaller than the view: black beside it */
 	}
 	{
 		static int plain = -1;                              /* RTSIGH_PLAIN: every picture drawn whole, to compare with */
@@ -2251,19 +2319,27 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	}
 	if (g->two) {                                       /* War Wind II: one line of words, in the bottom bar */
 		char line[64];
-		if (g->note2 && g->note2 <= g->sim.nUnit && g->sim.unit[g->note2 - 1].note) ui2Note(&g->ui2, &g->world, s, g->world.note[g->sim.unit[g->note2 - 1].note - 1]);
-		if (g->ask2) ui2Ask(&g->ui2, &g->world, s, g->ask2 - 1, g->askAt);
-		if (g->shop2) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; int n = simShop2(&g->sim, g->shop2 - 1, kd, pr); if (n) ui2Shop(&g->ui2, &g->world, s, kd, n, in ? in->mx : -1, in ? in->my : -1, g->shopAt); else g->shop2 = 0; }
-		if (g->carryUp) { ui2Heroes(&g->ui2, &g->world, &g->sim, s, &g->hall, &g->heroes, in ? in->mx : -1, in ? in->my : -1); return s; }   /* a whole screen of its own */
-		if (g->brief2) g->briefLines2 = ui2Brief(&g->ui2, &g->world, s, g->level2, in ? in->mx : -1, in ? in->my : -1, g->briefAt);
-		if (g->ended) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, g->ended == GAME_WON ? 1017u : 1018u, words, sizeof words)); }   /* the game's "Victory" and "Defeat" */
-		else if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, s, line); }
-		else if (g->paused) ui2Line(&g->ui2, &g->world, s, "Paused");
-		else if (g->ui.msgTicks) ui2Line(&g->ui2, &g->world, s, g->ui.msg);
+		/* on a larger screen the boxes over the map are drawn as on 640 x 480, in its middle
+		 * (`mid`), and the bottom bar's line where the bar now is (`low`) */
+		int cx = (s->w - SCREEN_W) / 2, cy = (s->h - SCREEN_H) / 2, mmx = in ? in->mx - cx : -1, mmy = in ? in->my - cy : -1, k;
+		Surface mid = *s, low = *s;
+		mid.w = SCREEN_W; mid.h = SCREEN_H; mid.px = s->px + cy * s->pitch + cx;
+		low.w = SCREEN_W; low.h = SCREEN_H; low.px = s->px + (s->h - SCREEN_H) * s->pitch;
+		if (g->note2 && g->note2 <= g->sim.nUnit && g->sim.unit[g->note2 - 1].note) ui2Note(&g->ui2, &g->world, &mid, g->world.note[g->sim.unit[g->note2 - 1].note - 1]);
+		if (g->ask2) { ui2Ask(&g->ui2, &g->world, &mid, g->ask2 - 1, g->askAt); for (k = 0; k < 2; k++) shiftRect(&g->askAt[k], cx, cy); }
+		if (g->shop2) { uint8_t kd[SIM_SHOP2]; uint16_t pr[SIM_SHOP2]; int n = simShop2(&g->sim, g->shop2 - 1, kd, pr); if (n) { ui2Shop(&g->ui2, &g->world, &mid, kd, n, mmx, mmy, g->shopAt); for (k = 0; k <= n; k++) shiftRect(&g->shopAt[k], cx, cy); } else g->shop2 = 0; }
+		if (g->carryUp) { ui2Heroes(&g->ui2, &g->world, &g->sim, page, &g->hall, &g->heroes, in ? in->mx : -1, in ? in->my : -1); return page; }   /* a whole screen of its own */
+		if (g->brief2) { g->briefLines2 = ui2Brief(&g->ui2, &g->world, &mid, g->level2, mmx, mmy, g->briefAt); for (k = 0; k < 2; k++) shiftRect(&g->briefAt[k], cx, cy); }
+		if (g->ended) { char words[120]; ui2Line(&g->ui2, &g->world, &low, ui2Text(&g->ui2, g->ended == GAME_WON ? 1017u : 1018u, words, sizeof words)); }   /* the game's "Victory" and "Defeat" */
+		else if (g->saying) { snprintf(line, sizeof line, "%s_", g->say); ui2Line(&g->ui2, &g->world, &low, line); }
+		else if (g->paused) ui2Line(&g->ui2, &g->world, &low, "Paused");
+		else if (g->ui.msgTicks) ui2Line(&g->ui2, &g->world, &low, g->ui.msg);
 		else {                                          /* what the pointer is on, else the order that waits for its click */
-			int h = in ? ui2Hover(&g->ui2, in->mx, in->my) : -1;
+			int h = -1, px, py;
+			if (in && (h = ui2BarAt(&g->ui2, in->mx, in->my)) >= 0) h = ui2Hover(&g->ui2, in->mx, in->my);   /* the bar is on the map: the screen's own point */
+			else if (in && panelPoint2(g, in->mx, in->my, &px, &py)) { const Ui2Button *b = ui2ButtonAt(&g->ui2, px, py); h = b ? b->hint : -1; }
 			if (h < 0) h = g->hint2;
-			if (h >= 0) { char words[120]; ui2Line(&g->ui2, &g->world, s, ui2Text(&g->ui2, (unsigned)h, words, sizeof words)); }
+			if (h >= 0) { char words[120]; ui2Line(&g->ui2, &g->world, &low, ui2Text(&g->ui2, (unsigned)h, words, sizeof words)); }
 		}
 		ui2DrawBar(&g->ui2, &g->world, s, g->view.screen, in ? in->mx : -1, in ? in->my : -1);
 	} else {
@@ -2484,7 +2560,7 @@ static void botReportGame(Game *g)
 		printf(" bar=");
 		for (i = 0; g->ui2.bar.open && i < g->ui2.bar.n; i++) printf("%s%d:%d:%d", i ? ";" : "", g->ui2.bar.cmd[i], g->ui2.bar.x + g->ui2.bar.step * 24 * i + 12, g->ui2.bar.y + 12);
 		printf(" btn=");
-		for (i = 0; i < g->ui2.nButton; i++) printf("%s%d:%d:%d:%d:%d", i ? ";" : "", g->ui2.button[i].kind, g->ui2.button[i].value, g->ui2.button[i].no != 0, g->ui2.button[i].x + 14, g->ui2.button[i].y + 14);
+		for (i = 0; i < g->ui2.nButton; i++) printf("%s%d:%d:%d:%d:%d", i ? ";" : "", g->ui2.button[i].kind, g->ui2.button[i].value, g->ui2.button[i].no != 0, g->ui2.button[i].x + 14 + (g->big.px ? g->W - SCREEN_W : 0),   /* where it is on the screen */ g->ui2.button[i].y + 14);
 	}
 	if (g->mapOn && g->two) {                           /* War Wind II's things to carry: how many lie about; the being of the player's with a free hand nearest to one, with that thing (unit:sx:sy:kind:sx:sy); who carries what (unit:kind,kind;...) */
 		const World *w = &g->world; int lying = 0, bu = -1, bt = -1, bd = 0, k, n = 0;
@@ -2680,7 +2756,7 @@ static int startMap(Game *g, char *err, int errlen)
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
 	g->two = g->world.game == 2;
-	g->view.screen = g->two ? UI2_VIEW : (Rect){ 0, 0, g->W - SIDE_W, g->H - BAR_H };
+	g->view.screen = playRect(g);
 	if (g->view.screen.x1 - g->view.screen.x0 > g->world.pw) g->view.screen.x1 = g->view.screen.x0 + g->world.pw;   /* never more than the map */
 	if (g->view.screen.y1 - g->view.screen.y0 > g->world.ph) g->view.screen.y1 = g->view.screen.y0 + g->world.ph;
 	g->pending = -1; g->hint2 = -1; g->placing = -1; g->dragging = 0; g->lining = 0; g->mapDrag = 0; g->selB = -1;
@@ -2695,7 +2771,8 @@ static int startMap(Game *g, char *err, int errlen)
 		snprintf(err, (size_t)errlen, "out of memory"); return -1;
 	}
 	g->ui.oy = g->H - SCREEN_H;
-	if (g->big.px) uiDraw(&g->ui, &g->world, &g->sim, -1, -1, 0, &g->chrome);   /* the interface with nothing selected, for the stretches */
+	if (g->big.px && g->two) ui2Draw(&g->ui2, &g->world, &g->sim, -1, -1, &g->chrome);   /* the interface with nothing selected, for the stretches */
+	else if (g->big.px) uiDraw(&g->ui, &g->world, &g->sim, -1, -1, 0, &g->chrome);
 	{
 		if (found) for (i = 1; i <= 8; i++) { g->sim.resources[i] = sc.resources[i]; g->sim.influence[i] = sc.influence[i]; }
 		if (g->resources >= 0 && g->net.role == NET_OFF) g->sim.resources[PLAYER] = g->resources;
@@ -3098,10 +3175,11 @@ int main(int argc, char **argv)
 	if (!menu.netName[0]) snprintf(menu.netName, sizeof menu.netName, "Player");
 	if (netJoinArg) snprintf(menu.netAddr, sizeof menu.netAddr, "%s", netJoinArg);   /* --join: shown, and there to try again */
 	if (midiArg) { g.opt.v[OPT_MIDI] = 1; snprintf(g.opt.midiPort, sizeof g.opt.midiPort, "%s", midiArg); }
-	/* the play screen's size: --size, else the setting; shots and bots keep the original's unless told */
+	/* the play screen's size: --size, else the setting; shots and bots keep the original's unless told
+	 * (RTSIGH_BOT_SIZE=WxH tells a bot's engine without touching its script: the same test, larger) */
+	if (bot && !sizeW && getenv("RTSIGH_BOT_SIZE") && sscanf(getenv("RTSIGH_BOT_SIZE"), "%dx%d", &sizeW, &sizeH) != 2) sizeW = sizeH = 0;
 	g.W = sizeW ? sizeW : shot || bot ? SCREEN_W : g.opt.v[OPT_WIDTH];
 	g.H = sizeW ? sizeH : shot || bot ? SCREEN_H : g.opt.v[OPT_HEIGHT];
-	if (worldIsWW2(dir)) { g.W = SCREEN_W; g.H = SCREEN_H; }   /* War Wind II: its play screen is drawn at the original's size only, so far */
 	if (g.W < SCREEN_W) g.W = SCREEN_W;
 	if (g.H < SCREEN_H) g.H = SCREEN_H;
 	if (g.W > optionsMax(OPT_WIDTH)) g.W = optionsMax(OPT_WIDTH);
