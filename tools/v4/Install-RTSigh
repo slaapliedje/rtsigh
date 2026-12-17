@@ -36,7 +36,7 @@
 		(help "Each game's files are put in a drawer of its own in the RTSigh drawer: "
 		      "WarWind (War Wind, about 210 MB) and WarWind2 (War Wind II, about 360 MB).")
 		(choices "War Wind" "War Wind II: Human Onslaught")
-		(default 1)))
+		(default 3)))
 (if (= #games 0) (exit (cat "RTSigh is in " #rdir ". It needs a game's files before it can play.")))
 
 (set #films
