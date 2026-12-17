@@ -64,7 +64,7 @@ Steam first.
 
   RTSigh looks for the games in `WarWind` and `WarWind2` in its own drawer and in
   `Games:WarWind` and `Games:WarWind2`, or takes a folder's path in the Shell. It makes the game
-  folders' icons from the game's art the first time. It needs a 640x480 RTG mode and AHI for
+  drawers' icons (the Workbench's drawer icon) the first time. It needs a 640x480 RTG mode and AHI for
   sound.
 
 RTSigh finds an installed game by itself on Linux, Windows and macOS; otherwise name the folder.
