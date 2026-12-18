@@ -767,7 +767,10 @@ class Bot:
                     r = self.send("wait 3")
                 r = self.send("census")
                 got = ""
-                for f in [x.split(":") for x in r.get("all", "").split(";") if x]:
+                units = [x.split(":") for x in r.get("all", "").split(";") if x]
+                if any(int(f[7]) & 4 for f in units):       # Eaggra 2: the kept unit comes in aboard a boat (its place is on the water), where no click reaches it
+                    got = "Bot_Hero"
+                for f in units:
                     r = self.send("look %s %s" % (f[2], f[3]))
                     for o in entries(r.get("own")):
                         if o[0] == int(f[0]):
