@@ -1,3 +1,4 @@
+#define _DEFAULT_SOURCE                    /* readlink */
 #include "icons.h"
 #include "../tools/png.h"
 #ifdef __linux__
