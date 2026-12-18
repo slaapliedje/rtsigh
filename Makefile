@@ -85,7 +85,7 @@ WIN_SDL ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32
 WIN_SRC = $(filter-out platform/net_posix.c $(MIDI_SRC),$(ENGINE_SRC)) platform/net_win.c platform/midi_win.c
 $(B)/win/rtsigh.exe: $(WIN_SRC) $(ENGINE_HDR)
 	@mkdir -p $(B)/win
-	$(WINCC) -O2 -Wall -Wextra -std=c99 -DRTSIGH_SHOT -DPNG_STORED -I$(WIN_SDL)/include/SDL2 -o $@ $(WIN_SRC) -L$(WIN_SDL)/lib -lmingw32 -lSDL2main -lSDL2 -lws2_32 -ladvapi32 -lwinmm -lm
+	$(WINCC) -O2 -Wall -Wextra -std=c99 -DRTSIGH_SHOT -DPNG_STORED -I$(WIN_SDL)/include/SDL2 -o $@ $(WIN_SRC) -L$(WIN_SDL)/lib -mwindows -lmingw32 -lSDL2main -lSDL2 -lws2_32 -ladvapi32 -lwinmm -lshell32 -lole32 -lm
 	cp $(WIN_SDL)/bin/SDL2.dll $(B)/win/
 win: $(B)/win/rtsigh.exe
 # macOS: an app for each game with SDL2 inside (tools/macapp.sh; needs dylibbundler from Homebrew)
@@ -277,6 +277,9 @@ dist-win: $(B)/win/rtsigh.exe
 	cp $(B)/win/rtsigh.exe "$(DIST)/win/RTSigh/War Wind.exe" && cp $(B)/win/rtsigh.exe "$(DIST)/win/RTSigh/War Wind II.exe"   # the same program under each game's name starts that game
 	sed 's/$$/\r/' README.md > $(DIST)/win/RTSigh/README.txt; sed 's/$$/\r/' COPYING > $(DIST)/win/RTSigh/COPYING.txt
 	cd $(DIST)/win && rm -f ../rtsigh-$(VERSION)-windows-x86_64.zip && zip -qr ../rtsigh-$(VERSION)-windows-x86_64.zip RTSigh
+# Windows' setup program (NSIS's makensis): the same files as the zip, Start menu and desktop shortcuts, an uninstaller.
+dist-win-setup: dist-win
+	cd $(DIST)/win && makensis -V2 -DVERSION=$(VERSION) -DSRC=RTSigh -DOUT=../rtsigh-$(VERSION)-windows-setup.exe $(CURDIR)/tools/win/rtsigh.nsi
 # The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program icon from the game, and plain drawer icons for the game drawers, on first start
 # The V4 archive: an RTSigh-Install drawer with the Installer script, the program and v4recv (from
 # the v4send repo, next to this one: V4SEND=...), to get the games' files from a PC.

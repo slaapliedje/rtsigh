@@ -3152,10 +3152,27 @@ int main(int argc, char **argv)
 		if (!gameArg && !findLast(sd, last, sizeof last)) dir = last;
 		for (k = 0; !dir && k < n; k++) if (found[k].game == (gameArg ? gameArg : 1)) dir = found[k].dir;
 		if (!dir && !gameArg && n) dir = found[0].dir;
+		for (k = 1; !dir && k <= 2; k++)                 /* a folder the player chose before */
+			if ((!gameArg || gameArg == k) && !findChosen(sd, k, last, sizeof last)) dir = last;
 		if (!dir) {
-			fprintf(stderr, "rtsigh: no copy of %s found; name its folder: rtsigh \"path/to/War Wind\"\n",
-			        gameArg == 2 ? "War Wind II" : gameArg == 1 ? "War Wind" : "War Wind or War Wind II");
-			return 1;
+			const char *what = gameArg == 2 ? "War Wind II" : gameArg == 1 ? "War Wind" : "War Wind or War Wind II";
+			const char *exe = gameArg == 2 ? "WARWIND2.EXE" : gameArg == 1 ? "WW.EXE" : "WW.EXE or WARWIND2.EXE";
+			static char msg[700], pick[FIND_PATH], title[160];
+			fprintf(stderr, "rtsigh: no copy of %s found; name its folder: rtsigh \"path/to/War Wind\"\n", what);
+			if (bot || shot || iconsOnly) return 1;
+			snprintf(msg, sizeof msg, "RTSigh needs the files of your own copy of %s,\nand did not find one where Steam and GOG put it.\n\n"
+			         "Not installed yet? Install it from Steam or GOG,\nthen start RTSigh again.\n\n"
+			         "Installed somewhere else? Press OK and choose its folder\n(the one that holds %s) in the next window.", what, exe);
+			platMessage(msg);
+			snprintf(title, sizeof title, "Where is %s? Choose the folder that holds %s", what, exe);
+			for (;;) {
+				static char at[FIND_PATH];
+				if (platAskFolder(title, pick, sizeof pick)) return 1;
+				k = findNear(pick, at, sizeof at);
+				if (k && (!gameArg || k == gameArg)) { findChoose(sd, k, at); snprintf(last, sizeof last, "%s", at); dir = last; break; }
+				snprintf(msg, sizeof msg, "%s is not in that folder:\n%s\n\nPress OK to choose again\n(Cancel in the next window gives up).", exe, pick);
+				platMessage(msg);
+			}
 		}
 		printf("rtsigh: playing %s\n", dir);
 	}
@@ -3166,7 +3183,13 @@ int main(int argc, char **argv)
 	if (iconsOnly) return 0;
 	g.dir = dir; g.fogMode = fog; g.noAi = noAi;
 	fromMenu = a + 1 >= argc && g.slot < 0 && !loadFile && (!shot || menuShot);   /* no map named: the menus */
-	if (menuOpen(&menu, dir)) { fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir); return 1; }
+	if (menuOpen(&menu, dir)) {
+		static char msg[FIND_PATH + 200];
+		snprintf(msg, sizeof msg, "RTSigh cannot read the game's files in:\n%s\n\nIs the game installed completely? (Steam: Properties, Installed Files, Verify.)", dir);
+		fprintf(stderr, "rtsigh: cannot read the menus from %s\n", dir);
+		if (!bot && !shot) platMessage(msg);
+		return 1;
+	}
 	{ char own[400]; platSaveDir(own, sizeof own); menuOwnMaps(&menu, own); }   /* the editor's maps on the custom games list */
 	if (netHostArg || netJoinArg) {                     /* network play: from the menus */
 		if (!fromMenu) { fprintf(stderr, "rtsigh: network play starts from the menus: name no map\n"); return 1; }

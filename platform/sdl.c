@@ -3,6 +3,11 @@
 #include "plat.h"
 #include <SDL.h>
 #include <string.h>
+#include <stdio.h>
+#ifdef _WIN32
+#include <windows.h>
+#include <shlobj.h>
+#endif
 
 static SDL_AudioDeviceID audioDev;
 
@@ -238,6 +243,80 @@ void platSaveDir(char *out, int size)
 	SDL_snprintf(out, (size_t)size, "%s", p);
 	SDL_free(p);
 }
+
+#ifdef _WIN32
+/* The Windows program has no console of its own (no black window behind the game). Started from a
+ * command prompt it writes to that prompt; redirected output (a pipe, a file) is left alone. */
+__attribute__((constructor)) static void winConsole(void)
+{
+	HANDLE o = GetStdHandle(STD_OUTPUT_HANDLE), e = GetStdHandle(STD_ERROR_HANDLE);
+	int needOut = !o || o == INVALID_HANDLE_VALUE, needErr = !e || e == INVALID_HANDLE_VALUE;
+	if ((needOut || needErr) && AttachConsole(ATTACH_PARENT_PROCESS)) {
+		if (needOut) freopen("CONOUT$", "w", stdout);
+		if (needErr) freopen("CONOUT$", "w", stderr);
+	}
+}
+#endif
+
+static int headless(void)
+{
+	const char *d = SDL_getenv("SDL_VIDEODRIVER");
+	return d && (!strcmp(d, "dummy") || !strcmp(d, "offscreen"));
+}
+
+void platMessage(const char *text)
+{
+	if (!headless()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "RTSigh", text, NULL);
+}
+
+#ifdef _WIN32
+int platAskFolder(const char *title, char *out, int size)
+{
+	BROWSEINFOA bi; LPITEMIDLIST id; char p[MAX_PATH];
+	if (headless()) return -1;
+	CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+	memset(&bi, 0, sizeof bi);
+	bi.lpszTitle = title;
+	bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_NONEWFOLDERBUTTON | BIF_EDITBOX;   /* the box: a path can be pasted */
+	if (!(id = SHBrowseForFolderA(&bi))) return -1;
+	p[0] = 0;
+	SHGetPathFromIDListA(id, p);
+	CoTaskMemFree(id);
+	if (!p[0] || (int)strlen(p) >= size) return -1;
+	strcpy(out, p);
+	return 0;
+}
+#else
+/* The Mac's own chooser through osascript; on Linux zenity or kdialog, whichever is installed. */
+static int askWith(const char *cmd, char *out, int size)
+{
+	FILE *f = popen(cmd, "r"); size_t n;
+	if (!f) return -1;
+	n = fread(out, 1, (size_t)size - 1, f);
+	out[n] = 0;
+	if (pclose(f) != 0) return -1;
+	while (n && (out[n - 1] == '\n' || out[n - 1] == '\r')) out[--n] = 0;
+	return n ? 0 : -1;
+}
+
+int platAskFolder(const char *title, char *out, int size)
+{
+	char cmd[700], t[300]; size_t i, k = 0;
+	if (headless() || size < 2) return -1;
+	for (i = 0; title[i] && k + 1 < sizeof t; i++)       /* the title goes inside quotes: keep it plain */
+		if (title[i] != '"' && title[i] != '\'' && title[i] != '\\' && title[i] != '$' && title[i] != '`') t[k++] = title[i];
+	t[k] = 0;
+#ifdef __APPLE__
+	snprintf(cmd, sizeof cmd, "osascript -e 'POSIX path of (choose folder with prompt \"%s\")' 2>/dev/null", t);
+	return askWith(cmd, out, size);
+#else
+	snprintf(cmd, sizeof cmd, "zenity --file-selection --directory --title=\"%s\" 2>/dev/null", t);
+	if (!askWith(cmd, out, size)) return 0;
+	snprintf(cmd, sizeof cmd, "kdialog --title \"%s\" --getexistingdirectory \"$HOME\" 2>/dev/null", t);
+	return askWith(cmd, out, size);
+#endif
+}
+#endif
 
 static void (*audioFill)(void *, int16_t *, int);
 static void *audioCtx;

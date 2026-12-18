@@ -26,13 +26,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 zip
+      - run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 zip nsis
       - run: |
           curl -fsSL -o sdl.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VER/SDL2-devel-$SDL_VER-mingw.tar.gz
           mkdir -p sdl && tar -xzf sdl.tar.gz -C sdl
-      - run: make dist-win WIN_SDL=$PWD/sdl/SDL2-$SDL_VER/x86_64-w64-mingw32
+      - run: make dist-win-setup WIN_SDL=$PWD/sdl/SDL2-$SDL_VER/x86_64-w64-mingw32
       - uses: actions/upload-artifact@v4
-        with: { name: rtsigh-windows-x86_64, path: build/dist/*.zip }
+        with:
+          name: rtsigh-windows-x86_64
+          path: |
+            build/dist/*.zip
+            build/dist/*-setup.exe
 
   macos:
     strategy:

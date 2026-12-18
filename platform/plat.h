@@ -41,6 +41,10 @@ void     platSleep(uint32_t ms);
 void     platQuit(void);
 /* A folder for saved games, ending in a separator (on the PC the user's data folder); "" if none. */
 void     platSaveDir(char *out, int size);
+/* A box with a message the player must see (a start that cannot go on), where the system has one. */
+void     platMessage(const char *text);
+/* The system's "choose a folder" window: 0 and the folder in out, -1 if cancelled or there is none. */
+int      platAskFolder(const char *title, char *out, int size);
 /* Sound: the platform calls fill from its own thread for `frames` mono 16-bit samples at `rate`
  * Hz; platAudioLock(1)/(0) keeps it out while the engine changes what is playing. 0 on success. */
 int      platAudioOpen(int rate, void (*fill)(void *ctx, int16_t *out, int frames), void *ctx);

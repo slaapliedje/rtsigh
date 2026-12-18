@@ -558,6 +558,9 @@ void platQuit(void)
 	if (IntuitionBase) { CloseLibrary((struct Library *)IntuitionBase); IntuitionBase = NULL; }
 }
 
+void platMessage(const char *text) { (void)text; }      /* the Shell or the icon's window shows what was printed */
+int  platAskFolder(const char *title, char *out, int size) { (void)title; (void)out; (void)size; return -1; }
+
 void platSaveDir(char *out, int size)
 {
 	const char *home = getenv("RTSIGH_HOME");

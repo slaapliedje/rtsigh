@@ -247,3 +247,33 @@ void findRemember(const char *saveDir, const char *dir)
 	snprintf(p, sizeof p, "%slast-game.txt", saveDir);
 	if ((f = fopen(p, "wb"))) { fprintf(f, "%s\n", d); fclose(f); }
 }
+
+int findChosen(const char *saveDir, int game, char *out, int size)
+{
+	char p[FIND_PATH + 32]; FILE *f; size_t n;
+	snprintf(p, sizeof p, "%sgame%d-folder.txt", saveDir, game);
+	if (!(f = fopen(p, "rb"))) return -1;
+	n = fread(out, 1, (size_t)size - 1, f);
+	fclose(f);
+	while (n && (out[n - 1] == '\n' || out[n - 1] == '\r')) n--;
+	out[n] = 0;
+	return findGameKind(out) == game ? 0 : -1;
+}
+
+void findChoose(const char *saveDir, int game, const char *dir)
+{
+	char p[FIND_PATH + 32]; FILE *f;
+	snprintf(p, sizeof p, "%sgame%d-folder.txt", saveDir, game);
+	if ((f = fopen(p, "wb"))) { fprintf(f, "%s\n", dir); fclose(f); }
+}
+
+int findNear(const char *dir, char *out, int size)
+{
+	static const char *const in[] = { "", "/..", "/War Wind", "/War Wind II - Human Onslaught", "/War Wind II", "/WarWind", "/WarWind2" };
+	size_t i; int k;
+	for (i = 0; i < sizeof in / sizeof in[0]; i++) {
+		if ((int)snprintf(out, (size_t)size, "%s%s", dir, in[i]) >= size) continue;
+		if ((k = findGameKind(out))) return k;
+	}
+	return 0;
+}
