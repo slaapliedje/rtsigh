@@ -6,7 +6,7 @@
 #ifndef ICONS_H
 #define ICONS_H
 
-enum { ICON_PROGRAM, ICON_DRAWER1, ICON_DRAWER2, ICON_LAUNCH, ICON_EDIT };   /* LAUNCH: a project icon that starts the program with GAME=1 or 2; EDIT: the same with EDITOR, in the drawer picture */
+enum { ICON_PROGRAM, ICON_DRAWER1, ICON_DRAWER2, ICON_LAUNCH, ICON_EDIT, ICON_PNG, ICON_PNG_EDIT };   /* LAUNCH: a project icon that starts the program with GAME=1 or 2; EDIT: the same with EDITOR, in the drawer picture */
 
 /* Write icon `which` to path from the game in dir (War Wind's for ICON_DRAWER1, War Wind II's
  * for ICON_DRAWER2, either for ICON_PROGRAM); 0 on success. */
@@ -19,4 +19,10 @@ int iconMake(int which, const char *dir, int game, const char *path);
  * its maps ("War Wind Editor", "War Wind II Editor": EDITOR as well). The program itself gets no
  * icon. Icons already there are left as they are. */
 void iconsMakeMissing(const char *argv0, const char *dir);
+/* ICON_PNG, ICON_PNG_EDIT: the play and the editor icon's art as a PNG file, each pixel two across.
+ * On Linux, iconsDesktop writes a menu entry for each game found to play it and one to edit its
+ * maps (rtsigh-warwind.desktop ... in $XDG_DATA_HOME/applications, their pictures in
+ * $XDG_DATA_HOME/icons), each starting this program (its full path) with --game and --editor;
+ * remove takes them away again. The number written or removed, -1 where there is no such thing. */
+int iconsDesktop(const char *argv0, int remove);
 #endif

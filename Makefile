@@ -88,9 +88,10 @@ $(B)/win/rtsigh.exe: $(WIN_SRC) $(ENGINE_HDR)
 	$(WINCC) -O2 -Wall -Wextra -std=c99 -DRTSIGH_SHOT -DPNG_STORED -I$(WIN_SDL)/include/SDL2 -o $@ $(WIN_SRC) -L$(WIN_SDL)/lib -lmingw32 -lSDL2main -lSDL2 -lws2_32 -ladvapi32 -lwinmm -lm
 	cp $(WIN_SDL)/bin/SDL2.dll $(B)/win/
 win: $(B)/win/rtsigh.exe
-# macOS: RTSigh.app with SDL2 inside (tools/macapp.sh; needs dylibbundler from Homebrew)
+# macOS: an app for each game with SDL2 inside (tools/macapp.sh; needs dylibbundler from Homebrew)
 mac: $(B)/rtsigh
-	tools/macapp.sh $(B)/rtsigh $(B)/RTSigh.app
+	tools/macapp.sh $(B)/rtsigh "$(B)/War Wind.app" "War Wind" warwind
+	tools/macapp.sh $(B)/rtsigh "$(B)/War Wind II.app" "War Wind II" warwind2
 # Network play between this computer's build and the Windows build under Wine, each way round
 win-net: $(B)/rtsigh $(B)/win/rtsigh.exe
 	NETV4_GUEST_PREFIX=wine WINEDEBUG=-all python3 -I tools/bot/netv4.py --local --exe $(B)/rtsigh --guest-exe $(B)/win/rtsigh.exe --ww "$(WW)" --steps 1500 --v4-frames 8000 --out out/netwin
@@ -268,10 +269,12 @@ $(B)/mkicon: tools/mkicon.c src/amigaicon.c src/amigaicon.h | $(B)
 dist-linux: $(B)/rtsigh
 	rm -rf $(DIST)/linux && mkdir -p $(DIST)/linux/rtsigh
 	cp $(B)/rtsigh README.md COPYING $(DIST)/linux/rtsigh/ && cp -r manifests $(DIST)/linux/rtsigh/
+	ln -s rtsigh $(DIST)/linux/rtsigh/warwind && ln -s rtsigh $(DIST)/linux/rtsigh/warwind2   # a name for each game (rtsigh --launchers: menu entries)
 	tar -C $(DIST)/linux -czf $(DIST)/rtsigh-$(VERSION)-linux-x86_64.tar.gz rtsigh
 dist-win: $(B)/win/rtsigh.exe
 	rm -rf $(DIST)/win && mkdir -p $(DIST)/win/RTSigh
 	cp $(B)/win/rtsigh.exe $(B)/win/SDL2.dll $(DIST)/win/RTSigh/ && cp -r manifests $(DIST)/win/RTSigh/
+	cp $(B)/win/rtsigh.exe "$(DIST)/win/RTSigh/War Wind.exe" && cp $(B)/win/rtsigh.exe "$(DIST)/win/RTSigh/War Wind II.exe"   # the same program under each game's name starts that game
 	sed 's/$$/\r/' README.md > $(DIST)/win/RTSigh/README.txt; sed 's/$$/\r/' COPYING > $(DIST)/win/RTSigh/COPYING.txt
 	cd $(DIST)/win && rm -f ../rtsigh-$(VERSION)-windows-x86_64.zip && zip -qr ../rtsigh-$(VERSION)-windows-x86_64.zip RTSigh
 # The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program icon from the game, and plain drawer icons for the game drawers, on first start

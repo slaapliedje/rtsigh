@@ -46,11 +46,15 @@ over the network, saved games that move between a V4 and a PC (each loads only i
 Each release has an archive per system; none holds any game data. Install the games from GOG or
 Steam first.
 
-- **Linux:** unpack `rtsigh-VERSION-linux-x86_64.tar.gz` and run `rtsigh/rtsigh`. It needs SDL2
-  (and ALSA for MIDI) from your distribution.
-- **Windows:** unpack `rtsigh-VERSION-windows-x86_64.zip` and run `RTSigh\rtsigh.exe`.
+- **Linux:** unpack `rtsigh-VERSION-linux-x86_64.tar.gz` and run `rtsigh/warwind` or
+  `rtsigh/warwind2`. `rtsigh/rtsigh --launchers` adds each game you have, and its map editor, to
+  your desktop's menu with an icon drawn from the game (`--launchers remove` takes them out).
+  It needs SDL2 (and ALSA for MIDI) from your distribution.
+- **Windows:** unpack `rtsigh-VERSION-windows-x86_64.zip` and run `RTSigh\War Wind.exe` or
+  `RTSigh\War Wind II.exe`.
 - **macOS:** unpack `rtsigh-VERSION-macos-arm64.zip` (Apple silicon) or `-x86_64.zip` (Intel) and
-  open `RTSigh/RTSigh.app`; it is not signed, so the first time right-click it and choose Open.
+  open `War Wind.app` or `War Wind II.app` in `RTSigh`; they are not signed, so the first time
+  right-click one and choose Open.
 - **Vampire V4:** unpack `rtsigh-VERSION-vampire-v4.zip` (UnZip comes with ApolloOS) and
   double-click **Install-RTSigh** in the `RTSigh-Install` drawer. It makes an `RTSigh` drawer
   where you choose, then gets the games' files one of three ways:
@@ -81,7 +85,8 @@ RTSigh finds an installed game by itself on Linux, Windows and macOS; otherwise 
 `SDL2.dll`. MIDI goes to the system's MIDI mapper unless a device is chosen.
 
 **macOS:** the Xcode command line tools and, from Homebrew, `sdl2`, `pkg-config` and
-`dylibbundler`. `make mac` gives `build/RTSigh.app` with SDL2 inside. It is not signed: start it
+`dylibbundler`. `make mac` gives `build/War Wind.app` and `build/War Wind II.app`, each with SDL2
+inside. They are not signed: start one
 the first time with right-click, Open. MIDI goes out through CoreMIDI to a device or a software
 synth (macOS has no built-in General MIDI synth there). The games are found beside the app, in
 Steam, GOG Galaxy, CrossOver or Whisky, or wherever you point it.
@@ -102,6 +107,8 @@ macOS and makes a draft release from them; the V4's archive is added to it by ha
 
     rtsigh                                             the game played last, else an installed copy
     rtsigh --game 2                                    the same, War Wind II
+    warwind, warwind2, "War Wind II.exe"               rtsigh under a game's name starts that game
+    rtsigh --launchers [remove]                        Linux: menu entries for the games found and their editors
     rtsigh --editor [--game 2]                         straight into the map editor; leaving it quits
     rtsigh "path/to/War Wind"                          the menus, as in the original
     rtsigh "path/to/War Wind II - Human Onslaught"     the same for War Wind II

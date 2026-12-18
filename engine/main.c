@@ -3030,6 +3030,19 @@ static uint32_t gameData(const Game *g)
 	return h;
 }
 
+/* The game a program's own name asks for: 2 with "warwind2" or "warwindii" in the letters and
+ * digits of its file name, 1 with "warwind", 0 neither; *editor with "editor" in it too. */
+static int gameOfName(const char *argv0, int *editor)
+{
+	char b[48]; size_t n = 0; const char *p = argv0, *s;
+	for (s = argv0; *s; s++) if (*s == '/' || *s == '\\' || *s == ':') p = s + 1;
+	for (; *p && n + 1 < sizeof b; p++) if (isalnum((unsigned char)*p)) b[n++] = (char)tolower((unsigned char)*p);
+	b[n] = 0;
+	if (!strstr(b, "warwind")) return 0;
+	*editor = strstr(b, "editor") != NULL;
+	return strstr(b, "warwind2") || strstr(b, "warwindii") ? 2 : 1;
+}
+
 int main(int argc, char **argv)
 {
 	int builtR = -1, builtK = 0;
@@ -3055,6 +3068,12 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[a], "--bar")) bar = 1, a++;
 		else if (!strcmp(argv[a], "--row") && a + 1 < argc) bar = 1, row = atoi(argv[a + 1]), a += 2;   /* --bar, then that bar command (shots of the rows) */
 		else if (!strcmp(argv[a], "--no-ai")) noAi = 1, a++;
+		else if (!strcmp(argv[a], "--launchers")) {      /* Linux: menu entries to play and to edit each game found, then quit (--launchers remove takes them away) */
+			int rm = a + 1 < argc && !strcmp(argv[a + 1], "remove"), n = iconsDesktop(argv[0], rm);
+			if (n < 0) { fprintf(stderr, "rtsigh: --launchers is for Linux; on Windows and the Mac the download has a program for each game\n"); return 1; }
+			printf("rtsigh: %d menu entr%s %s\n", n, n == 1 ? "y" : "ies", rm ? "removed" : "written");
+			return 0;
+		}
 		else if (!strcmp(argv[a], "--icons")) iconsOnly = 1, a++;   /* the Amiga's icons only (the installer runs it), then quit */
 		else if (!strcmp(argv[a], "--editor")) editorFirst = editorOnly = 1, noIntro = 1, a++;   /* straight into the map editor (with --game 2: War Wind II's); leaving it quits */
 		else if (!strcmp(argv[a], "--no-intro")) noIntro = 1, a++;
@@ -3119,6 +3138,11 @@ int main(int argc, char **argv)
 		if (we) editorFirst = editorOnly = 1, noIntro = 1;
 	}
 #endif
+	if (!gameArg && a >= argc && argc > 0) {            /* started under a game's name ("War Wind II.exe", warwind2, "War Wind Editor"): that game, as --game and --editor */
+		int ed = 0;
+		gameArg = gameOfName(argv[0], &ed);
+		if (ed) editorFirst = editorOnly = 1, noIntro = 1;
+	}
 	if (a < argc) dir = argv[a];
 	else {                                              /* no folder named: the one played last, else an installed copy */
 		static FoundGame found[FIND_MAX]; static char last[FIND_PATH]; char sd[400];

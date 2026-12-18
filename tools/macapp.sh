@@ -1,24 +1,26 @@
 #!/bin/sh
-# macapp.sh BINARY OUT.app: wraps the macOS build as an application, with SDL2 copied inside
+# macapp.sh BINARY OUT.app [NAME EXE]: wraps the macOS build as an application, with SDL2 copied inside
+# (NAME: the name shown, "War Wind II"; EXE: the program's name in it, warwind2: rtsigh takes the
+# game to play from its own name, so "War Wind.app" and "War Wind II.app" each start theirs)
 # (dylibbundler, from Homebrew, rewrites the library paths). Not signed: the first start is by
 # right-click, Open. The game data is not included: put the War Wind folders beside the app,
 # or the game finds them in Steam, GOG, CrossOver or Whisky.
 set -e
-bin=$1; app=$2
-[ -n "$bin" ] && [ -n "$app" ] || { echo "usage: macapp.sh BINARY OUT.app" >&2; exit 2; }
+bin=$1; app=$2; name=${3:-RTSigh}; exe=${4:-rtsigh}
+[ -n "$bin" ] && [ -n "$app" ] || { echo "usage: macapp.sh BINARY OUT.app [NAME EXE]" >&2; exit 2; }
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/libs"
-cp "$bin" "$app/Contents/MacOS/rtsigh"
+cp "$bin" "$app/Contents/MacOS/$exe"
 ver=$(git describe --tags --always 2>/dev/null || echo 0)
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>RTSigh</string>
-	<key>CFBundleDisplayName</key><string>RTSigh</string>
-	<key>CFBundleIdentifier</key><string>org.rtsigh.rtsigh</string>
-	<key>CFBundleExecutable</key><string>rtsigh</string>
+	<key>CFBundleName</key><string>$name</string>
+	<key>CFBundleDisplayName</key><string>$name</string>
+	<key>CFBundleIdentifier</key><string>org.rtsigh.$exe</string>
+	<key>CFBundleExecutable</key><string>$exe</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$ver</string>
 	<key>CFBundleVersion</key><string>$ver</string>
@@ -28,7 +30,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
-dylibbundler -od -b -x "$app/Contents/MacOS/rtsigh" -d "$app/Contents/libs" -p @executable_path/../libs/
+dylibbundler -od -b -x "$app/Contents/MacOS/$exe" -d "$app/Contents/libs" -p @executable_path/../libs/
 # Homebrew's sdl2 is sdl2-compat: SDL 2 calls passed to SDL 3, which it loads when the program
 # starts (not a link dylibbundler sees). Without it there the program stops at an error box.
 if strings "$app/Contents/libs/libSDL2-2.0.0.dylib" 2>/dev/null | grep -q 'libSDL3'; then

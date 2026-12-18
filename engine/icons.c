@@ -1,9 +1,16 @@
 #include "icons.h"
+#include "../tools/png.h"
+#ifdef __linux__
+#include <unistd.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#endif
 #include "findgame.h"
 #include "../src/res.h"
 #include "../src/d3gr.h"
 #include "../src/amigaicon.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #if defined(__amigaos__) || defined(__AMIGA__)
 #include <proto/exec.h>
@@ -56,7 +63,7 @@ int iconMake(int which, const char *dir, int game, const char *path)
 	Res r;
 	D3gr pal;
 	int i, n = 1, w, h, err = 0;
-	int pic = which == ICON_EDIT ? (game == 2 ? ICON_DRAWER2 : ICON_DRAWER1) : which == ICON_LAUNCH ? ICON_PROGRAM : which;
+	int pic = which == ICON_EDIT || which == ICON_PNG_EDIT ? (game == 2 ? ICON_DRAWER2 : ICON_DRAWER1) : which == ICON_LAUNCH || which == ICON_PNG ? ICON_PROGRAM : which;
 	snprintf(rp, sizeof rp, game == 2 ? "%s/DATA/RES.001" : "%s/Data/RES.001", dir);
 	if (resOpen(&r, rp)) return -1;
 	if (!(pd = resEntry(&r, 0, &pn)) || d3grParse(&pal, pd, pn) || !pal.palette) { resClose(&r); return -1; }
@@ -83,7 +90,16 @@ int iconMake(int which, const char *dir, int game, const char *path)
 		}
 		for (i = 0; i < n * 3; i++) sel[i] = (uint8_t)(rgb[i] * 13 / 10 > 255 ? 255 : rgb[i] * 13 / 10 + 12);   /* selected: brighter */
 	}
-	if (!err && (which == ICON_LAUNCH || which == ICON_EDIT)) {
+	if (!err && (which == ICON_PNG || which == ICON_PNG_EDIT)) {
+		static uint8_t rgba[192 * 192 * 4];
+		int x, y;
+		for (y = 0; y < p.h * 2; y++)
+			for (x = 0; x < p.w * 2; x++) {
+				uint8_t c = out[(y / 2) * p.w + x / 2], *q = rgba + 4 * (y * p.w * 2 + x);
+				q[0] = rgb[3 * c]; q[1] = rgb[3 * c + 1]; q[2] = rgb[3 * c + 2]; q[3] = c ? 255 : 0;
+			}
+		err = pngWriteRGBA(path, rgba, (unsigned)p.w * 2, (unsigned)p.h * 2) != 0;
+	} else if (!err && (which == ICON_LAUNCH || which == ICON_EDIT)) {
 		static const char *const tt[4][3] = { { "GAME=1", NULL }, { "GAME=2", NULL }, { "GAME=1", "EDITOR", NULL }, { "GAME=2", "EDITOR", NULL } };
 		err = amigaIconWriteFull(path, AMIGAICON_PROJECT, out, p.w, p.h, rgb, sel, n < 2 ? 2 : n, 400000,
 		                         launchTool ? launchTool : "rtsigh", tt[(which == ICON_EDIT) * 2 + (game == 2)]) != 0;
@@ -188,4 +204,51 @@ void iconsMakeMissing(const char *argv0, const char *dir)
 	}
 #endif
 	if (made) printf("rtsigh: %d icon%s made\n", made, made == 1 ? "" : "s");
+}
+
+int iconsDesktop(const char *argv0, int remove_)
+{
+#ifdef __linux__
+	static FoundGame found[FIND_MAX];
+	static const char *const id[4] = { "warwind", "warwind2", "warwind-editor", "warwind2-editor" };
+	static const char *const title[4] = { "War Wind", "War Wind II", "War Wind Editor", "War Wind II Editor" };
+	char base[400], exe[1024], path[600], icon[600];
+	const char *x = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+	int n, k, e, done = 0;
+	ssize_t l;
+	if (x && *x) snprintf(base, sizeof base, "%s", x);
+	else if (home && *home) snprintf(base, sizeof base, "%s/.local/share", home);
+	else return -1;
+	if (remove_) {
+		for (k = 0; k < 4; k++) {
+			snprintf(path, sizeof path, "%s/applications/rtsigh-%s.desktop", base, id[k]); if (!remove(path)) done++;
+			snprintf(path, sizeof path, "%s/icons/rtsigh-%s.png", base, id[k]); remove(path);
+		}
+		return done;
+	}
+	if ((l = readlink("/proc/self/exe", exe, sizeof exe - 1)) <= 0) return -1;
+	exe[l] = 0;
+	if (strchr(exe, '"') || strchr(exe, '`') || strchr(exe, '$') || strchr(exe, '\\')) return -1;   /* not a path an Exec line can quote simply */
+	snprintf(path, sizeof path, "%s/applications", base); mkdir(base, 0755); mkdir(path, 0755);
+	snprintf(path, sizeof path, "%s/icons", base); mkdir(path, 0755);
+	n = findGames(argv0, found, FIND_MAX);
+	for (k = 0; k < n; k++)
+		for (e = 0; e < 2; e++) {
+			int i = e * 2 + (found[k].game == 2);
+			FILE *f;
+			snprintf(icon, sizeof icon, "%s/icons/rtsigh-%s.png", base, id[i]);
+			snprintf(path, sizeof path, "%s/applications/rtsigh-%s.desktop", base, id[i]);
+			if (iconMake(e ? ICON_PNG_EDIT : ICON_PNG, found[k].dir, found[k].game, icon)) icon[0] = 0;
+			if (!(f = fopen(path, "w"))) continue;
+			fprintf(f, "[Desktop Entry]\nType=Application\nName=%s\nComment=%s, in RTSigh\nExec=\"%s\" --game %d%s\n", title[i],
+			        e ? "Make and change its maps" : "Play it", exe, found[k].game, e ? " --editor" : "");
+			if (icon[0]) fprintf(f, "Icon=%s\n", icon);
+			fprintf(f, "Terminal=false\nCategories=Game;StrategyGame;\n");
+			if (!fclose(f)) { done++; printf("rtsigh: %s\n", path); }
+		}
+	return done;
+#else
+	(void)argv0; (void)remove_;
+	return -1;
+#endif
 }

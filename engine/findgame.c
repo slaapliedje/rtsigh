@@ -147,6 +147,7 @@ int findGames(const char *argv0, FoundGame *out, int max)
 			if (app) {
 				*app = 0;
 				if ((s = strrchr(p, '/'))) { *s = 0; add(&l, p); addUnder(&l, p); }
+				else addUnder(&l, ".");                     /* started as "War Wind.app/Contents/MacOS/warwind" from the app's folder */
 			}
 		}
 #endif
