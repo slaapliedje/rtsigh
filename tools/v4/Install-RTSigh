@@ -71,12 +71,13 @@
 				     "On your PC, in the manifests folder of RTSigh's PC download, run\n\n"
 				     "    v4send " (if #films "--with films " "") #manifest "\n\n"
 				     "(v4send: github.com/slaapliedje/v4send) and type the code when it asks.\n"
-				     "When the window says Done, close it.")
+				     "The window closes by itself when everything has arrived.")
 			)
-			(run (cat "\"" (tackon #rdir "v4recv") "\" DEST=\"" #gdir "\" WINDOW"))
-			(if (<> (exists (tackon #gdir #exe) (noreq)) 1)
+			; v4recv returns 0 when all arrived, 5 when stopped, 20 when it could not receive
+			(set #got (run (cat "\"" (tackon #rdir "v4recv") "\" DEST=\"" #gdir "\" WINDOW AUTOCLOSE")))
+			(if (OR (<> #got 0) (<> (exists (tackon #gdir #exe) (noreq)) 1))
 				(message
-					(cat #name " did not arrive. You can send it later: double-click v4recv in the RTSigh drawer, "
+					(cat #name (if (= #got 5) " was stopped before it had all arrived." " did not arrive.") " You can send it later: double-click v4recv in the RTSigh drawer, "
 					     "give it DEST=" #gdir " in its icon's tool types, and run v4send on the PC.")))
 		)
 	)
