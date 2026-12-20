@@ -70,5 +70,94 @@
       <ComponentRef Id="Menu"/>
       <ComponentRef Id="Desktop"/>
     </Feature>
+
+    <UIRef Id="RtUI"/>
   </Product>
+
+  <Fragment>
+    <!-- The pages (ours; plain, no pictures): the folder to install into, progress, and how it ended.
+         The control names of the error box (ErrorText, Y N A C I O R) are Windows Installer's own. -->
+    <UI Id="RtUI">
+      <TextStyle Id="RtNormal" FaceName="Tahoma" Size="8"/>
+      <TextStyle Id="RtBig" FaceName="Tahoma" Size="12" Bold="yes"/>
+      <Property Id="DefaultUIFont" Value="RtNormal"/>
+      <Property Id="ErrorDialog" Value="RtErrorDlg"/>
+
+      <Dialog Id="RtSetupDlg" Width="370" Height="230" Title="[ProductName] [ProductVersion]">
+        <Control Id="Install" Type="PushButton" X="236" Y="203" Width="56" Height="17" Default="yes" Text="Install">
+          <Publish Event="SetTargetPath" Value="INSTALLDIR" Order="1"/>
+          <Publish Event="EndDialog" Value="Return" Order="2"/>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="203" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit"/>
+        </Control>
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="330" Height="20" NoPrefix="yes" Text="{\RtBig}RTSigh for War Wind and War Wind II"/>
+        <Control Id="About" Type="Text" X="20" Y="42" Width="330" Height="48" NoPrefix="yes" Text="RTSigh plays War Wind and War Wind II: Human Onslaught on a new engine. It contains no game files: install your own copy of the games from Steam or GOG. RTSigh finds them by itself; if it cannot, it asks you for the game's folder the first time you start it."/>
+        <Control Id="FolderLabel" Type="Text" X="20" Y="100" Width="330" Height="12" NoPrefix="yes" Text="Install RTSigh into this folder:"/>
+        <Control Id="Folder" Type="PathEdit" X="20" Y="114" Width="330" Height="18" Property="INSTALLDIR" Indirect="no"/>
+        <Control Id="Note" Type="Text" X="20" Y="142" Width="330" Height="36" NoPrefix="yes" Text="It is installed for you only and needs no administrator rights (keep to a folder of your own). War Wind and War Wind II are added to the Start menu, folder RTSigh, and to the desktop."/>
+        <Control Id="Line" Type="Line" X="0" Y="194" Width="370" Height="0"/>
+      </Dialog>
+
+      <Dialog Id="RtProgressDlg" Width="370" Height="230" Title="[ProductName] [ProductVersion]" Modeless="yes">
+        <Control Id="Cancel" Type="PushButton" X="304" Y="203" Width="56" Height="17" Default="yes" Cancel="yes" Text="Cancel">
+          <Publish Event="EndDialog" Value="Exit"/>
+        </Control>
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="330" Height="20" NoPrefix="yes" Text="{\RtBig}Working..."/>
+        <Control Id="ActionText" Type="Text" X="20" Y="60" Width="330" Height="12">
+          <Subscribe Event="ActionText" Attribute="Text"/>
+        </Control>
+        <Control Id="ProgressBar" Type="ProgressBar" X="20" Y="78" Width="330" Height="10" ProgressBlocks="yes" Text="Progress">
+          <Subscribe Event="SetProgress" Attribute="Progress"/>
+        </Control>
+        <Control Id="Line" Type="Line" X="0" Y="194" Width="370" Height="0"/>
+      </Dialog>
+
+      <Dialog Id="RtDoneDlg" Width="370" Height="230" Title="[ProductName] [ProductVersion]">
+        <Control Id="Finish" Type="PushButton" X="304" Y="203" Width="56" Height="17" Default="yes" Cancel="yes" Text="Finish">
+          <Publish Event="EndDialog" Value="Return"/>
+        </Control>
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="330" Height="20" NoPrefix="yes" Text="{\RtBig}Done"/>
+        <Control Id="Text" Type="Text" X="20" Y="42" Width="330" Height="60" NoPrefix="yes" Text="Start War Wind or War Wind II from the Start menu (folder RTSigh) or the desktop. To remove RTSigh, use Settings, Apps; your saved games and settings stay."/>
+        <Control Id="Line" Type="Line" X="0" Y="194" Width="370" Height="0"/>
+      </Dialog>
+
+      <Dialog Id="RtFailedDlg" Width="370" Height="230" Title="[ProductName] [ProductVersion]">
+        <Control Id="Finish" Type="PushButton" X="304" Y="203" Width="56" Height="17" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Exit"/>
+        </Control>
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="330" Height="20" NoPrefix="yes" Text="{\RtBig}Not finished"/>
+        <Control Id="Text" Type="Text" X="20" Y="42" Width="330" Height="60" NoPrefix="yes" Text="Something went wrong and RTSigh was not installed (or not removed). Nothing was left half done. You can run this again at any time."/>
+        <Control Id="Line" Type="Line" X="0" Y="194" Width="370" Height="0"/>
+      </Dialog>
+
+      <Dialog Id="RtCancelDlg" Width="370" Height="230" Title="[ProductName] [ProductVersion]">
+        <Control Id="Finish" Type="PushButton" X="304" Y="203" Width="56" Height="17" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Exit"/>
+        </Control>
+        <Control Id="Title" Type="Text" X="20" Y="15" Width="330" Height="20" NoPrefix="yes" Text="{\RtBig}Cancelled"/>
+        <Control Id="Text" Type="Text" X="20" Y="42" Width="330" Height="60" NoPrefix="yes" Text="You cancelled, and nothing was changed. You can run this again at any time."/>
+        <Control Id="Line" Type="Line" X="0" Y="194" Width="370" Height="0"/>
+      </Dialog>
+
+      <Dialog Id="RtErrorDlg" Width="270" Height="105" Title="[ProductName]" ErrorDialog="yes">
+        <Control Id="ErrorText" Type="Text" X="15" Y="15" Width="240" Height="60" TabSkip="no" NoPrefix="yes" Text="-"/>
+        <Control Id="Y" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Yes"><Publish Event="EndDialog" Value="ErrorYes"/></Control>
+        <Control Id="A" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Cancel"><Publish Event="EndDialog" Value="ErrorAbort"/></Control>
+        <Control Id="C" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Cancel"><Publish Event="EndDialog" Value="ErrorCancel"/></Control>
+        <Control Id="I" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Ignore"><Publish Event="EndDialog" Value="ErrorIgnore"/></Control>
+        <Control Id="N" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="No"><Publish Event="EndDialog" Value="ErrorNo"/></Control>
+        <Control Id="O" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="OK"><Publish Event="EndDialog" Value="ErrorOk"/></Control>
+        <Control Id="R" Type="PushButton" X="100" Y="80" Width="56" Height="17" TabSkip="yes" Text="Retry"><Publish Event="EndDialog" Value="ErrorRetry"/></Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="RtSetupDlg" Sequence="1250" Condition="NOT Installed"/>
+        <Show Dialog="RtProgressDlg" Sequence="1290"/>
+        <Show Dialog="RtDoneDlg" OnExit="success"/>
+        <Show Dialog="RtFailedDlg" OnExit="error"/>
+        <Show Dialog="RtCancelDlg" OnExit="cancel"/>
+      </InstallUISequence>
+    </UI>
+  </Fragment>
 </Wix>

@@ -291,7 +291,7 @@ dist-win: $(B)/win/rtsigh.exe
 # Windows' setup program (NSIS's makensis): the same files as the zip, Start menu and desktop shortcuts, an uninstaller.
 # the installer: an .msi (Windows' own installer runs it; there is no setup program), made with wixl (msitools)
 dist-win-msi: dist-win
-	wixl -a x64 -D Version=$(WIN_VER) -D Src=$(DIST)/win/RTSigh -o $(DIST)/rtsigh-$(VERSION)-windows-x86_64.msi tools/win/rtsigh.wxs
+	wixl --ext ui -a x64 -D Version=$(WIN_VER) -D Src=$(DIST)/win/RTSigh -o $(DIST)/rtsigh-$(VERSION)-windows-x86_64.msi tools/win/rtsigh.wxs
 # The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program icon from the game, and plain drawer icons for the game drawers, on first start
 # The V4 archive: an RTSigh-Install drawer with the Installer script, the program and v4recv (from
 # the v4send repo, next to this one: V4SEND=...), to get the games' files from a PC.
