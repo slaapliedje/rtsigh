@@ -349,6 +349,7 @@ typedef struct {
 	int nev;
 	uint8_t hitChance[9];              /* per player: the base chance to hit, % (70, War Wind II 65; the options' difficulty changes it) */
 	int8_t hitHarm[9];                 /* per player: % more damage its units take (War Wind; 0, the difficulty changes it) */
+	uint32_t cryUntil[9];              /* per player: the step its Battle Cry ends (War Wind); last in the struct: saves made before it load (save.c) */
 } Sim;
 
 #define SIM_PUFF_STEP 3                /* steps per spark frame (1, 2, 3), then it is gone */
@@ -757,6 +758,13 @@ int  simRank(int type);                          /* 1-10 for the race units 12-5
 int  simStanding2(const Sim *s, int thing);      /* War Wind II: a building up and standing, not a site going up */
 int  simFinished(const Sim *s, int thing);       /* a finished race building (not a site going up) */
 int  simWorkGroup(const Sim *s, const Unit *u);   /* its group for work: the Primemaker's is a worker's (WW.EXE 0x44ce00) */
+/* The leader's Battle Cry (War Wind; the game's help, RES.000 1522 and 1530; not read in WW.EXE):
+ * it takes the clan's Influence at its full 5000 and all of it; for 30 seconds every unit of the
+ * player's but the leader and the vehicles has 10 life healed at once, +2 damage, a quicker rate
+ * of fire (three quarters of the wait: "+1 level", assumed), +1 speed, 10 less chance to hit and
+ * casts no spells. 0 done, SIM_NEED_INFLUENCE, or -1. */
+int  simBattleCry(Sim *s, int owner, int unit);
+int  simCrying(const Sim *s, const Unit *u);   /* under its side's Battle Cry now */
 int  simComplete(const Sim *s, int thing);   /* simFinished and no longer being built (War Wind 1's serve from the first stroke; this is the end of the work) */
 int  simHasRole(const Sim *s, int owner, int role);
 int  simCountRank(const Sim *s, int owner, int race, int rank);

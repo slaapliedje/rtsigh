@@ -355,7 +355,8 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	 * most 10), forest -1 except for the Eaggra. Provisional until more units are timed. */
 	const World *w = s->world;
 	int level = s->stats[u->type].speed + !!(u->bio & SIM_BIO_SPEED) - !!(u->bio & SIM_BIO_RESILIENCE), cap = 9;   /* help: Speed +1, Resilience -1 */
-	if (u->effect == EFF_BOIL || u->effect == EFF_QUEST || u->effect == EFF_GROUNDFRIEND) level++;   /* WW.EXE: +2 of its speed points, a road's +2 (one level here) */
+	if (u->effect == EFF_BOIL || u->effect == EFF_QUEST || u->effect == EFF_GROUNDFRIEND) level++;
+	if (simCrying(s, u)) level++;                        /* the Battle Cry: +1 speed (the help) */   /* WW.EXE: +2 of its speed points, a road's +2 (one level here) */
 	int gx = u->nx >= 0 ? u->nx : u->sx, gy = u->nx >= 0 ? u->ny : u->sy;     /* the square it walks into */
 	uint8_t g = w->ground[gy * w->gw + gx];
 	if (rules2) {
@@ -1442,6 +1443,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	add = useRanged ? a->rangedAdd : a->meleeAdd;
 	far = squaresApart(u, v) > 4;
 	chance += (useRanged ? -a->aimRanged : 10 + a->aimMelee) - (far ? 10 : 0) + (u->effect == EFF_QUEST ? 30 : 0);   /* Vision Quest +30 (WW.EXE) */
+	if (simCrying(s, u)) chance -= 10;                   /* the Battle Cry (the help) */
 	u->struck = s->tick ? s->tick : 1;                  /* stealth off for a while (help) */
 	if (u->effect == EFF_SHIELD) u->effect = 0;          /* attacking ends Mind Shield (WW.EXE) */
 	if (v->dormant) {                                   /* any attack wakes a creature lying low (seen) */
@@ -1451,6 +1453,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 	if ((int)rnd(s, 100) >= chance || !max || u->illusion) { s->misses++; return; }   /* an illusion's blows do nothing (WW.EXE) */
 	dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) + add + (u->bio & SIM_BIO_STRENGTH ? 3 : 0) - d->armour - !!(v->bio & SIM_BIO_RESILIENCE);   /* help: Strength +3 damage, Resilience +1 armour */
 	dmg += (u->effect == EFF_BOIL ? 10 : u->effect == EFF_QUEST ? 6 : 0) - (v->effect == EFF_BOIL ? 3 : 0);   /* Blood Boil +10 and +3 armour, Vision Quest +6 (WW.EXE) */
+	if (simCrying(s, u)) dmg += 2;                       /* the Battle Cry (the help) */
 	if (useRanged && carries(s, u, ITEM_ROUNDS)) dmg += 7;   /* Explosive Rounds: ranged hits +7 (WW.EXE 0x45b938) */
 	if (v->owner < 9 && s->hitHarm[v->owner] && dmg > 0)   /* the difficulty: a percentage more or less, rounded (WW.EXE 0x45c793) */
 		dmg += (dmg * s->hitHarm[v->owner] + (s->hitHarm[v->owner] > 0 ? 50 : -50)) / 100;
@@ -1823,7 +1826,7 @@ static void fight(Sim *s, Unit *u)
 			else strike(s, u, v, 0);
 			if (tamed) { u->target = 0; u->tame = 0; u->autoT = 0; if (v->state == UNIT_ALIVE && v->target == (uint16_t)(u - s->unit + 1)) v->target = 0; }   /* the blow landed all the same; the tamer stops (ours: and its animal does not turn on it) */
 		}
-		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; if (u->rage) u->cool = (uint16_t)(u->cool * 3 / 4); if (u->berserk) u->cool = (uint16_t)(u->cool * 3 / 4); }   /* Blood Boil: twice as fast (WW.EXE) */
+		if (u->swing > 4 * SWING_STEP) { u->swing = 0; u->cool = a->delay ? a->delay : SIM_HZ; if (u->effect == EFF_BOIL) u->cool /= 2; if (simCrying(s, u)) u->cool = (uint16_t)(u->cool * 3 / 4); if (u->rage) u->cool = (uint16_t)(u->cool * 3 / 4); if (u->berserk) u->cool = (uint16_t)(u->cool * 3 / 4); }   /* Blood Boil: twice as fast (WW.EXE) */
 		return;
 	}
 	if (!u->target && u->targetB) { fightBuilding(s, u); return; }
@@ -4198,6 +4201,7 @@ int simOrderCast(Sim *s, int owner, int ui, int spell, int target, int sx, int s
 	Unit *u = &s->unit[ui];
 	int kind = spell >= 0 && spell < SIM_SPELLS ? simSpellTarget(spell) : -1;
 	if (u->owner != owner || u->state != UNIT_ALIVE || kind < 0 || !(simKnownSpells(s, ui) >> spell & 1)) return SIM_CANNOT;
+	if (simCrying(s, u)) return SIM_CANNOT;              /* no spells under the Battle Cry (the help) */
 	if (kind == TARGET_SELF) { target = ui; sx = u->sx; sy = u->sy; }
 	if (kind != TARGET_GROUND) {
 		const Unit *v;
@@ -6388,6 +6392,28 @@ int simOrderFormation(Sim *s, int owner, int tx, int ty, int anchor, int *allowe
 /* ---- for the computer players ---- */
 
 int simFinished(const Sim *s, int thing) { return finished(s, thing); }
+int simCrying(const Sim *s, const Unit *u)
+{
+	return !rules2 && u->owner >= 1 && u->owner <= 8 && s->cryUntil[u->owner] > s->tick && simRank(u->type) != 1 && !simIsVehicle(u->type);
+}
+
+int simBattleCry(Sim *s, int owner, int unit)
+{
+	int i;
+	if (rules2 || owner < 1 || owner > 8 || unit < 0 || unit >= s->nUnit) return -1;
+	if (s->unit[unit].owner != owner || s->unit[unit].state != UNIT_ALIVE || simRank(s->unit[unit].type) != 1) return -1;
+	if (s->influence[owner] < INFLUENCE_MAX) return SIM_NEED_INFLUENCE;
+	s->influence[owner] = 0;
+	s->cryUntil[owner] = s->tick + 30 * SIM_HZ;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		int full = s->stats[u->type].hp;
+		if (u->state != UNIT_ALIVE || !simCrying(s, u)) continue;
+		u->hp = (uint16_t)(u->hp + 10 < full ? u->hp + 10 : u->hp > full ? u->hp : full);
+	}
+	return 0;
+}
+
 int simComplete(const Sim *s, int thing)                 /* built to the end: nobody is still building it */
 {
 	int j;

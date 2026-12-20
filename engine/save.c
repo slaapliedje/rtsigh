@@ -3,6 +3,7 @@
  * things, each sprite set as archive and entry), SIM (the Sim record without its pointers), UNIT,
  * OCC, LEFT, BTIM, BHP, ITEM, IAMT, AI, WAVE, FOG (squares explored), VICT, GHST. Files are
  * written in the machine's own byte order: they go back into the same build. */
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -135,7 +136,11 @@ int saveReadState(const char *path, World *w, Sim *s, Fog *fg, Ai *ai, Victory *
 	worldIndexBuildings(w);
 	worldSortDepth(w);
 	keep = *s;
-	if (get(f, TAG('S','I','M',' '), s, sizeof *s)) { *s = keep; goto out; }
+	{	/* the sim, whole; one saved before the Battle Cry's field came (the struct's last) is shorter and loads with none sounding */
+		uint32_t h[2];
+		if (fread(h, sizeof h, 1, f) != 1 || h[0] != TAG('S','I','M',' ') || h[1] > sizeof *s || h[1] < offsetof(Sim, cryUntil) || fread(s, h[1], 1, f) != 1) { *s = keep; goto out; }
+		if (h[1] < sizeof *s) memset(s->cryUntil, 0, sizeof s->cryUntil);
+	}
 	s->world = keep.world; s->left = keep.left; s->btimer = keep.btimer; s->bhp = keep.bhp; s->item = keep.item;
 	s->itemAmt = keep.itemAmt; s->unit = keep.unit; s->occ = keep.occ; s->detect = keep.detect; s->capUnit = keep.capUnit;
 	if (s->nUnit != dims[3]) goto out;

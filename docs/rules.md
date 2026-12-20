@@ -800,3 +800,9 @@ resources below nothing, and units with a way that have not moved for 45 seconds
   0x44ce00, takes it and the hero of type 57 as group 2). Which buildings it may build is assumed:
   a Scrub's.
 - The builder's and the harvester's strokes show (the swing animation), as a repairer's did.
+
+## Battle Cry (the game's help, RES.000 1522 and 1530; not read in WW.EXE)
+The leader's command: it needs Influence at its full 5000 and takes all of it. For 30 seconds
+every unit of the clan but the leader and the vehicles: 10 life healed at once, +2 damage,
++1 speed, 10 less chance to hit, no spells. "+1 level in Rate of Fire" is taken as three
+quarters of the wait between blows (assumed). The message "Battle Cry!" is ours; no sound yet.

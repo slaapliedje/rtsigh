@@ -1348,6 +1348,12 @@ static void command(Game *g, int cmd)
 		eachOrder(g, cmd == CMD_UNLOAD ? EACH_UNLOAD : cmd == CMD_DROP ? EACH_DROP : cmd == CMD_TAKERES ? EACH_STEAL : EACH_RETURN, -1, 0, 0);
 		g->pending = -1; g->ui.hint = -1; return;
 	}
+	if (cmd == CMD_BATTLECRY) {                          /* the leader's Battle Cry: at once, for the whole clan */
+		int r = unitOrder(g, UNIT_BATTLECRY, g->ui.bar.unit, 0, 0, 0, 0, REP_NONE);
+		if (r == SIM_NEED_INFLUENCE) uiMessageString(&g->ui, 985);   /* "Your Influence is too low." */
+		else if (r == 0) uiMessageText(&g->ui, "Battle Cry!");        /* ours */
+		g->pending = -1; g->ui.hint = -1; return;
+	}
 	if (cmd == CMD_GROUP) g->caster = g->ui.bar.unit;                     /* the unit whose bar it was is the anchor */
 	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK || cmd == CMD_GROUP || cmd == CMD_WORKLAND || cmd == CMD_REPAIR ? cmd : -1;
 	g->ui.hint = g->pending;

@@ -144,6 +144,7 @@ static int unitOrder(Sim *s, const Order *o)
 	case UNIT_TRAIN: return simOrderTrain(s, p, u, a[2]);
 	case UNIT_HIRE: return simHire(s, p, u);
 	case UNIT_SENDAWAY: return simSendAway(s, p, u);
+	case UNIT_BATTLECRY: return simBattleCry(s, p, u);
 	case UNIT_INFLUENCE2: return simOrderInfluence2(s, p, u);
 	case UNIT_NOTE2: simNoteRead2(s, u); return 0;
 	case UNIT_USE2: return simOrderUse2(s, p, u, a[2], a[3], a[4]);
