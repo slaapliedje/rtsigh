@@ -191,13 +191,19 @@ static int keyIndex(SDL_Keycode k)
 
 void platPoll(Input *in)
 {
+	static uint8_t upLate[sizeof in->key];   /* keys let go while their press was still unread (the game clears hit when it reads) */
 	SDL_Event e; int k;
+	for (k = 0; k < (int)sizeof in->key; k++) if (upLate[k] && !in->hit[k]) { in->key[k] = 0; upLate[k] = 0; }
 	while (SDL_PollEvent(&e)) {
 		switch (e.type) {
 		case SDL_QUIT: in->quit = 1; break;
 		case SDL_KEYDOWN: case SDL_KEYUP:
 			if (e.key.keysym.sym == SDLK_RETURN && (e.key.keysym.mod & KMOD_ALT)) { if (e.type == SDL_KEYDOWN && !e.key.repeat) platFullscreen(!full); break; }
-			if ((k = keyIndex(e.key.keysym.sym)) >= 0) { in->key[k] = e.type == SDL_KEYDOWN; if (e.type == SDL_KEYDOWN && !e.key.repeat) in->hit[k] = 1; }
+			if ((k = keyIndex(e.key.keysym.sym)) >= 0) {
+				if (e.type == SDL_KEYDOWN) { in->key[k] = 1; upLate[k] = 0; if (!e.key.repeat) in->hit[k] = 1; }
+				else if (in->hit[k]) upLate[k] = 1;          /* let go before the game saw it down: it stays down until it has */
+				else in->key[k] = 0;
+			}
 			if (e.type == SDL_KEYDOWN && !e.key.repeat && e.key.keysym.sym >= SDLK_a && e.key.keysym.sym <= SDLK_z && in->ntyped < (int)sizeof in->typed)
 				in->typed[in->ntyped++] = (char)e.key.keysym.sym;
 			break;

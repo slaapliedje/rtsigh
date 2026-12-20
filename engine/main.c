@@ -3609,7 +3609,7 @@ int main(int argc, char **argv)
 			if (g.nmovie) { moviesPlay(&g, &screen, &in); g.newPalette = 1; next = platMillis(); }
 			soundFollow(&g, 0);
 			if (!bot) pointerShow(&menu.r1, menu.two ? 605 : 185 + (g.ui.race & 3));   /* WW.EXE: 185 + the race (0x4b342e); War Wind II's in play not read yet */
-			if (stepped) in.ntext = 0;                      /* typed text waits for a step to read it: a screen faster than the game dropped letters (reported 2026-12) */
+			if (stepped) { in.ntext = 0; memset(in.hit, 0, sizeof in.hit); }   /* typed text and key taps wait for a step to read them: a screen faster than the game dropped letters (reported 2026-12); a tap once read is done with (the platform holds a quickly tapped key down until then) */
 			if (g.wantLoad && g.net.role != NET_OFF) { g.wantLoad = 0; uiMessageText(&g.ui, "No loading in a network game."); }   /* ours */
 			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
 				SaveInfo info; static Hall probe;
