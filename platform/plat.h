@@ -34,6 +34,9 @@ void     platFullscreen(int on);                      /* the whole display, at i
  * whole display stays as it is). 0 done; -1 not on this system, the size then counts from the next
  * start. With w 0 it only answers. */
 int      platResize(int w, int h, int scale);
+/* The picture sizes this system has screen modes for, where it has a fixed set (an Amiga's screen
+ * modes of 256 colours): up to max into out, their number returned; 0: any size goes (a window). */
+int      platModes(short (*out)[2], int max);
 int      platDisplaySize(int *w, int *h);             /* the display the window is on, in pixels; 0 when not known */
 /* The mouse pointer: w x h palette indices (0 clear) in the colours of the palette shown, the
  * hotspot at hx, hy; NULL hides it. The platform keeps a copy and recolours it when the palette

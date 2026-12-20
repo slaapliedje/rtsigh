@@ -134,7 +134,9 @@ F1 is the game's help, Tab or Pause a tactical pause, F5 quick save, F8 quick lo
 game menu. Options, both the original's and ours, are kept in `options.cfg` next to the saves.
 **Screen size and display:** Escape, then **Change Display Options** (War Wind; in War Wind II
 and on the main menu: Game Options, then the word **Display**, or Tab): the screen's size, full
-screen, vsync, the smooth fog and our other settings.
+screen, vsync, the smooth fog and our other settings. A new size counts as soon as the panel is
+accepted; on an Amiga the sizes offered are its 256-colour screen modes, and one chosen counts
+from the next start.
 [docs/playing.md](docs/playing.md) has every key and option, [docs/editor.md](docs/editor.md) the
 map editor, [docs/network.md](docs/network.md) network play.
 

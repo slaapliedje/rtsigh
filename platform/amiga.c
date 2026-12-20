@@ -421,6 +421,31 @@ void platPresent(const Surface *s)
 
 void platVsync(int on) { vsync = on; }
 void platFullscreen(int on) { (void)on; }               /* always the whole screen */
+/* The sizes of the 256-colour screen modes, 640 x 480 and up: a graphics card's (the V4's SAGA
+ * modes) if there are any, else the chipset's; one of each size. */
+int platModes(short (*out)[2], int max)
+{
+	ULONG id = INVALID_ID;
+	int n = 0, pass, i;
+	if (!GfxBase) GfxBase = (struct GfxBase *)OpenLibrary((STRPTR)"graphics.library", 40);
+	if (!GfxBase) return 0;
+	for (pass = 0; pass < 2 && !n; pass++) {            /* 0: a card's modes; 1: any */
+		id = INVALID_ID;
+		while ((id = NextDisplayInfo(id)) != INVALID_ID && n < max) {
+			struct DimensionInfo dim; struct DisplayInfo di;
+			long dw, dh;
+			if (ModeNotAvailable(id)) continue;
+			if (!GetDisplayInfoData(NULL, (UBYTE *)&dim, sizeof dim, DTAG_DIMS, id) || !GetDisplayInfoData(NULL, (UBYTE *)&di, sizeof di, DTAG_DISP, id)) continue;
+			if (dim.MaxDepth < 8 || (!pass && !(di.PropertyFlags & DIPF_IS_FOREIGN))) continue;
+			dw = dim.Nominal.MaxX - dim.Nominal.MinX + 1; dh = dim.Nominal.MaxY - dim.Nominal.MinY + 1;
+			if (dw < 640 || dh < 480 || dw > 32000 || dh > 32000) continue;
+			for (i = 0; i < n && (out[i][0] != dw || out[i][1] != dh); i++) {}
+			if (i == n) { out[n][0] = (short)dw; out[n][1] = (short)dh; n++; }
+		}
+	}
+	return n;
+}
+
 int platResize(int w, int h, int scale) { (void)w; (void)h; (void)scale; return -1; }   /* the screen mode is chosen at the start */
 int platDisplaySize(int *w, int *h) { (void)w; (void)h; return 0; }   /* the screen is opened at the play screen's size */
 

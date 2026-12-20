@@ -122,6 +122,8 @@ int platResize(int w, int h, int scale)
 	return 0;
 }
 
+int platModes(short (*out)[2], int max) { (void)out; (void)max; return 0; }   /* a window takes any size */
+
 int platDisplaySize(int *w, int *h)
 {
 	SDL_DisplayMode m;

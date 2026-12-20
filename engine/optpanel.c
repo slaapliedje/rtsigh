@@ -27,7 +27,7 @@ enum { OC_NONE = -1, OC_LEFT = 0, OC_RIGHT = 3, OC_DRAG = 6, OC_OFF = 9, OC_ON =
 static const short stockSize[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 960 }, { 1366, 768 },
                                       { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 } };
 #define STOCK_SIZES ((int)(sizeof stockSize / sizeof stockSize[0]))
-#define SIZES_MAX (STOCK_SIZES + 4)
+#define SIZES_MAX (STOCK_SIZES + 20)
 int optPanelNextStart;
 static short moreSize[SIZES_MAX][2];
 static int MORE_SIZES;                              /* 0 until the list is made */
@@ -41,6 +41,15 @@ static void sizeAdd(int w, int h)                   /* kept in order of width, t
 	for (j = MORE_SIZES; j > k; j--) { moreSize[j][0] = moreSize[j - 1][0]; moreSize[j][1] = moreSize[j - 1][1]; }
 	moreSize[k][0] = (short)w; moreSize[k][1] = (short)h;
 	MORE_SIZES++;
+}
+
+void optPanelSizeList(const short (*size)[2], int n)
+{
+	int k;
+	MORE_SIZES = 0;
+	for (k = 0; k < n; k++)
+		if (size[k][0] >= optionsMin(OPT_WIDTH) && size[k][1] >= optionsMin(OPT_HEIGHT) && size[k][0] <= optionsMax(OPT_WIDTH) && size[k][1] <= optionsMax(OPT_HEIGHT)) sizeAdd(size[k][0], size[k][1]);
+	if (!MORE_SIZES) sizeAdd(640, 480);
 }
 
 /* The sizes offered. With the display's size known (dw, dh > 0): the stock sizes that fit it, the

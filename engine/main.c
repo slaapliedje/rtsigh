@@ -3420,7 +3420,11 @@ int main(int argc, char **argv)
 
 	if (!scale) scale = g.big.px ? 1 : 2;               /* the window: twice the original's size, or the larger play screen as it is */
 	if (!bot && platInit(g.W, g.H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
-	{ int dw, dh; if (!bot && platDisplaySize(&dw, &dh)) optPanelSizes(dw, dh); }   /* the sizes the options offer */
+	{	/* the sizes the options offer: the system's own screen modes where it has a fixed set, else by the display's size */
+		static short modes[32][2]; int dw, dh, nm = bot ? 0 : platModes(modes, 32);
+		if (nm) { int k; optPanelSizeList((const short (*)[2])modes, nm); printf("rtsigh: screen modes:"); for (k = 0; k < nm; k++) printf(" %dx%d", modes[k][0], modes[k][1]); printf("\n"); }
+		else if (!bot && platDisplaySize(&dw, &dh)) optPanelSizes(dw, dh);
+	}
 	if (!bot) {
 		noVsync = vsyncArg >= 0 ? !vsyncArg : !g.opt.v[OPT_VSYNC];
 		if (noVsync) platVsync(0);
