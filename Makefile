@@ -161,6 +161,7 @@ test: $(B)/simtest $(B)/leveltest
 	$(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:0
 	SIMTEST_ONLY=minebridge $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:1
 	SIMTEST_ONLY=cross $(B)/simtest "$(WW)"
+	SIMTEST_ONLY=mine $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:21
 
 # War Wind II's films, every picture and the sound, under the memory checker; WW2DIR= the game's folder
 smktest: $(B)/smktest

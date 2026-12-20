@@ -245,7 +245,7 @@ static void panelDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long re
 			for (j = 0; j < u->loads && n < 2; j++) pic[n++] = 0;
 			for (j = 0; j < 2 && n < 2; j++)
 				if (u->item[j] && s->itemIcon[s->item[u->item[j] - 1] & 15]) pic[n++] = s->itemIcon[s->item[u->item[j] - 1] & 15] - 1;
-			if (s->stats[u->type].group == 2 || s->stats[u->type].group == 3 || pic[1] >= 0) gfxFill(out, SLOT2, 0);
+			if (simWorkGroup(s, u) == 2 || simWorkGroup(s, u) == 3 || pic[1] >= 0) gfxFill(out, SLOT2, 0);
 			if (pic[0] >= 0) draw(w, out, SET_SACK, pic[0], SLOT1.x0, SLOT1.y0);
 			if (pic[1] >= 0) draw(w, out, SET_SACK, pic[1], SLOT2.x0, SLOT2.y0);
 		}
@@ -375,11 +375,11 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 		if (simHasRole(s, u->owner, 1)) cmd[n++] = CMD_RECRUIT;   /* WW.EXE's command 23; shown once there is an Inn (assumed: not on the bar seen without one) */
 		cmd[n++] = CMD_OPTIONS;
 	}
-	if (group == 2 || group == 3) {                         /* workers; advanced workers too (assumed: they build) */
+	if (simWorkGroup(s, u) == 2 || simWorkGroup(s, u) == 3) {   /* workers; advanced workers too (assumed: they build); the Primemaker (WW.EXE 0x44ce00) */
 		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN;
 	}
-	if (group != 2 && group != 3 && (u->item[0] || u->item[1])) cmd[n++] = CMD_DROP;   /* others carrying something (assumed) */
-	if (group != 2 && group != 3 && simCashable(s, u)) cmd[n++] = CMD_RETURN;   /* WW.EXE: anyone carrying resources */
+	if (simWorkGroup(s, u) != 2 && simWorkGroup(s, u) != 3 && (u->item[0] || u->item[1])) cmd[n++] = CMD_DROP;   /* others carrying something (assumed) */
+	if (simWorkGroup(s, u) != 2 && simWorkGroup(s, u) != 3 && simCashable(s, u)) cmd[n++] = CMD_RETURN;   /* WW.EXE: anyone carrying resources */
 	if (simCanSteal(s, (int)(u - s->unit))) cmd[n++] = CMD_TAKERES;                /* WW.EXE 0x44ce00 */
 	if (group == 9 || group == 10) { cmd[n++] = CMD_SPELL; cmd[n++] = CMD_LEARN; }
 	{

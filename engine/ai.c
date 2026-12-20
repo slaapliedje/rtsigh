@@ -351,7 +351,7 @@ static void repair(Ai *ai, Sim *s, int p, int hx, int hy, int reserve)
 	EACH_BUILDING(w, i) {
 		const Thing *t = &w->thing[i];
 		int busy = 0, wk;
-		if (t->owner != p || t->type >= 24 || !simFinished(s, i) || s->bhp[i] * 4 >= s->bstats[t->type].hp * 3) continue;
+		if (t->owner != p || t->type >= 24 || !simComplete(s, i) || s->bhp[i] * 4 >= s->bstats[t->type].hp * 3) continue;
 		for (j = 0; j < s->nUnit && !busy; j++) busy = s->unit[j].owner == p && s->unit[j].job == JOB_REPAIR && s->unit[j].repairB == i + 1;
 		if (busy) continue;
 		if ((wk = nearestWorker(s, p, t->x / WORLD_SQ, t->y / WORLD_SQ, 0, -1)) < 0) continue;

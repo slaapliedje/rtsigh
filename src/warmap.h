@@ -49,7 +49,7 @@ int  warmapObject(const Warmap *m, unsigned i, WarmapObject *o);   /* 1 if slot 
 #define WARMAP_PLANTS 27               /* types 0-26: plant drawn with that frame of the plant set */
 #define WARMAP_SHORE 29                /* the band along water */
 #define WARMAP_WATER 30
-#define WARMAP_OPEN 31                 /* plain ground; 28 is still open */
+#define WARMAP_OPEN 31                 /* plain ground; 28 is a ridge, not walked over (WW.EXE 0x425568) */
 static inline uint16_t warmapSquare(const Warmap *m, int x, int y)
 {
 	const uint8_t *p = m->block[WARMAP_GRID].data + 2 * (y * WARMAP_GW + x);

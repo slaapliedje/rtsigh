@@ -501,7 +501,7 @@ int simInit(Sim *s, World *w, const char *exe)
 			for (x = t->x / WORLD_SQ; x < t->x / WORLD_SQ + s->bstats[t->type].w && x < w->gw; x++) { w->blocked[y * w->gw + x] = 1; simPathsForget(); }
 	}
 	for (i = 0; i < w->gw * w->gh; i++) {                 /* loads in each source (assumed) */
-		if (w->ground[i] & GROUND_CRYSTAL) s->left[i] = CRYSTAL_LOADS;   /* the pods do not block: the maps start units on them */
+		if (w->ground[i] & GROUND_CRYSTAL) s->left[i] = CRYSTAL_LOADS;   /* frames 6 and 7 block, the debris 8-11 does not (world_ww1.c) */
 		else if (w->ground[i] & GROUND_FOREST) s->left[i] = rules2 ? 1 : FOREST_LOADS;   /* War Wind II: a tree is one load (WARWIND2.EXE 0x429780) */
 	}
 	if (rules2) for (i = 1; i <= 8; i++) {
@@ -2011,7 +2011,7 @@ int simOrderResume(Sim *s, int owner, int unit, int site)
 	Unit *u; Site *t; const BuildingStats *b; int g;
 	if (unit < 0 || unit >= s->nUnit || site < 0 || site >= SIM_MAXSITES) return -1;
 	u = &s->unit[unit]; t = &s->site[site]; b = &s->bstats[t->type];
-	g = s->stats[u->type].group;
+	g = simWorkGroup(s, u);
 	if (rules2) g = simSkill2(s, u, 2) >= 1 ? 2 : 0;   /* whoever has the building skill */
 	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || (g != 2 && g != 3) || t->owner != owner ||
 	    (t->state != SITE_WAITING && t->state != SITE_RISING)) return -1;
@@ -2044,6 +2044,16 @@ static void buildSites(Sim *s)
 		          u->sx == t->sx + spotX(b) && u->sy == t->sy + spotY(b);
 		if (!working) {
 			if (u && (u->state != UNIT_ALIVE || u->site != i + 1)) t->builder = 0;   /* sent elsewhere: it waits */
+			if (!t->builder && t->state == SITE_WAITING) {
+				/* Nothing stands yet and nobody is coming (ours; a player reported the price gone and no
+				 * building, 2026-12): after two seconds without a builder the plan is dropped and its
+				 * price given back (a computer player hands a plan to another worker within that; `work`
+				 * counts the wait, it is not used before the building stands). What the original does
+				 * here has not been watched. */
+				if (++t->work > 2 * SIM_HZ) { s->resources[t->owner] += b->price; t->state = SITE_FREE; }
+				continue;
+			}
+			if (t->state == SITE_WAITING) t->work = 0;
 			else if (u && t->state == SITE_WAITING && !u->npath && u->nx < 0 && s->tick % 30 == (uint32_t)i % 30) {
 				/* Its builder stands still somewhere else (ours; the bots found plans left for ever with their
 				 * price paid): whoever stands on the middle steps off, the builder tries again, and a site it
@@ -2079,7 +2089,7 @@ static void buildSites(Sim *s)
 			           : worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
 			if (k < 0) continue;
 			event(s, SIM_EV_FOUND, t->owner, ((t->sx * WORLD_SQ) << 8), ((t->sy * WORLD_SQ) << 8));
-			t->thing = k; t->state = SITE_RISING; s->bhp[k] = 2;       /* rises from nothing, 2 points a step (WW.EXE) */
+			t->thing = k; t->state = SITE_RISING; t->work = 0; s->bhp[k] = 2;       /* rises from nothing, 2 points a step (WW.EXE) */
 			for (y = t->sy; y < t->sy + b->h; y++)
 				for (x = t->sx; x < t->sx + b->w; x++) {
 					int it = rules2 ? simItemAt(s, x, y) : -1;
@@ -2088,6 +2098,7 @@ static void buildSites(Sim *s)
 				}
 			setIn(u, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 		}
+		if (!u->swing && t->work % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, t->builder - 1, u->x, u->y); }   /* the builder's strokes show and sound, as a repairer's do (a player missed them, 2026-12) */
 		if (rules2) {                                           /* nothing for the first half of its time, then 2 points a step of its own */
 			long past = (long)++t->work - (long)b->first, hp = past < 0 ? 2 : 2 + 2 * (past * 16 / ((long)SIM_HZ * b->per));
 			s->bhp[t->thing] = (uint16_t)(hp < b->hp ? hp : b->hp);   /* (the game shows 0 until then; 2 here, as 0 is a ruin) */
@@ -2146,8 +2157,7 @@ static int courthouse(const Sim *s, const Unit *u)
 		const Thing *t = &w->thing[i];
 		long dx, dy, d;
 		if (t->kind != THING_BUILDING || t->owner != u->owner || t->type >= RACE_BUILDINGS || t->type % 6) continue;
-		for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) break;
-		if (j < SIM_MAXSITES) continue;                   /* still going up */
+		(void)j;                                          /* one still going up serves too: WW.EXE counts a building from its first stroke of work (0x42ea08) */
 		dx = t->x / WORLD_SQ - u->sx; dy = t->y / WORLD_SQ - u->sy; d = dx * dx + dy * dy;
 		if (best < 0 || d < bd) { best = i; bd = d; }
 	}
@@ -2307,7 +2317,7 @@ static void work(Sim *s, Unit *u)
 	}
 	u->tries = 0;
 	if (u->srcx != u->sx || u->srcy != u->sy) u->facing = (uint8_t)facingOf(u->srcx - u->sx, u->srcy - u->sy);
-	if (u->jobt % WORK_STROKE == WORK_STROKE / 2) event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y);
+	if (u->jobt % WORK_STROKE == WORK_STROKE / 2) { if (!u->swing) { u->swing = 1; u->walked = 0; } event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }   /* the stroke shows, as a repairer's does */
 	if (++u->jobt < (rules2 ? HARVEST2_STEPS : MINE_STEPS)) return;
 	u->jobt = 0;
 	takeLoad(s, u);
@@ -2321,7 +2331,7 @@ int simOrderMine(Sim *s, int owner, int worker, int sx, int sy)
 	if (worker < 0 || worker >= s->nUnit) return -1;
 	u = &s->unit[worker];
 	if (u->owner != owner || u->state != UNIT_ALIVE || !simIsSource(s, sx, sy)) return -1;
-	if (rules2 ? s->stats[u->type].cls != 1 || !s->stats[u->type].carry : s->stats[u->type].group != 2 && s->stats[u->type].group != 3) return -1;   /* War Wind II: any being that carries */
+	if (rules2 ? s->stats[u->type].cls != 1 || !s->stats[u->type].carry : simWorkGroup(s, u) != 2 && simWorkGroup(s, u) != 3) return -1;   /* War Wind II: any being that carries */
 	u->target = 0; u->site = 0;
 	u->srcx = (int16_t)sx; u->srcy = (int16_t)sy; u->srckind = (uint8_t)kindAt(s->world, sx, sy); u->tries = 0;
 	if (simFreeSlots(s, u) <= 0) { if (u->loads) goHome(s, u); else return -1; } else goMine(s, u);
@@ -2348,6 +2358,10 @@ static int finished(const Sim *s, int i)
 	const Thing *t = &s->world->thing[i];
 	int j;
 	if (t->kind != THING_BUILDING || t->type >= RACE_BUILDINGS || t->hidden || !s->bhp[i]) return 0;
+	/* War Wind 1: it serves from its first stroke of work, at any hit points: WW.EXE has no
+	 * "going up" state, 0x42ea08 adds it to its owner's buildings of that role on the first step
+	 * (players missed this, 2026-12). War Wind II's are kept as they were. */
+	if (!rules2) return 1;
 	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == i) return 0;
 	return 1;
 }
@@ -3559,6 +3573,15 @@ static const Training trainings[4][7] = {
 
 /* War Wind II (WARWIND2.EXE 0x45afe0): each side's leaders are its first types, 12-13, 31-32, 49-51
  * and 66-69; they are rank 1 here and its other types have no rank yet. */
+/* The group a unit works as: WW.EXE's command bar (0x44ce00) takes the Primemaker (type 32) and
+ * the hero of type 57 as group 2, a worker, so they build, work the land and repair (a player
+ * missed it, 2026-12). */
+int simWorkGroup(const Sim *s, const Unit *u)
+{
+	if (!rules2 && (u->type == 32 || u->type == 57)) return 2;
+	return s->stats[u->type].group;
+}
+
 int simRank(int type)
 {
 	if (rules2) return type == 12 || type == 13 || type == 31 || type == 32 || (type >= 49 && type <= 51) || (type >= 66 && type <= 69);
@@ -4523,7 +4546,7 @@ int simMayLay(const Sim *s, int wi, int kind)
 	int race, g, owner;
 	uint32_t disc;
 	if (wi < 0 || wi >= s->nUnit || kind < 0 || kind >= PIECES) return SIM_CANNOT;
-	u = &s->unit[wi]; race = raceOf(u); g = s->stats[u->type].group; owner = u->owner; disc = s->discovered[owner];
+	u = &s->unit[wi]; race = raceOf(u); g = simWorkGroup(s, u); owner = u->owner; disc = s->discovered[owner];
 	if (race < 0 || (g != 2 && g != 3) || u->state != UNIT_ALIVE) return SIM_CANNOT;
 	switch (kind) {
 	case PIECE_PAVEDROAD: if (race != 2 && g != 3) return SIM_NEED_BUILDER - 3; break;
@@ -4608,7 +4631,7 @@ int simOrderLay(Sim *s, int owner, int wi, int kind, int sx, int sy)
 	Unit *u;
 	int g, race, dx, dy;
 	if (wi < 0 || wi >= s->nUnit) return SIM_CANNOT;
-	u = &s->unit[wi]; g = s->stats[u->type].group; race = raceOf(u);
+	u = &s->unit[wi]; g = simWorkGroup(s, u); race = raceOf(u);
 	if (u->owner != owner || u->state != UNIT_ALIVE || (g != 2 && g != 3) || race < 0) return SIM_CANNOT;
 	if ((dx = simMayLay(s, wi, kind)) && dx != SIM_NEED_RESOURCES) return dx;
 	if (!simCanLay(s, kind, sx, sy, wi)) return SIM_CANNOT;
@@ -4703,7 +4726,7 @@ int simVehicleCheck(const Sim *s, int wi, int kind)
 	const Unit *u;
 	int race, g, adv, owner, disc;
 	if (wi < 0 || wi >= s->nUnit || kind < 0 || (kind > 2 && kind < 6) || kind > 7) return SIM_CANNOT;
-	u = &s->unit[wi]; race = raceOf(u); g = s->stats[u->type].group; owner = u->owner;
+	u = &s->unit[wi]; race = raceOf(u); g = simWorkGroup(s, u); owner = u->owner;
 	if (race < 0 || (g != 2 && g != 3) || u->state != UNIT_ALIVE) return SIM_CANNOT;
 	adv = g == 3; disc = (int)s->discovered[owner];
 	if (kind >= 6) {                                              /* the drones: an advanced worker and the discovery (17 Tha'Roon, 15 others) */
@@ -4948,7 +4971,7 @@ int simOrderRepair(Sim *s, int owner, int wi, int k)
 {
 	Unit *u = &s->unit[wi];
 	const Thing *t;
-	int g = s->stats[u->type].group;
+	int g = simWorkGroup(s, u);
 	if (wi < 0 || wi >= s->nUnit || k < 0 || k >= s->world->nThing) return SIM_CANNOT;
 	t = &s->world->thing[k];
 	if (u->owner != owner || u->state != UNIT_ALIVE || (g != 2 && g != 3) || raceOf(u) < 0) return SIM_CANNOT;
@@ -5148,7 +5171,7 @@ int simMayBuild(const Sim *s, int bi, int type)
 	role = type % 6;
 	if (simForbiddenRole(s, type / 6, role)) return SIM_FORBIDDEN;
 	r = &buildRules[type / 6][role];
-	if (simRank(u->type) != r->builder) return SIM_NEED_BUILDER - r->builder;
+	if ((u->type == 32 ? 2 : simRank(u->type)) != r->builder) return SIM_NEED_BUILDER - r->builder;   /* the Primemaker builds as a Scrub does (simWorkGroup; which buildings is assumed) */
 	for (role = 0; role < 6; role++)
 		if ((r->roles >> role & 1) && !hasRole(s, u->owner, role)) return SIM_NEED_BUILDING - role;
 	if (r->rank && !countRank(s, u->owner, race, r->rank)) return SIM_NEED_UNIT - r->rank;
@@ -6365,6 +6388,13 @@ int simOrderFormation(Sim *s, int owner, int tx, int ty, int anchor, int *allowe
 /* ---- for the computer players ---- */
 
 int simFinished(const Sim *s, int thing) { return finished(s, thing); }
+int simComplete(const Sim *s, int thing)                 /* built to the end: nobody is still building it */
+{
+	int j;
+	if (!finished(s, thing)) return 0;
+	for (j = 0; j < SIM_MAXSITES; j++) if (s->site[j].state == SITE_RISING && s->site[j].thing == thing) return 0;
+	return 1;
+}
 int simStanding2(const Sim *s, int thing)               /* War Wind II: a building up and standing (simFinished counts War Wind 1's only) */
 {
 	const Thing *t; int j;

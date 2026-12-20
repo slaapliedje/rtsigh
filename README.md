@@ -129,6 +129,8 @@ In play: left click or drag selects, and the selection's commands show in the st
 (an option; right click on a unit opens them beside it as in the original); right click orders.
 F1 is the game's help, Tab or Pause a tactical pause, F5 quick save, F8 quick load, Escape the
 game menu. Options, both the original's and ours, are kept in `options.cfg` next to the saves.
+**Screen size:** Escape, Game Options, then the **More** button (or Tab): the size, full screen and
+our other settings are on that second page.
 [docs/playing.md](docs/playing.md) has every key and option, [docs/editor.md](docs/editor.md) the
 map editor, [docs/network.md](docs/network.md) network play.
 

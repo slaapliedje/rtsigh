@@ -127,7 +127,7 @@ More measured in the test scenario [seen]:
   source, carries two loads, walks into the nearest finished Courthouse and delivers. A crystal
   load is worth 100, 150, 200 or now and then 250 (two loads: 200-500, about 350 on average,
   against 300 measured); a forest load 100. A crystal holds 4 loads, a forest square 8, then
-  leaves bare ground; crystals do not block (the maps start units on them; the sweep found it). With no Courthouse the worker waits, loaded.
+  leaves bare ground. Crystals of plant frames 6 and 7 cannot be walked on, nor can the stumps and rocks (12-26) and the ridges (square type 28); plants 0-5 and the debris 8-11 can (WW.EXE's stand test, 0x425568). A worker mines such a crystal from the square beside it. With no Courthouse the worker waits, loaded.
 - Engine rule for Inns, now WW.EXE's (docs/formats.md, "Inn recruiting"): every 384 steps
   (12.8 s) a player with a leader rolls for a newcomer, the chance rising with each miss by its
   recruiting package (Normal, War, Balanced, Hero: F9-F12, or the leader's "change recruitment
@@ -787,3 +787,16 @@ In bot mode the engine checks its own rules every ten steps (engine/audit.h): sq
 units that are not there, units on blocked ground (but where the map itself put them: a cloud
 over a wall on one built-in scenario), references to units, items and sites that do not exist,
 resources below nothing, and units with a way that have not moved for 45 seconds.
+
+## Building: what a player may count on (WW.EXE 0x42ea08, read 2026-12-19)
+- A building serves from the first stroke of work, at whatever hit points: the original has no
+  "going up" state. Its first step of work adds it to its owner's buildings of that role, then
+  each step adds 2 hit points, as repair does. So a Courthouse half built takes deliveries, and a
+  builder called away leaves a working building that can be finished later (send a worker to it,
+  or repair it). War Wind II is kept as it was.
+- Ours: a plan whose builder is sent elsewhere before anything stands is dropped after two
+  seconds and its price given back. What the original does there has not been watched.
+- The Primemaker (type 32) has a worker's commands: Build, Work land, Repair (WW.EXE's command bar,
+  0x44ce00, takes it and the hero of type 57 as group 2). Which buildings it may build is assumed:
+  a Scrub's.
+- The builder's and the harvester's strokes show (the swing animation), as a repairer's did.

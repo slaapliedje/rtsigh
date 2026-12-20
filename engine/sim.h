@@ -756,6 +756,8 @@ int  simOrderEnter(Sim *s, int owner, int sx, int sy);
 int  simRank(int type);                          /* 1-10 for the race units 12-51, else 0 */
 int  simStanding2(const Sim *s, int thing);      /* War Wind II: a building up and standing, not a site going up */
 int  simFinished(const Sim *s, int thing);       /* a finished race building (not a site going up) */
+int  simWorkGroup(const Sim *s, const Unit *u);   /* its group for work: the Primemaker's is a worker's (WW.EXE 0x44ce00) */
+int  simComplete(const Sim *s, int thing);   /* simFinished and no longer being built (War Wind 1's serve from the first stroke; this is the end of the work) */
 int  simHasRole(const Sim *s, int owner, int role);
 int  simCountRank(const Sim *s, int owner, int race, int rank);
 /* Orders for one unit, leaving everyone's selection alone (for the computer players). */

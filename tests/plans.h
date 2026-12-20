@@ -230,7 +230,7 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 		if (!have && w >= 0) simOrderBuild(s, p, w, 0, 51, 25);
 		m->order[0] = 0; m->nOrder = 1; m->noEconomy = !have; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);
-		for (i = 0; i < s->world->nThing; i++) done |= s->world->thing[i].owner == p && s->world->thing[i].type == 0 && simFinished(s, i);
+		for (i = 0; i < s->world->nThing; i++) done |= s->world->thing[i].owner == p && s->world->thing[i].type == 0 && simComplete(s, i);
 		return done && s->resources[p] >= 1750 + 2 * 650 + 2 * 850;
 	}
 	case 2: {                                           /* the Inn, by hand, at the one place left in the valley */
@@ -244,7 +244,7 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 	case 3: {                                           /* two homes once the Inn stands; hire fighters; all but the workers fight */
 		static const int order[] = { 0, 1, 2, 2 };
 		int i, inn = 0;
-		for (i = 0; i < s->world->nThing; i++) inn |= s->world->thing[i].owner == p && s->world->thing[i].type == 1 && simFinished(s, i);
+		for (i = 0; i < s->world->nThing; i++) inn |= s->world->thing[i].owner == p && s->world->thing[i].type == 1 && simComplete(s, i);
 		(void)order;
 		m->order[0] = 0; m->order[1] = 1; m->nOrder = 2;     /* homes by hand, beside the Courthouse, so nobody works far off */
 		if (inn) {
@@ -341,7 +341,7 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 		mpDefend(s, m, p, 14);
 		if (s->discovered[p] >> 4 & 1) return 1;
 		for (k = 0; k < s->world->nThing; k++)
-			if (s->world->thing[k].owner == p && s->world->thing[k].kind == THING_BUILDING && s->world->thing[k].type == 22 && simFinished(s, k)) tech = k;
+			if (s->world->thing[k].owner == p && s->world->thing[k].kind == THING_BUILDING && s->world->thing[k].type == 22 && simComplete(s, k)) tech = k;
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
 			if (u->owner != p || !simAlive(u)) continue;

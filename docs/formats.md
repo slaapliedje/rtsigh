@@ -127,10 +127,12 @@ type:
 |---|---|
 | 0-26 | a plant: drawn with frame `type` of the plant set, anchored like an object at the square |
 | 27 | never used |
-| 28 | open (not on campaign map 0; common elsewhere) |
+| 28 | a ridge: not walked over (WW.EXE 0x425568; seen as the ridge lines on Tha'Roon 2) |
 | 29 | the band along water |
 | 30 | water |
 | 31 | plain ground |
+
+What a walker may stand on (WW.EXE 0x425568): not types 6, 7, 12-27, 28, nor water without a bridge; a building may only be placed on types 31, 4, 5, 10 and 11 (0x44c4.., the test before 0x44c674).
 
 Plants have no object record; the grid is the only place they are. Frames 6-11 are the rock
 crystals workers mine (seen: Work land on blue pods); 0-5 are taken to be the forest. RES.001 set

@@ -3522,7 +3522,7 @@ int main(int argc, char **argv)
 		next = platMillis();
 		if (bot && botOwed) botAfterFrame(&g, NULL, draw(&g, &screen, &in));   /* a command that started this game ends here */
 		while (!g.quit) {
-			uint32_t now;
+			uint32_t now; int stepped = 0;
 			if (g.net.role != NET_OFF) netPoll(&g.net);
 			if (bot) {
 				if (!botPlayFrames++) { botPlayStart = lapAt = platMillis(); lapOn = getenv("RTSIGH_TIME") != NULL; }
@@ -3548,7 +3548,7 @@ int main(int argc, char **argv)
 				}
 				bot->set[0] = 0;
 				if (bot->look) { bot->look = 0; if (g.mapOn) centreView(&g, bot->lookX * WORLD_SQ + WORLD_SQ / 2, bot->lookY * WORLD_SQ + WORLD_SQ / 2); }
-				step(&g, &in);
+				step(&g, &in); stepped = 1;
 				if (g.mapOn && !g.quit && g.sim.tick % 10 == 0 && !botBad[0]) {   /* the rules, a few times a second */
 					const char *broken = auditStep(&botAudit, &g.sim);
 					if (broken) snprintf(botBad, sizeof botBad, "%s", broken);
@@ -3557,12 +3557,12 @@ int main(int argc, char **argv)
 			else {
 				platPoll(&in);
 				now = platMillis();
-				while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; }
+				while ((int32_t)(now - next) >= 0 && !g.quit) { step(&g, &in); next += TICK_MS; stepped = 1; }
 			}
 			if (g.nmovie) { moviesPlay(&g, &screen, &in); g.newPalette = 1; next = platMillis(); }
 			soundFollow(&g, 0);
 			if (!bot) pointerShow(&menu.r1, menu.two ? 605 : 185 + (g.ui.race & 3));   /* WW.EXE: 185 + the race (0x4b342e); War Wind II's in play not read yet */
-			in.ntext = 0;
+			if (stepped) in.ntext = 0;                      /* typed text waits for a step to read it: a screen faster than the game dropped letters (reported 2026-12) */
 			if (g.wantLoad && g.net.role != NET_OFF) { g.wantLoad = 0; uiMessageText(&g.ui, "No loading in a network game."); }   /* ours */
 			if (g.wantLoad) {                               /* a saved game: checked before the game under way goes */
 				SaveInfo info; static Hall probe;

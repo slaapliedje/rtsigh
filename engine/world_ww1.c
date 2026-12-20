@@ -251,7 +251,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 			uint16_t v = warmapSquare(&m, x, y);
 			unsigned t = WARMAP_SQTYPE(v), on = WARMAP_SQOBJ(v);
 			uint8_t *b = &w->blocked[y * w->gw + x];
-			WarmapObject o;
+			WarmapObject o; int blockedType = 0;
 			if (t < WARMAP_PLANTS) {
 				/* plant set frames: 0-5 plants (forest), 6-11 blue pods and debris (rock crystals:
 				 * a worker mined them in the game), 12-26 stumps and rocks */
@@ -260,8 +260,15 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 				else if (t < 12) w->ground[y * w->gw + x] |= GROUND_CRYSTAL;
 			}
 			if (t == WARMAP_WATER) { *b = 1; w->ground[y * w->gw + x] |= GROUND_WATER; }
+			/* What a walker may not stand on (WW.EXE 0x425568, the stand test): the crystals of
+			 * frames 6 and 7, the stumps and rocks 12-26, and types 27 and 28 (28: the ridges);
+			 * the plants 0-5 and the debris 8-11 are walked over. A crystal mined out leaves bare
+			 * ground (sim.c). Players walked through the crystals before this (reported 2026-12). */
+			if (t == 6 || t == 7 || (t >= 12 && t <= 28)) *b = 1;
+			blockedType = *b && t != WARMAP_WATER;
 			if (on && warmapObject(&m, on, &o)) {
 				if (o.cls == 1) *b = 1;                                   /* building */
+				else if ((o.cls == 2 || o.cls == 3) && blockedType) *b = 0;   /* a unit the map starts there stands there (ours: two do on Shama'Li 6) */
 				else if (o.cls == 5 && o.type == 1) *b = 1;               /* solid wall; offensive walls (2) are walked through and hurt (WW.EXE), 3 and 4 are roads */
 				if (o.cls == 5 && o.type == 2) w->ground[y * w->gw + x] |= GROUND_OFFWALL;
 				else if (o.cls == 4) *b = 0;                              /* bridge over water */

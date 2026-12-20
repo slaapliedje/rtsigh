@@ -121,7 +121,10 @@ static int buildTest(const char *dir, const char *map)
 
 /* A worker of player 1 mines the nearest crystal or forest for 5 minutes: resources must grow, in
  * deliveries of whole trips. */
-static int mineTest(const char *dir, const char *map)
+static int mineTestOf(const char *dir, const char *map, int crystal);
+static int mineTest(const char *dir, const char *map) { return mineTestOf(dir, map, 0) || mineTestOf(dir, map, 1); }
+/* crystal: only a crystal a unit cannot stand on (frames 6 and 7, WW.EXE 0x425568): mined from beside it. */
+static int mineTestOf(const char *dir, const char *map, int crystal)
 {
 	static World w; static Sim s; char err[256], exe[1024];
 	int i, worker = -1, x, y, r, found = 0, trips = 0;
@@ -138,7 +141,8 @@ static int mineTest(const char *dir, const char *map)
 	for (r = 1; r < 60 && !found; r++)
 		for (y = s.unit[worker].sy - r; y <= s.unit[worker].sy + r && !found; y++)
 			for (x = s.unit[worker].sx - r; x <= s.unit[worker].sx + r && !found; x++)
-				if (simIsSource(&s, x, y) && simOrderMine(&s, 1, worker, x, y) == 0) found = 1;
+				if (simIsSource(&s, x, y) && (!crystal || (x >= 0 && y >= 0 && x < w.gw && y < w.gh && (w.ground[y * w.gw + x] & GROUND_CRYSTAL) && w.blocked[y * w.gw + x])) && simOrderMine(&s, 1, worker, x, y) == 0) found = 1;
+	if (!found && crystal) { printf("mine: no blocking crystal within 60 squares of the worker on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
 	if (!found) { printf("mine: nothing to mine near the worker\n"); return 1; }
 	before = last = s.resources[1];
 	for (t = 0; t < SIM_HZ * 300; t++) {
@@ -146,6 +150,7 @@ static int mineTest(const char *dir, const char *map)
 		if (check(&s, s.tick)) return 1;
 		if (s.resources[1] != last) { trips++; last = s.resources[1]; }
 	}
+	if (crystal && last - before <= 0) { printf("mine: nothing delivered from a crystal the worker cannot stand on\n"); return 1; }
 	printf("mine: %s %d squares away; %d deliveries in 5 min, %ld in all\n",
 	       (w.ground[s.unit[worker].srcy * w.gw + s.unit[worker].srcx] & GROUND_CRYSTAL) ? "crystal" : "forest", r, trips, last - before);
 	simFree(&s); worldFree(&w);
@@ -577,7 +582,11 @@ static int aiRepairTest(const char *dir, const char *map)
 	for (p = 1; p <= 8; p++) s.resources[p] = 4000;
 	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) exit(2);
 	for (t = 0; t < SIM_HZ * 30; t++) { aiStep(&ai, &s); simStep(&s); }
-	for (i = 0; i < w.nThing && k < 0; i++) if (w.thing[i].owner >= 2 && ai.on[w.thing[i].owner] && w.thing[i].kind == THING_BUILDING && simFinished(&s, i)) k = i;
+	for (i = 0; i < w.nThing && k < 0; i++) if (w.thing[i].owner >= 2 && ai.on[w.thing[i].owner] && w.thing[i].kind == THING_BUILDING && simFinished(&s, i)) {
+		int j, rising = 0;                                  /* not one still being built: that one rises by its builder, not by repair */
+		for (j = 0; j < SIM_MAXSITES; j++) rising |= s.site[j].state == SITE_RISING && s.site[j].thing == i;
+		if (!rising) k = i;
+	}
 	if (k < 0) { printf("ai repair: no computer building on %s, skipped\n", map); aiFree(&ai); simFree(&s); worldFree(&w); return 0; }
 	p = w.thing[k].owner;
 	s.bhp[k] = (uint16_t)(s.bstats[w.thing[k].type].hp / 2); before = s.bhp[k];
@@ -1661,6 +1670,7 @@ int main(int argc, char **argv)
 	const char *map;
 	if (argc < 2) { fprintf(stderr, "usage: simtest WARWIND_DIR [MAP]\n"); return 2; }
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "mine")) return mineTest(argv[1], map);   /* just this, before the two-games check (which some campaign maps do not pass: an older fault) */
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
