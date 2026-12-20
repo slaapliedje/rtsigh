@@ -111,6 +111,17 @@ void platFullscreen(int on)
 	if (win) SDL_SetWindowFullscreen(win, full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 }
 
+int platResize(int w, int h, int scale)
+{
+	SDL_Rect use;
+	if (!w || !win || full) return 0;                   /* nothing to do: a question, no window (a bot's engine), or the whole display */
+	if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win) < 0 ? 0 : SDL_GetWindowDisplayIndex(win), &use) == 0)
+		while (scale > 1 && (w * scale > use.w || h * scale > use.h - 40)) scale--;
+	SDL_SetWindowSize(win, w * scale, h * scale);
+	SDL_SetWindowPosition(win, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	return 0;
+}
+
 int platDisplaySize(int *w, int *h)
 {
 	SDL_DisplayMode m;

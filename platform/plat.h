@@ -30,6 +30,10 @@ void     platPalette(const uint8_t rgb[768]);         /* 8-bit RGB */
 void     platPresent(const Surface *s);               /* a surface of any size, scaled into the window; the mouse is then in its pixels */
 void     platVsync(int on);                           /* show pictures in step with the display (on at first where it can be) */
 void     platFullscreen(int on);                      /* the whole display, at its own resolution */
+/* The play screen changes size while running: the window follows (w, h times scale, as platInit; the
+ * whole display stays as it is). 0 done; -1 not on this system, the size then counts from the next
+ * start. With w 0 it only answers. */
+int      platResize(int w, int h, int scale);
 int      platDisplaySize(int *w, int *h);             /* the display the window is on, in pixels; 0 when not known */
 /* The mouse pointer: w x h palette indices (0 clear) in the colours of the palette shown, the
  * hotspot at hx, hy; NULL hides it. The platform keeps a copy and recolours it when the palette

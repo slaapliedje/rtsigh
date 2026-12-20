@@ -28,6 +28,7 @@ static const short stockSize[][2] = { { 640, 480 }, { 800, 600 }, { 1024, 768 },
                                       { 1600, 900 }, { 1600, 1200 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 }, { 2560, 1600 } };
 #define STOCK_SIZES ((int)(sizeof stockSize / sizeof stockSize[0]))
 #define SIZES_MAX (STOCK_SIZES + 4)
+int optPanelNextStart;
 static short moreSize[SIZES_MAX][2];
 static int MORE_SIZES;                              /* 0 until the list is made */
 
@@ -336,7 +337,7 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		int y = Y0 + 32, at = moreSizeAt(v);
 		snprintf(size, sizeof size, "%d x %d", v[OPT_WIDTH], v[OPT_HEIGHT]);
 		text(p->font, out, p->x + 31, Y0 + 34, moreLabel[0]);
-		text(p->font, out, p->x + 31, Y0 + 52, "from the next start");
+		if (optPanelNextStart) text(p->font, out, p->x + 31, Y0 + 52, "from the next start");
 		put(p->kit, out, 0, 505 + dx, y);
 		if (held == OC_LEFT && here == held) put(p->kit, out, 12, 505 + dx, y);
 		if (held == OC_RIGHT && here == held) put(p->kit, out, 13, 505 + dx, y);

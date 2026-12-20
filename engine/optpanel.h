@@ -25,6 +25,7 @@ typedef struct {
 } OptPanel;
 
 extern const unsigned short optPanelLabel[7];
+extern int optPanelNextStart;          /* the screen's size counts from the next start only (said under it); else at once */
 void optPanelSizes(int dw, int dh);    /* the screen sizes offered, for a display of dw x dh (0, 0: not known) */
 void optPanelOpen(OptPanel *p);       /* set sound (and its strings) first for the sound panel */
 int  optPanelStep(OptPanel *p, Input *in);   /* 1 when it took the input (clicks inside it, keys) */

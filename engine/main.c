@@ -2870,13 +2870,49 @@ static void endMap(Game *g)
 	simFree(&g->sim); worldFree(&g->world);
 }
 
-/* Our settings, changed in a panel, count at once: vsync, the whole display, the fog's style (the
- * play screen's size counts from the next start). */
+/* The play screen takes another size while running: its surface, the parts stretched from the
+ * interface, the map's view and the window. Left as it was if there is no memory for it. */
+static void playSize(Game *g, int w, int h)
+{
+	Surface nb;
+	int mx = 0, my = 0;
+	memset(&nb, 0, sizeof nb);
+	if (w < SCREEN_W) w = SCREEN_W;
+	if (h < SCREEN_H) h = SCREEN_H;
+	if (w > optionsMax(OPT_WIDTH)) w = optionsMax(OPT_WIDTH);
+	if (h > optionsMax(OPT_HEIGHT)) h = optionsMax(OPT_HEIGHT);
+	if (w == g->W && h == g->H) return;
+	if (w != SCREEN_W || h != SCREEN_H) {
+		if (gfxInit(&nb, w, h)) return;
+		if ((!g->panel.px && gfxInit(&g->panel, SCREEN_W, SCREEN_H)) || (!g->chrome.px && gfxInit(&g->chrome, SCREEN_W, SCREEN_H))) { gfxFree(&nb); return; }
+	}
+	if (g->mapOn) { mx = g->view.x + (g->view.screen.x1 - g->view.screen.x0) / 2; my = g->view.y + (g->view.screen.y1 - g->view.screen.y0) / 2; }   /* what the view looks at */
+	gfxFree(&g->big);
+	g->big = nb; g->W = w; g->H = h;
+	platResize(w, h, nb.px ? 1 : 2);
+	if (!g->mapOn) return;                              /* a game going on: its interface and view follow */
+	g->ui.oy = g->H - SCREEN_H;
+	g->view.screen = playRect(g);
+	if (g->view.screen.x1 - g->view.screen.x0 > g->world.pw) g->view.screen.x1 = g->view.screen.x0 + g->world.pw;
+	if (g->view.screen.y1 - g->view.screen.y0 > g->world.ph) g->view.screen.y1 = g->view.screen.y0 + g->world.ph;
+	g->view.x = mx - (g->view.screen.x1 - g->view.screen.x0) / 2; g->view.y = my - (g->view.screen.y1 - g->view.screen.y0) / 2;   /* still in the middle */
+	viewScroll(&g->view, &g->world, 0, 0);
+	if (g->big.px && g->two) ui2Draw(&g->ui2, &g->world, &g->sim, -1, -1, &g->chrome);
+	else if (g->big.px) uiDraw(&g->ui, &g->world, &g->sim, -1, -1, 0, &g->chrome);
+	g->ui.bar.open = 0; g->pending = -1;
+}
+
+/* Our settings, changed in a panel, count at once: vsync, the whole display, the fog's style, and
+ * the play screen's size once the panel is closed (where the system can: platResize). */
 static void ourSettings(Game *g, int vsyncArg, int *noVsync)
 {
-	static int vs = -1, fs = -1, sf = -1;
+	static int vs = -1, fs = -1, sf = -1, sw, sh;
 	const int *v = g->opt.v;
-	if (vs < 0) { vs = v[OPT_VSYNC]; fs = v[OPT_FULLSCREEN]; sf = v[OPT_SMOOTHFOG]; }
+	if (vs < 0) { vs = v[OPT_VSYNC]; fs = v[OPT_FULLSCREEN]; sf = v[OPT_SMOOTHFOG]; sw = v[OPT_WIDTH]; sh = v[OPT_HEIGHT]; optPanelNextStart = platResize(0, 0, 0) < 0; }
+	if ((v[OPT_WIDTH] != sw || v[OPT_HEIGHT] != sh) && !optPanelNextStart && !g->ui.opt.open && !(g->menu && ((Menu *)g->menu)->panel.open)) {
+		sw = v[OPT_WIDTH]; sh = v[OPT_HEIGHT];
+		playSize(g, sw, sh);
+	}
 	if (v[OPT_VSYNC] != vs) { vs = v[OPT_VSYNC]; if (vsyncArg < 0) { *noVsync = !vs; platVsync(vs); } }
 	if (v[OPT_FULLSCREEN] != fs) { fs = v[OPT_FULLSCREEN]; platFullscreen(fs); }
 	if (v[OPT_SMOOTHFOG] != sf) {
