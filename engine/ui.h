@@ -141,6 +141,7 @@ void uiEndDraw(Ui *ui, World *w, Surface *out, int won, const long stat[6]);
 struct Hall;
 enum { HALL_NONE, HALL_PREV, HALL_NEXT, HALL_ADD, HALL_ACCEPT, HALL_BACK, HALL_LOAD, HALL_SAVE, HALL_SLOT0 };
 /* The game menu Escape opens in play (seen in Tha'Roon 1), and its Yes/No questions. Lines: */
+#define GM_DISPLAY 100                 /* ours: the game menu's line that opens the options' display page (War Wind) */
 enum { GM_SAVE, GM_LOAD, GM_SOUND, GM_OPTIONS, GM_RESTART, GM_GOAL, GM_MAINMENU, GM_RESUME, GM_QUIT, GM_LINES,
        GM_YES = 100, GM_NO };
 /* ask: 0 the menu, else the question's string (RES.000 1053 main menu, 1054 quit, 1055 restart) */

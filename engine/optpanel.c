@@ -328,7 +328,7 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 	optPanelBox(p->tiles, out, p->x, Y0, 18, 20);
 	put(p->kit, out, held == OC_ACCEPT && here == OC_ACCEPT ? 7 : held == OC_BACK && here == OC_BACK ? 8 : 6, p->x + 33, Y0 + 271);
 	{	/* ours: the word that turns the page */
-		const char *word = p->more ? "Game" : "More";
+		const char *word = p->more ? "Game" : "Display";
 		text(p->font, out, 489 + dx - textWidth(p->font, word) / 2, 353, word);
 	}
 	if (p->more) {

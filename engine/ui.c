@@ -1080,6 +1080,9 @@ static void gameBox(World *w, Surface *out, int race, int x0, int y0, int bw, in
  * The question: a box at 240,200 of 9 x 4, its text centred at 328, pen y 220, Yes and No at
  * 270 and 356, pen y 250 (measured). */
 static const short gmString[GM_LINES] = { 634, 616, 628, 629, 631, 632, 622, 635, 630 };
+/* Ours: a tenth line, "Display Options" (the screen's size, full screen, the fog...), under the
+ * original's Game Options; the box is one piece taller for it. The rows as shown: */
+static const signed char gmRow[GM_LINES + 1] = { GM_SAVE, GM_LOAD, GM_SOUND, GM_OPTIONS, GM_DISPLAY, GM_RESTART, GM_GOAL, GM_MAINMENU, GM_RESUME, GM_QUIT };
 #define GM_X0 144
 #define GM_Y0 100
 #define GM_CX 304
@@ -1100,7 +1103,7 @@ int uiGameMenuAt(const Ui *ui, int ask, int x, int y)
 	}
 	if (x < GM_X0 + 16 || x >= GM_X0 + 16 * 19 || y < GM_Y - 4) return -1;
 	y = (y - (GM_Y - 4)) / GM_DY;
-	return y < GM_LINES ? y : -1;
+	return y <= GM_LINES ? gmRow[y] : -1;
 }
 
 void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my)
@@ -1110,10 +1113,11 @@ void uiGameMenuDraw(Ui *ui, World *w, Surface *out, int ask, int mx, int my)
 	char s[96];
 	if (!f) return;
 	if (!hi) hi = f;
-	gameBox(w, out, ui->race, GM_X0, GM_Y0, 18, 12);
-	for (k = 0; k < GM_LINES; k++) {
-		if (!string(ui, (unsigned)gmString[k], s, sizeof s)) continue;
-		text(!ask && k == at ? hi : f, out, GM_CX - (textWidth(f, s) + 1) / 2, GM_Y + GM_DY * k, s);
+	gameBox(w, out, ui->race, GM_X0, GM_Y0, 18, 13);
+	for (k = 0; k <= GM_LINES; k++) {
+		if (gmRow[k] == GM_DISPLAY) snprintf(s, sizeof s, "CHANGE DISPLAY OPTIONS");
+		else if (!string(ui, (unsigned)gmString[gmRow[k]], s, sizeof s)) continue;
+		text(!ask && gmRow[k] == at ? hi : f, out, GM_CX - (textWidth(f, s) + 1) / 2, GM_Y + GM_DY * k, s);
 	}
 	if (ask) {
 		at = uiGameMenuAt(ui, ask, mx, my);

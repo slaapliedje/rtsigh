@@ -1854,6 +1854,7 @@ static void step(Game *g, Input *in)
 			if (g->slot >= 0 && uiBriefingOpen(&g->ui, &g->world, g->crace, g->ck, g->clan, g->briefPalette) == 0) { g->briefing = g->reviewing = 1; g->newPalette = 1; }
 			break;
 		case GM_OPTIONS: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 0); if (g->two) ui2OptionsDress(&g->ui2, &g->world, &g->ui.opt); break;
+		case GM_DISPLAY: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 0); g->ui.opt.more = 1; break;   /* ours: straight to the display page */
 		case GM_SOUND: g->gmenu = 0; uiOptionsOpen(&g->ui, &g->world, &g->opt, ((Menu *)g->menu)->optPath, 1); if (g->two) ui2OptionsDress(&g->ui2, &g->world, &g->ui.opt); break;
 		default: break;
 		}

@@ -859,7 +859,7 @@ class Bot:
         if r.get("scr") != "play":
             r = self.send("key esc")
         r = self.send("key esc")
-        r = self.send("click %d %d" % (cx + 304, cy + 270))          # its eighth: back to the game
+        r = self.send("click %d %d" % (cx + 304, cy + 290))          # its ninth row: back to the game (our Display Options row is the fifth)
         if r.get("scr") != "play":
             self.log.issue(self.eng, "big screen", "the game menu's return line gave %s at %dx%d" % (r.get("scr"), w, h))
             return r
@@ -1099,7 +1099,7 @@ class Bot:
             return rng.choice(["key return", "key esc", rnd(), "click 320 300"])
         if scr in ("gamemenu", "options"):
             if scr == "gamemenu" and r.get("ask", "0") == "0" and rng.random() < 0.6:
-                line = rng.choice([0, 0, 1, 2, 3, 4, 5, 7, 7])               # save, load, sound, options, restart, goal, back to play
+                line = rng.choice([0, 0, 1, 2, 3, 4, 5, 6, 8, 8])            # the rows: save, load, sound, options, display (ours), restart, goal, back to play
                 return "click 304 %d" % (130 + 20 * line)
             return rng.choice(["key esc", "key esc", "key return", "click %d %d" % (rng.randrange(140, 500), rng.randrange(30, 420))])
         own, foes, blds = entries(r.get("own")), entries(r.get("foes")), entries(r.get("blds"))
