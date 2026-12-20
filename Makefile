@@ -83,9 +83,19 @@ v4-hw: $(B)/v4bench $(B)/v4/v4bench
 WINCC   ?= x86_64-w64-mingw32-gcc
 WIN_SDL ?= $(HOME)/dev/toolchains/sdl2-mingw/SDL2-2.32.10/x86_64-w64-mingw32
 WIN_SRC = $(filter-out platform/net_posix.c $(MIDI_SRC),$(ENGINE_SRC)) platform/net_win.c platform/midi_win.c
-$(B)/win/rtsigh.exe: $(WIN_SRC) $(ENGINE_HDR)
+# the Windows version as numbers: v0.2.2-3-gabc -> 0.2.2 (the .msi and the program's version information want them)
+WIN_VER := $(shell git describe --tags --always 2>/dev/null | sed -n 's/^v\([0-9][0-9.]*\).*/\1/p')
+ifeq ($(WIN_VER),)
+WIN_VER := 0.0.0
+endif
+WIN_VER4 := $(shell echo $(WIN_VER).0.0 | cut -d. -f1-4 | tr . ,)
+WINDRES ?= x86_64-w64-mingw32-windres
+$(B)/win/rtsigh.res.o: tools/win/rtsigh.rc tools/win/rtsigh.manifest
 	@mkdir -p $(B)/win
-	$(WINCC) -O2 -Wall -Wextra -std=c99 -DRTSIGH_SHOT -DPNG_STORED -I$(WIN_SDL)/include/SDL2 -o $@ $(WIN_SRC) -L$(WIN_SDL)/lib -mwindows -lmingw32 -lSDL2main -lSDL2 -lws2_32 -ladvapi32 -lwinmm -lshell32 -lole32 -lm
+	$(WINDRES) -I tools/win -DVER_NUM=$(WIN_VER4) -DVER_STR='\"$(WIN_VER)\"' -o $@ $<
+$(B)/win/rtsigh.exe: $(WIN_SRC) $(ENGINE_HDR) $(B)/win/rtsigh.res.o
+	@mkdir -p $(B)/win
+	$(WINCC) -O2 -Wall -Wextra -std=c99 -DRTSIGH_SHOT -DPNG_STORED -I$(WIN_SDL)/include/SDL2 -o $@ $(WIN_SRC) $(B)/win/rtsigh.res.o -L$(WIN_SDL)/lib -mwindows -lmingw32 -lSDL2main -lSDL2 -lws2_32 -ladvapi32 -lwinmm -lshell32 -lole32 -lm
 	cp $(WIN_SDL)/bin/SDL2.dll $(B)/win/
 win: $(B)/win/rtsigh.exe
 # macOS: an app for each game with SDL2 inside (tools/macapp.sh; needs dylibbundler from Homebrew)
@@ -279,8 +289,9 @@ dist-win: $(B)/win/rtsigh.exe
 	sed 's/$$/\r/' README.md > $(DIST)/win/RTSigh/README.txt; sed 's/$$/\r/' COPYING > $(DIST)/win/RTSigh/COPYING.txt
 	cd $(DIST)/win && rm -f ../rtsigh-$(VERSION)-windows-x86_64.zip && zip -qr ../rtsigh-$(VERSION)-windows-x86_64.zip RTSigh
 # Windows' setup program (NSIS's makensis): the same files as the zip, Start menu and desktop shortcuts, an uninstaller.
-dist-win-setup: dist-win
-	cd $(DIST)/win && makensis -V2 -DVERSION=$(VERSION) -DSRC=$(CURDIR)/$(DIST)/win/RTSigh -DOUT=$(CURDIR)/$(DIST)/rtsigh-$(VERSION)-windows-setup.exe $(CURDIR)/tools/win/rtsigh.nsi
+# the installer: an .msi (Windows' own installer runs it; there is no setup program), made with wixl (msitools)
+dist-win-msi: dist-win
+	wixl -a x64 -D Version=$(WIN_VER) -D Src=$(DIST)/win/RTSigh -o $(DIST)/rtsigh-$(VERSION)-windows-x86_64.msi tools/win/rtsigh.wxs
 # The V4: a drawer RTSigh with its own icon, zipped (ApolloOS has UnZip; this computer's lha only unpacks); rtsigh makes its program icon from the game, and plain drawer icons for the game drawers, on first start
 # The V4 archive: an RTSigh-Install drawer with the Installer script, the program and v4recv (from
 # the v4send repo, next to this one: V4SEND=...), to get the games' files from a PC.

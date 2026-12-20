@@ -1,0 +1,29 @@
+/* The Windows program's version information and manifest (windres; the Makefile passes VER_NUM as
+ * four numbers with commas and VER_STR as text). A program that says what it is and who made it. */
+#include <winver.h>
+1 24 "rtsigh.manifest"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION VER_NUM
+PRODUCTVERSION VER_NUM
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "RTSigh project"
+      VALUE "FileDescription", "RTSigh: an engine for War Wind and War Wind II"
+      VALUE "FileVersion", VER_STR
+      VALUE "InternalName", "rtsigh"
+      VALUE "LegalCopyright", "GNU General Public License v3; https://github.com/slaapliedje/rtsigh"
+      VALUE "OriginalFilename", "rtsigh.exe"
+      VALUE "ProductName", "RTSigh"
+      VALUE "ProductVersion", VER_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

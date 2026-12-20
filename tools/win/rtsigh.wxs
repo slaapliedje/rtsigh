@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- RTSigh's Windows installer package (an .msi, built with wixl from msitools by `make dist-win-msi`,
+     which passes Version and Src). Windows' own installer does the work: there is no setup program
+     to run. For the current user only, so no administrator rights; it holds no game data.
+     Saved games, options and the editor's maps (in %APPDATA%\RTSigh) stay when it is removed. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="RTSigh" Language="1033" Version="$(var.Version)" Manufacturer="RTSigh project" UpgradeCode="6B0E7C5E-3D0B-4C56-9B7E-52D1F0A7A3C1">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perUser" Description="RTSigh plays War Wind and War Wind II on a new engine. It contains no game files."/>
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer RTSigh is already installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/slaapliedje/rtsigh"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="RTSigh">
+            <Directory Id="ManifestsDir" Name="manifests"/>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="MenuDir" Name="RTSigh"/>
+      </Directory>
+      <Directory Id="DesktopFolder"/>
+    </Directory>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="Program" Guid="0A6E0B52-7C1D-4E4B-8C0E-0E7B6C0F1A01">
+        <RegistryValue Root="HKCU" Key="Software\RTSigh" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes"/>
+        <File Id="rtsigh.exe" Source="$(var.Src)/rtsigh.exe"/>
+        <File Id="SDL2.dll" Source="$(var.Src)/SDL2.dll"/>
+        <File Id="WarWind.exe" Name="War Wind.exe" Source="$(var.Src)/War Wind.exe"/>
+        <File Id="WarWind2.exe" Name="War Wind II.exe" Source="$(var.Src)/War Wind II.exe"/>
+        <File Id="README.txt" Source="$(var.Src)/README.txt"/>
+        <File Id="COPYING.txt" Source="$(var.Src)/COPYING.txt"/>
+        <RemoveFolder Id="RmInstall" On="uninstall"/>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="ManifestsDir">
+      <Component Id="Manifests" Guid="0A6E0B52-7C1D-4E4B-8C0E-0E7B6C0F1A02">
+        <RegistryValue Root="HKCU" Key="Software\RTSigh" Name="Manifests" Type="integer" Value="1" KeyPath="yes"/>
+        <File Id="warwind.manifest" Source="$(var.Src)/manifests/warwind.manifest"/>
+        <File Id="warwind2.manifest" Source="$(var.Src)/manifests/warwind2.manifest"/>
+        <RemoveFolder Id="RmManifests" On="uninstall"/>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="MenuDir">
+      <Component Id="Menu" Guid="0A6E0B52-7C1D-4E4B-8C0E-0E7B6C0F1A03">
+        <RegistryValue Root="HKCU" Key="Software\RTSigh" Name="Menu" Type="integer" Value="1" KeyPath="yes"/>
+        <Shortcut Id="MWarWind" Name="War Wind" Target="[INSTALLDIR]War Wind.exe" WorkingDirectory="INSTALLDIR"/>
+        <Shortcut Id="MWarWind2" Name="War Wind II" Target="[INSTALLDIR]War Wind II.exe" WorkingDirectory="INSTALLDIR"/>
+        <Shortcut Id="MEdit1" Name="War Wind Editor" Target="[INSTALLDIR]rtsigh.exe" Arguments="--game 1 --editor" WorkingDirectory="INSTALLDIR"/>
+        <Shortcut Id="MEdit2" Name="War Wind II Editor" Target="[INSTALLDIR]rtsigh.exe" Arguments="--game 2 --editor" WorkingDirectory="INSTALLDIR"/>
+        <Shortcut Id="MReadme" Name="Read me" Target="[INSTALLDIR]README.txt"/>
+        <RemoveFolder Id="RmMenu" On="uninstall"/>
+      </Component>
+    </DirectoryRef>
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="Desktop" Guid="0A6E0B52-7C1D-4E4B-8C0E-0E7B6C0F1A04">
+        <RegistryValue Root="HKCU" Key="Software\RTSigh" Name="Desktop" Type="integer" Value="1" KeyPath="yes"/>
+        <Shortcut Id="DWarWind" Name="War Wind (RTSigh)" Target="[INSTALLDIR]War Wind.exe" WorkingDirectory="INSTALLDIR"/>
+        <Shortcut Id="DWarWind2" Name="War Wind II (RTSigh)" Target="[INSTALLDIR]War Wind II.exe" WorkingDirectory="INSTALLDIR"/>
+      </Component>
+    </DirectoryRef>
+
+    <Feature Id="Main" Title="RTSigh" Level="1">
+      <ComponentRef Id="Program"/>
+      <ComponentRef Id="Manifests"/>
+      <ComponentRef Id="Menu"/>
+      <ComponentRef Id="Desktop"/>
+    </Feature>
+  </Product>
+</Wix>

@@ -50,12 +50,15 @@ Steam first.
   `rtsigh/warwind2`. `rtsigh/rtsigh --launchers` adds each game you have, and its map editor, to
   your desktop's menu with an icon drawn from the game (`--launchers remove` takes them out).
   It needs SDL2 (and ALSA for MIDI) from your distribution.
-- **Windows:** run `rtsigh-VERSION-windows-setup.exe`. Windows may say it does not know the
-  publisher (the setup is not signed): choose "More info", then "Run anyway". It installs for your
-  user only, without administrator rights, and adds **War Wind** and **War Wind II** (and their
-  map editors) to the Start menu, folder RTSigh. If RTSigh cannot find your Steam or GOG copy of
-  a game, it says so and lets you choose the game's folder; it remembers it.
-  Without the setup: unpack `rtsigh-VERSION-windows-x86_64.zip` anywhere and run
+- **Windows:** open `rtsigh-VERSION-windows-x86_64.msi` (an installer package: Windows' own
+  installer runs it). It is not signed, so Windows may say it does not know the publisher. It
+  installs for your user only and adds **War Wind** and **War Wind II** (and their map editors)
+  to the Start menu, folder RTSigh, and the desktop; remove it under Settings, Apps. If RTSigh
+  cannot find your Steam or GOG copy of a game, it says so and lets you choose the game's
+  folder; it remembers it.
+  Antivirus programs sometimes flag small unsigned programs such as this one. Every download is
+  built from this source by GitHub (see the Actions tab), not on anyone's PC.
+  Without installing: unpack `rtsigh-VERSION-windows-x86_64.zip` anywhere and run
   `RTSigh\War Wind.exe` or `RTSigh\War Wind II.exe`.
 - **macOS:** unpack `rtsigh-VERSION-macos-arm64.zip` (Apple silicon) or `-x86_64.zip` (Intel) and
   open `War Wind.app` or `War Wind II.app` in `RTSigh`; they are not signed, so the first time
