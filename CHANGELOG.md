@@ -1,0 +1,112 @@
+# Changelog
+
+What changed in each release of RTSigh, newest first. The downloads are on the
+[releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
+say what was not tried.
+
+## 0.2.6 (2026-12-21)
+
+New:
+- **Computers Fight**, an option on the display page, off at first. In the original a unit starts
+  a fight by itself only when a person's units are involved, so computer players leave each other
+  alone and creatures bother only you. With this on, computer players' units and creatures go for
+  each other too when they meet (allies excepted). Not in network games. Asked for by a player.
+
+Changed:
+- The display page's off/on rows sit a little closer to make room for the sixth.
+
+## 0.2.5 (2026-12-21)
+
+New:
+- **Zoom** (Linux, Windows, Mac): Ctrl with + or -, or Ctrl with the mouse wheel, steps through
+  the screen sizes that fill the display with every pixel 1, 2, 3 ... across. The choice is kept.
+- A window opens as large as the display has room for.
+- The display page says under each size how large things come out on your display.
+
+Fixed (War Wind, from a player's report with screenshots):
+- Units walked through buildings' walls. Buildings now have the original's door in the bottom
+  wall, and units go in and out only by it. Gathering is a little slower for the walk round.
+- Roofed buildings looked cut off at the bottom: the roof was drawn alone. It now goes over the
+  building's open picture.
+- Mercenaries waiting in an inn sat on their mounts. They wait on foot, as in the original.
+
+## 0.2.4 (2026-12-21)
+
+Fixed (War Wind, from players' reports):
+- The inn filled up past its walls with up to ten figures, hiding the building. Those waiting
+  stand on its six inner squares, and nobody else comes until one is hired, as in the original.
+- The Housing count in the bottom bar was written on top of a long hint.
+
+## 0.2.3 (2026-12-20)
+
+New:
+- A screen size chosen on the display page counts at once, in the middle of a game too (Linux,
+  Windows, Mac).
+- War Wind's Escape menu has a Change Display Options line; elsewhere the button reads Display
+  where it read More.
+- Amiga: the sizes offered are the machine's own 256-colour screen modes (a new size there counts
+  from the next start).
+- Windows: the `.msi` has a welcome page with the folder to install into, a progress bar and a
+  finish page.
+
+Fixed:
+- A key tapped and let go very quickly (Escape, for one) could be missed on a fast screen.
+
+## 0.2.2 (2026-12-20)
+
+Fixed (War Wind, from players' first reports on Steam):
+- Typing dropped letters on fast screens, so cheats and messages needed keys pressed many times.
+- A building served only at full hit points. It now works from the first stroke of work, as in
+  the original, and can be finished later.
+- Placing a building and then sending the worker elsewhere left an invisible building that was
+  paid for. The price comes back.
+- Crystals, stumps, rocks and ridges could be walked over. Workers now mine a crystal from the
+  square beside it.
+- The Eaggra Primemaker could not build, work land or repair.
+- Battle Cry on the leader's bar did nothing.
+- Builders and harvesters stood still while working. They swing their tools.
+
+Changed:
+- Windows: an `.msi` installer package replaces the setup program, and the program carries its
+  name and version (unsigned setup programs are what antivirus tools flag most often).
+
+## 0.2.1 (2026-12-18)
+
+New:
+- Windows: a setup program with Start menu and desktop entries and an uninstaller.
+- When no Steam or GOG copy of a game is found, RTSigh asks for the game's folder in a window and
+  remembers it.
+- Vampire V4: the installer brings v4recv 0.3 (its own window, a progress bar, a Stop button).
+
+Fixed:
+- Started with a double-click and finding no game, RTSigh quit without showing anything.
+- Windows: a black console window stayed behind the game.
+
+## 0.2 (2026-12-18)
+
+New:
+- Any screen size in both games, up to 7680x4320, ultrawide included; the options list sizes made
+  for your display.
+- A launcher for each game on Windows, macOS and Linux (`rtsigh --launchers` adds menu entries).
+- Vampire V4: the installer ticks both games to start with.
+
+Fixed:
+- On a larger screen, a click on the map where the minimap sits at 640x480 was not taken as an
+  order.
+
+## 0.1.1 (2026-12-17)
+
+New:
+- Vampire V4: the RTSigh drawer has an icon for each game and for each game's map editor.
+- `rtsigh --editor` opens the map editor directly.
+
+Fixed:
+- Starting read the game's picture archive twice (50 MB for War Wind II, about 7 seconds on a V4).
+- The editor loaded sound it did not need until a map is tried.
+
+## 0.1 (2026-12-17)
+
+The first release: both games' campaigns, single maps and scenarios with films, music and sound;
+computer players; network play over TCP; a map editor that saves the games' own formats; larger
+screens, full screen, vsync, smooth fog and a tactical pause as options; MIDI music to a real
+synthesizer. For Linux, Windows, macOS and the Apollo Vampire V4.

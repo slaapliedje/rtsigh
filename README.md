@@ -43,6 +43,8 @@ over the network, saved games that move between a V4 and a PC (each loads only i
 
 ## Installing a release
 
+What each release fixed and added is in [CHANGELOG.md](CHANGELOG.md).
+
 Each release has an archive per system; none holds any game data. Install the games from GOG or
 Steam first.
 
