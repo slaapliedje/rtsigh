@@ -789,6 +789,16 @@ over a wall on one built-in scenario), references to units, items and sites that
 resources below nothing, and units with a way that have not moved for 45 seconds.
 
 ## Building: what a player may count on (WW.EXE 0x42ea08, read 2026-12-19)
+- A building is entered and left by its door: a square of the footprint's bottom row (WW.EXE's
+  building records at 0x4b5e4c, u16 at +3 and +5: column 2 of the courthouses and Inns, 1 of the
+  Obblinox Stronghold and every 3-wide building). The rest of the rim is wall; the squares inside
+  it are the floor. Ours: a unit leaving changes places with an idle one in its way inside (one
+  standing in the door, those waiting in the Inn); what the original does there is not known.
+- A finished building with nobody inside is drawn as its open picture with the roof picture over
+  it (frames 0 + 1, damaged 2 + 3): the roof alone has no walls or shadow [a player's report,
+  and the sprites].
+- One waiting in the Inn whose sprite set has 45 pictures (the mercenaries, riders) shows the
+  45th: the rider on foot [a player's report, and the sprites].
 - Those waiting in an Inn stand on its inner squares only, the first free one in reading order
   (WW.EXE 0x455fc4): six in the 5 x 4 Inn, none on a wall square, and with all six taken nobody
   comes. (Ours took any square of the footprint, up to ten, until 2026-12-20.)

@@ -59,6 +59,17 @@ int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES])
 	return hp[0] && hp[0] < 10000 ? 0 : -2;
 }
 
+int ww1ExeBuildingDoors(const char *path, uint8_t door[WW1_BUILDING_TYPES][2])
+{
+	uint8_t b[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE]; FILE *f; int t;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, DATA_FILE + BUILDINGS_VA - 4 - DATA_VA, SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b) { fclose(f); return -1; }   /* the records as the game indexes them (0x4b5e4c) */
+	fclose(f);
+	for (t = 0; t < WW1_BUILDING_TYPES; t++) { door[t][0] = b[t * WW1_BUILDING_SIZE + 3]; door[t][1] = b[t * WW1_BUILDING_SIZE + 5]; }
+	for (t = 0; t < 24; t++) if (door[t][0] >= b[t * WW1_BUILDING_SIZE + 8] || door[t][1] != b[t * WW1_BUILDING_SIZE + 7] - 1) return -2;   /* in the bottom row of the footprint */
+	return 0;
+}
+
 int ww1ExePieces(const char *path, uint16_t price[8][4])
 {
 	static const uint32_t va[8] = { 0x4b62a6, 0x4b62b0, 0x4b62ba, 0x4b62ce, 0x4b62c4, 0x4b629c, 0x4b62d8, 0x4b62e2 };

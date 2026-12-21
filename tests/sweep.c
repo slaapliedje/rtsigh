@@ -357,6 +357,8 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 			if (s.tick - moved[i] > STUCK) {
 				printf("%-26s unit %d (type %d, owner %d) stuck at %d,%d for %d s with a path of %d (job %d) after %u s\n",
 				       map, i, u->type, u->owner, u->sx, u->sy, STUCK / SIM_HZ, u->npath, u->job, t / SIM_HZ);
+				{ int q; printf("    in %d,%d-%d,%d entering %d next %d,%d path end %d,%d first step %d,%d\n", u->in[0], u->in[1], u->in[2], u->in[3], u->entering, u->nx, u->ny, u->path[0][0], u->path[0][1], u->path[u->npath - 1][0], u->path[u->npath - 1][1]);
+				  for (q = 0; q < s.nUnit; q++) { const Unit *o = &s.unit[q]; if (o->state == UNIT_ALIVE && abs(o->sx - u->sx) <= 4 && abs(o->sy - u->sy) <= 4) printf("    unit %d type %d owner %d at %d,%d npath %d job %d recruit %d in %d,%d next %d,%d\n", q, o->type, o->owner, o->sx, o->sy, o->npath, o->job, o->recruit, o->in[0], o->in[1], o->npath ? o->path[o->npath - 1][0] : -1, o->npath ? o->path[o->npath - 1][1] : -1); } }
 				return 1;
 			}
 		}

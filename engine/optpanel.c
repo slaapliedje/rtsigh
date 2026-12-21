@@ -56,9 +56,11 @@ void optPanelSizeList(const short (*size)[2], int n)
  * display's own, and its half, third and quarter where those are no smaller than the original's
  * 640 x 480 (the picture then fills the display with every pixel 2, 3 or 4 across: a 3840 x 1200
  * display offers 1920 x 600 too). Not known: the stock sizes. */
+static int dispW, dispH;                 /* the display's size, where known: the page says how large a size is drawn on it */
 void optPanelSizes(int dw, int dh)
 {
 	int k, n;
+	dispW = dw; dispH = dh;
 	MORE_SIZES = 0;
 	for (k = 0; k < STOCK_SIZES; k++)
 		if (dw <= 0 || (stockSize[k][0] <= dw && stockSize[k][1] <= dh)) sizeAdd(stockSize[k][0], stockSize[k][1]);
@@ -347,6 +349,11 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		snprintf(size, sizeof size, "%d x %d", v[OPT_WIDTH], v[OPT_HEIGHT]);
 		text(p->font, out, p->x + 31, Y0 + 34, moreLabel[0]);
 		if (optPanelNextStart) text(p->font, out, p->x + 31, Y0 + 52, "from the next start");
+		else if (dispW > 0 && v[OPT_WIDTH] > 0 && v[OPT_HEIGHT] > 0) {   /* a larger size shows more of the map, not larger things: say how large they come out */
+			char zoom[40]; int z = dispW / v[OPT_WIDTH] < dispH / v[OPT_HEIGHT] ? dispW / v[OPT_WIDTH] : dispH / v[OPT_HEIGHT];
+			snprintf(zoom, sizeof zoom, z > 1 ? "more map; drawn %d x as large" : "most map; drawn smallest", z);
+			text(p->font, out, p->x + 31, Y0 + 52, zoom);
+		}
 		put(p->kit, out, 0, 505 + dx, y);
 		if (held == OC_LEFT && here == held) put(p->kit, out, 12, 505 + dx, y);
 		if (held == OC_RIGHT && here == held) put(p->kit, out, 13, 505 + dx, y);

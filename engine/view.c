@@ -236,6 +236,11 @@ void viewDraw(const View *v, const World *w, Surface *s)
 		const D3grFrame *f;
 		if (t->hidden || t->unseen || t->kind == THING_GONE) continue;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
+		if (w->game == 1 && t->kind == THING_BUILDING && t->type < 24 && (t->frame & 1) && t->set->count > t->frame) {
+			/* War Wind: the roofed picture (1, damaged 3) is the roof alone; it goes over the open one (0, 2) */
+			f = &t->set->frame[t->frame - 1];
+			viewBlit(v, s, f, ox + t->x + t->ox + f->x - WORLD_ANCHOR_X, oy + t->y + t->oy + f->y - WORLD_ANCHOR_Y, 0, t->faint);
+		}
 		f = &t->set->frame[t->frame];
 		viewBlit(v, s, f, t->mirror ? ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w) : ox + t->x + t->ox + f->x - WORLD_ANCHOR_X, oy + t->y + t->oy + f->y - WORLD_ANCHOR_Y, t->mirror, t->faint);
 	}

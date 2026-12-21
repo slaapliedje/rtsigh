@@ -21,6 +21,9 @@ int ww1ExeBuildings(const char *path, uint8_t out[WW1_BUILDING_TYPES * WW1_BUILD
 /* Building hit points: the u16 at the game's record start + 1 (0x4b5e4d + 24 x type), which is
  * 3 bytes before the records ww1ExeBuildings gives; read by the game's damage code. */
 int ww1ExeBuildingHp(const char *path, uint16_t hp[WW1_BUILDING_TYPES]);
+/* The door of each building: its square inside the footprint (the game's records at 0x4b5e4c, u16 at +3 and +5;
+ * the race buildings have it in the bottom row). Same returns. */
+int ww1ExeBuildingDoors(const char *path, uint8_t door[WW1_BUILDING_TYPES][2]);
 /* Building role: the byte at the game's record start (0x4b5e4c + 24 x type), 0-5 for the race
  * buildings; in a scenario game a building of player 1-8 becomes its race's building of that
  * role (race x 6 + role). Same returns. */

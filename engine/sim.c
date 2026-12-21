@@ -14,6 +14,7 @@
 #define WORK_STROKE 24                 /* steps between a miner's strokes, for their sound (assumed) */
 #define WORK_SWING 10                  /* steps of the work swing before each 2 points (assumed: fits the Sanctuary's 180-195 s) */
 static int rules2;
+static uint8_t door1[WW1_BUILDING_TYPES][2];   /* War Wind: each building's door square inside its footprint */
 /* a piece a unit can strike: War Wind's two walls; War Wind II's barricade, fence and alarm (0x44fb30) */
 static int isWall(const Thing *t) { return t->kind == THING_WALL && !t->hidden && (rules2 ? t->type == WW2_BARRICADE || t->type == WW2_FENCE || t->type == WW2_ALARM : t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL); }
 
@@ -170,6 +171,7 @@ static int loadStats(Sim *s, const char *exe)
 		if ((r = ww1ExeBuildings(exe, b))) return r;
 		uint16_t times[WW1_TIMES];
 		if ((r = ww1ExeBuildingHp(exe, hp))) return r;
+		if ((r = ww1ExeBuildingDoors(exe, door1))) return r;
 		if ((r = ww1ExeTimes(exe, times))) return r;
 		if ((r = ww1ExePieces(exe, s->piecePrice))) return r;
 		if ((r = ww1ExeItemIcons(exe, s->itemIcon))) return r;
@@ -317,6 +319,10 @@ static void setFrame(Sim *s, Unit *u)
 		if (u->state != UNIT_ALIVE) { t->frame = 20; t->mirror = 0; return; }
 		t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP) % 4);
 		t->mirror = u->facing > 4;
+		return;
+	}
+	if (u->recruit && u->owner && u->state == UNIT_ALIVE && t->set && t->set->count == 45) {   /* waiting in the Inn: a rider's set has a 45th picture, the rider on foot (the mercenaries', and some heroes') */
+		t->frame = 44; t->mirror = 0;
 		return;
 	}
 	if (u->dormant || u->waking) {
@@ -614,6 +620,21 @@ void simFree(Sim *s) { simPathsForget(); stealthForget(s->detect); free(s->unit)
 
 /* ---- paths: A* over squares, 8 directions, no cutting past blocked corners ---- */
 
+/* War Wind: a race building is entered and left by its door, a square of its bottom row (WW.EXE's
+ * building records, +3 and +5; 0x441eb8 leads a unit to it). The rest of the footprint's rim is
+ * wall. Whether (x, y), inside the footprint `box`, is such a wall square. */
+static int wall1(const World *w, const int16_t *box, int x, int y)
+{
+	int i;
+	if (rules2 || (x > box[0] && y > box[1] && x < box[2] - 1 && y < box[3] - 1)) return 0;
+	for (i = 0; i < w->nBuilding; i++) {
+		const Thing *t = &w->thing[w->building[i]];
+		if (t->kind != THING_BUILDING || t->type >= 24 || t->x / WORLD_SQ != box[0] || t->y / WORLD_SQ != box[1]) continue;
+		return x != box[0] + door1[t->type][0] || y != box[1] + door1[t->type][1];
+	}
+	return 0;                                           /* nothing stands there (yet) */
+}
+
 static int canStand(const World *w, const Unit *u, int x, int y)
 {
 	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
@@ -621,8 +642,8 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 	if (u->amphib == 2) return 1;                       /* a flyer: over anything */
 	if (u->amphib && (w->ground[y * w->gw + x] & GROUND_WATER)) return 1;
 	if (rules2 && (w->ground[y * w->gw + x] & GROUND_WATER)) return 0;   /* War Wind II's water is not in `blocked`: a bridge's squares are not water while it is there */
-	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return 1;   /* walking out of a building */
-	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return 1;   /* or out of the one before */
+	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return !wall1(w, u->in, x, y) || (x == u->sx && y == u->sy);   /* walking in or out of a building, by its door */
+	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return !wall1(w, u->out, x, y) || (x == u->sx && y == u->sy);   /* or out of the one before */
 	return !w->blocked[y * w->gw + x];
 }
 
@@ -1183,6 +1204,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 
 static void letGo(Sim *s, int k, uint16_t me);
 
+static int inFootprint(const Unit *u, int x, int y);
 static void moveUnit(Sim *s, Unit *u)
 {
 	const World *w = s->world;
@@ -1214,7 +1236,7 @@ static void moveUnit(Sim *s, Unit *u)
 					continue;
 				}
 				if (!other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job && !fixed2(s, other) &&
-				    !other->swing && !other->dormant && !other->aboard && !simIsVehicle(other->type) && u->npath > 1 && canStand(w, other, u->sx, u->sy) && !w->blocked[u->sy * w->gw + u->sx]) {
+				    !other->swing && !other->dormant && !other->aboard && !simIsVehicle(other->type) && u->npath > 1 && canStand(w, other, u->sx, u->sy) && (!w->blocked[u->sy * w->gw + u->sx] || (other->in[2] && inFootprint(other, u->sx, u->sy)))) {   /* also inside a building both are in: one in its door, or waiting in the Inn, in the way of one leaving */
 					/* a unit of its own side standing idle in the way: they change places (ours; a crowd
 					 * would otherwise box a unit in for good) */
 					Unit *o2 = &s->unit[o - 1];

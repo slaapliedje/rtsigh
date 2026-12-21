@@ -201,8 +201,10 @@ static int hireTest(const char *dir, const char *map)
 	res = (int)s.resources[1];
 	if (simHire(&s, 1, r) != 0) { printf("hiring refused with room for %d, %d units\n", simHousing(&s, 1), pop); return 1; }
 	if (s.resources[1] != res - simHirePrice(&s, r)) { printf("price not taken\n"); return 1; }
-	for (t = 0; t < SIM_HZ * 15; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
-	if (s.unit[r].in[2]) { printf("the hired unit is still in the Inn\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 15; t++) { if (getenv("HIRE_TRACE") && t < 40) printf("  t%d at %d,%d next %d,%d npath %d goal %d,%d\n", t, s.unit[r].sx, s.unit[r].sy, s.unit[r].nx, s.unit[r].ny, s.unit[r].npath, s.unit[r].npath ? s.unit[r].path[0][0] : -1, s.unit[r].npath ? s.unit[r].path[0][1] : -1); simStep(&s); if (check(&s, s.tick)) return 1; }
+	if (s.unit[r].in[2]) { const Unit *q = &s.unit[r]; int k; printf("the hired unit is still in the Inn: at %d,%d of %d,%d-%d,%d, %d steps to go, next %d,%d\n", q->sx, q->sy, q->in[0], q->in[1], q->in[2], q->in[3], q->npath, q->nx, q->ny);
+		for (k = 0; k < s.nUnit; k++) if (s.unit[k].state == UNIT_ALIVE && s.unit[k].sx >= q->in[0] - 1 && s.unit[k].sx <= q->in[2] && s.unit[k].sy >= q->in[1] - 1 && s.unit[k].sy <= q->in[3]) printf("  unit %d type %d at %d,%d recruit %d path %d job %d\n", k, s.unit[k].type, s.unit[k].sx, s.unit[k].sy, s.unit[k].recruit, s.unit[k].npath, s.unit[k].job);
+		return 1; }
 	for (i = 0; i < s.nUnit; i++) if (s.unit[i].recruit && s.unit[i].state == UNIT_ALIVE) break;
 	if (i < s.nUnit && (simSendAway(&s, 1, i) != 0 || s.unit[i].state != UNIT_DEAD)) { printf("send away failed\n"); return 1; }
 	printf("refused, then hired for %d after %d homes; %d recruits came in all\n", simHirePrice(&s, r), homes, s.nUnit - s.capUnit + SIM_SPARE_UNITS);
