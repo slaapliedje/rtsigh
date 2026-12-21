@@ -675,8 +675,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       land (ours: they die); the hatch on top shows how many are aboard (eight segments, two a
       unit); the panel lists those aboard; the truck is fast and has no attack; a worker can
       repair a wreck.
-- [ ] Panel: another side's unit shows its race's generic portrait; several of one's own
-      selected show the race's group portrait.
+- [x] Panel: another side's unit shows its race's generic portrait (RES.001 224); several of
+      one's own selected show the race's group portrait (222). The group one seen on screen;
+      the other not yet. The name and bars under a group are still the first unit's.
 - [ ] Fog: reported that other sides' buildings never met are seen through the fog (not
       reproduced; a building in explored fog should show as last seen).
 - [ ] War Wind's computer player as the original has it (ours is our own design): never builds

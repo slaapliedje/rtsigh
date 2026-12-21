@@ -2753,7 +2753,10 @@ Tha'Roon, with and without a unit selected.
   building appears as frame 2 of its sprite set (open, unfinished) with the worker inside, at
   the footprint's top-left square with the usual sprite anchor; frame 0 (open, finished walls)
   from about halfway; frame 1 (roofed) when done. Seen on the Shama'Li Hostel (set 131).
-- 207-210, 215-224: more portrait sets (heroes, creatures, the leader's states?), not yet placed.
+- 222: the four races' group pictures (frame = race), shown as the face when several of one's own
+  are selected; 224: the four races' plain faces (frame = race), shown for another side's unit
+  [a player's screenshots of the original]. 219: four vehicle pictures.
+- 207-210, 215-218, 220, 221, 223: more portrait sets (heroes, creatures, the leader's states?), not yet placed.
 
 ## Walls and roads (WW1)
 Prices by race, WW.EXE records of 10 bytes (4 u16 prices, then a u16 that is 5, 2, 3, 3, 2,

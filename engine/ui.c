@@ -6,6 +6,8 @@
 #include <string.h>
 
 #define SET_FRAME   193                /* + race: sidebar (frame 0), bottom bar (1), slots */
+#define SET_GROUP   222                /* several of one's own selected: the race's group, frame = race */
+#define SET_OTHERS  224                /* another side's unit: its race's face, frame = race */
 #define SET_FACES   211                /* + race: portraits, frame = rank - 1 */
 #define FONT        233                /* + 4 * race */
 #define END_FONT    231                /* end screen: + 4 x race (WW.EXE; 231 seen on the Tha'Roon victory): */
@@ -228,8 +230,13 @@ static void panelDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long re
 		const Unit *u = &s->unit[sel];
 		int full = s->stats[u->type].hp ? s->stats[u->type].hp : 1;
 		Rect bar = BAR;
-		if (u->type >= 12 && u->type < 52)
-			draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);
+		{                                            /* another side's unit shows its race's face only; several of one's own, the race's group (a player's screenshots of the original; RES.001 224 and 222, a frame a race) */
+			int many = 0, j;
+			for (j = 0; j < s->nUnit && many < 2; j++) many += s->unit[j].selected && s->unit[j].owner == ui->player && s->unit[j].state == UNIT_ALIVE;
+			if (many > 1 && u->owner == ui->player) draw(w, out, SET_GROUP, ui->race, FACE_AT);
+			else if (u->type >= 12 && u->type < 52 && u->owner != ui->player) draw(w, out, SET_OTHERS, (u->type - 12) / 10, FACE_AT);
+			else if (u->type >= 12 && u->type < 52) draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);
+		}
 		if (simUnitName(s, u)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, simUnitName(s, u));   /* named in the Hall: the name in place of the type's (seen) */
 		else if (string(ui, simIsDrone(u->type) ? VEHICLE_NAMES + (u->type == SIM_DRONE ? 7 : 6) : simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
 		bar.x1 = bar.x0 + (bar.x1 - bar.x0) * (u->hp > 0 ? u->hp : 0) / full;

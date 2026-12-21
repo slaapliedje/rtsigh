@@ -19,6 +19,9 @@ Fixed (War Wind, from a player's report with screenshots):
   door.
 - Mercenaries and creatures walked into buildings. As in the original they stay outdoors, and so
   do summoned units; a hired mercenary appears outside the inn's door, mounted.
+- The panel showed another side's unit with its own portrait, and one unit's portrait for a
+  group. As in the original: the race's plain face for another side's unit, the race's group
+  picture when several of yours are selected.
 
 Changed (War Wind):
 - A building's roof comes off only when one of your side is inside, or it is yours and occupied,
