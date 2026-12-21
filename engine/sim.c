@@ -35,11 +35,11 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && !t->hidden &
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
 /* Inns, by WW.EXE's rules (docs/formats.md): every INN_EVERY steps a player with a leader rolls
  * for a newcomer, the chance rising with each miss; on one, each of its Inns rolls who comes.
- * Seen on the Shama'Li Hostel: one about every 20-30 s, 9 waiting by 305 s (so more than the six
- * inner squares hold: we take any free square of the footprint, at most RECRUIT_MAX). */
+ * A newcomer takes the first free inner square of the Inn (WW.EXE 0x455fc4: rows 1 to h - 2,
+ * columns 1 to w - 2, in that order: six in the 5 x 4 Inn, never a wall square); with none free
+ * nobody comes. */
 #define INN_EVERY     384
 #define INN_FAST      30               /* with the cheat */
-#define RECRUIT_MAX   10
 static const uint8_t innChance[4][5] = { { 45, 65, 100, 100, 100 }, { 25, 40, 60, 80, 100 }, { 25, 40, 60, 80, 100 }, { 15, 30, 45, 60, 85 } };
 static const uint8_t innKind[4][2] = { { 85, 10 }, { 10, 85 }, { 30, 35 }, { 10, 30 } };   /* worker, mercenary per cent; the rest heroes */
 
@@ -2581,7 +2581,7 @@ static void arrive(Sim *s, int inn)
 		n += v->recruit && v->state == UNIT_ALIVE && v->sx >= x0 && v->sy >= y0 && v->sx < x0 + b->w && v->sy < y0 + b->h;
 	}
 	roll = (int)rnd(s, 100);
-	if (n >= RECRUIT_MAX) return;
+	if (n >= (b->w - 2) * (b->h - 2)) return;
 	type = 12 + race * 10 + 1;
 	if (roll >= kind[0] && roll < kind[0] + kind[1]) {
 		/* mercenaries: the Eaggra need a Garrison (role 3), the Shama'Li a Temple (role 5); without
@@ -2594,9 +2594,9 @@ static void arrive(Sim *s, int inn)
 		for (i = 13; i > 0; i--) { int j = (int)rnd(s, (uint32_t)i + 1), x = order[i]; order[i] = order[j]; order[j] = x; }
 		for (i = 0; i < 14; i++) if (heroComes(s, t->owner, order[i], race)) { type = order[i]; break; }
 	}
-	start = (int)rnd(s, (uint32_t)(b->w * b->h));
-	for (k = 0; k < b->w * b->h; k++) {                    /* a free square inside */
-		int q = (start + k) % (b->w * b->h), x = x0 + q % b->w, y = y0 + q / b->w;
+	(void)start;
+	for (k = 0; k < (b->w - 2) * (b->h - 2); k++) {        /* the first free inner square */
+		int x = x0 + 1 + k % (b->w - 2), y = y0 + 1 + k / (b->w - 2);
 		if (s->occ[y * w->gw + x]) continue;
 		if ((u = addUnit(s, type, t->owner, x, y)) < 0) return;
 		s->unit[u].recruit = 1;

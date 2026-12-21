@@ -503,9 +503,9 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 	i = hover >= 0 ? hover : ui->hint;
 	{
 		int hx = ui->bar.open && ui->bar.strip ? ui->bar.x + ui->bar.n * ICON + 8 : 30;   /* the commands in the bottom bar: the hint after them */
-		if (i == CMD_HIRE) text(worldSet(w, 0, FONT + 4 * ui->race), out, hx, 460 + ui->oy, ui->hire);
-		else if (i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf))
-			text(worldSet(w, 0, FONT + 4 * ui->race), out, hx, 460 + ui->oy, buf);
+		const char *t = i == CMD_HIRE ? ui->hire : i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf) ? buf : NULL;
+		ui->lineEnd = 0;
+		if (t) { text(worldSet(w, 0, FONT + 4 * ui->race), out, hx, 460 + ui->oy, t); ui->lineEnd = hx + textWidth(worldSet(w, 0, FONT + 4 * ui->race), t); }
 	}
 	if (ui->msgTicks) {                                 /* wrapped at word gaps to the view's width */
 		const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race);

@@ -789,6 +789,9 @@ over a wall on one built-in scenario), references to units, items and sites that
 resources below nothing, and units with a way that have not moved for 45 seconds.
 
 ## Building: what a player may count on (WW.EXE 0x42ea08, read 2026-12-19)
+- Those waiting in an Inn stand on its inner squares only, the first free one in reading order
+  (WW.EXE 0x455fc4): six in the 5 x 4 Inn, none on a wall square, and with all six taken nobody
+  comes. (Ours took any square of the footprint, up to ten, until 2026-12-20.)
 - A building serves from the first stroke of work, at whatever hit points: the original has no
   "going up" state. Its first step of work adds it to its owner's buildings of that role, then
   each step adds 2 hit points, as repair does. So a Courthouse half built takes deliveries, and a

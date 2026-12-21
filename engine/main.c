@@ -2354,7 +2354,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	if (g->opt.v[OPT_AUTOBAR] && !g->saying) {         /* ours, with the command strip: the units that need room and the room the homes give */
 		char h[32];
 		snprintf(h, sizeof h, "Housing %d/%d", simPopulation(&g->sim, PLAYER), simHousing(&g->sim, PLAYER));
-		uiTextAt(&g->ui, &g->world, s, g->view.screen.x1 - 96, 460 + g->ui.oy, h);
+		if (g->ui.lineEnd < g->view.screen.x1 - 104) uiTextAt(&g->ui, &g->world, s, g->view.screen.x1 - 96, 460 + g->ui.oy, h);   /* not over a hint that reaches it */
 	}
 	if (g->paused) uiTextAt(&g->ui, &g->world, s, g->view.screen.x0 + 8, g->view.screen.y0 + 6, "Paused");
 	if (g->saying) { char line[64]; snprintf(line, sizeof line, "%s_", g->say); uiLine(&g->ui, &g->world, s, line); }
