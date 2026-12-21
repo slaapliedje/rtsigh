@@ -805,6 +805,12 @@ resources below nothing, and units with a way that have not moved for 45 seconds
   outside, and is safe from them until they come in or the building falls. Ours: a unit ordered to
   attack one inside walks in by the door after it (the original's order is not read); a target it
   chose itself is let go.
+- Who never stands in a building (WW.EXE 0x425568, the "may it stand here" test: a square of a
+  building is refused to unit groups 4, 11 and 13): mercenaries, creatures and summoned units.
+  War machines are not in that list (a player remembers them kept out too; not found). Ours: a
+  hired mercenary is put on the nearest free square outside the door, mounted [the placing is a
+  player's account]; ordered into a building or after a target inside, such a unit stays where
+  it is.
 - A building's roof comes off for the player only in sight and when one of the player's side is
   inside, or the building is of the player's side and anyone is in it. Otherwise it is drawn
   roofed and those inside are not drawn or selectable [a player's account: buildings hide what

@@ -1245,7 +1245,7 @@ static int wallTest(const char *dir, const char *map)
 	for (i = 0; i < s.nUnit; i++) {
 		const Unit *v = &s.unit[i];
 		if (v->state != UNIT_ALIVE || v->recruit || simIsVehicle(v->type) || s.stats[v->type].group > 10 || !s.stats[v->type].melee) continue;
-		if (v->owner == 1 && a < 0) a = i;
+		if (v->owner == 1 && a < 0 && s.stats[v->type].group != 4) a = i;   /* not a mercenary: those stay outdoors */
 		if (v->owner > 1 && v->owner <= 8 && !simAllied(&s, 1, v->owner) && b < 0) b = i;
 	}
 	if (a < 0 || b < 0 || bb < 0) { printf("walls: no building of player 1's and a fighter each side on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
@@ -1255,16 +1255,26 @@ static int wallTest(const char *dir, const char *map)
 	putAt(&s, &w, b, x0 + 1, y0 + 1);                   /* in the top left room */
 	putAt(&s, &w, a, x0 - 1, y0 + 1);                   /* outside the wall, two squares off */
 	s.unit[b].hp = 200; s.unit[a].hp = 200; hp = s.unit[b].hp;
-	for (i = 0; i < s.nUnit; i++) if (i != a && i != b && s.unit[i].state == UNIT_ALIVE) s.unit[i].owner = s.unit[i].owner == 1 ? 1 : 9;   /* the rest keep out of it */
+	for (i = 0; i < s.nUnit; i++) if (i != a && i != b && s.unit[i].state == UNIT_ALIVE) s.unit[i].owner = 1;   /* the rest keep out of it: all on the attacker's side */
 	for (k = 0; k < SIM_HZ * 20; k++) { simStep(&s); if (s.unit[b].sx != x0 + 1 || s.unit[b].sy != y0 + 1) break; }
 	if (s.unit[b].sx != x0 + 1 || s.unit[b].sy != y0 + 1) { printf("FAIL: walls: the unit in the room ran out after one outside (at %d,%d)\n", s.unit[b].sx - x0, s.unit[b].sy - y0); return 1; }
 	if (s.unit[b].hp < hp || s.unit[a].hp < 200) { printf("FAIL: walls: hit through a wall (%d, %d of 200)\n", s.unit[a].hp, s.unit[b].hp); return 1; }
+	if (s.unit[a].type >= 12 && s.unit[a].type < 52) {  /* as a mercenary it may not go in (0x425568): ordered, it stays out and the one inside is unhurt */
+		uint8_t was = s.unit[a].type;
+		s.unit[a].type = (uint8_t)(12 + (was - 12) / 10 * 10 + 3);
+		for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == a;
+		simOrderAttack(&s, 1, b);
+		for (k = 0; k < SIM_HZ * 15; k++) simStep(&s);
+		if (s.unit[b].hp < hp || (s.unit[a].sx >= x0 && s.unit[a].sy >= y0 && s.unit[a].sx < x0 + bw && s.unit[a].sy < y0 + bh)) { printf("FAIL: walls: a mercenary went into a building or hit into it (at %d,%d; %d of %d)\n", s.unit[a].sx - x0, s.unit[a].sy - y0, s.unit[b].hp, hp); return 1; }
+		s.unit[a].type = was;
+		putAt(&s, &w, a, x0 - 1, y0 + 1);
+	}
 	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == a;
 	simOrderAttack(&s, 1, b);
 	for (k = 0; k < SIM_HZ * 40 && s.unit[b].hp >= hp && s.unit[b].state == UNIT_ALIVE; k++) simStep(&s);
-	if (s.unit[b].hp >= hp && s.unit[b].state == UNIT_ALIVE) { printf("FAIL: walls: ordered to attack one inside, it did not (attacker at %d,%d of the building)\n", s.unit[a].sx - x0, s.unit[a].sy - y0); return 1; }
+	if (s.unit[b].hp >= hp && s.unit[b].state == UNIT_ALIVE) { printf("FAIL: walls: ordered to attack one inside, it did not (attacker at %d,%d of the building; target %d at %d,%d, in %d,%d-%d,%d, type %d, door occ %d)\n", s.unit[a].sx - x0, s.unit[a].sy - y0, s.unit[a].target, s.unit[b].sx - x0, s.unit[b].sy - y0, s.unit[a].in[0] - x0, s.unit[a].in[1] - y0, s.unit[a].in[2] - x0, s.unit[a].in[3] - y0, w.thing[bb].type, s.occ[(y0 + bh - 1) * w.gw + x0 + 1]); return 1; }
 	if (s.unit[a].sx < x0 || s.unit[a].sy < y0 || s.unit[a].sx >= x0 + bw || s.unit[a].sy >= y0 + bh) { printf("FAIL: walls: it hit one inside from outside (at %d,%d of the building)\n", s.unit[a].sx - x0, s.unit[a].sy - y0); return 1; }
-	printf("walls: no fight through a wall for 20 s; ordered, the attacker went in by the door and fought inside\n");
+	printf("walls: no fight through a wall for 20 s; a mercenary stays out; ordered, a fighter went in by the door and fought inside\n");
 	simFree(&s); worldFree(&w);
 	return 0;
 }

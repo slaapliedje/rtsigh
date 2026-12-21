@@ -17,6 +17,8 @@ Fixed (War Wind, from a player's report with screenshots):
   of buildings. As in the original now: a fight needs both in the same building or both outside,
   or the one inside standing in the doorway. A unit ordered to attack one inside goes in by the
   door.
+- Mercenaries and creatures walked into buildings. As in the original they stay outdoors, and so
+  do summoned units; a hired mercenary appears outside the inn's door, mounted.
 
 Changed (War Wind):
 - A building's roof comes off only when one of your side is inside, or it is yours and occupied,

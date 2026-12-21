@@ -667,8 +667,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
 - [x] A unit inside a building does not run out after enemies by itself; nobody shoots into,
       out of or through a building: the fight is inside, or the building is razed. Found in
       WW.EXE 0x45d39c (across a door square it is allowed); simtest "walls".
-- [ ] Mercenaries, war machines, vehicles and creatures cannot enter buildings; a hired
-      mercenary comes out at the doorstep mounted.
+- [x] Mercenaries and creatures cannot enter buildings (and summoned units: WW.EXE 0x425568,
+      groups 4, 11, 13); a hired mercenary appears outside the door, mounted. War machines are
+      not in the code's list: left able to enter until seen otherwise in the original.
 - [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
       boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
       land (ours: they die); the hatch on top shows how many are aboard (eight segments, two a

@@ -14,6 +14,7 @@
 #define WORK_STROKE 24                 /* steps between a miner's strokes, for their sound (assumed) */
 #define WORK_SWING 10                  /* steps of the work swing before each 2 points (assumed: fits the Sanctuary's 180-195 s) */
 static int rules2;
+static uint8_t outdoor1[256];                    /* War Wind: by unit type, 1 one that never stands in a building: a mercenary (group 4), a creature (11), a summoned one (13). WW.EXE 0x425568 */
 static uint8_t door1[WW1_BUILDING_TYPES][2];   /* War Wind: each building's door square inside its footprint */
 /* a piece a unit can strike: War Wind's two walls; War Wind II's barricade, fence and alarm (0x44fb30) */
 static int isWall(const Thing *t) { return t->kind == THING_WALL && !t->hidden && (rules2 ? t->type == WW2_BARRICADE || t->type == WW2_FENCE || t->type == WW2_ALARM : t->type == PIECE_SOLIDWALL || t->type == PIECE_OFFWALL); }
@@ -172,6 +173,7 @@ static int loadStats(Sim *s, const char *exe)
 		uint16_t times[WW1_TIMES];
 		if ((r = ww1ExeBuildingHp(exe, hp))) return r;
 		if ((r = ww1ExeBuildingDoors(exe, door1))) return r;
+		{ int t; for (t = 0; t < 256; t++) outdoor1[t] = t < WW1_UNIT_TYPES && (s->stats[t].group == 4 || s->stats[t].group == 11 || s->stats[t].group == 13); }
 		if ((r = ww1ExeTimes(exe, times))) return r;
 		if ((r = ww1ExePieces(exe, s->piecePrice))) return r;
 		if ((r = ww1ExeItemIcons(exe, s->itemIcon))) return r;
@@ -642,6 +644,7 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 	if (u->amphib == 2) return 1;                       /* a flyer: over anything */
 	if (u->amphib && (w->ground[y * w->gw + x] & GROUND_WATER)) return 1;
 	if (rules2 && (w->ground[y * w->gw + x] & GROUND_WATER)) return 0;   /* War Wind II's water is not in `blocked`: a bridge's squares are not water while it is there */
+	if (!rules2 && outdoor1[u->type] && !u->recruit) return !w->blocked[y * w->gw + x];   /* never into a building (0x425568) */
 	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return !wall1(w, u->in, x, y) || (x == u->sx && y == u->sy);   /* walking in or out of a building, by its door */
 	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return !wall1(w, u->out, x, y) || (x == u->sx && y == u->sy);   /* or out of the one before */
 	return !w->blocked[y * w->gw + x];
@@ -1896,6 +1899,7 @@ static void fight(Sim *s, Unit *u)
 	if (!clear1(s, u, v)) {                             /* War Wind: a wall between them (0x45d39c) */
 		int k = houseAt(s, v->sx, v->sy);
 		if (u->autoT || rooted(s, u) || s->stats[u->type].group == 11) { u->target = 0; u->autoT = 0; return; }   /* one it chose itself: let go; it does not run out or in after it */
+		if (k && outdoor1[u->type]) { u->target = 0; return; }   /* it cannot follow inside */
 		if (k && !inFootprint(u, v->sx, v->sy)) {       /* ordered: in by the door after it (ours; the original's order is not read) */
 			const Thing *t = &s->world->thing[k - 1]; const BuildingStats *b = &s->bstats[t->type];
 			setIn(u, t->x / WORLD_SQ, t->y / WORLD_SQ, t->x / WORLD_SQ + b->w, t->y / WORLD_SQ + b->h);
@@ -2707,6 +2711,32 @@ int simHire(Sim *s, int owner, int r)
 	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
 	s->resources[owner] -= price;                           /* at the click (seen) */
 	u->recruit = 0; s->clan[owner]++;
+	if (!rules2 && outdoor1[u->type]) {                     /* a mercenary cannot walk through the inn (0x425568): it stands outside the door, mounted (a player's account) */
+		const World *w = s->world;
+		int k = houseAt(s, u->sx, u->sy), r, x, y, bx = -1, by = -1; long bd = 0;
+		if (k) {
+			const Thing *t = &w->thing[k - 1]; const BuildingStats *b = &s->bstats[t->type];
+			int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x1 = x0 + b->w, y1 = y0 + b->h, cx = x0 + door1[t->type][0];
+			for (r = 1; r <= 8 && bx < 0; r++)
+				for (y = y0 - r; y < y1 + r; y++)
+					for (x = x0 - r; x < x1 + r; x++) {
+						long d;
+						if (x >= x0 - r + 1 && x < x1 + r - 1 && y >= y0 - r + 1 && y < y1 + r - 1) continue;
+						if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || s->occ[y * w->gw + x] || (w->ground[y * w->gw + x] & GROUND_WATER)) continue;
+						d = (long)(x - cx) * (x - cx) + (long)(y - y1) * (y - y1);
+						if (bx < 0 || d < bd) { bx = x; by = y; bd = d; }
+					}
+		}
+		if (bx >= 0) {
+			release(s, u);
+			u->sx = (int16_t)bx; u->sy = (int16_t)by; u->nx = u->ny = -1; u->npath = 0;
+			u->x = (bx * WORLD_SQ) << 8; u->y = (by * WORLD_SQ) << 8;
+			s->world->thing[u->thing].x = bx * WORLD_SQ; s->world->thing[u->thing].y = by * WORLD_SQ;
+			s->occ[by * w->gw + bx] = (uint16_t)(r = (int)(u - s->unit) + 1);
+			u->in[2] = 0; u->out[2] = 0;
+		}
+		return 0;
+	}
 	walkOut(s, u);                                          /* walks out at once (seen) */
 	return 0;
 }
@@ -3756,7 +3786,7 @@ int simOrderEnter(Sim *s, int owner, int sx, int sy)
 	if (k < 0) return 0;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
-		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
+		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11 || (!rules2 && outdoor1[u->type])) continue;
 		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
 		enterAt(s, u, k, sx, sy);
 	}
