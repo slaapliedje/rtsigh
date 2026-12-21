@@ -842,6 +842,7 @@ int  simSpeedPerTick(const Sim *s, const Unit *u);   /* map pixels << 8 */
 /* Does owner a spare owner b: the same, or b on a's alliance list (one way, as WW.EXE's target
  * test at 0x45d39c reads it). */
 int  simAllied(const Sim *s, int a, int b);
+void simBrawl(int on);                 /* ours, an option: computer sides and creatures pick fights with each other unbidden too (set as a game starts; off: the original's rule) */
 int  simHostile(const Sim *s, const Unit *a, const Unit *b);   /* may a attack b? */
 int  simPuffFrame(const Puff *p);      /* frame of the spark set to draw */
 

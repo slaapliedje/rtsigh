@@ -1790,12 +1790,14 @@ static void fightBuilding(Sim *s, Unit *u)
  * So creatures go only for the human's units, and computer sides start no fights of their own
  * accord: their attacks are orders. Units owned by nobody (creatures) are never picked. With no
  * human (tests), everyone else may. */
+static int brawl;
+void simBrawl(int on) { brawl = on != 0; }
 static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 {
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
 	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
 	if (rules2 && (v->under || v->dig)) return 0;       /* nor anything the Burrower while it is going under, under or coming up (0x453ae0) */
-	return !simPersons(s) || simPerson(s, u->owner) || simPerson(s, v->owner) || u->owner == 9 || u->owner == 11;
+	return brawl || !simPersons(s) || simPerson(s, u->owner) || simPerson(s, v->owner) || u->owner == 9 || u->owner == 11;
 }
 
 /* The Bonca and the Bonca Fledgling wander [seen]: a Bonca watched in the game moved about within a

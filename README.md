@@ -137,6 +137,10 @@ and on the main menu: Game Options, then the word **Display**, or Tab): the scre
 screen, vsync, the smooth fog and our other settings. A new size counts as soon as the panel is
 accepted; on an Amiga the sizes offered are its 256-colour screen modes, and one chosen counts
 from the next start.
+**Computers Fight** (on the same page, off at first): in the original a unit starts a fight by
+itself only when a person's units are involved, so computer players leave each other alone and
+creatures bother only you. With this on, computer players' units and creatures go for each other
+too when they meet (allies excepted). Not in network games.
 **Zoom (large displays):** in play, Ctrl with + or -, or Ctrl with the mouse wheel. Zooming in
 shows less of the map with everything larger; out, more of it, smaller. It picks the screen size
 that fills the display (or a window as large as the display has room for) with every pixel 1, 2,

@@ -843,7 +843,7 @@ class Bot:
             if r.get("more") != "1":
                 self.log.issue(self.eng, "our options", "the word between Accept and Back did not turn the page (%s)" % r.get("more"))
             r = self.send("click %d %d" % (cx + 409, cy + 99))       # the size's right arrow
-            r = self.send("click %d %d" % (cx + (375 if was[1] == "1" else 409), cy + 227))   # Smooth Fog, the other way
+            r = self.send("click %d %d" % (cx + (375 if was[1] == "1" else 409), cy + 193))   # Smooth Fog, the other way (third of six rows, 30 apart from 133)
             now = [r.get(k) for k in ("optw", "sfog", "fog")]
             if now[0] == was[0] or now[1] == was[1] or now[2] == was[2]:
                 self.log.issue(self.eng, "our options", "the size's arrow and Smooth Fog gave %s from %s" % (now, was))

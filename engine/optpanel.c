@@ -69,9 +69,11 @@ void optPanelSizes(int dw, int dh)
 			if (dw / n >= optionsMin(OPT_WIDTH) && dh / n >= optionsMin(OPT_HEIGHT)) sizeAdd(dw / n, dh / n);
 	if (!MORE_SIZES) sizeAdd(640, 480);
 }
-static const int moreOpt[5] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX, OPT_AUTOBAR };
-static const char *const moreLabel[6] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Command Strip" };
-#define MORE_N 5                                    /* the off/on rows */
+static const int moreOpt[6] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX, OPT_AUTOBAR, OPT_AIBRAWL };
+static const char *const moreLabel[7] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Command Strip", "Computers Fight" };
+#define MORE_STEP 30                                /* six rows where the original panel has five: a little closer, and begun higher */
+#define MORE_TOP 34
+#define MORE_N 6                                    /* the off/on rows */
 #define MORE_ROW 2                                  /* the first off/on row */
 
 static int moreSizeAt(const int *v)                 /* the listed size nearest to the setting */
@@ -179,7 +181,7 @@ static int at(const OptPanel *p, int x, int y)
 			if (x >= 521 && x < 585) return OC_DRAG;
 		}
 		for (k = 0; k < MORE_N; k++) {
-			int by = Y0 + 32 + 32 * (MORE_ROW + k);
+			int by = Y0 + 32 + MORE_TOP + MORE_STEP * k;
 			if (y < by || y >= by + 16) continue;
 			if (x >= 551 && x < 567) return OC_OFF + k;
 			if (x >= 585 && x < 601) return OC_ON + k;
@@ -361,7 +363,7 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		text(p->font, out, 505 + dx + (96 - textWidth(p->font, size)) / 2, y + 18, size);
 		for (k = 0; k < MORE_N; k++) {
 			int on = v[moreOpt[k]];
-			y = Y0 + 32 + 32 * (MORE_ROW + k);
+			y = Y0 + 32 + MORE_TOP + MORE_STEP * k;
 			text(p->font, out, p->x + 31, y + 2, moreLabel[1 + k]);
 			put(p->kit, out, on ? 3 : 2, 551 + dx, y); put(p->kit, out, on ? 2 : 3, 585 + dx, y);
 			text(p->font, out, 547 + dx + (24 - textWidth(p->font, p->off)) / 2, y + 18, p->off);

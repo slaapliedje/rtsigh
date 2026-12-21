@@ -2785,6 +2785,7 @@ static int startMap(Game *g, char *err, int errlen)
 	} else thePlayer = 1;
 	if (g->world.game == 2 && ww2ExeFind(dir, exe, sizeof exe)) exe[0] = 0;
 	if (simInit(&g->sim, &g->world, exe[0] ? exe : NULL)) { snprintf(err, (size_t)errlen, "out of memory"); return -1; }
+	simBrawl(g->opt.v[OPT_AIBRAWL] && g->net.role == NET_OFF);   /* ours, an option; not in a network game (every machine must play by one rule) */
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
 	g->two = g->world.game == 2;
@@ -2938,6 +2939,7 @@ static void ourSettings(Game *g, int vsyncArg, int *noVsync)
 		sw = v[OPT_WIDTH]; sh = v[OPT_HEIGHT];
 		playSize(g, sw, sh);
 	}
+	{ static int br = -1; if (v[OPT_AIBRAWL] != br) { br = v[OPT_AIBRAWL]; simBrawl(br && g->net.role == NET_OFF); } }   /* at once, in a game too */
 	if (v[OPT_VSYNC] != vs) { vs = v[OPT_VSYNC]; if (vsyncArg < 0) { *noVsync = !vs; platVsync(vs); } }
 	if (v[OPT_FULLSCREEN] != fs) { fs = v[OPT_FULLSCREEN]; platFullscreen(fs); }
 	if (v[OPT_SMOOTHFOG] != sf) {
