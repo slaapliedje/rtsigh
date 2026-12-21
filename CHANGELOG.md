@@ -4,6 +4,19 @@ What changed in each release of RTSigh, newest first. The downloads are on the
 [releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
 say what was not tried.
 
+## Not yet released
+
+Fixed (War Wind, from a player's report with screenshots):
+- An empty building was still drawn as its roof alone in play: the fix in 0.2.5 reached only the
+  map editor's drawing.
+- Only one room of a building could be stood in. A unit goes to the room pointed at, and one
+  inside can change rooms: four and the door in a Courthouse, two and the door in the long
+  buildings.
+
+Changed (War Wind):
+- A building's roof comes off only when one of your side is inside, or it is yours and occupied,
+  and only in sight. Other sides' buildings keep their roofs on and hide who is in them.
+
 ## 0.2.6 (2026-12-21)
 
 New:

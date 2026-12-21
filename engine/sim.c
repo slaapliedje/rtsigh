@@ -3683,6 +3683,25 @@ static void enter(Sim *s, Unit *u, int k)                 /* walk into building 
 	moveOne(s, (int)(u - s->unit), u->in[0] + b->w / 2, u->in[1] + b->h / 2);
 }
 
+/* War Wind: onto the square of building k that was pointed at, when it is one of its rooms or its
+ * door (a player's account: a Courthouse has four rooms and its door, the long buildings two and
+ * the door, and each can be stood in); else as enter(). A unit already inside changes rooms. */
+static void enterAt(Sim *s, Unit *u, int k, int sx, int sy)
+{
+	const Thing *t = &s->world->thing[k];
+	const BuildingStats *b = &s->bstats[t->type];
+	int16_t box[4];
+	box[0] = (int16_t)(t->x / WORLD_SQ); box[1] = (int16_t)(t->y / WORLD_SQ); box[2] = (int16_t)(box[0] + b->w); box[3] = (int16_t)(box[1] + b->h);
+	if (rules2 || t->type >= 24 || sx < box[0] || sy < box[1] || sx >= box[2] || sy >= box[3] || wall1(s->world, box, sx, sy)) {
+		if (!insideThing(s, u, k)) enter(s, u, k);
+		return;
+	}
+	if (u->sx == sx && u->sy == sy) return;
+	setIn(u, box[0], box[1], box[2], box[3]);
+	u->entering = 1;
+	moveOne(s, (int)(u - s->unit), sx, sy);
+}
+
 int simOrderEnter(Sim *s, int owner, int sx, int sy)
 {
 	const World *w = s->world; int i, k = -1;
@@ -3698,7 +3717,7 @@ int simOrderEnter(Sim *s, int owner, int sx, int sy)
 		Unit *u = &s->unit[i];
 		if (!u->selected || u->owner != owner || u->state != UNIT_ALIVE || u->recruit || s->stats[u->type].group == 11) continue;
 		u->target = 0; u->site = 0; u->job = JOB_NONE; u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
-		if (!insideThing(s, u, k)) enter(s, u, k);
+		enterAt(s, u, k, sx, sy);
 	}
 	return 1;
 }

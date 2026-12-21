@@ -657,6 +657,34 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
       a Unicode font (and CJK glyphs) drawn alongside them, and strings looked up through a
       translation table instead of straight from RES.000.
 
+### 9a. A long-time player's account of the original (Steam, 2026-12-21): to check against WW.EXE, then match
+
+From memory of 25 years' play; each to be confirmed in the code or the running original first.
+- [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
+      turns it into the building at 1 hit point, and the same worker carries on to full for
+      nothing more. A builder called away does not resume for free: Repair, at its price.
+      A destroyed building leaves rubble that any side may repair into its own.
+- [ ] A unit inside a building does not run out after enemies by itself; nobody shoots into,
+      out of or through a building: the fight is inside, or the building is razed.
+- [ ] Mercenaries, war machines, vehicles and creatures cannot enter buildings; a hired
+      mercenary comes out at the doorstep mounted.
+- [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
+      boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
+      land (ours: they die); the hatch on top shows how many are aboard (eight segments, two a
+      unit); the panel lists those aboard; the truck is fast and has no attack; a worker can
+      repair a wreck.
+- [ ] Panel: another side's unit shows its race's generic portrait; several of one's own
+      selected show the race's group portrait.
+- [ ] Fog: reported that other sides' buildings never met are seen through the fog (not
+      reproduced; a building in explored fog should show as last seen).
+- [ ] War Wind's computer player as the original has it (ours is our own design): never builds
+      past the first whole picture, hides its leader in a house, one inn, many workers, 2-3
+      mercenaries sent roaming to find the enemy, then most workers trained at once, upgrades
+      as money allows, all sent in once the enemy's base is known, looking for the leader
+      building by building; fences and mines at its doors; rebuilds what is lost; Battle Cry
+      at every fight. WW.EXE's routine is not read yet (the scenario's Stance and Production
+      bytes are read at 0x486e24).
+
 ### 9b. Atari Falcon (after the V4 build is out)
 - [ ] Target: Falcon030 with a CT60/CT63 (68060) and SuperVidel (chunky 8-bit 640x480, fast
       video RAM). A stock Falcon (68030, bitplane VIDEL) is too slow for 640x480 and is not a goal.

@@ -798,6 +798,12 @@ resources below nothing, and units with a way that have not moved for 45 seconds
   Obblinox Stronghold and every 3-wide building). The rest of the rim is wall; the squares inside
   it are the floor. Ours: a unit leaving changes places with an idle one in its way inside (one
   standing in the door, those waiting in the Inn); what the original does there is not known.
+- A building's roof comes off for the player only in sight and when one of the player's side is
+  inside, or the building is of the player's side and anyone is in it. Otherwise it is drawn
+  roofed and those inside are not drawn or selectable [a player's account: buildings hide what
+  goes on inside from an enemy; WW.EXE not read for it]. A unit sent into a War Wind building goes to
+  the room pointed at (any inner square or the door), and one inside can change rooms [the same
+  account: a Courthouse has four rooms and its door, the long buildings two and the door].
 - A finished building with nobody inside is drawn as its open picture with the roof picture over
   it (frames 0 + 1, damaged 2 + 3): the roof alone has no walls or shadow [a player's report,
   and the sprites].

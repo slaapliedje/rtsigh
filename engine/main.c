@@ -1578,6 +1578,31 @@ static void applySight(Game *g)
 			u->selected = 0;
 		}
 	}
+	/* War Wind: a building's roof comes off for the player only when one of the player's side is
+	 * inside, or it is the player's side's own and someone is in it; and only in sight. Otherwise
+	 * it is drawn roofed and those inside are not seen. (A player's account of the original: a
+	 * building hides what goes on inside from an enemy; not read from WW.EXE.) */
+	for (i = 0; i < g->world.nThing && !g->two; i++) {
+		Thing *t = &g->world.thing[i];
+		int x0, y0, x1, y1, k, open = 0, lit = 0, x, y;
+		if (t->kind != THING_BUILDING || t->type >= 24) continue;
+		t->roofed = 0;
+		if (!simFinished(&g->sim, i)) continue;
+		x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ; x1 = x0 + g->sim.bstats[t->type].w; y1 = y0 + g->sim.bstats[t->type].h;
+		for (y = y0; y < y1 && !lit; y++) for (x = x0; x < x1 && !lit; x++) lit = fogSees(&g->fog, x, y);
+		for (k = 0; k < g->sim.nUnit && lit && !open; k++) {
+			const Unit *u = &g->sim.unit[k];
+			if (u->state != UNIT_ALIVE || u->sx < x0 || u->sy < y0 || u->sx >= x1 || u->sy >= y1) continue;
+			open = u->owner == PLAYER || (u->owner && simAllied(&g->sim, PLAYER, u->owner)) || t->owner == PLAYER || (t->owner && simAllied(&g->sim, PLAYER, t->owner));
+		}
+		if (open) continue;
+		t->roofed = 1;
+		for (k = 0; k < g->sim.nUnit; k++) {
+			Unit *u = &g->sim.unit[k];
+			if (u->state != UNIT_ALIVE || u->sx < x0 || u->sy < y0 || u->sx >= x1 || u->sy >= y1) continue;
+			g->world.thing[u->thing].hidden = 1; g->ghost[k].seen = 0; u->selected = 0;
+		}
+	}
 }
 
 /* Draw the remembered ghosts in place of hidden units, then put the real state back. */

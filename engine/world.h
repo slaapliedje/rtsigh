@@ -36,6 +36,7 @@ typedef struct {
 	uint8_t note;                      /* War Wind II: 1 + its place in World.note (what it has to say), 0 none */
 	uint8_t air;                       /* War Wind II: the map has it in the air (flag 0x200000 at +90); read once, at the start */
 	uint8_t face;                      /* War Wind II: 1 + the way it faces on the map (+238: 0 north, on clockwise to 7), 0 not given */
+	uint8_t roofed;                    /* War Wind: drawn with its roof on whatever its frame (the player cannot see inside); for the player's eyes only */
 	int16_t ox, oy;                    /* drawn this far right and down of where a sprite of its square is (War Wind II's ground pieces and plants) */
 } Thing;
 
