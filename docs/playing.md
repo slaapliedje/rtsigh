@@ -14,7 +14,7 @@ saved game, show the credits or quit. Given your War Wind II folder, it starts a
 maps are `SCENARIO/LEVELS.DAT:0` to `:27`). In play: left click or drag selects, right click
 orders, right click on a unit opens its commands; F5 saves and F8 loads (one quick save in your
 user data folder; a saved game, like a network game's record, loads only on the kind of machine
-that made it: a V4's not on a PC, nor the other way round); F1 is the game's help, Tab or Pause a tactical pause (orders are still taken); F9-F12 choose who
+that made it: a V4's not on a PC, nor the other way round); F1 is the game's help, Tab or Pause a tactical pause (orders are still taken); Ctrl with + or - (or with the mouse wheel) zooms in and out on a PC; F9-F12 choose who
 your Inns attract; Alt + right click sets way points (end on the unit for a patrol), Ctrl + right
 click moves a leader's group in formation, Space + right click attacks hand to hand; hold the
 right button on a unit's picture for its numbers, "[" and "]" for the Inn and projects lists;

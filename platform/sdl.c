@@ -114,7 +114,8 @@ void platFullscreen(int on)
 int platResize(int w, int h, int scale)
 {
 	SDL_Rect use;
-	if (!w || !win || full) return 0;                   /* nothing to do: a question, no window (a bot's engine), or the whole display */
+	if (!w || !win) return 0;                           /* nothing to do: a question, or no window (a bot's engine) */
+	if (full) return 0;                                 /* the whole display: the picture is scaled into it as it is */
 	if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(win) < 0 ? 0 : SDL_GetWindowDisplayIndex(win), &use) == 0)
 		while (scale > 1 && (w * scale > use.w || h * scale > use.h - 40)) scale--;
 	SDL_SetWindowSize(win, w * scale, h * scale);
@@ -130,6 +131,16 @@ int platDisplaySize(int *w, int *h)
 	int d = win ? SDL_GetWindowDisplayIndex(win) : 0;
 	if (!SDL_WasInit(SDL_INIT_VIDEO) || SDL_GetDesktopDisplayMode(d < 0 ? 0 : d, &m) || m.w < 1 || m.h < 1) return 0;
 	*w = m.w; *h = m.h;
+	return 1;
+}
+
+int platRoom(int *w, int *h)
+{
+	SDL_Rect use;
+	int d = win ? SDL_GetWindowDisplayIndex(win) : 0;
+	if (full || !win) return platDisplaySize(w, h);
+	if (SDL_GetDisplayUsableBounds(d < 0 ? 0 : d, &use) || use.w < 1 || use.h < 41) return 0;
+	*w = use.w; *h = use.h - 40;                        /* as platResize keeps for the title bar */
 	return 1;
 }
 
@@ -213,6 +224,7 @@ void platPoll(Input *in)
 			break;
 		}
 		case SDL_MOUSEMOTION: in->mx = e.motion.x; in->my = e.motion.y; in->mouseIn = 1; break;
+		case SDL_MOUSEWHEEL: in->wheel += e.wheel.y; break;
 		case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: {
 			unsigned bit = e.button.button == SDL_BUTTON_LEFT ? 1u : e.button.button == SDL_BUTTON_RIGHT ? 2u : 0u;
 			in->mx = e.button.x; in->my = e.button.y;

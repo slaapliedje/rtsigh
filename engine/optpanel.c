@@ -351,7 +351,7 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		if (optPanelNextStart) text(p->font, out, p->x + 31, Y0 + 52, "from the next start");
 		else if (dispW > 0 && v[OPT_WIDTH] > 0 && v[OPT_HEIGHT] > 0) {   /* a larger size shows more of the map, not larger things: say how large they come out */
 			char zoom[40]; int z = dispW / v[OPT_WIDTH] < dispH / v[OPT_HEIGHT] ? dispW / v[OPT_WIDTH] : dispH / v[OPT_HEIGHT];
-			snprintf(zoom, sizeof zoom, z > 1 ? "more map; drawn %d x as large" : "most map; drawn smallest", z);
+			snprintf(zoom, sizeof zoom, z > 1 ? "things up to %d x as large" : "most map; things smallest", z);
 			text(p->font, out, p->x + 31, Y0 + 52, zoom);
 		}
 		put(p->kit, out, 0, 505 + dx, y);

@@ -662,6 +662,26 @@ static void autoBar(Game *g)
 	}
 }
 
+/* Ours: zoom. The play screen takes the display's size (in a window: the room a window has) divided by 1, 2, 3 ... (down to no less
+ * than the original's 640 x 480), so the picture fills the display with every pixel that many
+ * across: in shows less of the map, larger; out more, smaller. It is the options' screen size,
+ * changed from the keyboard, and kept. Not where a size counts from the next start only. */
+static void zoom(Game *g, int dir)
+{
+	int dw, dh, n, max, best = 1, k; char word[32];
+	if (optPanelNextStart || !platRoom(&dw, &dh)) return;
+	max = dw / optionsMin(OPT_WIDTH) < dh / optionsMin(OPT_HEIGHT) ? dw / optionsMin(OPT_WIDTH) : dh / optionsMin(OPT_HEIGHT);
+	if (max < 1) return;
+	for (k = 1; k <= max; k++) if (abs(dw / k - g->opt.v[OPT_WIDTH]) < abs(dw / best - g->opt.v[OPT_WIDTH])) best = k;
+	n = best + dir;
+	while (n >= 1 && (dw / n > optionsMax(OPT_WIDTH) || dh / n > optionsMax(OPT_HEIGHT))) n += dir > 0 ? 1 : -1;   /* a display larger than the largest play screen */
+	if (n < 1 || n > max) return;
+	g->opt.v[OPT_WIDTH] = dw / n; g->opt.v[OPT_HEIGHT] = dh / n;
+	optionsSave(&g->opt, ((Menu *)g->menu)->optPath);
+	snprintf(word, sizeof word, "Zoom %d x", n);
+	if (!g->two) uiMessageText(&g->ui, word);
+}
+
 static void playKeys(Game *g, Input *in)
 {
 	int d, i, x, y;
@@ -697,6 +717,11 @@ static void playKeys(Game *g, Input *in)
 	in->hit[KEY_F9] = in->hit[KEY_F10] = in->hit[KEY_F11] = in->hit[KEY_F12] = 0;
 	if ((in->hit[KEY_PAUSE] || in->hit[KEY_TAB]) && g->net.role == NET_OFF) g->paused = !g->paused;   /* ours: the tactical pause (Pause or Tab) */
 	in->hit[KEY_PAUSE] = in->hit[KEY_TAB] = 0;
+	if (in->key[KEY_CTRL] && (in->hit[KEY_PLUS] || in->hit[KEY_MINUS] || in->wheel)) {   /* ours: Ctrl with + or -, or with the wheel: zoom */
+		zoom(g, in->hit[KEY_PLUS] || in->wheel > 0 ? 1 : -1);
+		in->hit[KEY_PLUS] = in->hit[KEY_MINUS] = 0;
+	}
+	in->wheel = 0;
 	if (in->hit[KEY_PLUS] && g->opt.v[OPT_SPEED] < 5) { g->opt.v[OPT_SPEED]++; uiMessageText(&g->ui, "Faster"); }   /* the words seen in the game */
 	if (in->hit[KEY_MINUS] && g->opt.v[OPT_SPEED] > 0) { g->opt.v[OPT_SPEED]--; uiMessageText(&g->ui, "Slower"); }
 	if (in->hit[KEY_GREATER]) g->opt.v[OPT_TRACK] = (g->opt.v[OPT_TRACK] + 1) % 10;
@@ -2889,7 +2914,7 @@ static void playSize(Game *g, int w, int h)
 	if (g->mapOn) { mx = g->view.x + (g->view.screen.x1 - g->view.screen.x0) / 2; my = g->view.y + (g->view.screen.y1 - g->view.screen.y0) / 2; }   /* what the view looks at */
 	gfxFree(&g->big);
 	g->big = nb; g->W = w; g->H = h;
-	platResize(w, h, nb.px ? 1 : 2);
+	platResize(w, h, 8);                                 /* the window: as many times the picture as the display has room for */
 	if (!g->mapOn) return;                              /* a game going on: its interface and view follow */
 	g->ui.oy = g->H - SCREEN_H;
 	g->view.screen = playRect(g);
@@ -3418,7 +3443,7 @@ int main(int argc, char **argv)
 #endif
 	}
 
-	if (!scale) scale = g.big.px ? 1 : 2;               /* the window: twice the original's size, or the larger play screen as it is */
+	if (!scale) scale = g.big.px ? 8 : 2;               /* the window: twice the original's size; a larger play screen as many times as the display has room for */
 	if (!bot && platInit(g.W, g.H, scale, "RTSigh")) { fprintf(stderr, "rtsigh: cannot open a window\n"); return 1; }
 	{	/* the sizes the options offer: the system's own screen modes where it has a fixed set, else by the display's size */
 		static short modes[32][2]; int dw, dh, nm = bot ? 0 : platModes(modes, 32);

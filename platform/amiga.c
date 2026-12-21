@@ -448,6 +448,7 @@ int platModes(short (*out)[2], int max)
 
 int platResize(int w, int h, int scale) { (void)w; (void)h; (void)scale; return -1; }   /* the screen mode is chosen at the start */
 int platDisplaySize(int *w, int *h) { (void)w; (void)h; return 0; }   /* the screen is opened at the play screen's size */
+int platRoom(int *w, int *h) { (void)w; (void)h; return 0; }
 
 static int keyIndex(int code)
 {

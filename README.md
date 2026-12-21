@@ -137,6 +137,10 @@ and on the main menu: Game Options, then the word **Display**, or Tab): the scre
 screen, vsync, the smooth fog and our other settings. A new size counts as soon as the panel is
 accepted; on an Amiga the sizes offered are its 256-colour screen modes, and one chosen counts
 from the next start.
+**Zoom (large displays):** in play, Ctrl with + or -, or Ctrl with the mouse wheel. Zooming in
+shows less of the map with everything larger; out, more of it, smaller. It picks the screen size
+that fills the display (or a window as large as the display has room for) with every pixel 1, 2,
+3 ... across, so on a 4K display 1280 x 720 comes out three times as large. Not on an Amiga.
 [docs/playing.md](docs/playing.md) has every key and option, [docs/editor.md](docs/editor.md) the
 map editor, [docs/network.md](docs/network.md) network play.
 

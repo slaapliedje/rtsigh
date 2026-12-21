@@ -22,6 +22,7 @@ typedef struct {
 	uint8_t hit[KEY_COUNT];            /* pressed since the engine last cleared them (a quick tap may be down and up between polls) */
 	char typed[16]; int ntyped;        /* letters a-z pressed since the engine last cleared them */
 	char text[32]; int ntext;          /* printable characters typed, as text (names) */
+	int wheel;                         /* mouse wheel notches since the engine last cleared them: up positive */
 } Input;
 
 int      platInit(int w, int h, int scale, const char *title);   /* window = w, h times scale; 0 on success */
@@ -38,6 +39,7 @@ int      platResize(int w, int h, int scale);
  * modes of 256 colours): up to max into out, their number returned; 0: any size goes (a window). */
 int      platModes(short (*out)[2], int max);
 int      platDisplaySize(int *w, int *h);             /* the display the window is on, in pixels; 0 when not known */
+int      platRoom(int *w, int *h);                    /* the pixels a picture can fill as things are: the display when it has it all, else the room a window has on it; 0 when not known */
 /* The mouse pointer: w x h palette indices (0 clear) in the colours of the palette shown, the
  * hotspot at hx, hy; NULL hides it. The platform keeps a copy and recolours it when the palette
  * changes. */
