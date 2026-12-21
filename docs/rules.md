@@ -798,6 +798,13 @@ resources below nothing, and units with a way that have not moved for 45 seconds
   Obblinox Stronghold and every 3-wide building). The rest of the rim is wall; the squares inside
   it are the floor. Ours: a unit leaving changes places with an idle one in its way inside (one
   standing in the door, those waiting in the Inn); what the original does there is not known.
+- Nobody hits through a wall (WW.EXE 0x45d39c, the "may it attack" test the target search and
+  others call): a unit may hit another when both are in the same building or both outside.
+  Otherwise only across a door: the one inside stands on its building's door square and the other
+  is outside. Never from one building into another. So a unit in a room does not go for those
+  outside, and is safe from them until they come in or the building falls. Ours: a unit ordered to
+  attack one inside walks in by the door after it (the original's order is not read); a target it
+  chose itself is let go.
 - A building's roof comes off for the player only in sight and when one of the player's side is
   inside, or the building is of the player's side and anyone is in it. Otherwise it is drawn
   roofed and those inside are not drawn or selectable [a player's account: buildings hide what

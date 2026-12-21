@@ -1222,6 +1222,53 @@ static int allyTest(const char *dir, const char *map)
  * human idle nobody is attacked for a minute; once the human spends, they wake and hunt. */
 /* WW.EXE 0x4306d0: a Ruin Smoke or Retch Cloud now and then hurts every unit up to 3 squares from
  * it; a unit 3 squares off (out of its melee reach) standing there a minute loses hit points. */
+/* War Wind: nobody hits through a wall (WW.EXE 0x45d39c). An enemy put in a room of the player's
+ * building is left alone by a unit standing outside beside it; ordered to attack, the unit goes in
+ * by the door and hits it there. */
+static void putAt(Sim *s, World *w, int i, int x, int y)
+{
+	Unit *f = &s->unit[i];
+	if (s->occ[f->sy * w->gw + f->sx] == (uint16_t)(i + 1)) s->occ[f->sy * w->gw + f->sx] = 0;
+	f->npath = 0; f->nx = f->ny = -1; f->target = 0; f->job = JOB_NONE;
+	f->sx = (int16_t)x; f->sy = (int16_t)y; f->x = (x * WORLD_SQ) << 8; f->y = (y * WORLD_SQ) << 8;
+	w->thing[f->thing].x = x * WORLD_SQ; w->thing[f->thing].y = y * WORLD_SQ;
+	s->occ[y * w->gw + x] = (uint16_t)(i + 1);
+}
+static int wallTest(const char *dir, const char *map)
+{
+	World w; Sim s; char err[256], exe[512];
+	int i, k, a = -1, b = -1, bb = -1, x0, y0, bw, bh, hp;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 1 && w.thing[i].type < 24 && s.bstats[w.thing[i].type].w >= 3 && s.bstats[w.thing[i].type].h >= 3 && s.bhp[i]) { bb = i; break; }
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *v = &s.unit[i];
+		if (v->state != UNIT_ALIVE || v->recruit || simIsVehicle(v->type) || s.stats[v->type].group > 10 || !s.stats[v->type].melee) continue;
+		if (v->owner == 1 && a < 0) a = i;
+		if (v->owner > 1 && v->owner <= 8 && !simAllied(&s, 1, v->owner) && b < 0) b = i;
+	}
+	if (a < 0 || b < 0 || bb < 0) { printf("walls: no building of player 1's and a fighter each side on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	x0 = w.thing[bb].x / WORLD_SQ; y0 = w.thing[bb].y / WORLD_SQ; bw = s.bstats[w.thing[bb].type].w; bh = s.bstats[w.thing[bb].type].h;
+	if (x0 < 1 || s.occ[(y0 + 1) * w.gw + x0 + 1] || w.blocked[(y0 + 1) * w.gw + x0 - 1] || s.occ[(y0 + 1) * w.gw + x0 - 1]) { printf("walls: no room at the building on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	(void)bw; (void)bh;
+	putAt(&s, &w, b, x0 + 1, y0 + 1);                   /* in the top left room */
+	putAt(&s, &w, a, x0 - 1, y0 + 1);                   /* outside the wall, two squares off */
+	s.unit[b].hp = 200; s.unit[a].hp = 200; hp = s.unit[b].hp;
+	for (i = 0; i < s.nUnit; i++) if (i != a && i != b && s.unit[i].state == UNIT_ALIVE) s.unit[i].owner = s.unit[i].owner == 1 ? 1 : 9;   /* the rest keep out of it */
+	for (k = 0; k < SIM_HZ * 20; k++) { simStep(&s); if (s.unit[b].sx != x0 + 1 || s.unit[b].sy != y0 + 1) break; }
+	if (s.unit[b].sx != x0 + 1 || s.unit[b].sy != y0 + 1) { printf("FAIL: walls: the unit in the room ran out after one outside (at %d,%d)\n", s.unit[b].sx - x0, s.unit[b].sy - y0); return 1; }
+	if (s.unit[b].hp < hp || s.unit[a].hp < 200) { printf("FAIL: walls: hit through a wall (%d, %d of 200)\n", s.unit[a].hp, s.unit[b].hp); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == a;
+	simOrderAttack(&s, 1, b);
+	for (k = 0; k < SIM_HZ * 40 && s.unit[b].hp >= hp && s.unit[b].state == UNIT_ALIVE; k++) simStep(&s);
+	if (s.unit[b].hp >= hp && s.unit[b].state == UNIT_ALIVE) { printf("FAIL: walls: ordered to attack one inside, it did not (attacker at %d,%d of the building)\n", s.unit[a].sx - x0, s.unit[a].sy - y0); return 1; }
+	if (s.unit[a].sx < x0 || s.unit[a].sy < y0 || s.unit[a].sx >= x0 + bw || s.unit[a].sy >= y0 + bh) { printf("FAIL: walls: it hit one inside from outside (at %d,%d of the building)\n", s.unit[a].sx - x0, s.unit[a].sy - y0); return 1; }
+	printf("walls: no fight through a wall for 20 s; ordered, the attacker went in by the door and fought inside\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int cloudTest(const char *dir)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -1676,9 +1723,11 @@ int main(int argc, char **argv)
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "walls")) return wallTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "setup")) return setupTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
+	if (wallTest(argv[1], map)) return 1;
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || harmTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }

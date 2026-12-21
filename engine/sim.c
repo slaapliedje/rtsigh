@@ -1790,10 +1790,41 @@ static void fightBuilding(Sim *s, Unit *u)
  * So creatures go only for the human's units, and computer sides start no fights of their own
  * accord: their attacks are orders. Units owned by nobody (creatures) are never picked. With no
  * human (tests), everyone else may. */
+/* War Wind: the race building whose footprint holds (x, y): 1 + its World.thing, 0 none. */
+static int houseAt(const Sim *s, int x, int y)
+{
+	const World *w = s->world; int i;
+	if (rules2 || x < 0 || y < 0 || x >= w->gw || y >= w->gh || !w->blocked[y * w->gw + x]) return 0;
+	for (i = 0; i < w->nBuilding; i++) {
+		const Thing *t = &w->thing[w->building[i]];
+		const BuildingStats *b;
+		int x0, y0;
+		if (t->kind != THING_BUILDING || t->type >= 24 || t->hidden) continue;
+		b = &s->bstats[t->type]; x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
+		if (x >= x0 && y >= y0 && x < x0 + b->w && y < y0 + b->h) return w->building[i] + 1;
+	}
+	return 0;
+}
+
+/* War Wind: may u hit v where they stand (WW.EXE 0x45d39c)? Yes when both are in the same
+ * building or both outside. Otherwise only across a door: the one inside stands on its
+ * building's door square and the other is outside. Never from one building into another. */
+static int clear1(const Sim *s, const Unit *u, const Unit *v)
+{
+	int a, b;
+	if (rules2) return 1;
+	a = houseAt(s, u->sx, u->sy); b = houseAt(s, v->sx, v->sy);
+	if (a == b) return 1;
+	if (a && b) return 0;
+	if (a) { const Thing *t = &s->world->thing[a - 1]; return u->sx == t->x / WORLD_SQ + door1[t->type][0] && u->sy == t->y / WORLD_SQ + door1[t->type][1]; }
+	{ const Thing *t = &s->world->thing[b - 1]; return v->sx == t->x / WORLD_SQ + door1[t->type][0] && v->sy == t->y / WORLD_SQ + door1[t->type][1]; }
+}
+
 static int brawl;
 void simBrawl(int on) { brawl = on != 0; }
 static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 {
+	if (!clear1(s, u, v)) return 0;                     /* not into, out of or between buildings, but across a door (0x45d39c) */
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
 	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
 	if (rules2 && (v->under || v->dig)) return 0;       /* nor anything the Burrower while it is going under, under or coming up (0x453ae0) */
@@ -1862,7 +1893,17 @@ static void fight(Sim *s, Unit *u)
 	if (rules2 && (v->under || v->dig)) { u->target = 0; u->autoT = 0; return; }   /* a Burrower in the ground is no target (0x453ae0) */
 	range = reach(u, a);
 	if (rules2 && airFight2(s, u, squaresApart(u, v) <= range, v, -1, range)) return;
-	if (squaresApart(u, v) <= range) {
+	if (!clear1(s, u, v)) {                             /* War Wind: a wall between them (0x45d39c) */
+		int k = houseAt(s, v->sx, v->sy);
+		if (u->autoT || rooted(s, u) || s->stats[u->type].group == 11) { u->target = 0; u->autoT = 0; return; }   /* one it chose itself: let go; it does not run out or in after it */
+		if (k && !inFootprint(u, v->sx, v->sy)) {       /* ordered: in by the door after it (ours; the original's order is not read) */
+			const Thing *t = &s->world->thing[k - 1]; const BuildingStats *b = &s->bstats[t->type];
+			setIn(u, t->x / WORLD_SQ, t->y / WORLD_SQ, t->x / WORLD_SQ + b->w, t->y / WORLD_SQ + b->h);
+			u->npath = 0;
+		}
+		range = 0;                                      /* walk on until nothing is between them */
+	}
+	if (range && squaresApart(u, v) <= range) {
 		u->npath = 0;
 		faceTo(u, v->sx - u->sx, v->sy - u->sy);
 		if (!u->cool) { u->swing = 1; u->walked = 0; }   /* the delay counts from the end of the swing (seen) */

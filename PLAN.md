@@ -664,8 +664,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       turns it into the building at 1 hit point, and the same worker carries on to full for
       nothing more. A builder called away does not resume for free: Repair, at its price.
       A destroyed building leaves rubble that any side may repair into its own.
-- [ ] A unit inside a building does not run out after enemies by itself; nobody shoots into,
-      out of or through a building: the fight is inside, or the building is razed.
+- [x] A unit inside a building does not run out after enemies by itself; nobody shoots into,
+      out of or through a building: the fight is inside, or the building is razed. Found in
+      WW.EXE 0x45d39c (across a door square it is allowed); simtest "walls".
 - [ ] Mercenaries, war machines, vehicles and creatures cannot enter buildings; a hired
       mercenary comes out at the doorstep mounted.
 - [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until

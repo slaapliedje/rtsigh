@@ -13,6 +13,11 @@ Fixed (War Wind, from a player's report with screenshots):
   inside can change rooms: four and the door in a Courthouse, two and the door in the long
   buildings.
 
+- Units fought through walls: those inside ran out after enemies, and shots went into and out
+  of buildings. As in the original now: a fight needs both in the same building or both outside,
+  or the one inside standing in the doorway. A unit ordered to attack one inside goes in by the
+  door.
+
 Changed (War Wind):
 - A building's roof comes off only when one of your side is inside, or it is yours and occupied,
   and only in sight. Other sides' buildings keep their roofs on and hide who is in them.
