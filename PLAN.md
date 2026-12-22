@@ -717,9 +717,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       not the unit record's 850/800: the Inn's own table (WW.EXE 0x4ba4b8, read by 0x4577e8), which
       also holds the workers' 1000, 950, 900, 900 (those matched). Reported by the tester from
       the Steam copy; he found every other price right, raising influence (1000) included.
-- [ ] Trees against units, by rows (tester, with a screenshot): a tree on the unit's own row or
+- [x] Trees against units, by rows (tester, with a screenshot): a tree on the unit's own row or
       the row above is drawn under the unit; a tree on the row below is drawn over it, partly
-      hiding it. Ours: not checked against this.
+      hiding it. Ours drew the own row's trees over the unit (Tha'Roon 2's start: the units could
+      hardly be seen); now as the original, compared on that start (`before`, world_ww1.c).
 - [x] Panel: another side's unit shows its race's generic portrait (RES.001 224); several of
       one's own selected show the race's group portrait (222). The group one seen on screen;
       the other not yet. The name and bars under a group are still the first unit's.

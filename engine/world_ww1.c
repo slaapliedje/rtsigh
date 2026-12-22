@@ -332,6 +332,9 @@ static int before(const World *w, const Thing *p, const Thing *q)
 {
 	int a = flat(w, p), b = flat(w, q);
 	if (a != b) return a;
+	if (w->game == 1 && p->y / WORLD_SQ == q->y / WORLD_SQ && (p->kind == THING_PLANT) != (q->kind == THING_PLANT)
+	    && (p->kind == THING_UNIT || q->kind == THING_UNIT || p->kind == THING_VEHICLE || q->kind == THING_VEHICLE))
+		return p->kind == THING_PLANT;                    /* War Wind: a tree of the unit's own row is under it; the row below is over it (a player's account, and seen in the running game) */
 	return p->y != q->y ? p->y < q->y : p->x < q->x;
 }
 
