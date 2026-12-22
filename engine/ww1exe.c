@@ -256,3 +256,16 @@ int ww1ExeMidiNames(const char *path, char names[12][16])
 	fclose(f);
 	return strstr(names[1], ".mid") ? 0 : -2;
 }
+
+int ww1ExeAi(const char *path, int32_t weight[8][39], uint8_t unlock[4][39][39], uint16_t cost[13][4])
+{
+	uint8_t b[8 * 39 * 4], c[13 * 10]; FILE *f; int k, a, r;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	if (fseek(f, (long)(DATA_FILE + 0x4b7d3c - DATA_VA), SEEK_SET) || fread(b, 1, sizeof b, f) != sizeof b ||
+	    fseek(f, (long)(DATA_FILE + 0x4b821c - DATA_VA), SEEK_SET) || fread(unlock, 1, 4 * 39 * 39, f) != 4 * 39 * 39 ||
+	    fseek(f, (long)(DATA_FILE + 0x4b61fc - DATA_VA), SEEK_SET) || fread(c, 1, sizeof c, f) != sizeof c) { fclose(f); return -1; }
+	fclose(f);
+	for (k = 0; k < 8; k++) for (a = 0; a < 39; a++) weight[k][a] = (int32_t)le32(b + (k * 39 + a) * 4);
+	for (k = 0; k < 13; k++) for (r = 0; r < 4; r++) cost[k][r] = (uint16_t)(c[10 * k + 2 * r] | c[10 * k + 2 * r + 1] << 8);
+	return weight[4][11] == 50 && weight[6][14] == 100 && weight[5][12] == 100 && weight[7][17] == 100 && cost[2][0] == 250 ? 0 : -2;
+}

@@ -2,12 +2,17 @@
  * far: which building it wants and where it puts it, the builder that walks off once the
  * building passes half its hit points, hiring, the advanced worker it needs for some buildings,
  * gathering, what it knows from its own units' sight, its leader kept in a home, scouting
- * parties, and war: each idle fighter walking alone to the person it knows of. Not yet: training
- * by score (so it has no fighters but those the map gave it), research, upgrades, fences, mines,
- * the leader's command, Stance and Production. What it knows is not kept in saves. */
+ * parties, war (each idle fighter walking alone to the person it knows of), training by the
+ * original's weights for its Production, research and bio-upgrades. Not yet: the summoned unit
+ * (action 37), fences, mines, the leader's command and its backing off, Stance. What it knows is
+ * not kept in saves. */
 #include <stdlib.h>
 #include <string.h>
 #include "ai.h"
+#include "ww1exe.h"
+
+static int32_t wt[8][39]; static uint8_t unl[4][39][39]; static uint16_t tcost[13][4]; static int tables;
+int ai1Load(const char *exe) { tables = !ww1ExeAi(exe, wt, unl, tcost); return tables ? 0 : -1; }
 
 static uint8_t classic[9];             /* players run by this instead of ours */
 static uint8_t bases[9];               /* Courthouses it ordered itself (the original's "base rectangles", 0x474cb4) */
@@ -17,19 +22,20 @@ static uint32_t noSite[9];             /* the step a site search last found noth
 /* What it knows and is about (0x587b09 on in the original's record): at war or not, where it last
  * saw each person's leader (A) and one of their buildings (B) as 1 + y * gw + x, when its units
  * last stood on each 2 x 2 squares of the map, and the order each of its units is on. */
-enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_TOWN = 0x18 };
+enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_BIO = 0x14, ORD_TOWN = 0x18 };
 #define CELLS 128
-static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; } st[9];
+static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren; uint32_t barrenAt, trainedAt; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
 static uint32_t (*seen)[CELLS * CELLS];    /* [player][cell]: 1 + the step, 0 never */
-static uint8_t *ord, *arg; static int ordCap;
+static uint8_t *ord, *arg, *bioDone; static int ordCap;   /* bioDone: it was inside a facility and there was no more for it */
 
+static int researcherOf(int p) { return st[p].researcher; }
 void ai1Set(int p, int on)
 {
 	if (p < 1 || p > 8) return;
 	classic[p] = (uint8_t)!!on; bases[p] = 0; noSite[p] = 0;
 	memset(&st[p], 0, sizeof st[p]); st[p].rng = 0x9e3779b9u * (uint32_t)p;
 	if (seen) memset(seen[p], 0, sizeof seen[p]);
-	if (ord) { memset(ord, 0, (size_t)ordCap); memset(arg, 0, (size_t)ordCap); }
+	if (ord) { memset(ord, 0, (size_t)ordCap); memset(arg, 0, (size_t)ordCap); memset(bioDone, 0, (size_t)ordCap); }
 }
 int ai1War(int p) { return p >= 1 && p <= 8 && st[p].war; }
 int ai1Knows(int p, int q) { return p >= 1 && p <= 8 && q >= 1 && q <= 8 ? (st[p].A[q] ? 1 : 0) | (st[p].B[q] ? 2 : 0) : 0; }   /* 1 its leader's place, 2 a building's */
@@ -40,12 +46,13 @@ int  ai1On(int p) { return p >= 1 && p <= 8 && classic[p]; }
 static int group(const Sim *s, const Unit *u) { return s->stats[u->type].group; }
 
 /* A worker or advanced worker with nothing to do but gathering (0x47951c). */
+static int researcherOf(int p);
 static int freeWorker(const Ai *ai, const Sim *s, int p, int i)
 {
 	const Unit *u = &s->unit[i];
 	int g = group(s, u);
 	return u->owner == p && u->state == UNIT_ALIVE && !u->recruit && (g == 2 || g == 3) && !u->site &&
-	       (u->job == JOB_NONE || u->job == JOB_MINE || u->job == JOB_HOME) && ai->keep[p] != i + 1;
+	       (u->job == JOB_NONE || u->job == JOB_MINE || u->job == JOB_HOME) && ai->keep[p] != i + 1 && researcherOf(p) != i + 1;
 }
 
 static int firstFree(const Ai *ai, const Sim *s, int p, int g)
@@ -123,7 +130,11 @@ static void build(Ai *ai, Sim *s, int p, int race, int role, int *adv)
 	if (inFlight(s, p, role)) return;
 	if ((i = firstFree(ai, s, p, 3)) < 0 && (i = firstFree(ai, s, p, 2)) < 0) return;   /* an advanced worker first (0x47a0bc) */
 	r = simMayBuild(s, i, type);
-	if (r == SIM_NEED_BUILDER - 3) { *adv = 1; return; }      /* it has no free advanced worker: one is wanted */
+	if (r == SIM_NEED_BUILDER - 2 || r == SIM_NEED_BUILDER - 3) {   /* the other kind of worker builds this one */
+		int g = SIM_NEED_BUILDER - r;
+		if ((i = firstFree(ai, s, p, g)) < 0) { if (g == 3) *adv = 1; return; }   /* no free advanced worker: one is wanted */
+		r = simMayBuild(s, i, type);
+	}
 	if (r) return;
 	if (noSite[p] && s->tick - noSite[p] < SIM_HZ) return;
 	if (!site(s, type, i, &x, &y)) { noSite[p] = s->tick ? s->tick : 1; return; }
@@ -170,22 +181,149 @@ static void hire(Ai *ai, Sim *s, int p, int building)
 	}
 }
 
-/* An advanced worker when a building waits for one, keeping N workers for each advanced worker
- * it has and one more (0x47a32c: N 5, 4, 3, 4 by race). */
-static void advanced(Ai *ai, Sim *s, int p, int race)
+static uint32_t rnd(int p, uint32_t n) { st[p].rng = st[p].rng * 1664525u + 1013904223u; return (st[p].rng >> 16) % n; }
+
+static int idle(const Unit *u)
 {
-	static const int N[4] = { 5, 4, 3, 4 };
-	int i, W = 0, A = 0, kinds[4], n, k;
+	return u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->targetB && !u->cast && !u->npath && u->nx < 0;
+}
+static int fighter(const Sim *s, const Unit *u) { int g = group(s, u); return g >= 5 && g <= 10 && u->state == UNIT_ALIVE && !u->recruit; }
+static int foe(const Sim *s, int p, int q) { return q >= 1 && q <= 8 && q != p && simPerson(s, q) && !simAllied(s, p, q); }   /* people only (0x471f48) */
+static int leaderOf(const Sim *s, int p)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && !s->unit[i].recruit && group(s, &s->unit[i]) == 1) return i;
+	return -1;
+}
+
+/* Training (0x490b44, 0x47ac2c, 0x48e758). Of the seven trainings (actions 11-17) the one wanted
+ * is the best score for its cost: score = the weight its Production gives the action + 1, and,
+ * while it has none of what the action makes, + (weight + 1) of every action that one opens.
+ * (The original leaves out of that sum the actions it found possible as the game began; that
+ * list is not worked out here.) What the wanted one waits for is wanted too: the basic fighter
+ * before the advanced one, an advanced worker before any fighter. Then the first it can do, in
+ * the original's order, is done. A worker is turned into an advanced worker only while it has
+ * more than N workers for each advanced worker and one more (5, 4, 3, 4 by race); into a fighter
+ * only with an advanced worker, a worker and three of the two together. */
+static const struct { uint8_t from, kind, to; } act[7] = {   /* actions 11-17: the group trained, as what, into which group */
+	{ 2, TRAIN_ADVWORKER, 3 }, { 2, TRAIN_SCOUT, 5 }, { 5, TRAIN_SCOUT, 6 }, { 2, TRAIN_WARRIOR, 7 }, { 7, TRAIN_WARRIOR, 8 }, { 2, TRAIN_MAGE, 9 }, { 9, TRAIN_MAGE, 10 } };
+
+static int trainOne(Ai *ai, Sim *s, int p, int a)       /* 1 ordered */
+{
+	int i, kinds[4], n, k;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit || group(s, u) != act[a].from || ai->keep[p] == i + 1) continue;
+		if (act[a].from <= 3 ? !freeWorker(ai, s, p, i) : (u->job || u->site || u->target || u->targetB || (ord && ord[i] && ord[i] != ORD_ROAM))) continue;
+		n = simTrainKinds(s, i, kinds);
+		for (k = 0; k < n; k++) if (kinds[k] == act[a].kind) { if (simOrderTrain(s, p, i, act[a].kind) == 0) { ai->trains[p]++; return 1; } return 0; }
+	}
+	return 0;
+}
+
+static void train(Ai *ai, Sim *s, int p, int race, int adv)
+{
+	static const int N[4] = { 5, 4, 3, 4 }, kindOf[4] = { 4, 6, 5, 7 }, order[7] = { 0, 3, 1, 5, 4, 2, 6 };   /* 11, 14, 12, 16, 15, 13, 17 */
+	const int32_t *wgt = wt[kindOf[ai->production[p] & 3]];
+	int have[14] = { 0 }, busy[14] = { 0 }, want[7] = { 0 }, i, a, j, best = -1, W, A; long bs = 0, bc = 1;
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit) continue;
-		if (group(s, u) == 3) A++;
-		else if (group(s, u) == 2) { if (u->job == JOB_TRAIN) return; W++; }   /* one at a time */
+		have[group(s, u)]++;
+		if (u->job == JOB_TRAIN && u->trainTo < 14) busy[u->trainTo]++;
 	}
-	if (W <= N[race] * (A + 1)) return;
-	if ((i = firstFree(ai, s, p, 2)) < 0) return;
-	n = simTrainKinds(s, i, kinds);
-	for (k = 0; k < n; k++) if (kinds[k] == TRAIN_ADVWORKER && simOrderTrain(s, p, i, TRAIN_ADVWORKER) == 0) { ai->trains[p]++; return; }
+	W = have[2]; A = have[3];
+	if (tables)
+		for (a = 0; a < 7; a++) {
+			long sc = wgt[11 + a] + 1, c = tcost[act[a].to - 1][race];
+			if (!have[act[a].to]) for (j = 0; j < 39; j++) if (unl[race][11 + a][j]) sc += wgt[j] + 1;
+			if (c < 1) c = 1;
+			if (wgt[11 + a] <= 0 && a) continue;             /* an action its Production gives no weight is not on the list (the advanced worker is asked for by need) */
+			if (best < 0 || sc * bc > bs * c || (sc * bc == bs * c && sc > bs)) { best = a; bs = sc; bc = c; }
+		}
+	if (best >= 0) want[best] = 1;
+	for (a = 6; a >= 0; a--) {                               /* what a wanted one waits for */
+		if (!want[a]) continue;
+		if (act[a].from > 3 && !have[act[a].from]) want[a - 1] = 1;
+		if (act[a].from == 2 && a && !A) want[0] = 1;
+	}
+	if (adv) want[0] = 1;                                    /* a building waits for an advanced worker */
+	for (j = 0; j < 7; j++) {
+		a = order[j];
+		if (!want[a] || busy[act[a].to]) continue;
+		if (a == 0 && W <= N[race] * (A + 1)) continue;
+		if (a && act[a].from == 2 && (!A || W < 1 || W + A < 3)) continue;
+		if (trainOne(ai, s, p, a)) { st[p].trainedAt = s->tick; return; }   /* one action a step */
+	}
+}
+
+/* Research (0x48f3c4, 0x498664): asked for when a training it wants is closed for want of a
+ * discovery. Here: when it has trained nobody for half a minute and can pay, a free worker (an
+ * advanced one where the building takes no other) goes into a war college, technical facility
+ * or arcanery that still has something to find, and researches there. The original's computer is
+ * not charged the influence a person pays; nor is this one. Which discovery comes is the game's
+ * own choice, as for a person. */
+static void research(Ai *ai, Sim *s, int p, int race)
+{
+	const World *w = s->world; int r = st[p].researcher - 1, k, i;
+	if (r >= 0) {
+		const Unit *u = &s->unit[r];
+		int role;
+		if (u->state != UNIT_ALIVE || u->owner != p) { st[p].researcher = 0; return; }
+		if (u->job == JOB_RESEARCH) return;
+		if ((role = simResearchRole(s, r)) >= 0) {           /* inside */
+			long inf = s->influence[p];
+			s->influence[p] += RESEARCH_INFLUENCE;
+			if (simOrderResearch(s, p, r) == 0) ai->researches[p]++;
+			else { s->influence[p] = inf; if (!simResearchOpen(s, r)) { st[p].barren |= (uint8_t)(1u << role); st[p].barrenAt = s->tick; } }
+			st[p].researcher = 0;
+		}
+		else if (!u->npath && u->nx < 0 && !u->entering) st[p].researcher = 0;
+		return;
+	}
+	if (s->tick - st[p].trainedAt < 30 * SIM_HZ || (s->tick + (uint32_t)p) % SIM_HZ >= 2) return;
+	if (st[p].barren && s->tick - st[p].barrenAt > 300 * SIM_HZ) st[p].barren = 0;
+	EACH_BUILDING(w, k) {
+		const Thing *t = &w->thing[k];
+		int role = t->type % 6, g;
+		if (t->owner != p || t->type >= 24 || role < 3 || (st[p].barren >> role & 1) || !s->bhp[k]) continue;
+		if (s->resources[p] < simResearchPrice(race, role)) continue;
+		for (g = 2; g <= 3; g++)
+			if ((i = firstFree(ai, s, p, g)) >= 0 && simUnitEnter(s, i, t->x / WORLD_SQ + 1, t->y / WORLD_SQ + 1)) { st[p].researcher = i + 1; return; }
+	}
+}
+
+/* Bio-upgrades (0x499838): its leader and fighters with nothing else to do go into a technical
+ * facility, no more than three for each it has at a time, and take the first they lack and it
+ * can pay for, in the original's order: Resilience, Stealth, Vision, Speed, Strength. */
+static void bio(Ai *ai, Sim *s, int p)
+{
+	static const int kinds[5] = { 4, 1, 2, 3, 0 };
+	const World *w = s->world; int i, k, out = 0, fac = -1, nfac = 0;
+	EACH_BUILDING(w, k) if (w->thing[k].owner == p && w->thing[k].type < 24 && w->thing[k].type % 6 == 4 && s->bhp[k]) { if (fac < 0) fac = k; nfac++; }
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int m;
+		if (u->owner != p || ord[i] != ORD_BIO) continue;
+		if (u->state != UNIT_ALIVE || fac < 0) { ord[i] = 0; bioDone[i] = 0; continue; }
+		out++;
+		if (u->job == JOB_UPGRADE) continue;
+		if ((m = simUpgrades(s, i))) {                       /* inside: the first it lacks and can pay for, else done */
+			for (k = 0; k < 5; k++)
+				if (m >> kinds[k] & 1 && s->resources[p] >= simUpgradePrice(s, i, kinds[k]) && simOrderUpgrade(s, p, i, kinds[k]) == 0) { ai->upgrades[p]++; break; }
+			if (k == 5) { ord[i] = 0; out--; bioDone[i] = 1; }
+		}
+		else if (!u->npath && u->nx < 0 && !u->entering) { ord[i] = 0; out--; }   /* did not get in */
+	}
+	if (fac < 0) return;
+	for (i = 0; i < s->nUnit && out < 3 * nfac; i++) {
+		const Unit *u = &s->unit[i];
+		int g = group(s, u);
+		if (u->owner != p || ord[i] || !idle(u) || u->bio == 0x1f || bioDone[i] || !(g == 1 || (g >= 5 && g <= 10))) continue;
+		if ((s->tick + (uint32_t)i) % (2 * SIM_HZ) >= 2) continue;
+		if (s->resources[p] < 75) continue;
+		if (simUnitEnter(s, i, w->thing[fac].x / WORLD_SQ + 1, w->thing[fac].y / WORLD_SQ + 1)) { ord[i] = ORD_BIO; out++; }
+	}
 }
 
 /* Workers with nothing to do gather: the source nearest its nearest Courthouse, else nearest
@@ -219,29 +357,15 @@ static void gather(const Ai *ai, Sim *s, int p)
 	}
 }
 
-static uint32_t rnd(int p, uint32_t n) { st[p].rng = st[p].rng * 1664525u + 1013904223u; return (st[p].rng >> 16) % n; }
-
-static int idle(const Unit *u)
-{
-	return u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->targetB && !u->cast && !u->npath && u->nx < 0;
-}
-static int fighter(const Sim *s, const Unit *u) { int g = group(s, u); return g >= 5 && g <= 10 && u->state == UNIT_ALIVE && !u->recruit; }
-static int foe(const Sim *s, int p, int q) { return q >= 1 && q <= 8 && q != p && simPerson(s, q) && !simAllied(s, p, q); }   /* people only (0x471f48) */
-static int leaderOf(const Sim *s, int p)
-{
-	int i;
-	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && !s->unit[i].recruit && group(s, &s->unit[i]) == 1) return i;
-	return -1;
-}
-
 static int room(const Sim *s)
 {
 	if (!seen && !(seen = calloc(9, sizeof *seen))) return 0;
 	if (ordCap < s->capUnit) {
-		uint8_t *a = realloc(ord, (size_t)s->capUnit), *b = a ? realloc(arg, (size_t)s->capUnit) : NULL;
+		uint8_t *a = realloc(ord, (size_t)s->capUnit), *b = a ? realloc(arg, (size_t)s->capUnit) : NULL, *c = b ? realloc(bioDone, (size_t)s->capUnit) : NULL;
 		if (a) ord = a;
-		if (!b) return 0;
-		arg = b;
+		if (b) arg = b;
+		if (!c) return 0;
+		bioDone = c; memset(bioDone + ordCap, 0, (size_t)(s->capUnit - ordCap));
 		memset(ord + ordCap, 0, (size_t)(s->capUnit - ordCap)); memset(arg + ordCap, 0, (size_t)(s->capUnit - ordCap));
 		ordCap = s->capUnit;
 	}
@@ -396,7 +520,7 @@ static void dispatch(Ai *ai, Sim *s, int p)
 		if (u->owner != p || u->state != UNIT_ALIVE) { if (u->owner == p || !u->owner) ord[i] = 0; continue; }
 		if (u->recruit) continue;
 		if (group(s, u) == 4 && !ord[i]) ord[i] = ORD_ROAM;
-		if (!ord[i] || (s->tick + (uint32_t)i) % 10 >= 2) continue;
+		if (!ord[i] || ord[i] == ORD_BIO || (s->tick + (uint32_t)i) % 10 >= 2) continue;
 		if (u->target || u->targetB) continue;
 		if (engage(s, p, i, ord[i] != ORD_LEADER)) continue;
 		if (!idle(u)) continue;
@@ -443,11 +567,13 @@ void ai1Step(Ai *ai, Sim *s, int p)
 	warSwitch(s, p);
 	aiRegions(ai, s);
 	dispatch(ai, s, p);
-	leaderHome(s, p);
 	leave(s, p);
 	role = wanted(s, p, race);
 	hire(ai, s, p, role >= 0);
 	if (role >= 0) build(ai, s, p, race, role, &adv);
-	if (adv) advanced(ai, s, p, race);
+	train(ai, s, p, race, adv);
+	research(ai, s, p, race);
+	bio(ai, s, p);
+	leaderHome(s, p);                                       /* after the upgrades: those come first (0x499c70) */
 	gather(ai, s, p);
 }

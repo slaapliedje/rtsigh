@@ -1253,7 +1253,7 @@ static int ai1Test(const char *dir, const char *map)
 		if (check(&s, s.tick)) return 1;
 	}
 	for (p = 1; p <= 8; p++) {
-		int half = 0, whole = 0, roles = 0, workers = 0;
+		int half = 0, whole = 0, roles = 0;
 		if (!ai.on[p]) continue;
 		sides++;
 		for (k = 0; k < SIM_MAXSITES; k++) {
@@ -1263,9 +1263,9 @@ static int ai1Test(const char *dir, const char *map)
 			else if (e->state == SITE_RISING && !e->builder && s.bhp[e->thing] > s.bstats[e->type].hp / 2 && s.bhp[e->thing] <= s.bstats[e->type].hp / 2 + 8) half++;
 		}
 		for (k = 0; k < 6; k++) roles |= simHasRole(&s, p, k) << k;
-		for (i = 0; i < s.nUnit; i++) workers += s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && s.stats[s.unit[i].type].group == 2;
-		printf("ai1: player %d race %d: %d built (%d left at half, %d whole), roles %02x, %d hired, %d trained, %d workers, resources %ld -> %ld\n",
-		       p, ai.race[p], ai.builds[p], half, whole, roles, ai.hires[p], ai.trains[p], workers, start[p], (long)s.resources[p]);
+		{ int g[14] = { 0 }; for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && s.stats[s.unit[i].type].group < 14) g[s.stats[s.unit[i].type].group]++;
+		printf("ai1: player %d race %d: %d built (%d left at half, %d whole), roles %02x, %d hired, %d trained, %d upgrades, resources %ld -> %ld; workers %d adv %d merc %d scouts %d+%d warriors %d+%d mages %d+%d\n",
+		       p, ai.race[p], ai.builds[p], half, whole, roles, ai.hires[p], ai.trains[p], ai.upgrades[p], start[p], (long)s.resources[p], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], g[10]); }
 		if (whole) { printf("ai1: player %d finished a building; its builders leave at half\n", p); bad = 1; }
 		if (s.resources[p] < 0) bad = 1;
 	}
@@ -1284,15 +1284,19 @@ static int ai1Test(const char *dir, const char *map)
 		if (aiInit(&ai, &s, human, NULL, NULL, NULL)) return 2;
 		for (p = 1; p <= 8; p++) { ai1Set(p, ai.on[p]); if (ai.on[p] && !q) q = p; }
 		if (!q) { printf("ai1: nobody against the person\n"); return 0; }
-		for (t = 0; t < SIM_HZ * 60 * 8; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }
+		for (t = 0; t < SIM_HZ * 60 * 8; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
+			if (getenv("AI1_WHERE") && t % (SIM_HZ * 60) == 0) { int g[14] = { 0 }, r[6] = { 0 }, k3, rec = 0;
+				for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == q && s.unit[i].state == UNIT_ALIVE) { if (s.unit[i].recruit) rec++; else if (s.stats[s.unit[i].type].group < 14) g[s.stats[s.unit[i].type].group]++; }
+				EACH_BUILDING(&w, k3) if (w.thing[k3].owner == q && w.thing[k3].type < 24) r[w.thing[k3].type % 6]++;
+				printf("  min %u: res %ld pop %d housing %d; leader %d workers %d adv %d merc %d; buildings %d %d %d %d %d %d; recruits %d; hired %d\n", t / (SIM_HZ * 60), (long)s.resources[q], simPopulation(&s, q), simHousing(&s, q), g[1], g[2], g[3], g[4], r[0], r[1], r[2], r[3], r[4], r[5], rec, ai.hires[q]); } }
 		for (l = 0; l < s.nUnit; l++) if (s.unit[l].owner == q && s.unit[l].state == UNIT_ALIVE && s.stats[s.unit[l].type].group == 1) break;
 		if (l < s.nUnit) {
 			int k2;
 			EACH_BUILDING(&w, k2) { const Thing *b = &w.thing[k2]; const BuildingStats *bs = &s.bstats[b->type];
-				in |= b->owner == q && b->type < 24 && b->type % 6 == 2 && s.unit[l].sx >= b->x / WORLD_SQ && s.unit[l].sy >= b->y / WORLD_SQ && s.unit[l].sx < b->x / WORLD_SQ + bs->w && s.unit[l].sy < b->y / WORLD_SQ + bs->h; }
+				in |= b->owner == q && b->type < 24 && (b->type % 6 == 2 || b->type % 6 == 4) && s.unit[l].sx >= b->x / WORLD_SQ && s.unit[l].sy >= b->y / WORLD_SQ && s.unit[l].sx < b->x / WORLD_SQ + bs->w && s.unit[l].sy < b->y / WORLD_SQ + bs->h; }
 		}
 		printf("ai1: against a person (player %d), player %d after 8 min: leader %s, at war %d, scouting parties %d, sent at the person %d\n",
-		       human, q, l >= s.nUnit ? "gone" : in ? "in a home" : "not in a home", ai1War(q), ai1Scouts(q), ai1Marches(q));
+		       human, q, l >= s.nUnit ? "gone" : in ? "in a home or at its upgrades" : "not in a home", ai1War(q), ai1Scouts(q), ai1Marches(q));
 		if (l < s.nUnit && !in) { printf("ai1: its leader is not in a home\n"); bad = 1; }
 		if (ai1Marches(q) && !ai1War(q)) { printf("ai1: it marched at peace\n"); bad = 1; }
 		for (i = 0; i < s.nUnit && made < 6; i++) {
@@ -1300,6 +1304,9 @@ static int ai1Test(const char *dir, const char *map)
 			if (u->owner == q && u->state == UNIT_ALIVE && !u->recruit && s.stats[u->type].group == 2 && !u->site) { u->type = (uint8_t)(u->type + 3); u->job = 0; made++; }
 		}
 		for (t = 0; t < SIM_HZ * 60 * 15; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }
+		{ int g[14] = { 0 }; for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == q && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && s.stats[s.unit[i].type].group < 14) g[s.stats[s.unit[i].type].group]++;
+		printf("ai1: with 20000 it trained %d, researched %d and bought %d upgrades: workers %d adv %d merc %d scouts %d+%d warriors %d+%d mages %d+%d\n", ai.trains[q], ai.researches[q], ai.upgrades[q], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], g[10]);
+		if (!ai.trains[q]) { printf("ai1: rich and it trained nobody\n"); bad = 1; } }
 		printf("ai1: %d fighters given; after 15 min more: knows %d, units %d, at war %d, scouting parties %d, sent at the person %d\n", made, ai1Knows(q, human), simPopulation(&s, q), ai1War(q), ai1Scouts(q), ai1Marches(q));
 		if (getenv("AI1_WHERE")) for (i = 0; i < s.nUnit; i++) if (s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && (s.unit[i].owner == q || s.unit[i].owner == human) && (s.stats[s.unit[i].type].group == 1 || (s.unit[i].owner == q && s.stats[s.unit[i].type].group >= 4)))
 			printf("  player %d type %d group %d at %d,%d\n", s.unit[i].owner, s.unit[i].type, s.stats[s.unit[i].type].group, s.unit[i].sx, s.unit[i].sy);

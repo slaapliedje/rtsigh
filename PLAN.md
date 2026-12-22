@@ -707,8 +707,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       and site, the builder leaving at half, hiring, the advanced worker a building waits for,
       gathering; what it knows from its units' sight, the leader kept in a home, scouting
       parties of three, mercenaries roaming, war once a person is known and it has more than
-      12 units, each idle fighter then walking in alone (tests: SIMTEST_ONLY=ai1). To do:
-      training by score, research, upgrades; the leader backing off when threatened; fences, mines and the leader's command;
+      12 units, each idle fighter then walking in alone; training by its Production's
+      weights (tables read from WW.EXE), research, bio-upgrades (tests: SIMTEST_ONLY=ai1).
+      It trains slowly yet (2-3 units in 8 minutes with 20000): to be looked into. To do:
+      the summoned unit (action 37); the leader backing off when threatened; fences, mines and the leader's command;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
 ### 9b. Atari Falcon (after the V4 build is out)

@@ -56,6 +56,10 @@ int ww1ExeMidiNames(const char *path, char names[12][16]);   /* the music's MIDI
 #define WW1_VEHICLE_SIZE 28
 int ww1ExeVehicles(const char *path, uint8_t out[WW1_VEHICLES * WW1_VEHICLE_SIZE]);
 /* Bio-upgrade prices (kind 0-4: Strength, Stealth, Vision, Speed, Resilience) and treatment a point, by race. */
+/* The computer player's tables (docs/computer-ww1.md): each handler kind's weight for its 39 actions
+ * (0x4b7d3c), which action opens which by race (0x4b821c), and what it reckons a training costs by the
+ * group trained into, 1 up, and race (0x4b61fc). */
+int ww1ExeAi(const char *path, int32_t weight[8][39], uint8_t unlock[4][39][39], uint16_t cost[13][4]);
 int ww1ExeBioPrices(const char *path, uint16_t bio[5][4], uint16_t treat[4]);
 #define WW1_TIMES 12
 int ww1ExeTimes(const char *path, uint16_t t[WW1_TIMES]);

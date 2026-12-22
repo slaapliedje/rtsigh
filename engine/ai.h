@@ -74,6 +74,7 @@ void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before 
  * it is set on; aiStep runs it in place of ours. Not finished: see ai1.c. Not kept in saves. */
 void ai1Set(int p, int on);
 int  ai1On(int p);
+int  ai1Load(const char *exe);        /* its tables from WW.EXE (simInit calls it): 0 read */
 int  ai1War(int p);                   /* at war (it knows where a person is and has more than 12 units) */
 int  ai1Scouts(int p);                /* scouting parties sent, fighters sent at a person, for tests */
 int  ai1Marches(int p);

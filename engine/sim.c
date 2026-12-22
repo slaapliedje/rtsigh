@@ -1,4 +1,5 @@
 #include "sim.h"
+#include "ai.h"
 #include "ww2exe.h"
 #include "ww1exe.h"
 #include "script.h"
@@ -173,6 +174,7 @@ static int loadStats(Sim *s, const char *exe)
 		uint16_t times[WW1_TIMES];
 		if ((r = ww1ExeBuildingHp(exe, hp))) return r;
 		if ((r = ww1ExeBuildingDoors(exe, door1))) return r;
+		ai1Load(exe);                                       /* the computer player's tables; without them it trains nobody */
 		{ int t; for (t = 0; t < 256; t++) outdoor1[t] = t < WW1_UNIT_TYPES && (s->stats[t].group == 4 || s->stats[t].group == 11 || s->stats[t].group == 13); }
 		if ((r = ww1ExeTimes(exe, times))) return r;
 		if ((r = ww1ExePieces(exe, s->piecePrice))) return r;
