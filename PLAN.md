@@ -702,8 +702,12 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       more than 12 units are counted, each fighter then walking in alone, and the leader's
       command in fights. Its advanced workers lay two pieces whose prices are the offensive
       wall's and the land mine's (the player's fences and mines; where, not read yet). Not in
-      the code as read: mercenaries sent as scouts (parties of 3 of any fighters scout). To build:
-      engine/ai1.c from that document, ours kept as an option.
+      the code as read: mercenaries sent as scouts (parties of 3 of any fighters scout). engine/ai1.c follows that document, part by part; ours
+      stays the default until it is whole (RTSIGH_AI1=1 tries it). Done: the building order
+      and site, the builder leaving at half, hiring, the advanced worker a building waits for,
+      gathering (tests: SIMTEST_ONLY=ai1). To do: the leader on a home, scouting and the war
+      rule; training by score, research, upgrades; fences, mines and the leader's command;
+      Stance and Production; ground cleared for a site; its state in saves and network games.
 
 ### 9b. Atari Falcon (after the V4 build is out)
 - [ ] Target: Falcon030 with a CT60/CT63 (68060) and SuperVidel (chunky 8-bit 640x480, fast

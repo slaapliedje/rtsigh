@@ -2857,6 +2857,7 @@ static int startMap(Game *g, char *err, int errlen)
 			snprintf(err, (size_t)errlen, "out of memory"); return -1;
 		}
 		if (g->noAi && g->net.role == NET_OFF) memset(g->ai.on, 0, sizeof g->ai.on);
+		{ int q; for (q = 1; q <= 8; q++) ai1Set(q, g->world.game != 2 && g->net.role == NET_OFF && getenv("RTSIGH_AI1") && g->ai.on[q]); }   /* the original's computer player, as far as it is done (ai1.c): for trying it, not in network games */
 		if (g->slot >= 0) {
 			static uint8_t objectives[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
 			long res[9], inf[9];

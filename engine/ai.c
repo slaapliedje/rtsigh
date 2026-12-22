@@ -705,6 +705,7 @@ void aiStep(Ai *ai, Sim *s)
 	if (s->world->game == 2) { ai2Step(ai, s); return; }
 	for (p = 1; p <= 8; p++) {
 		int hx, hy, at, reserve, wantAdv = 0;
+		if (ai->on[p] && ai1On(p)) { ai1Step(ai, s, p); continue; }
 		if (!ai->on[p] || (s->tick + (uint32_t)p * 3) % THINK) continue;   /* players think in turn */
 		if (!(at = home(s, p, &hx, &hy))) continue;
 		kept = ai->keep[p] > 0 && ai->keep[p] <= s->nUnit ? &s->unit[ai->keep[p] - 1] : NULL;

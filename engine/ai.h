@@ -70,6 +70,11 @@ void ai2TakeOver(Ai *ai, const Sim *s, int p);
 void aiRegions(Ai *ai, const Sim *s);                /* the land in pieces one can walk between (again every 30 s) */
 int aiRegionOf(const Ai *ai, const Sim *s, int x, int y);   /* that square's piece; 0 blocked or not known */   /* War Wind II's part; aiTakeOver calls it */
 void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
+/* War Wind's own computer player as WW.EXE has it (ai1.c; docs/computer-ww1.md), for the players
+ * it is set on; aiStep runs it in place of ours. Not finished: see ai1.c. Not kept in saves. */
+void ai1Set(int p, int on);
+int  ai1On(int p);
+void ai1Step(Ai *ai, Sim *s, int p);
 /* The goal players' choice (tests/plan2.h; ours, kept out of Ai so saves are unchanged): War
  * Wind II's computer helper sends none of player p's workers to a tree with an enemy fighter
  * within r squares; 0 (the default, games never set it) any tree. */

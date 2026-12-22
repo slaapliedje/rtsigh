@@ -1234,6 +1234,46 @@ static void putAt(Sim *s, World *w, int i, int x, int y)
 	w->thing[f->thing].x = x * WORLD_SQ; w->thing[f->thing].y = y * WORLD_SQ;
 	s->occ[y * w->gw + x] = (uint16_t)(i + 1);
 }
+/* War Wind's own computer player (engine/ai1.c), the part done: on a map of its own every side
+ * builds in the original's order, its builders leave a building once it is past half (so none
+ * it put up stands whole), it hires, and it gathers. */
+static int ai1Test(const char *dir, const char *map)
+{
+	static World w; static Sim s; static Ai ai; char err[256], exe[1024];
+	Scenario sc; int p, i, k, found, bad = 0, sides = 0; uint32_t t; long start[9];
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); return 2; }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) return 2;
+	found = scenarioFind(dir, map, &sc);
+	for (p = 1; p <= 8; p++) { s.resources[p] = found ? sc.resources[p] : 4000; s.influence[p] = found ? sc.influence[p] : 0; start[p] = s.resources[p]; }
+	if (aiInit(&ai, &s, -1, NULL, NULL, NULL)) return 2;
+	for (p = 1; p <= 8; p++) ai1Set(p, ai.on[p]);
+	for (t = 0; t < SIM_HZ * 60 * 12; t++) {
+		aiStep(&ai, &s); simStep(&s);
+		if (check(&s, s.tick)) return 1;
+	}
+	for (p = 1; p <= 8; p++) {
+		int half = 0, whole = 0, roles = 0, workers = 0;
+		if (!ai.on[p]) continue;
+		sides++;
+		for (k = 0; k < SIM_MAXSITES; k++) {
+			const Site *e = &s.site[k];
+			if (e->owner != p || e->thing < 0) continue;
+			if (e->state == SITE_DONE) whole++;
+			else if (e->state == SITE_RISING && !e->builder && s.bhp[e->thing] > s.bstats[e->type].hp / 2 && s.bhp[e->thing] <= s.bstats[e->type].hp / 2 + 8) half++;
+		}
+		for (k = 0; k < 6; k++) roles |= simHasRole(&s, p, k) << k;
+		for (i = 0; i < s.nUnit; i++) workers += s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && s.stats[s.unit[i].type].group == 2;
+		printf("ai1: player %d race %d: %d built (%d left at half, %d whole), roles %02x, %d hired, %d trained, %d workers, resources %ld -> %ld\n",
+		       p, ai.race[p], ai.builds[p], half, whole, roles, ai.hires[p], ai.trains[p], workers, start[p], (long)s.resources[p]);
+		if (whole) { printf("ai1: player %d finished a building; its builders leave at half\n", p); bad = 1; }
+		if (s.resources[p] < 0) bad = 1;
+	}
+	for (p = 1; p <= 8; p++) ai1Set(p, 0);
+	if (!sides) { printf("ai1: no computer side on this map\n"); return 0; }
+	return bad;
+}
+
 static int wallTest(const char *dir, const char *map)
 {
 	World w; Sim s; char err[256], exe[512];
@@ -1734,6 +1774,7 @@ int main(int argc, char **argv)
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "walls")) return wallTest(argv[1], map);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "ai1")) return ai1Test(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "setup")) return setupTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
