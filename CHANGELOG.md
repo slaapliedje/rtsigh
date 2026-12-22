@@ -6,6 +6,12 @@ say what was not tried.
 
 ## Not yet released
 
+Fixed (War Wind, measured against the original):
+- Workers earned about a third of what they do in the original from a forest: a delivery is now
+  400 where it was 200, and a trip to a nearby forest takes 15 seconds where it took 25.
+- A unit stopped in the middle of a step could stand between two squares for good, blocking a
+  doorway; a walking unit could push a builder off its work.
+
 Fixed (War Wind, from a player's report with screenshots):
 - An empty building was still drawn as its roof alone in play: the fix in 0.2.5 reached only the
   map editor's drawing.

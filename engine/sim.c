@@ -22,7 +22,8 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && !t->hidden &
 
 /* Harvesting (see the harvesting section below for what is seen and what assumed). */
 #define MINE_STEPS    (7 * SIM_HZ)     /* per load: a trip minus the walk, halved */
-#define FOREST_WORTH  100
+#define FOREST_WORTH  200              /* a forest load. Measured in the running game, 2026-12-21: one worker on a forest five squares from its Courthouse brought 400 a delivery (two loads) every 15 s, a Tha'Roon Servant and an Eaggra Scrub alike */
+#define FOREST_STEPS  (2 * SIM_HZ)     /* per forest load, to fit that 15 s with the walk */
 #define TICKS2(n) ((n) * SIM_HZ / 16)  /* War Wind II's own steps, 16 a second (see "War Wind II: stores" below) */
 #define HARVEST2_STEPS TICKS2(160)
 #define TRAIN2_STEPS   TICKS2(16)
@@ -2405,7 +2406,7 @@ static void work(Sim *s, Unit *u)
 	u->tries = 0;
 	if (u->srcx != u->sx || u->srcy != u->sy) u->facing = (uint8_t)facingOf(u->srcx - u->sx, u->srcy - u->sy);
 	if (u->jobt % WORK_STROKE == WORK_STROKE / 2) { if (!u->swing) { u->swing = 1; u->walked = 0; } event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }   /* the stroke shows, as a repairer's does */
-	if (++u->jobt < (rules2 ? HARVEST2_STEPS : MINE_STEPS)) return;
+	if (++u->jobt < (rules2 ? HARVEST2_STEPS : (s->world->ground[u->srcy * s->world->gw + u->srcx] & GROUND_CRYSTAL) ? MINE_STEPS : FOREST_STEPS)) return;
 	u->jobt = 0;
 	takeLoad(s, u);
 	if (simFreeSlots(s, u) <= 0 || (rules2 && !s->stats[u->type].gatherer)) goHome(s, u);   /* War Wind II: without the skill, home with each load */
