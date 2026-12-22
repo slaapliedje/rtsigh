@@ -328,6 +328,9 @@ bound check).
   125/100/75/100) and `FUN_00491bdc` (order 7, cost row 0x4b62a6: 650/600/550/700), each of which
   places a "category 5" structure through `FUN_00436acc`. **What these two structures are was not
   determined** (candidates by cost: the wall/road/mine pieces of object class 5).
+  By their prices they are the offensive wall (125/100/75/100) and the land mine (650/600/550/700):
+  the fences and mines a long-time player remembers at the computer's doors [inferred from the
+  price rows; where it puts them is in those two routines, not yet read].
 - **Resource thresholds.** There is no reserve: an action is feasible when
   `cost <= resources - committed`, where committed (`FUN_00479040`) is the summed cost of actions whose
   assigned unit is currently in state 0x6d. The only multiples are "2 x 3000 free" before a further

@@ -700,8 +700,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       bears the player out on the builder leaving at half hit points, the leader kept on a
       home, hiring whoever comes, training by score, war once a person's place is known and
       more than 12 units are counted, each fighter then walking in alone, and the leader's
-      command in fights. Not in the code as read: fences and mines (it makes no items or
-      vehicles), mercenaries sent as scouts (parties of 3 of any fighters scout). To build:
+      command in fights. Its advanced workers lay two pieces whose prices are the offensive
+      wall's and the land mine's (the player's fences and mines; where, not read yet). Not in
+      the code as read: mercenaries sent as scouts (parties of 3 of any fighters scout). To build:
       engine/ai1.c from that document, ours kept as an option.
 
 ### 9b. Atari Falcon (after the V4 build is out)
