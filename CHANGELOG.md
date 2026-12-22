@@ -25,6 +25,8 @@ Fixed (War Wind, from a player's report with screenshots):
 - A driving truck or boat flickered through its "nobody aboard" and attack pictures. A vehicle
   now shows its hatch and lamps lit with a crew, dark without one, and its attack picture only
   when it attacks.
+- Another side's building put up on ground you had explored earlier showed through the fog at
+  once. It is now hidden until one of your units has seen it.
 
 Changed (War Wind):
 - A building's roof comes off only when one of your side is inside, or it is yours and occupied,

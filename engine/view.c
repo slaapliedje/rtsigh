@@ -273,7 +273,7 @@ int viewThingAt(const View *v, const World *w, int x, int y, int kind)
 		const Thing *t = &w->thing[k];
 		const D3grFrame *f;
 		Rect r;
-		if (t->kind != kind || t->hidden) continue;
+		if (t->kind != kind || t->hidden || t->unseen) continue;
 		r = viewThingRect(v, w, k);
 		if (x < r.x0 || y < r.y0 || x >= r.x1 || y >= r.y1) continue;
 		f = &t->set->frame[t->frame];

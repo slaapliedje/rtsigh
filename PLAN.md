@@ -660,6 +660,11 @@ prices, build times), read by tools/ww1tables.py and checked against the measure
 ### 9a. A long-time player's account of the original (Steam, 2026-12-21): to check against WW.EXE, then match
 
 From memory of 25 years' play; each to be confirmed in the code or the running original first.
+- Note on the next item: the original watched under Wine (2026-12, the Shama'Li Hostel) showed
+  the site as the building's damaged open picture, the whole one from about halfway, and
+  WW.EXE 0x42ea08 counts the building from its first stroke of work. "Rubble" may be that
+  damaged picture. Whether a new worker's work on an unfinished building is charged (repair,
+  0x42edd0) is the open point: to watch in the original, or the player's check.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
       turns it into the building at 1 hit point, and the same worker carries on to full for
       nothing more. A builder called away does not resume for free: Repair, at its price.
@@ -681,8 +686,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
 - [x] Panel: another side's unit shows its race's generic portrait (RES.001 224); several of
       one's own selected show the race's group portrait (222). The group one seen on screen;
       the other not yet. The name and bars under a group are still the first unit's.
-- [ ] Fog: reported that other sides' buildings never met are seen through the fog (not
-      reproduced; a building in explored fog should show as last seen).
+- [x] Fog: another side's building put up after its ground was explored showed at once; it is
+      now not drawn or clickable until it has been in sight (not saved with a game; not tried
+      on screen). Still live in the fog once met: its damage and its fall.
 - [ ] War Wind's computer player as the original has it (ours is our own design): never builds
       past the first whole picture, hides its leader in a house, one inn, many workers, 2-3
       mercenaries sent roaming to find the enemy, then most workers trained at once, upgrades
