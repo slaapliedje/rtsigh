@@ -238,7 +238,13 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 		for (i = 0; i < SIM_MAXSITES; i++) if (s->site[i].owner == p && s->site[i].type == 1) return 1;
 		for (i = 0; i < s->nUnit; i++)
 			if (s->unit[i].owner == p && simAlive(&s->unit[i]) && s->stats[s->unit[i].type].group == 2 && (w < 0 || !s->unit[i].job)) w = i;
-		if (w >= 0) simOrderBuild(s, p, w, 1, 49, 29);
+		if (w >= 0 && simCanPlace(s, 1, 49, 29, w)) simOrderBuild(s, p, w, 1, 49, 29);
+		else if (w >= 0) {                                  /* since rocks cannot be stood on (0.2.2) one at 50,30 is in that place: below the
+		                                                       Courthouse instead, a row clear of its door, once the tree at 54,31 is cut (the
+		                                                       original's own computer clears a site the same way, 0x4974cc) */
+			if (simCanPlace(s, 1, 51, 30, w)) simOrderBuild(s, p, w, 1, 51, 30);
+			else if ((s->world->ground[31 * s->world->gw + 54] & GROUND_FOREST) && !(s->unit[w].job == JOB_MINE && s->unit[w].srcx == 54 && s->unit[w].srcy == 31)) simOrderMine(s, p, w, 54, 31);
+		}
 		return 0;
 	}
 	case 3: {                                           /* two homes once the Inn stands; hire fighters; all but the workers fight */

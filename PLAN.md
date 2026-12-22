@@ -736,8 +736,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       4.1. No longer won since 0.2.2 made rocks, stumps, ridges and crystals unwalkable: 1.2
       (its Inn's one place in the valley, 49,29, has a rock at 50,30, and nothing else fits),
       4.5 and 4.6 (the straight walk to the mark is shut), and 2.2 and 4.2 (not looked at).
-      Open question for the original: may a building go up over a rock or a stump? Ours
-      refuses any blocked square.
+      The original's own site test (0x4796e8) refuses a rock too and clears forest first, so
+      the rule stands; 1.2's plan now cuts the tree at 54,31 and puts its Inn at 51,30 (won
+      again, 857 s). 4.6 starts its leader and worker inside a ring of crystals: the way out
+      has to be mined, which the general goal player does not do (and ours gives a worker
+      with no Courthouse nowhere to put its loads: how the original lets one out is not known).
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
