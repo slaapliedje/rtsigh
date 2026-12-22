@@ -319,7 +319,13 @@ static void setFrame(Sim *s, Unit *u)
 	}
 	if (simIsVehicle(u->type)) {                          /* 5 directions of 4 frames, the west mirrored; 20 the wreck */
 		if (u->state != UNIT_ALIVE) { t->frame = 20; t->mirror = 0; return; }
-		t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP) % 4);
+		/* each direction's four pictures (seen in the sprites: the Truck's): 0 as it stands with
+		 * someone aboard (hatch and lamps lit), 1 the same a step on (driving), 2 with nobody aboard
+		 * (hatch and lamps dark), 3 its attack (the ram out). */
+		if (u->type == SIM_VEHICLE + 5) t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP) % 4);   /* the Mondra Harth: a beast, its pictures not looked at */
+		else if (u->swing) t->frame = (uint16_t)(base[u->facing] + 3);
+		else if (!simPassengers(u) && !u->ferry) t->frame = (uint16_t)(base[u->facing] + 2);
+		else t->frame = (uint16_t)(base[u->facing] + (u->walked / WALK_STEP & 1));
 		t->mirror = u->facing > 4;
 		return;
 	}

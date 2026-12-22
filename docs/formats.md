@@ -2879,7 +2879,10 @@ Read in WW.EXE's code and tables; getting in and out was not found and is assume
   Cruiser 2 0), +26 range or sight (1, 3, 4, 0, 0, 6), +27 armour (4, 3, 2, 2, 4, 4: the function
   that gives a unit's armour, +2 with an Armor item, gives this for a vehicle).
 - Sprites: 21 frames, five directions of four (N, NE, E, SE, S; the west mirrored, as units) and
-  20 the wreck. The monument truck has 11 frames.
+  20 the wreck. A direction's four [seen in the Truck's, Barge's and Cruiser's pictures]: 0 standing
+  with someone aboard (hatch and lamps lit), 1 the same a step on (under way), 2 with nobody aboard
+  (hatch and lamps dark), 3 its attack (the Truck's ram out, the boats firing). The engine cycled
+  all four while it moved until 2026-12-21 (a player saw an "attack animation" on a driving truck). The monument truck has 11 frames.
 - Per vehicle (0x4e9800 + 0x28 x its record): +0xc four u16 passengers (object numbers, 0 empty);
   full when all four are set. The race-wipe and gather goals count units inside vehicles. When a
   vehicle is lost the game runs its death routine for every passenger.

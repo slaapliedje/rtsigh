@@ -670,6 +670,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
 - [x] Mercenaries and creatures cannot enter buildings (and summoned units: WW.EXE 0x425568,
       groups 4, 11, 13); a hired mercenary appears outside the door, mounted. War machines are
       not in the code's list: left able to enter until seen otherwise in the original.
+- [x] Vehicles' pictures: lit with a crew, dark without, the attack picture only in an attack
+      (the engine cycled all four while driving). The hatch is lit or dark in the sprites; the
+      eight segments a player remembers are not in them.
 - [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
       boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
       land (ours: they die); the hatch on top shows how many are aboard (eight segments, two a

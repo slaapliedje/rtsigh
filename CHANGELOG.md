@@ -22,6 +22,9 @@ Fixed (War Wind, from a player's report with screenshots):
 - The panel showed another side's unit with its own portrait, and one unit's portrait for a
   group. As in the original: the race's plain face for another side's unit, the race's group
   picture when several of yours are selected.
+- A driving truck or boat flickered through its "nobody aboard" and attack pictures. A vehicle
+  now shows its hatch and lamps lit with a crew, dark without one, and its attack picture only
+  when it attacks.
 
 Changed (War Wind):
 - A building's roof comes off only when one of your side is inside, or it is yours and occupied,
