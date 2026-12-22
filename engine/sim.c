@@ -1683,6 +1683,16 @@ static int buildingDist(const Sim *s, const Unit *u, int k, int *cx, int *cy)
 	return dx > dy ? dx : dy;
 }
 
+/* War Wind's rubble, one picture a shape (RES.001 164-167: a home's, a long building's, an Inn's, a
+ * Courthouse's): a fallen building, and a site for its first seconds. */
+#define RUBBLE_STEPS (5 * SIM_HZ)      /* seen in the running game (2026-12-22, an Eaggra Greenhouse): on one capture of those taken every 5 s */
+static const D3gr *rubbleSet(World *w, const BuildingStats *b)
+{
+	int area = b->w * b->h;
+	const D3gr *rub = worldSet(w, 0, 164u + (area <= 9 ? 0 : area <= 12 ? 1 : area <= 16 ? 2 : 3));
+	return rub && rub->count ? rub : NULL;
+}
+
 /* Building k falls: it becomes a ruin of nobody's, anyone inside is outside, recruits waiting in
  * it leave, a site going up is lost; influence as for a unit, with its hit points (WW.EXE). */
 static void walkOutOf(Sim *s, Unit *u, int x0, int y0, int x1, int y1);
@@ -1716,9 +1726,8 @@ static void raze(Sim *s, Unit *u, int k)
 	if (u && u->owner >= 1 && u->owner <= 8) { s->influence[u->owner] += 7 * life; if (s->influence[u->owner] > INFLUENCE_MAX) s->influence[u->owner] = INFLUENCE_MAX; }
 	t->owner = 0; s->bhp[k] = 0; t->frame = 2;                /* a ruin, nobody's (WW.EXE) */
 	if (!rules2 && t->type < 24) {                          /* War Wind: drawn as rubble, one picture a shape (RES.001 164-167: a home's, a long building's, an Inn's, a Courthouse's; a player's account, and the pictures) */
-		int area = b->w * b->h;
-		const D3gr *rub = worldSet(w, 0, 164u + (area <= 9 ? 0 : area <= 12 ? 1 : area <= 16 ? 2 : 3));
-		if (rub && rub->count) { t->set = rub; t->frame = 0; }
+		const D3gr *rub = rubbleSet(w, b);
+		if (rub) { t->set = rub; t->frame = 0; }
 	}
 }
 
@@ -2205,6 +2214,7 @@ static void buildSites(Sim *s)
 			s->bhp[t->thing] = b->hp;
 			t->state = SITE_DONE; u->site = 0; s->built[t->owner]++;
 			event(s, SIM_EV_DONE, t->owner, u->x, u->y);
+			if (!rules2) w->thing[t->thing].set = worldSet(w, 0, b->sprite);
 			if (rules2) {                                       /* whole, and its roof on (as the map's buildings have it) */
 				const D3gr *set = w->thing[t->thing].set;
 				w->thing[t->thing].frame = 2;
@@ -2212,7 +2222,12 @@ static void buildSites(Sim *s)
 			}
 			walkOut(s, u);
 		}
-		else if (!rules2) w->thing[t->thing].frame = t->work * 2 >= b->need ? 0 : 2;
+		else if (!rules2) {                                     /* rubble for its first seconds, then its damaged open picture, whole from halfway (seen) */
+			Thing *bt = &w->thing[t->thing];
+			const D3gr *rub = t->work < RUBBLE_STEPS && b->need > 2 * RUBBLE_STEPS ? rubbleSet(w, b) : NULL;
+			if (rub) { bt->set = rub; bt->frame = 0; }
+			else { bt->set = worldSet(w, 0, b->sprite); bt->frame = t->work * 2 >= b->need ? 0 : 2; }
+		}
 	}
 }
 

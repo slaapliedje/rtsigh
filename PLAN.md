@@ -673,6 +673,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   home was accepted at only 2 of 120 places tried across that valley, open ground included,
   so the original's place test for a person is stricter than ours (the computer's test,
   0x4796e8, wants two free rows above and below): not matched yet.
+  The rubble picture is RES.001 164 (the same as a fallen home's): done, five seconds of work
+  (`RUBBLE_STEPS`), simtest "build".
 - [x] A fallen building is drawn as rubble (RES.001 164-167, by shape) and shelters nobody
       (0x45d39c). Repairing a ruin into one's own was there already.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work

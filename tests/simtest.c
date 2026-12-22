@@ -93,6 +93,10 @@ static int buildTest(const char *dir, const char *map)
 		simStep(&s);
 		if (check(&s, s.tick)) return 1;
 		if (!start && s.site[0].state == SITE_RISING) start = s.tick;
+		if (s.site[0].state == SITE_RISING && (s.site[0].work == SIM_HZ || s.site[0].work == 10 * SIM_HZ)) {   /* rubble for its first seconds, then its own picture */
+			const D3gr *own = worldSet(&w, 0, s.bstats[type].sprite), *now = w.thing[s.site[0].thing].set;
+			if ((s.site[0].work == SIM_HZ) == (now == own)) { printf("build: the site's picture after %u steps of work is %s\n", (unsigned)s.site[0].work, now == own ? "the building's, not rubble" : "still rubble"); return 1; }
+		}
 		if (s.site[0].state == SITE_RISING && s.site[0].work == s.bstats[type].need / 2 && !away++) {
 			/* halfway: called away, the site waits; sent back, it carries on */
 			uint32_t work = s.site[0].work, k;
@@ -106,6 +110,7 @@ static int buildTest(const char *dir, const char *map)
 		}
 	}
 	if (s.site[0].state != SITE_DONE) { printf("build: not done after 10 min\n"); return 1; }
+	if (w.thing[s.site[0].thing].set != worldSet(&w, 0, s.bstats[type].sprite)) { printf("build: the finished building is not drawn as itself\n"); return 1; }
 	done = s.tick - paused;
 	}
 	for (t = 0; t < SIM_HZ * 10; t++) { simStep(&s); if (check(&s, s.tick)) return 1; }
