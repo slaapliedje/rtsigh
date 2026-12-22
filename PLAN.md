@@ -760,6 +760,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       to do. The builder that stood for the hour by a site it could not reach: the check for that
       in `buildSites` was unreachable code (an `else if` after the same test), now fixed. Still
       open: a site whose doorstep is shut is accepted (what the original does is not seen).
+      Campaign check after the crystal and site changes (2026-12-22): 28 maps, 0 failed; won
+      1.1, 1.2, 2.1, 2.3, 3.1, 4.1 (1.2 back; nothing lost against the run before). 4.2: the
+      side's workers fall to creatures by its base at 159,105 (one, unit 6 at 769 s, with no
+      attacker on record: not looked into); 4.5: the lone leader is killed at 45,55 after 68 s.
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
