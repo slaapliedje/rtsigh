@@ -6,11 +6,21 @@ say what was not tried.
 
 ## Not yet released
 
+New (War Wind):
+- The original's computer player, rebuilt from WW.EXE and measured against the running game
+  (docs/computer-ww1.md), now plays the sides a map gives to a computer on single maps. Like
+  the original it leaves its buildings half built, hides its leader in a home, fences its
+  doorsteps, and only comes for you once its units have seen yours. "Own Computer" on our
+  options page brings back RTSigh's own computer player. Campaign missions, network games and
+  sides the original would leave empty keep ours.
+
 Fixed (War Wind, measured against the original):
 - Workers earned about a third of what they do in the original from a forest: a delivery is now
   400 where it was 200, and a trip to a nearby forest takes 15 seconds where it took 25.
 - A unit sent to train that was held up at the building's door could forget where it was going
   and lose what it had paid.
+- A unit coming out of a building could be shut in for good by one of its own standing idle on
+  the doorstep; the idle one now steps aside.
 - A unit stopped in the middle of a step could stand between two squares for good, blocking a
   doorway; a walking unit could push a builder off its work.
 

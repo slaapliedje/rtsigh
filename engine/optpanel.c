@@ -69,8 +69,13 @@ void optPanelSizes(int dw, int dh)
 			if (dw / n >= optionsMin(OPT_WIDTH) && dh / n >= optionsMin(OPT_HEIGHT)) sizeAdd(dw / n, dh / n);
 	if (!MORE_SIZES) sizeAdd(640, 480);
 }
-static const int moreOpt[6] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX, OPT_AUTOBAR, OPT_AIBRAWL };
-static const char *const moreLabel[7] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Command Strip", "Computers Fight" };
+static const int moreOpt1[6] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIOWN, OPT_AUTOBAR, OPT_AIBRAWL };   /* War Wind */
+static const int moreOpt2[6] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX, OPT_AUTOBAR, OPT_AIBRAWL };   /* War Wind II */
+static const char *const moreLabel1[7] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Own Computer", "Command Strip", "Computers Fight" };
+static const char *const moreLabel2[7] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Command Strip", "Computers Fight" };
+static const int *moreOpt = moreOpt1;
+static const char *const *moreLabel = moreLabel1;
+void optPanelGame(int game) { moreOpt = game == 2 ? moreOpt2 : moreOpt1; moreLabel = game == 2 ? moreLabel2 : moreLabel1; }   /* the fourth row is the game's own: each has its computer player's option */
 #define MORE_STEP 30                                /* six rows where the original panel has five: a little closer, and begun higher */
 #define MORE_TOP 34
 #define MORE_N 6                                    /* the off/on rows */

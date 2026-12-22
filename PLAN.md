@@ -729,6 +729,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       path asked for before a builder or trainee is sent, a site nobody works on given up
       after a minute, and a refused advanced worker no longer the only thing wanted. One
       Obblinox side still sits on 40 000 and trains little (so did the original's).
+      The default on single maps now, for the sides a map marks for a computer (Type 2 or 3);
+      "Own Computer" on our options page gives ours. 45 minutes of the original on a large
+      map with the person idle: it never came, as ours does not.
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 

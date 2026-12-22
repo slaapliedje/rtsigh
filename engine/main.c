@@ -2555,7 +2555,7 @@ static void botReportGame(Game *g)
 		const OptPanel *p = &g->ui.opt;
 		printf(" art=%s", !g->two ? "one" : g->gmenu ? (g->ui2.boxOk ? "two" : "plain") : p->tiles == &g->ui2.boxKit && p->kit == &g->ui2.optKit && p->font ? "two" : "other");
 	}
-	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d aifix=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style, g->opt.v[OPT_AIFIX]);
+	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d aifix=%d aiown=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style, g->opt.v[OPT_AIFIX], g->opt.v[OPT_AIOWN]);
 	if (g->two && g->mapOn) {                               /* War Wind II's computer players: player:kind:outings or not:on:steps done:outings:slips put right:buildings standing */
 		const Ai2 *a = &g->ai.two; int p, k, nb;
 		printf(" ai2=");
@@ -2817,6 +2817,7 @@ static int startMap(Game *g, char *err, int errlen)
 	g->selColour = nearestColour(g->world.palette, 0, 252, 0);
 	g->dragColour = nearestColour(g->world.palette, 252, 252, 252);
 	g->two = g->world.game == 2;
+	optPanelGame(g->two ? 2 : 1);
 	g->view.screen = playRect(g);
 	if (g->view.screen.x1 - g->view.screen.x0 > g->world.pw) g->view.screen.x1 = g->view.screen.x0 + g->world.pw;   /* never more than the map */
 	if (g->view.screen.y1 - g->view.screen.y0 > g->world.ph) g->view.screen.y1 = g->view.screen.y0 + g->world.ph;
@@ -2857,7 +2858,7 @@ static int startMap(Game *g, char *err, int errlen)
 			snprintf(err, (size_t)errlen, "out of memory"); return -1;
 		}
 		if (g->noAi && g->net.role == NET_OFF) memset(g->ai.on, 0, sizeof g->ai.on);
-		{ int q; for (q = 1; q <= 8; q++) ai1Set(q, g->world.game != 2 && g->net.role == NET_OFF && getenv("RTSIGH_AI1") && g->ai.on[q]); }   /* the original's computer player, as far as it is done (ai1.c): for trying it, not in network games */
+		{ int q; for (q = 1; q <= 8; q++) ai1Set(q, g->world.game != 2 && g->net.role == NET_OFF && g->ai.on[q] && (getenv("RTSIGH_AI1") || (g->slot < 0 && !g->opt.v[OPT_AIOWN] && (found || said) && (sc.type[q - 1] == 3 || sc.type[q - 1] == 2)))); }   /* the original's computer player (ai1.c) on single maps, for the sides the map gives to a computer (Type 3: the only ones the original lets a computer take), unless the option asks for ours. The sides the original would leave empty, campaign missions and network games keep ours (RTSIGH_AI1 forces it everywhere, for trying) */
 		if (g->slot >= 0) {
 			static uint8_t objectives[WW1_OBJECTIVES * WW1_OBJECTIVE_SIZE];
 			long res[9], inf[9];
@@ -3504,6 +3505,7 @@ int main(int argc, char **argv)
 		earnedLoad(&g);
 	}
 	if (fromMenu && !bot && !noIntro) {                /* the game opens with its two (WW.EXE 0x478784); War Wind II with its one (0x47bd30, 0x47c4c0) */
+		optPanelGame(menu.two ? 2 : 1);
 		if (menu.two) { snprintf(g.movie[0], sizeof g.movie[0], "VIDS/CINE/WW2OPEN.SMK"); g.nmovie = 1; }
 		else { snprintf(g.movie[0], sizeof g.movie[0], "OPEN/LOGOS"); snprintf(g.movie[1], sizeof g.movie[1], "OPEN/WWOPEN"); g.nmovie = 2; }
 		moviesPlay(&g, &screen, &in);

@@ -1007,6 +1007,7 @@ static int fieldJoin(const Sim *s, Field *f, Unit *u, int tx, int ty, int avoid)
  * and an order to go somewhere is taken as done (0x444cb0). */
 static int fixed2(const Sim *s, const Unit *u) { return rules2 && !s->stats[u->type].speed; }
 
+static void walkOutOf(Sim *s, Unit *u, int x0, int y0, int x1, int y1);
 static int findPath(const Sim *s, Unit *u, int sx, int sy, int tx, int ty, int avoid)
 {
 	Field *f;
@@ -1259,6 +1260,14 @@ static void moveUnit(Sim *s, Unit *u)
 					u->sx = (int16_t)ox; u->sy = (int16_t)oy; u->wait = 0;
 					s->swaps++;
 					continue;
+				}
+				if (!rules2 && !other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job && !other->site && !other->recruit &&
+				    !other->swing && !other->dormant && !other->aboard && !simIsVehicle(other->type) && u->npath > 1 && ++u->wait >= WAIT_STEPS) {
+					/* one of its own standing idle where they cannot change places (on a doorstep, with
+					 * this one coming out of the building): the idle one steps aside (ours; a worker
+					 * with its load stood inside its Courthouse for good behind its own leader) */
+					walkOutOf(s, &s->unit[o - 1], px - 1, py - 1, px + 2, py + 2);
+					u->wait = 0; s->waits++; break;
 				}
 				if (other->npath && ++u->wait < WAIT_STEPS) { s->waits++; break; }   /* it is walking: wait */
 				/* Going round is a search of its own that nothing shares (it starts from where this unit

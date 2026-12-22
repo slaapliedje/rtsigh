@@ -111,7 +111,7 @@ def one(exe, name, data, two, out):
     if two:
         g.send("click 300 250 L"); g.send("wait 2"); g.send("click 280 256 L")
     else:
-        g.send("click 304 249 L"); g.send("wait 2"); g.send("click 280 254 L")
+        g.send("click 304 271 L"); g.send("wait 2"); g.send("click 280 254 L")   # one line lower since the display options got a line of their own
     g.send("wait 5"); g.send("report")
     check(g.s.get("scr") == "editor:map" and g.s.get("save") == save, "%s: leaving that game comes back to the editor on the map (%s)" % (name, g.s.get("scr")))
     g.send("key esc"); g.send("wait 2"); g.send("key esc"); g.send("wait 3"); g.send("report")

@@ -7,7 +7,7 @@ static const char *const name[OPT_COUNT] = {
 	"Game Speed", "Opponent Difficulty", "Screen Scroll Speed", "Cinematic Subtitles",
 	"Enemy Health Bars", "Show Tips", "Full Screen Cinematics",
 	"Sound FX Status", "Sound FX Volume", "Music Volume", "Music Status", "Music Selection", "MIDI Music", "Smooth Fog",
-	"Screen Width", "Screen Height", "VSync", "Fullscreen", "Fix Computer Players", "Command Strip", "Computers Fight Each Other",
+	"Screen Width", "Screen Height", "VSync", "Fullscreen", "Fix Computer Players", "Command Strip", "Computers Fight Each Other", "Own Computer Players",
 };
 /* WW.EXE's defaults (the tips' default is assumed); smooth fog on, as before the option existed;
  * the selection's commands in the bottom bar, as newer games do (off: the original's right click). */

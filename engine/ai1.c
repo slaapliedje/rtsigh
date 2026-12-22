@@ -375,7 +375,7 @@ static void train(Ai *ai, Sim *s, int p, int race, int adv)
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit) continue;
-		have[group(s, u)]++;
+		if (group(s, u) < 14) have[group(s, u)]++;       /* a side's creatures are of groups past the list */
 		if (u->job == JOB_TRAIN && u->trainTo < 14) busy[u->trainTo]++;
 	}
 	W = have[2]; A = have[3];
