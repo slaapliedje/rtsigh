@@ -739,8 +739,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       The original's own site test (0x4796e8) refuses a rock too and clears forest first, so
       the rule stands; 1.2's plan now cuts the tree at 54,31 and puts its Inn at 51,30 (won
       again, 857 s). 4.6 starts its leader and worker inside a ring of crystals: the way out
-      has to be mined, which the general goal player does not do (and ours gives a worker
-      with no Courthouse nowhere to put its loads: how the original lets one out is not known).
+      has to be mined, which the general goal player does not do. Seen in the running game
+      (2026-12-22, the mission's map played as a single map): a unit ordered past the ring
+      walks up to the crystals and stops, and a worker set on a crystal with no Courthouse
+      had not removed it after two minutes. So the mission wants a Courthouse inside the ring
+      (it gives 2750) and a way mined out; the goal player has to learn that.
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 

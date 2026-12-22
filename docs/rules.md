@@ -130,7 +130,7 @@ More measured in the test scenario [seen]:
   2026-12-21: one worker on a forest five squares from its Courthouse brought 400 a delivery
   every 15 s, a Tha'Roon Servant and an Eaggra Scrub alike; ours had 200 every 25 s until
   then). A crystal holds 4 loads, a forest square 8, then
-  leaves bare ground. Crystals of plant frames 6 and 7 cannot be walked on, nor can the stumps and rocks (12-26) and the ridges (square type 28); plants 0-5 and the debris 8-11 can (WW.EXE's stand test, 0x425568). A worker mines such a crystal from the square beside it. With no Courthouse the worker waits, loaded.
+  leaves bare ground. Crystals of plant frames 6 and 7 cannot be walked on, nor can the stumps and rocks (12-26) and the ridges (square type 28); plants 0-5 and the debris 8-11 can (WW.EXE's stand test, 0x425568). A worker mines such a crystal from the square beside it. Seen in the running game (2026-12-22, Shama'Li 6's map): a unit ordered past a ring of crystals walks up to it and stops. With no Courthouse the worker waits, loaded.
 - Engine rule for Inns, now WW.EXE's (docs/formats.md, "Inn recruiting"): every 384 steps
   (12.8 s) a player with a leader rolls for a newcomer, the chance rising with each miss by its
   recruiting package (Normal, War, Balanced, Hero: F9-F12, or the leader's "change recruitment
