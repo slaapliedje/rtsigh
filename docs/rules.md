@@ -129,7 +129,10 @@ More measured in the test scenario [seen]:
   against 300 measured); a forest load 200 and 2 s to cut (measured in the running game,
   2026-12-21: one worker on a forest five squares from its Courthouse brought 400 a delivery
   every 15 s, a Tha'Roon Servant and an Eaggra Scrub alike; ours had 200 every 25 s until
-  then). A crystal holds one load (seen in the running game, 2026-12-22, Shama'Li 6's map: about
+  then). A tree is gone after two loads (the same run: 9200 delivered in 23 trips cleared
+  about 15-20 squares; ours assumed eight until 2026-12-22). A person's building needs its
+  footprint and one row above and one below on bare ground with no unit, tree or rock (WW.EXE
+  0x44c434, the test behind the outline); a worker cuts trees with no Courthouse until it is full. A crystal holds one load (seen in the running game, 2026-12-22, Shama'Li 6's map: about
   nine crystals gone, counted by eye, for 1300 delivered in 80 s; it was 4, assumed), a forest square 8, then
   leaves bare ground. Crystals of plant frames 6 and 7 cannot be walked on, nor can the stumps and rocks (12-26) and the ridges (square type 28); plants 0-5 and the debris 8-11 can (WW.EXE's stand test, 0x425568). A worker mines such a crystal from the square beside it. With no Courthouse a worker sent at a crystal only stands by it (seven minutes, nothing removed). A building may go up over crystal debris: the game took a Courthouse in the middle of that ring once the leader stood aside (ours refused any crystal square until then). Seen in the running game (2026-12-22, Shama'Li 6's map): a unit ordered past a ring of crystals walks up to it and stops. With no Courthouse the worker waits, loaded.
 - Engine rule for Inns, now WW.EXE's (docs/formats.md, "Inn recruiting"): every 384 steps

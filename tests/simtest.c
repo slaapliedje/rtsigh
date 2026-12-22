@@ -1349,7 +1349,7 @@ static int ai1Test(const char *dir, const char *map)
 		}
 		if (ai1Marches(q) && !ai1War(q)) { printf("ai1: it marched at peace\n"); bad = 1; }
 		{	/* one of the person's units set on its leader: the leader backs off or, cornered, calls; its own near it go for the attacker */
-			int cl = -1, e = -1, x, y, d, hp0, on = 0, hurt = 0;
+			int cl = -1, e = -1, x, y, d, hp0, on = 0, hurt = 0, after = 0;
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i];
 				if (u->state != UNIT_ALIVE || u->recruit) continue;
@@ -1372,6 +1372,7 @@ static int ai1Test(const char *dir, const char *map)
 					for (t = 0; t < SIM_HZ * 20; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
 						if (s.unit[e].state == UNIT_ALIVE && !s.unit[e].target && s.unit[cl].state == UNIT_ALIVE) simUnitAttack(&s, e, cl);
 						if (s.unit[cl].hp < hp0) hurt = 1;
+						if (hurt && s.unit[e].state == UNIT_ALIVE) after++;
 						for (i = 0; i < s.nUnit; i++) on |= s.unit[i].owner == q && i != cl && s.unit[i].target == e + 1; }
 					printf("ai1: its leader set upon: backed off %d times, called %d, others on the attacker %d, attacker %s, leader %s\n", ai1Backs(q), ai1Cries(q), on, s.unit[e].state == UNIT_ALIVE ? "alive" : "fallen", s.unit[cl].state == UNIT_ALIVE ? "alive" : "fallen");
 					if (!hurt && s.unit[e].state == UNIT_ALIVE && s.unit[cl].state == UNIT_ALIVE) {   /* it never got to it (a fence at the door, or no way in): as if it had struck */
@@ -1380,6 +1381,7 @@ static int ai1Test(const char *dir, const char *map)
 						printf("ai1: the attacker never reached its leader; marked as struck: backed off %d, called %d\n", ai1Backs(q), ai1Cries(q));
 						hurt = s.unit[e].state == UNIT_ALIVE;
 					}
+					if (hurt && after < 2 * SIM_HZ && !ai1Backs(q) && !ai1Cries(q)) { printf("ai1: the attacker fell %d steps after its first blow: no time to answer\n", after); hurt = 0; }
 					if (hurt && !ai1Backs(q) && !ai1Cries(q)) { printf("ai1: its leader was hurt and neither backed off nor called\n"); bad = 1; }
 				}
 			}

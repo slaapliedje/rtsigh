@@ -207,6 +207,43 @@ static int mpEaggra1(Sim *s, MPlan *m, const Victory *v, int p)
 	return 0;
 }
 
+/* The site for type nearest x,y that needs the fewest trees cut (none cut once a tree stands
+ * that cannot be: rock, water, a building). */
+static void mpSiteNear(const Sim *s, int type, int *x, int *y)
+{
+	const World *wd = s->world; const BuildingStats *b = &s->bstats[type]; int cx, cy, xx, yy, best = 1 << 30, bx = *x, by = *y;
+	for (cy = *y - 8; cy <= *y + 8; cy++)
+		for (cx = *x - 8; cx <= *x + 8; cx++) {
+			int n = 0, bad = cx < 0 || cy < 1 || cx + b->w > wd->gw || cy + b->h >= wd->gh;
+			for (yy = cy - 1; !bad && yy <= cy + b->h; yy++)
+				for (xx = cx; xx < cx + b->w; xx++) {
+					int k = yy * wd->gw + xx, pl = wd->plant[k];
+					if (wd->ground[k] & GROUND_FOREST) n++;
+					else if (wd->blocked[k] || (wd->ground[k] & GROUND_WATER) || (pl >= 0 && wd->thing[pl].kind == THING_PLANT && !wd->thing[pl].hidden && wd->thing[pl].frame < 10)) bad = 1;
+				}
+			if (!bad) { int d = n * 100 + abs(cx - *x) + abs(cy - *y); if (d < best) { best = d; bx = cx; by = cy; } }
+		}
+	*x = bx; *y = by;
+}
+
+/* Build type at x,y, first cutting what stands on the site and on the row above and below it
+ * (a person's building wants those bare: WW.EXE 0x44c434). 1 once the order is given. */
+static int mpBuildCleared(Sim *s, int p, int w, int type, int x, int y)
+{
+	const World *wd = s->world; const BuildingStats *b = &s->bstats[type]; int xx, yy;
+	if (simCanPlace(s, type, x, y, w)) { simOrderBuild(s, p, w, type, x, y); return 1; }
+	for (yy = y - 1; yy <= y + b->h; yy++)
+		for (xx = x; xx < x + b->w; xx++)
+			if (yy >= 0 && yy < wd->gh && (wd->ground[yy * wd->gw + xx] & GROUND_FOREST)) {
+				int i, m = -1;                                   /* a worker with room to carry: with no Courthouse yet a full one cuts nothing */
+				for (i = 0; i < s->nUnit; i++)
+					if (s->unit[i].owner == p && simAlive(&s->unit[i]) && s->stats[s->unit[i].type].group == 2 && simFreeSlots(s, &s->unit[i]) > 0 && (m < 0 || i == w)) m = i;
+				if (m >= 0 && !(s->unit[m].job == JOB_MINE && s->unit[m].srcx == xx && s->unit[m].srcy == yy)) simOrderMine(s, p, m, xx, yy);
+				return 0;
+			}
+	return 0;
+}
+
 /* ---- Tha'Roon 2 (slot 1): build a Courthouse, an Inn, five homes and a technical facility. The
  * start is a pocket in the forest with no room for a Courthouse within 34 squares; everyone walks
  * to the valley 50 squares east (clear of the Shama'Li further on) and builds there. ---- */
@@ -227,7 +264,7 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 		for (i = 0; i < s->world->nThing; i++) have |= s->world->thing[i].owner == p && s->world->thing[i].type == 0;
 		for (i = 0; i < s->nUnit; i++)
 			if (s->unit[i].owner == p && simAlive(&s->unit[i]) && s->stats[s->unit[i].type].group == 2 && (w < 0 || !s->unit[i].job)) w = i;
-		if (!have && w >= 0) simOrderBuild(s, p, w, 0, 51, 25);
+		if (!have && w >= 0) { int cx = 51, cy = 25; mpSiteNear(s, 0, &cx, &cy); mpBuildCleared(s, p, w, 0, cx, cy); }
 		m->order[0] = 0; m->nOrder = 1; m->noEconomy = !have; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);
 		for (i = 0; i < s->world->nThing; i++) done |= s->world->thing[i].owner == p && s->world->thing[i].type == 0 && simComplete(s, i);
@@ -242,8 +279,7 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 		else if (w >= 0) {                                  /* since rocks cannot be stood on (0.2.2) one at 50,30 is in that place: below the
 		                                                       Courthouse instead, a row clear of its door, once the tree at 54,31 is cut (the
 		                                                       original's own computer clears a site the same way, 0x4974cc) */
-			if (simCanPlace(s, 1, 51, 30, w)) simOrderBuild(s, p, w, 1, 51, 30);
-			else if ((s->world->ground[31 * s->world->gw + 54] & GROUND_FOREST) && !(s->unit[w].job == JOB_MINE && s->unit[w].srcx == 54 && s->unit[w].srcy == 31)) simOrderMine(s, p, w, 54, 31);
+			{ int cx = 51, cy = 32; mpSiteNear(s, 1, &cx, &cy); mpBuildCleared(s, p, w, 1, cx, cy); }
 		}
 		return 0;
 	}
@@ -260,7 +296,7 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 			for (k = 0; k < s->world->nThing; k++) have += s->world->thing[k].owner == p && s->world->thing[k].type == 2;
 			for (k = 0; k < s->nUnit; k++)
 				if (s->unit[k].owner == p && simAlive(&s->unit[k]) && s->stats[s->unit[k].type].group == 2 && !s->unit[k].job) w = k;
-			if (have < 2 && w >= 0 && s->resources[p] >= 650) simOrderBuild(s, p, w, 2, at[have][0], at[have][1]);
+			if (have < 2 && w >= 0 && s->resources[p] >= 650) { int cx = at[have][0], cy = at[have][1]; mpSiteNear(s, 2, &cx, &cy); mpBuildCleared(s, p, w, 2, cx, cy); }
 		}
 		m->hireRank = 4; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);

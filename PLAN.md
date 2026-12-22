@@ -684,10 +684,14 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   3x3 home 9 sites in 475 squares, like the 2 in 120 seen in the original. On Tha'Roon 2's map the
   original refused the Courthouse over the whole valley (scanned under fog, squares about 42..59 by
   14..28), as ours then does; and there a Servant told to gather a tree with no Courthouse cut two
-  or three and stopped (seen, 2 minutes), so the first site is made by cutting. NOT merged: with the
-  rule our test player no longer gets a Courthouse in that mission (its workers are full or the
-  tree is stood on), and I have not shown a person can; the patch needs that first. Open too:
-  types 4 and 5 are trees to us (forest frames 0-5) yet pass the original's list.
+  or three and stopped (seen, 2 minutes), so the first site is made by cutting. Merged 2026-12-22
+  (`simCanPlace`, a person's builder only; a cut tree counts as bare). With it a tree is 2 loads
+  (`FOREST_LOADS`, was 8 assumed: on Confluence 9200 delivered in 23 trips cleared about 15-20
+  squares). The test player gets its Courthouse in Tha'Roon 2 by cutting one tree (`mpSiteNear`,
+  `mpBuildCleared`) but no longer wins it (the Inn at 47,32 is not finished and its workers die),
+  nor 2.3 (lost at 1189 s with two-load trees, won with eight): test-player work. Open: types 4
+  and 5 are trees to us (forest frames 0-5) yet pass the original's list; they may be what a cut
+  tree leaves (the litter seen where a forest was cut), as 10 and 11 are crystal debris.
 - [x] A fallen building is drawn as rubble (RES.001 164-167, by shape) and shelters nobody
       (0x45d39c). Repairing a ruin into one's own was there already.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work

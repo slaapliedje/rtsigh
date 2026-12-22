@@ -7,6 +7,8 @@ say what was not tried.
 ## Not yet released
 
 New (War Wind):
+- War Wind: your buildings need a free row above and below them, on bare ground, as in the original (its placement test, read from WW.EXE); trees in the way are cut first. The computer's own buildings are unchanged.
+- War Wind: a tree is used up after two loads (measured in the original; it was eight), so forests recede four times faster.
 - War Wind: a new building starts as rubble for its first five seconds of work, as in the original, before its damaged picture.
 - War Wind: a building plan whose builder cannot walk to it is dropped and its price given back (the check for this never ran; the builder stood there with the price gone).
 - War Wind: a crystal gives one load and is gone, as in the original (ours gave four), and a building can be placed over crystal debris. Shama'Li mission 6 could not be got out of before this: the Courthouse you need inside the crystal ring was refused.

@@ -35,7 +35,7 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && !t->hidden &
 #define RESEARCH2_PRICE 5000
 #define EXTEND2_PRICE   500
 #define CRYSTAL_LOADS 1                              /* seen in the running game (2026-12-22, Shama'Li 6): about nine crystals gone for 1300 delivered */
-#define FOREST_LOADS  8
+#define FOREST_LOADS  2                              /* seen in the running game (2026-12-21, Confluence): 9200 delivered in 23 trips cleared some 14-20 squares, a tree a trip; 8 was assumed */
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
 /* Inns, by WW.EXE's rules (docs/formats.md): every INN_EVERY steps a player with a leader rolls
  * for a newcomer, the chance rising with each miss; on one, each of its Inns rolls who comes.
@@ -2024,6 +2024,22 @@ int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 	if (type < 0 || type >= RACE_BUILDINGS) return 0;
 	b = &s->bstats[type];
 	if (sx < 0 || sy < 0 || sx + b->w > w->gw || sy + b->h > w->gh) return 0;
+	if (builder >= 0 && builder < s->nUnit && simPerson(s, s->unit[builder].owner)) {
+		/* A person's building, WW.EXE 0x44c434 (the test behind the outline; the click sends the order
+		 * with no second test): the footprint and one row above and one below it, none at the sides.
+		 * Each square must be one the builder may stand on, hold no other unit and no building, and
+		 * be bare ground, plants 4 and 5 or crystal debris 10 and 11 (the map word's type 31, 4, 5,
+		 * 10, 11: any other plant refuses, the walked-over 2, 3, 8 and 9 too). The computer's own
+		 * test (0x4796e8) differs: two rows, and trees and crystals are cleared first. */
+		if (sy < 1 || sy + b->h > w->gh - 1) return 0;       /* the game keeps the outline a row inside the map */
+		for (y = sy - 1; y <= sy + b->h; y++)
+			for (x = sx; x < sx + b->w; x++) {
+				int k = y * w->gw + x, o = s->occ[k], pl = w->plant ? w->plant[k] : -1;
+				int t = pl >= 0 && w->thing[pl].kind == THING_PLANT && !w->thing[pl].hidden ? w->thing[pl].frame : 31;   /* a tree cut down is bare ground to us */
+				if (w->blocked[k] || (w->ground[k] & GROUND_WATER) || (o && o - 1 != builder)) return 0;
+				if (t != 31 && t != 4 && t != 5 && t != 10 && t != 11) return 0;
+			}
+	}
 	for (y = sy; y < sy + b->h; y++)
 		for (x = sx; x < sx + b->w; x++) {
 			int k = y * w->gw + x, o = s->occ[k];
