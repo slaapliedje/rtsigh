@@ -1,9 +1,10 @@
 /* War Wind's own computer player, as WW.EXE has it (docs/computer-ww1.md), part by part. Done so
  * far: which building it wants and where it puts it, the builder that walks off once the
  * building passes half its hit points, hiring, the advanced worker it needs for some buildings,
- * and gathering. Not yet: its leader, training by score, research, upgrades, scouting and war
- * (a side run by this alone fights only as its units do by themselves). It keeps nothing of its
- * own between steps but how many Courthouses it has ordered: the rest is read from the game. */
+ * gathering, what it knows from its own units' sight, its leader kept in a home, scouting
+ * parties, and war: each idle fighter walking alone to the person it knows of. Not yet: training
+ * by score (so it has no fighters but those the map gave it), research, upgrades, fences, mines,
+ * the leader's command, Stance and Production. What it knows is not kept in saves. */
 #include <stdlib.h>
 #include <string.h>
 #include "ai.h"
@@ -12,7 +13,28 @@ static uint8_t classic[9];             /* players run by this instead of ours */
 static uint8_t bases[9];               /* Courthouses it ordered itself (the original's "base rectangles", 0x474cb4) */
 static uint32_t noSite[9];             /* the step a site search last found nothing: not again for a second (ours, to spare the machine) */
 
-void ai1Set(int p, int on) { if (p >= 1 && p <= 8) { classic[p] = (uint8_t)!!on; bases[p] = 0; noSite[p] = 0; } }
+
+/* What it knows and is about (0x587b09 on in the original's record): at war or not, where it last
+ * saw each person's leader (A) and one of their buildings (B) as 1 + y * gw + x, when its units
+ * last stood on each 2 x 2 squares of the map, and the order each of its units is on. */
+enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_TOWN = 0x18 };
+#define CELLS 128
+static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; } st[9];
+static uint32_t (*seen)[CELLS * CELLS];    /* [player][cell]: 1 + the step, 0 never */
+static uint8_t *ord, *arg; static int ordCap;
+
+void ai1Set(int p, int on)
+{
+	if (p < 1 || p > 8) return;
+	classic[p] = (uint8_t)!!on; bases[p] = 0; noSite[p] = 0;
+	memset(&st[p], 0, sizeof st[p]); st[p].rng = 0x9e3779b9u * (uint32_t)p;
+	if (seen) memset(seen[p], 0, sizeof seen[p]);
+	if (ord) { memset(ord, 0, (size_t)ordCap); memset(arg, 0, (size_t)ordCap); }
+}
+int ai1War(int p) { return p >= 1 && p <= 8 && st[p].war; }
+int ai1Knows(int p, int q) { return p >= 1 && p <= 8 && q >= 1 && q <= 8 ? (st[p].A[q] ? 1 : 0) | (st[p].B[q] ? 2 : 0) : 0; }   /* 1 its leader's place, 2 a building's */
+int ai1Scouts(int p) { return p >= 1 && p <= 8 ? st[p].scouts : 0; }
+int ai1Marches(int p) { return p >= 1 && p <= 8 ? st[p].marches : 0; }
 int  ai1On(int p) { return p >= 1 && p <= 8 && classic[p]; }
 
 static int group(const Sim *s, const Unit *u) { return s->stats[u->type].group; }
@@ -197,10 +219,231 @@ static void gather(const Ai *ai, Sim *s, int p)
 	}
 }
 
+static uint32_t rnd(int p, uint32_t n) { st[p].rng = st[p].rng * 1664525u + 1013904223u; return (st[p].rng >> 16) % n; }
+
+static int idle(const Unit *u)
+{
+	return u->state == UNIT_ALIVE && !u->recruit && !u->job && !u->site && !u->target && !u->targetB && !u->cast && !u->npath && u->nx < 0;
+}
+static int fighter(const Sim *s, const Unit *u) { int g = group(s, u); return g >= 5 && g <= 10 && u->state == UNIT_ALIVE && !u->recruit; }
+static int foe(const Sim *s, int p, int q) { return q >= 1 && q <= 8 && q != p && simPerson(s, q) && !simAllied(s, p, q); }   /* people only (0x471f48) */
+static int leaderOf(const Sim *s, int p)
+{
+	int i;
+	for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p && s->unit[i].state == UNIT_ALIVE && !s->unit[i].recruit && group(s, &s->unit[i]) == 1) return i;
+	return -1;
+}
+
+static int room(const Sim *s)
+{
+	if (!seen && !(seen = calloc(9, sizeof *seen))) return 0;
+	if (ordCap < s->capUnit) {
+		uint8_t *a = realloc(ord, (size_t)s->capUnit), *b = a ? realloc(arg, (size_t)s->capUnit) : NULL;
+		if (a) ord = a;
+		if (!b) return 0;
+		arg = b;
+		memset(ord + ordCap, 0, (size_t)(s->capUnit - ordCap)); memset(arg + ordCap, 0, (size_t)(s->capUnit - ordCap));
+		ordCap = s->capUnit;
+	}
+	return 1;
+}
+
+/* Its units look round (0x472690): a person's leader in sight is remembered, and a building of
+ * theirs when it knows none or the one it knew is gone. The ground they stand on is marked. */
+static void look(const Sim *s, int p)
+{
+	const World *w = s->world; int i, j, k, q, gone[9];
+	for (q = 1; q <= 8; q++) {
+		gone[q] = 1;
+		if (!st[p].B[q]) continue;
+		EACH_BUILDING(w, k) {
+			const Thing *t = &w->thing[k]; const BuildingStats *b = &s->bstats[t->type];
+			int x = (st[p].B[q] - 1) % w->gw, y = (st[p].B[q] - 1) / w->gw;
+			if (t->owner == q && t->type < 24 && x >= t->x / WORLD_SQ && y >= t->y / WORLD_SQ && x < t->x / WORLD_SQ + b->w && y < t->y / WORLD_SQ + b->h) { gone[q] = 0; break; }
+		}
+	}
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		int r, cx, cy;
+		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit) continue;
+		r = simSight(s, u) + 3;
+		for (cy = (u->sy - r) / 2; cy <= (u->sy + r) / 2; cy++)
+			for (cx = (u->sx - r) / 2; cx <= (u->sx + r) / 2; cx++)
+				if (cx >= 0 && cy >= 0 && cx < CELLS && cy < CELLS) seen[p][cy * CELLS + cx] = s->tick + 1;
+		for (j = 0; j < s->nUnit; j++) {
+			const Unit *v = &s->unit[j];
+			if (!foe(s, p, v->owner) || v->state != UNIT_ALIVE || v->recruit || group(s, v) != 1) continue;
+			if (abs(v->sx - u->sx) <= r && abs(v->sy - u->sy) <= r) st[p].A[v->owner] = 1 + v->sy * w->gw + v->sx;
+		}
+		EACH_BUILDING(w, k) {
+			const Thing *t = &w->thing[k]; const BuildingStats *b;
+			int x, y;
+			if (!foe(s, p, t->owner) || t->type >= 24 || !gone[t->owner]) continue;
+			b = &s->bstats[t->type]; x = t->x / WORLD_SQ + b->w / 2; y = t->y / WORLD_SQ + b->h / 2;
+			if (abs(x - u->sx) <= r && abs(y - u->sy) <= r) { st[p].B[t->owner] = 1 + y * w->gw + x; gone[t->owner] = 0; }
+		}
+	}
+}
+
+/* Its leader stands in its nearest home, and goes back there whenever it has been drawn away
+ * (order 0xf, 0x497094). */
+static void leaderHome(Sim *s, int p)
+{
+	const World *w = s->world; int i = leaderOf(s, p), k, hx = -1, hy = -1; long bd = -1;
+	const Unit *u;
+	if (i < 0 || !idle(u = &s->unit[i]) || (s->tick + (uint32_t)p) % SIM_HZ) return;
+	EACH_BUILDING(w, k) {
+		const Thing *t = &w->thing[k];
+		long dx, dy, d; int x, y;
+		if (t->owner != p || t->type >= 24 || t->type % 6 != 2 || !s->bhp[k]) continue;
+		x = t->x / WORLD_SQ + s->bstats[t->type].w / 2; y = t->y / WORLD_SQ + s->bstats[t->type].h / 2;
+		dx = x - u->sx; dy = y - u->sy; d = dx * dx + dy * dy;
+		if (bd < 0 || d < bd) { bd = d; hx = x; hy = y; }
+	}
+	if (hx >= 0 && (u->sx != hx || u->sy != hy)) simUnitEnter(s, i, hx, hy);
+}
+
+/* A point to scout (0x47f6cc): ten squares from the party's first unit in one of the eight
+ * directions, starting from its facing plus a throw of 0-6 (the reading says "the leader": taken
+ * as the party's, since from the side's leader, who stays home, nothing past ten squares of home
+ * would ever be found; to be read again); free ground one of the party can walk
+ * to; the first it has never seen, else the one seen longest ago. */
+static int scoutPoint(const Sim *s, int p, int unit, int *ox, int *oy)
+{
+	static const int dx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, dy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	const World *w = s->world; int k, d0, best = -1; uint32_t bs = 0;
+	const Unit *c = &s->unit[unit];
+	d0 = c->facing + (int)rnd(p, 7);
+	for (k = 0; k < 8; k++) {
+		int d = (d0 + k) & 7, x = c->sx + 10 * dx[d], y = c->sy + 10 * dy[d]; uint32_t when;
+		if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || s->occ[y * w->gw + x]) continue;
+		if (simPathLength(s, unit, x, y) < 0) continue;
+		when = x / 2 < CELLS && y / 2 < CELLS ? seen[p][(y / 2) * CELLS + x / 2] : 0;
+		if (!when) { *ox = x; *oy = y; return 1; }
+		if (best < 0 || when < bs) { best = d; bs = when; *ox = x; *oy = y; }
+	}
+	return best >= 0;
+}
+
+/* What one of its units on an order sees to fight: a person's leader first, else the unit with
+ * the fewest hit points, the nearer of two alike (0x472690); for the town and roaming orders a
+ * building when there is no unit. 1 if it went for something. */
+static int engage(Sim *s, int p, int i, int towns)
+{
+	const World *w = s->world; const Unit *u = &s->unit[i];
+	int r = simSight(s, u), j, k, best = -1; long bhp = 0, bd = 0;
+	for (j = 0; j < s->nUnit; j++) {
+		const Unit *v = &s->unit[j];
+		long d;
+		if (!foe(s, p, v->owner) || v->state != UNIT_ALIVE || v->recruit || abs(v->sx - u->sx) > r || abs(v->sy - u->sy) > r) continue;
+		if (group(s, v) == 1) { best = j; break; }
+		d = (long)(v->sx - u->sx) * (v->sx - u->sx) + (long)(v->sy - u->sy) * (v->sy - u->sy);
+		if (best < 0 || v->hp < bhp || (v->hp == bhp && d < bd)) { best = j; bhp = v->hp; bd = d; }
+	}
+	if (best >= 0) { simUnitAttack(s, i, best); return s->unit[i].target != 0; }
+	if (!towns) return 0;
+	EACH_BUILDING(w, k) {
+		const Thing *t = &w->thing[k];
+		int x, y;
+		if (!foe(s, p, t->owner) || t->type >= 24 || !s->bhp[k]) continue;
+		x = t->x / WORLD_SQ + s->bstats[t->type].w / 2; y = t->y / WORLD_SQ + s->bstats[t->type].h / 2;
+		if (abs(x - u->sx) <= r && abs(y - u->sy) <= r) { simUnitAttackBuilding(s, i, k); return 1; }
+	}
+	return 0;
+}
+
+/* The war switch (0x492c50): once it knows where a person's leader or building is and has more
+ * than 12 units. (The original means to count fighters and mercenaries; a stray read makes it
+ * count every unit in most games, and that is what is done here.) There is no way back. */
+static void warSwitch(const Sim *s, int p)
+{
+	int q, known = 0;
+	if (st[p].war) return;
+	for (q = 1; q <= 8; q++) known |= foe(s, p, q) && (st[p].A[q] || st[p].B[q]);
+	if (known && units(s, p) > 12) st[p].war = 1;
+}
+
+/* Who goes where (0x493480, and the orders' own routines 0x494ee8, 0x498d5c, 0x4959a8). At war
+ * every idle fighter walks, by itself, to the nearest person's leader it knows of, else to a
+ * building it knows of; with nothing known, or at peace, parties of three scout. Mercenaries
+ * always roam. */
+/* Can the unit walk there (0x48198c)? By the pieces of land ours works out (ai.c): the same
+ * piece as the place, or as ground within three squares of it (a building's middle is no ground). */
+static int reach(const Ai *ai, const Sim *s, int i, int x, int y)
+{
+	int me = aiRegionOf(ai, s, s->unit[i].sx, s->unit[i].sy), dx, dy;
+	if (!me) return 0;
+	for (dy = -3; dy <= 3; dy++)
+		for (dx = -3; dx <= 3; dx++)
+			if (x + dx >= 0 && y + dy >= 0 && x + dx < s->world->gw && y + dy < s->world->gh && aiRegionOf(ai, s, x + dx, y + dy) == me) return 1;
+	return 0;
+}
+
+static void dispatch(Ai *ai, Sim *s, int p)
+{
+	const World *w = s->world; int l = leaderOf(s, p), i, q, ta = 0, tb = 0, n = 0; long bd = -1;
+	for (q = 1; q <= 8; q++) {                               /* the nearest known leader to its own, else any known building */
+		int x, y; long d;
+		if (!foe(s, p, q)) continue;
+		if (st[p].B[q] && !tb) tb = q;
+		if (!st[p].A[q]) continue;
+		x = (st[p].A[q] - 1) % w->gw; y = (st[p].A[q] - 1) / w->gw;
+		d = l < 0 ? 0 : (long)(x - s->unit[l].sx) * (x - s->unit[l].sx) + (long)(y - s->unit[l].sy) * (y - s->unit[l].sy);
+		if (bd < 0 || d < bd) { bd = d; ta = q; }
+	}
+	for (i = 0; i < s->nUnit; i++) {                         /* the orders they are on */
+		const Unit *u = &s->unit[i];
+		if (u->owner != p || u->state != UNIT_ALIVE) { if (u->owner == p || !u->owner) ord[i] = 0; continue; }
+		if (u->recruit) continue;
+		if (group(s, u) == 4 && !ord[i]) ord[i] = ORD_ROAM;
+		if (!ord[i] || (s->tick + (uint32_t)i) % 10 >= 2) continue;
+		if (u->target || u->targetB) continue;
+		if (engage(s, p, i, ord[i] != ORD_LEADER)) continue;
+		if (!idle(u)) continue;
+		if (ord[i] == ORD_LEADER || ord[i] == ORD_TOWN) {     /* there and nothing to see: forget the place, roam */
+			int32_t *t = ord[i] == ORD_LEADER ? &st[p].A[arg[i]] : &st[p].B[arg[i]];
+			int x = *t ? (*t - 1) % w->gw : -1, y = *t ? (*t - 1) / w->gw : -1, r = simSight(s, u);
+			if (*t && (abs(x - u->sx) > r || abs(y - u->sy) > r)) { simUnitMove(s, i, x, y); continue; }   /* not there yet (a long way comes in pieces) */
+			*t = 0; ord[i] = ORD_ROAM;
+		}
+		else if (st[p].war && (ta || tb) && fighter(s, u)) continue;   /* idle and a place known: the march below takes it (the original's dispatch runs before the orders) */
+		else { int x, y; if (scoutPoint(s, p, i, &x, &y)) simUnitMove(s, i, x, y); }
+	}
+	if (st[p].war && (ta || tb)) {
+		int o = ta ? ORD_LEADER : ORD_TOWN, t = ta ? ta : tb, at = ta ? st[p].A[t] : st[p].B[t];
+		int x = (at - 1) % w->gw, y = (at - 1) / w->gw;
+		for (i = 0; i < s->nUnit; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner != p || !fighter(s, u) || !idle(u) || ord[i] == o || (s->tick + (uint32_t)i) % SIM_HZ >= 2) continue;
+			if (!reach(ai, s, i, x, y)) continue;
+			ord[i] = (uint8_t)o; arg[i] = (uint8_t)t; simUnitMove(s, i, x, y); st[p].marches++;
+		}
+		return;
+	}
+	for (i = 0; i < s->nUnit; i++) n += s->unit[i].owner == p && fighter(s, &s->unit[i]) && idle(&s->unit[i]) && !ord[i];
+	if (n > 3) {                                             /* a scouting party: three, the others within 5 squares of the first */
+		int first = -1, got = 0, x, y;
+		for (i = 0; i < s->nUnit && got < 3; i++) {
+			const Unit *u = &s->unit[i];
+			if (u->owner != p || !fighter(s, u) || !idle(u) || ord[i]) continue;
+			if (first < 0) { if (!scoutPoint(s, p, i, &x, &y)) return; first = i; }
+			else if (abs(u->sx - s->unit[first].sx) > 5 || abs(u->sy - s->unit[first].sy) > 5) continue;
+			ord[i] = ORD_ROAM; simUnitMove(s, i, x, y); got++;
+		}
+		if (got) st[p].scouts++;
+	}
+}
+
 void ai1Step(Ai *ai, Sim *s, int p)
 {
 	int race = ai->race[p], role, adv = 0;
 	if ((s->tick + (uint32_t)p) % 2) return;                 /* the original thinks every step of its 16 a second; ours has 30 */
+	if (!room(s)) return;
+	if ((s->tick + (uint32_t)p) % 16 < 2) look(s, p);
+	warSwitch(s, p);
+	aiRegions(ai, s);
+	dispatch(ai, s, p);
+	leaderHome(s, p);
 	leave(s, p);
 	role = wanted(s, p, race);
 	hire(ai, s, p, role >= 0);

@@ -7,7 +7,9 @@ WW.EXE. **Only four claims were read a second time** (the builder leaving at hal
 only as targets, the Stance bit tests, the Production table): take the rest as a first reading, to
 be checked as each part goes into the engine. The engine's computer player for War Wind
 (engine/ai.c) is still our own design; engine/ai1.c follows this document as far as it has got
-(sections 4 and 5: building, hiring, gathering), tried with RTSIGH_AI1=1.
+(sections 4 and 5: building, hiring, gathering; 7 and 8: the leader's home, what it knows, scouting,
+the war rule and the march), tried with RTSIGH_AI1=1. Where the engine departs from the reading it
+says so in ai1.c (the scouting point is taken from the party, not the side's leader).
 
 Summary of the design: the computer player is **hard-coded logic plus a few static tables in the
 executable**. Nothing is scripted per scenario. A scenario contributes only two bytes per player

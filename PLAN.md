@@ -705,8 +705,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       the code as read: mercenaries sent as scouts (parties of 3 of any fighters scout). engine/ai1.c follows that document, part by part; ours
       stays the default until it is whole (RTSIGH_AI1=1 tries it). Done: the building order
       and site, the builder leaving at half, hiring, the advanced worker a building waits for,
-      gathering (tests: SIMTEST_ONLY=ai1). To do: the leader on a home, scouting and the war
-      rule; training by score, research, upgrades; fences, mines and the leader's command;
+      gathering; what it knows from its units' sight, the leader kept in a home, scouting
+      parties of three, mercenaries roaming, war once a person is known and it has more than
+      12 units, each idle fighter then walking in alone (tests: SIMTEST_ONLY=ai1). To do:
+      training by score, research, upgrades; the leader backing off when threatened; fences, mines and the leader's command;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
 ### 9b. Atari Falcon (after the V4 build is out)

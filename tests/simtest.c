@@ -1271,6 +1271,63 @@ static int ai1Test(const char *dir, const char *map)
 	}
 	for (p = 1; p <= 8; p++) ai1Set(p, 0);
 	if (!sides) { printf("ai1: no computer side on this map\n"); return 0; }
+	if (bad) return bad;
+	{	/* With a person on the map: its leader goes into a home; at peace nobody marches; war comes only
+		 * once it has seen the person and has more than 12 units, and then its fighters set out. Fighters
+		 * are given it here (it does not train yet): six of its workers are made its race's warriors. */
+		int human = 0, l, in = 0, made = 0, q = 0;
+		simFree(&s); worldFree(&w);
+		if (worldLoadWW1(&w, dir, map, err, sizeof err) || simInit(&s, &w, exe)) return 2;
+		for (p = 1; p <= 8; p++) s.resources[p] = 20000;
+		for (i = 0; i < s.nUnit && !human; i++) if (s.unit[i].owner >= 1 && s.unit[i].owner <= 8) human = s.unit[i].owner;
+		s.human = human;
+		if (aiInit(&ai, &s, human, NULL, NULL, NULL)) return 2;
+		for (p = 1; p <= 8; p++) { ai1Set(p, ai.on[p]); if (ai.on[p] && !q) q = p; }
+		if (!q) { printf("ai1: nobody against the person\n"); return 0; }
+		for (t = 0; t < SIM_HZ * 60 * 8; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }
+		for (l = 0; l < s.nUnit; l++) if (s.unit[l].owner == q && s.unit[l].state == UNIT_ALIVE && s.stats[s.unit[l].type].group == 1) break;
+		if (l < s.nUnit) {
+			int k2;
+			EACH_BUILDING(&w, k2) { const Thing *b = &w.thing[k2]; const BuildingStats *bs = &s.bstats[b->type];
+				in |= b->owner == q && b->type < 24 && b->type % 6 == 2 && s.unit[l].sx >= b->x / WORLD_SQ && s.unit[l].sy >= b->y / WORLD_SQ && s.unit[l].sx < b->x / WORLD_SQ + bs->w && s.unit[l].sy < b->y / WORLD_SQ + bs->h; }
+		}
+		printf("ai1: against a person (player %d), player %d after 8 min: leader %s, at war %d, scouting parties %d, sent at the person %d\n",
+		       human, q, l >= s.nUnit ? "gone" : in ? "in a home" : "not in a home", ai1War(q), ai1Scouts(q), ai1Marches(q));
+		if (l < s.nUnit && !in) { printf("ai1: its leader is not in a home\n"); bad = 1; }
+		if (ai1Marches(q) && !ai1War(q)) { printf("ai1: it marched at peace\n"); bad = 1; }
+		for (i = 0; i < s.nUnit && made < 6; i++) {
+			Unit *u = &s.unit[i];
+			if (u->owner == q && u->state == UNIT_ALIVE && !u->recruit && s.stats[u->type].group == 2 && !u->site) { u->type = (uint8_t)(u->type + 3); u->job = 0; made++; }
+		}
+		for (t = 0; t < SIM_HZ * 60 * 15; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }
+		printf("ai1: %d fighters given; after 15 min more: knows %d, units %d, at war %d, scouting parties %d, sent at the person %d\n", made, ai1Knows(q, human), simPopulation(&s, q), ai1War(q), ai1Scouts(q), ai1Marches(q));
+		if (getenv("AI1_WHERE")) for (i = 0; i < s.nUnit; i++) if (s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && (s.unit[i].owner == q || s.unit[i].owner == human) && (s.stats[s.unit[i].type].group == 1 || (s.unit[i].owner == q && s.stats[s.unit[i].type].group >= 4)))
+			printf("  player %d type %d group %d at %d,%d\n", s.unit[i].owner, s.unit[i].type, s.stats[s.unit[i].type].group, s.unit[i].sx, s.unit[i].sy);
+		if (made >= 4 && !ai1Scouts(q) && !ai1War(q)) { printf("ai1: four idle fighters and no scouting party\n"); bad = 1; }
+		{	/* one of its fighters is set down in sight of the person's leader: now it knows, and with more than 12 units it is at war and its idle fighters set out */
+			int hl = -1, f = -1, x, y, d, before = ai1Marches(q);
+			for (i = 0; i < s.nUnit; i++) {
+				const Unit *u = &s.unit[i];
+				if (u->state != UNIT_ALIVE || u->recruit) continue;
+				if (u->owner == human && s.stats[u->type].group == 1) hl = i;
+				if (u->owner == q && s.stats[u->type].group == 5 && f < 0) f = i;
+			}
+			if (hl >= 0 && f >= 0 && !ai1War(q)) {
+				for (d = 2; d < 8 && f >= 0; d++)
+					for (y = s.unit[hl].sy - d; y <= s.unit[hl].sy + d && f >= 0; y++)
+						for (x = s.unit[hl].sx - d; x <= s.unit[hl].sx + d && f >= 0; x++)
+							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(f + 1)) s.occ[c] = 0;   /* and the square it was stepping onto */
+								putAt(&s, &w, f, x, y); f = -2; }
+				for (t = 0; t < SIM_HZ * 60; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }
+				printf("ai1: a fighter set down by the person's leader; a minute on: knows %d, units %d, at war %d, sent at the person %d\n", ai1Knows(q, human), simPopulation(&s, q), ai1War(q), ai1Marches(q) - before);
+				if (f == -2 && !ai1Knows(q, human)) { printf("ai1: it saw the leader and does not know\n"); bad = 1; }
+				if (ai1War(q) != (ai1Knows(q, human) && simPopulation(&s, q) > 12)) { printf("ai1: the war rule\n"); bad = 1; }
+				if (ai1War(q) && ai1Marches(q) == before) { printf("ai1: at war and nobody set out\n"); bad = 1; }
+			}
+		}
+		if (ai1Marches(q) && !ai1War(q)) { printf("ai1: it marched at peace\n"); bad = 1; }
+		for (p = 1; p <= 8; p++) ai1Set(p, 0);
+	}
 	return bad;
 }
 
