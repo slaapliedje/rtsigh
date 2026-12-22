@@ -732,6 +732,12 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       The default on single maps now, for the sides a map marks for a computer (Type 2 or 3);
       "Own Computer" on our options page gives ours. 45 minutes of the original on a large
       map with the person idle: it never came, as ours does not.
+      Campaign check, 2026-12-22 (the test player, an hour a mission): won 1.1, 2.1, 2.3, 3.1,
+      4.1. No longer won since 0.2.2 made rocks, stumps, ridges and crystals unwalkable: 1.2
+      (its Inn's one place in the valley, 49,29, has a rock at 50,30, and nothing else fits),
+      4.5 and 4.6 (the straight walk to the mark is shut), and 2.2 and 4.2 (not looked at).
+      Open question for the original: may a building go up over a rock or a stump? Ours
+      refuses any blocked square.
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
