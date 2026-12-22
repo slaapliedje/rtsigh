@@ -29,7 +29,7 @@ The GOG and Steam copies hold the same game files, byte for byte, and both are t
 | | War Wind | War Wind II |
 |---|---|---|
 | Campaigns, built-in and custom scenarios | all four races, every mission | all four sides, every map |
-| Computer players | our own, by the game's rules | the game's own plan, rebuilt (an option fixes its bugs) |
+| Computer players | the game's own, rebuilt, on single maps (an option gives ours); ours in campaigns and network games | the game's own plan, rebuilt (an option fixes its bugs) |
 | Cinematics, music, sound | yes | yes |
 | Network play | yes | yes |
 | Map editor | yes | yes |
