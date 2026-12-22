@@ -744,6 +744,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       walks up to the crystals and stops, and a worker set on a crystal with no Courthouse
       had not removed it after two minutes. So the mission wants a Courthouse inside the ring
       (it gives 2750) and a way mined out; the goal player has to learn that.
+      Tried (2026-12-22) and not kept: in ours the only place inside the ring that takes a
+      Courthouse is 89,188, on the map's bottom row, and its door then faces the map edge:
+      the worker that built it is shut in for good (no path to anywhere). So ours cannot
+      solve 4.6 that way, for the test player or a person. Open: what the original does
+      there (does a Courthouse fit elsewhere in the ring, does a builder come out another
+      way, does a worker with no Courthouse clear a crystal given longer than two minutes),
+      and whether `simCanPlace` should refuse a site whose doorstep cannot be walked to.
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
