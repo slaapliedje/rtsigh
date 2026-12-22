@@ -24,7 +24,7 @@ static uint32_t noSite[9];             /* the step a site search last found noth
  * last stood on each 2 x 2 squares of the map, and the order each of its units is on. */
 enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_BACK = 0x10, ORD_BIO = 0x14, ORD_TOWN = 0x18 };
 #define CELLS 128
-static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB, even; uint32_t barrenAt, trainedAt; int cries, backs, lays[2]; uint32_t hiredAt; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
+static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB, even; uint32_t barrenAt, trainedAt; int cries, backs, lays[2]; uint32_t hiredAt; int gaveUp; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
 static uint32_t (*seen)[CELLS * CELLS];    /* [player][cell]: 1 + the step, 0 never */
 static uint8_t *ord, *arg, *bioDone; static int ordCap;   /* bioDone: it was inside a facility and there was no more for it */
 
@@ -165,24 +165,28 @@ static int wanted(const Sim *s, int p, int race)
 /* Where: rings 0-20 round the builder itself, the top and bottom edges then the sides; the
  * footprint with two rows free above and below it (0x479a0c, 0x4796e8). Ground that would have
  * to be cleared first is passed over (the original takes it when there is nothing else). */
-static int site(const Sim *s, int type, int builder, int *ox, int *oy)
+static int site(const Ai *ai, const Sim *s, int type, int builder, int *ox, int *oy)
 {
 	const World *w = s->world; const BuildingStats *b = &s->bstats[type];
 	const Unit *u = &s->unit[builder];
-	int r, e, c, x, y, i, j, ok;
+	int r, e, c, x, y, i, j, ok, land = aiRegionOf(ai, s, u->sx, u->sy), noWay = 0;
 	for (r = 0; r <= 20; r++)
 		for (e = 0; e < 4; e++)
 			for (c = -r; c <= r; c++) {
 				int cx = e < 2 ? u->sx + c : u->sx + (e == 2 ? -r : r), cy = e < 2 ? u->sy + (e == 0 ? -r : r) : u->sy + c;
 				if (r == 0 && e) continue;
 				x = cx - b->w / 2; y = cy - b->h / 2;
-				if (x < 0 || y < 2 || x + b->w > w->gw || y + b->h + 2 > w->gh) continue;
+				if (x < 1 || y < 2 || x + b->w + 1 > w->gw || y + b->h + 2 > w->gh) continue;
 				if (!simCanPlace(s, type, x, y, builder)) continue;
+				if (land && aiRegionOf(ai, s, cx, cy) != land) continue;   /* ours: on land it can walk to (the rings cross water and cliffs) */
 				for (ok = 1, j = y - 2; j < y + b->h + 2 && ok; j++)
-					for (i = x; i < x + b->w && ok; i++) {
+					for (i = x - 1; i < x + b->w + 1 && ok; i++) {       /* ours: a free square on every side, so that a building never closes a way through (its homes in a row against a ridge cut one base in two) */
 						int o = s->occ[j * w->gw + i];
 						ok = !w->blocked[j * w->gw + i] && !simIsSource(s, i, j) && (!o || o - 1 == builder);
 					}
+				/* and that it has a way to: the pieces of land are a rough map (its own buildings and a
+				 * ridge can wall a worker in). A worker with no way to four sites running stays put. */
+				if (ok && (cx != u->sx || cy != u->sy) && simPathLength(s, builder, cx, cy) < 0) { if (++noWay >= 4) return 0; ok = 0; }
 				if (ok) { *ox = x; *oy = y; return 1; }
 			}
 	return 0;
@@ -203,7 +207,12 @@ static int build(Ai *ai, Sim *s, int p, int race, int role, int *adv)
 	if (r <= SIM_NEED_BUILDING && r > SIM_NEED_BUILDING - 6) st[p].needB |= (uint8_t)(1u << (SIM_NEED_BUILDING - r));   /* ours: it lacks a building this one stands on (a race whose technical facility needs another first): that one is wanted too, or the first-match list would wait on it for ever */
 	if (r) return 0;
 	if (noSite[p] && s->tick - noSite[p] < SIM_HZ) return 0;
-	if (!site(s, type, i, &x, &y)) { noSite[p] = s->tick ? s->tick : 1; return 0; }
+	if (!site(ai, s, type, i, &x, &y)) {                     /* ours: no place round this one (it may stand where nothing fits or be walled in): another free worker of its kind, three at most */
+		int g = group(s, &s->unit[i]), j, tried = 0, got = 0;
+		for (j = 0; j < s->nUnit && tried < 3 && !got; j++)
+			if (j != i && group(s, &s->unit[j]) == g && freeWorker(ai, s, p, j) && simMayBuild(s, j, type) == 0) { tried++; if (site(ai, s, type, j, &x, &y)) { i = j; got = 1; } }
+		if (!got) { noSite[p] = s->tick ? s->tick : 1; return 0; }
+	}
 	if (simOrderBuild(s, p, i, type, x, y) == 0) { ai->builds[p]++; if (!role) bases[p]++; return 1; }
 	return 0;
 }
@@ -231,11 +240,19 @@ static void builds(Ai *ai, Sim *s, int p, int race, int *adv)
 
 /* Its builders leave once the building passes half its hit points (0x497cc2), and nobody goes
  * back to it. */
+static uint32_t siteWork[SIM_MAXSITES], siteAt[SIM_MAXSITES];   /* a site's work when last looked at, and the step it last grew */
 static void leave(Sim *s, int p)
 {
 	int k;
 	for (k = 0; k < SIM_MAXSITES; k++) {
 		Site *t = &s->site[k];
+		/* Ours: a site its builder has not worked on for a minute (it cannot get there, or is held
+		 * up for good) is given up: the builder is free and the building is wanted again. The
+		 * original cancels when the site turns out impossible (0x4974cc). */
+		if (t->owner == p && (t->state == SITE_WAITING || t->state == SITE_RISING) && t->builder) {
+			if (t->work != siteWork[k] || !siteAt[k] || s->tick < siteAt[k]) { siteWork[k] = t->work; siteAt[k] = s->tick ? s->tick : 1; }
+			else if (s->tick - siteAt[k] > 60 * SIM_HZ) { int b = t->builder - 1; if (s->unit[b].site == k + 1) { s->unit[b].site = 0; s->unit[b].job = JOB_NONE; } t->builder = 0; siteAt[k] = 0; st[p].gaveUp++; continue; }
+		} else if (t->owner == p) siteAt[k] = 0;
 		if (t->owner != p || t->state != SITE_RISING || !t->builder || t->thing < 0) continue;
 		if (s->bhp[t->thing] > s->bstats[t->type].hp / 2) { int b = t->builder - 1; s->unit[b].site = 0; t->builder = 0; simUnitWalkOut(s, b); }   /* and out of it (0x4721c4 sends it three squares off) */
 		else {                                              /* drawn away from its work and standing about: back to it (order 0x11, 0x4974cc) */
@@ -339,6 +356,8 @@ static int trainOne(Ai *ai, Sim *s, int p, int a)       /* 1 ordered */
 				int x0 = t->x / WORLD_SQ, y1 = t->y / WORLD_SQ + bs->h, x, me = aiRegionOf(ai, s, u->sx, u->sy), ok = 0;
 				int inside = u->sx >= x0 && u->sx < x0 + bs->w && u->sy >= t->y / WORLD_SQ && u->sy < y1;
 				for (x = x0; x < x0 + bs->w && !ok; x++) ok = y1 < s->world->gh && me && aiRegionOf(ai, s, x, y1) == me;
+				for (x = x0; ok && x < x0 + bs->w; x++) if (simPathLength(s, i, x, y1) >= 0) break;
+				if (ok && x == x0 + bs->w) ok = 0;                  /* and a way there in fact */
 				if (!ok && !inside) break;                      /* not this one: the next of its kind */
 			}
 			if (simOrderTrain(s, p, i, act[a].kind) == 0) { ai->trains[p]++; return 1; }
@@ -365,6 +384,7 @@ static void train(Ai *ai, Sim *s, int p, int race, int adv)
 			long sc = wgt[11 + a] + 1, c = tcost[act[a].to - 1][race];
 			if (!have[act[a].to]) for (j = 0; j < 39; j++) if (unl[race][11 + a][j]) sc += wgt[j] + 1;
 			if (c < 1) c = 1;
+			if (!a && W <= N[race] * (A + 1)) continue;        /* ours: the advanced worker its reserve rule (below) would refuse is not the best choice either (a side whose advanced worker scored best wanted nothing else, and trained nobody with 36 000 in hand) */
 			if (wgt[11 + a] <= 0 && a) continue;             /* an action its Production gives no weight is not on the list (the advanced worker is asked for by need) */
 			if (best < 0 || sc * bc > bs * c || (sc * bc == bs * c && sc > bs)) { best = a; bs = sc; bc = c; }
 		}

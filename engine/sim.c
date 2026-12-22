@@ -6403,7 +6403,7 @@ void simStep(Sim *s)
 		if (u->in[2] && !u->entering && !inFootprint(u, u->sx, u->sy) && (u->nx < 0 || !inFootprint(u, u->nx, u->ny))) {
 			int k, back = 0;                                /* out, unless its path leads back in */
 			for (k = 0; k < u->npath && !back; k++) back = inFootprint(u, u->path[k][0], u->path[k][1]);
-			if (!back) u->in[2] = 0;
+			if (!back && !(!rules2 && u->job == JOB_TRAIN)) u->in[2] = 0;   /* a trainee held up at the door keeps its building: study() tries again (it forgot, gave up and lost its price) */
 		}
 		if (u->out[2] && !(u->sx >= u->out[0] && u->sy >= u->out[1] && u->sx < u->out[2] && u->sy < u->out[3]) &&
 		    (u->nx < 0 || !(u->nx >= u->out[0] && u->ny >= u->out[1] && u->nx < u->out[2] && u->ny < u->out[3]))) u->out[2] = 0;

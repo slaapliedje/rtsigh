@@ -9,6 +9,8 @@ say what was not tried.
 Fixed (War Wind, measured against the original):
 - Workers earned about a third of what they do in the original from a forest: a delivery is now
   400 where it was 200, and a trip to a nearby forest takes 15 seconds where it took 25.
+- A unit sent to train that was held up at the building's door could forget where it was going
+  and lose what it had paid.
 - A unit stopped in the middle of a step could stand between two squares for good, blocking a
   doorway; a walking unit could push a builder off its work.
 
