@@ -24,7 +24,7 @@ static uint32_t noSite[9];             /* the step a site search last found noth
  * last stood on each 2 x 2 squares of the map, and the order each of its units is on. */
 enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_BACK = 0x10, ORD_BIO = 0x14, ORD_TOWN = 0x18 };
 #define CELLS 128
-static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB, even; uint32_t barrenAt, trainedAt; int cries, backs; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
+static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB, even; uint32_t barrenAt, trainedAt; int cries, backs, lays[2]; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
 static uint32_t (*seen)[CELLS * CELLS];    /* [player][cell]: 1 + the step, 0 never */
 static uint8_t *ord, *arg, *bioDone; static int ordCap;   /* bioDone: it was inside a facility and there was no more for it */
 
@@ -87,6 +87,7 @@ int ai1StateRead(const void *buf, size_t n, int nUnit)
 	memset(noSite, 0, sizeof noSite);
 	return 0;
 }
+int ai1Lays(int p, int mine) { return p >= 1 && p <= 8 ? st[p].lays[mine != 0] : 0; }
 int ai1Cries(int p) { return p >= 1 && p <= 8 ? st[p].cries : 0; }
 int ai1Backs(int p) { return p >= 1 && p <= 8 ? st[p].backs : 0; }
 int ai1War(int p) { return p >= 1 && p <= 8 && st[p].war; }
@@ -490,12 +491,48 @@ static int nearSource(const Sim *s, int cx, int cy, int *ox, int *oy)
 	return 0;
 }
 
+/* Fences and mines (0x491980, 0x491bdc, read 2026-12-21 from the decompiled code; the squares'
+ * tests lost their arguments there, so this is the reading that fits them and what a long-time
+ * player remembers): an advanced worker on the gathering order looks over the squares within its
+ * sight (taken as the radius: the byte at +0x1c of its unit record), column by column. A free
+ * square whose square above is a building's door gets an offensive wall; a free square whose
+ * square above is a building but not its door gets a land mine. Not while a building going up
+ * needs the money. Ours: only at its own buildings (whose, is not read). One piece an order. */
+static int fortify(const Ai *ai, Sim *s, int p, int i)
+{
+	const World *w = s->world; const Unit *u = &s->unit[i];
+	int r = simSight(s, u), x, y, pass, f, k;
+	long need = 0;
+	for (f = 0; f < SIM_MAXSITES; f++)
+		if (s->site[f].state == SITE_RISING && s->site[f].builder && s->unit[s->site[f].builder - 1].owner == p && s->bstats[s->site[f].type].price > need) need = s->bstats[s->site[f].type].price;
+	for (pass = 0; pass < 2; pass++) {
+		int kind = pass ? PIECE_MINE : PIECE_OFFWALL;
+		if (simMayLay(s, i, kind) || s->resources[p] < simPiecePrice(s, kind, ai->race[p]) + need) continue;
+		for (x = u->sx - r; x <= u->sx + r + 1; x++)
+			for (y = u->sy - r; y <= u->sy + r + 1; y++) {
+				int dx, dy, door = 0, above = 0;
+				if (x < 0 || y < 1 || x >= w->gw || y >= w->gh || s->occ[y * w->gw + x] || !simCanLay(s, kind, x, y, i)) continue;
+				EACH_BUILDING(w, k) {
+					const Thing *t = &w->thing[k]; const BuildingStats *b = &s->bstats[t->type];
+					int bx = t->x / WORLD_SQ, by = t->y / WORLD_SQ;
+					if (t->owner != p || t->type >= 24 || !s->bhp[k] || x < bx || x >= bx + b->w || y - 1 < by || y - 1 >= by + b->h) continue;
+					above = 1; door = simDoorSquare(s, k, &dx, &dy) && dx == x && dy == y - 1;
+					break;
+				}
+				if (!above || door != !pass) continue;
+				if (simOrderLay(s, p, i, kind, x, y) == 0) { s->unit[i].layLeft = 1; st[p].lays[pass]++; return 1; }
+			}
+	}
+	return 0;
+}
+
 static void gather(const Ai *ai, Sim *s, int p)
 {
 	const World *w = s->world; int i, k;
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		int hx = u->sx, hy = u->sy, sx, sy; long bd = -1;
+		if (freeWorker(ai, s, p, i) && group(s, u) == 3 && !u->target && (s->tick / 2 + (uint32_t)i) % (2 * SIM_HZ) == 0 && fortify(ai, s, p, i)) continue;   /* every other second (ours) */
 		if (!freeWorker(ai, s, p, i) || u->job != JOB_NONE || u->npath || u->nx >= 0 || u->target || u->targetB) continue;
 		if ((s->tick / 2 + (uint32_t)i) % (SIM_HZ / 2)) continue;   /* looks once a second (ours; by half steps: a side thinks every other step) */
 		EACH_BUILDING(w, k) {

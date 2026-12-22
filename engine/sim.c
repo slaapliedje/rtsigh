@@ -3725,6 +3725,16 @@ static const Training *training(const Unit *u, int kind)
 
 void simUnitWalkOut(Sim *s, int unit) { if (unit >= 0 && unit < s->nUnit && s->unit[unit].state == UNIT_ALIVE) walkOut(s, &s->unit[unit]); }
 
+int simDoorSquare(const Sim *s, int thing, int *x, int *y)
+{
+	const Thing *t;
+	if (rules2 || thing < 0 || thing >= s->world->nThing) return 0;
+	t = &s->world->thing[thing];
+	if (t->kind != THING_BUILDING || t->type >= WW1_BUILDING_TYPES) return 0;
+	*x = t->x / WORLD_SQ + door1[t->type][0]; *y = t->y / WORLD_SQ + door1[t->type][1];
+	return 1;
+}
+
 int simTrainRole(const Sim *s, int u, int kind)
 {
 	const Training *t = u >= 0 && u < s->nUnit && !rules2 ? training(&s->unit[u], kind) : NULL;

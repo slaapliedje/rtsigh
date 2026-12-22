@@ -719,7 +719,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       "losing" verdict and no command on campaign levels 0-1 are not done). To do:
       Done too: Stance (even: its units take no target themselves and only answer an attack;
       not tried in a fight yet) and its state in saves (a chunk of its own; older saves load).
-      the summoned unit (action 37); fences and mines;
+      Fences and mines too: an advanced worker lays an offensive wall on the doorstep of its
+      side's buildings and land mines along the rest of their fronts (walls seen laid in the
+      test; no mine yet: none of the test's sides could make or pay for one).
+      the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
 ### 9b. Atari Falcon (after the V4 build is out)

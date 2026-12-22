@@ -82,6 +82,7 @@ int  ai1Marches(int p);
 int  ai1Knows(int p, int q);
 int  ai1Cries(int p);                 /* leader's commands given, times its leader backed off, for tests */
 int  ai1Backs(int p);
+int  ai1Lays(int p, int mine);        /* offensive walls (0) and land mines (1) it had laid */
 int  ai1Holds(const Sim *s, const Unit *u);   /* a unit of a side with an even Stance that takes no target by itself (unit flag 0x100, WW.EXE 0x477261) */
 size_t ai1StateSize(int nUnit);       /* its state for a save: bytes (0: no player is run by it), written, read back (0 read) */
 void ai1StateWrite(void *buf, int nUnit);

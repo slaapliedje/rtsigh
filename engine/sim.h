@@ -596,6 +596,7 @@ enum { TRAIN_WARRIOR, TRAIN_SCOUT, TRAIN_MAGE, TRAIN_ADVWORKER };
 enum { SIM_NEED_BUILDING = -100, SIM_NEED_UNIT = -200, SIM_NEED_BUILDER = -300, SIM_NEED_RESEARCH = -400, SIM_FORBIDDEN = -500 };
 int  simTrainKinds(const Sim *s, int u, int kinds[4]);
 void simUnitWalkOut(Sim *s, int unit);                /* a unit standing in a building (a builder done with it) walks out of it, as one does when its building is finished */
+int  simDoorSquare(const Sim *s, int thing, int *x, int *y);   /* War Wind: a building's door square (inside its footprint); 0 none */
 int  simTrainRole(const Sim *s, int u, int kind);   /* War Wind: the role of the building that training is done in; -1 none */
 int  simOrderTrain(Sim *s, int owner, int u, int kind);
 /* Research: a unit standing in a finished war college, technical facility or arcanery whose

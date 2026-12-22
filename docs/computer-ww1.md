@@ -343,6 +343,16 @@ bound check).
   By their prices they are the offensive wall (125/100/75/100) and the land mine (650/600/550/700):
   the fences and mines a long-time player remembers at the computer's doors [inferred from the
   price rows; where it puts them is in those two routines, not yet read].
+  Second reading of the two routines (2026-12-21, decompiled; the calls that test each square lost
+  their arguments, so the squares are **[inferred]** from what is compared): both walk the squares
+  within a radius of the worker (the byte at +0x1c of its unit record; taken as its sight), column
+  by column, and neither runs while a building going up costs more than the side has. For each
+  free square they fetch the object on a neighbouring square and add that object's type's offsets
+  from the table at 0x4b5e4f / 0x4b5e51 (the buildings' door squares) to its position. 0x491980
+  (the offensive wall) takes the square when that door is the square above it: **a fence on the
+  doorstep**. 0x491bdc (the land mine) takes it when there is an object above and its door is
+  **not** that square: **mines along the rest of the building's front**. Whose buildings is not
+  read; ai1.c does its own.
 - **Resource thresholds.** There is no reserve: an action is feasible when
   `cost <= resources - committed`, where committed (`FUN_00479040`) is the summed cost of actions whose
   assigned unit is currently in state 0x6d. The only multiples are "2 x 3000 free" before a further

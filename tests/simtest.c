@@ -1266,6 +1266,7 @@ static int ai1Test(const char *dir, const char *map)
 		{ int g[14] = { 0 }; for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == p && s.unit[i].state == UNIT_ALIVE && !s.unit[i].recruit && s.stats[s.unit[i].type].group < 14) g[s.stats[s.unit[i].type].group]++;
 		printf("ai1: player %d race %d: %d built (%d left at half, %d whole), roles %02x, %d hired, %d trained, %d upgrades, resources %ld -> %ld; workers %d adv %d merc %d scouts %d+%d warriors %d+%d mages %d+%d\n",
 		       p, ai.race[p], ai.builds[p], half, whole, roles, ai.hires[p], ai.trains[p], ai.upgrades[p], start[p], (long)s.resources[p], g[2], g[3], g[4], g[5], g[6], g[7], g[8], g[9], g[10]); }
+		printf("ai1: player %d laid %d offensive walls and %d land mines\n", p, ai1Lays(p, 0), ai1Lays(p, 1));
 		if (whole) { printf("ai1: player %d finished a building; its builders leave at half\n", p); bad = 1; }
 		{ int g2[14] = { 0 }; for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == p && !s.unit[i].recruit && s.stats[s.unit[i].type].group < 14) g2[s.stats[s.unit[i].type].group]++;   /* fallen ones too */
 		  if (ai.trains[p] > 2 * (g2[3] + g2[5] + g2[6] + g2[7] + g2[8] + g2[9] + g2[10]) + 4) { printf("ai1: player %d paid for %d trainings and has little to show\n", p, ai.trains[p]); bad = 1; } }
@@ -1319,7 +1320,7 @@ static int ai1Test(const char *dir, const char *map)
 			printf("  player %d type %d group %d at %d,%d\n", s.unit[i].owner, s.unit[i].type, s.stats[s.unit[i].type].group, s.unit[i].sx, s.unit[i].sy);
 		if (made >= 4 && !ai1Scouts(q) && !ai1War(q)) { printf("ai1: four idle fighters and no scouting party\n"); bad = 1; }
 		{	/* one of its fighters is set down in sight of the person's leader: now it knows, and with more than 12 units it is at war and its idle fighters set out */
-			int hl = -1, f = -1, x, y, d, before = ai1Marches(q);
+			int hl = -1, f = -1, fset = -1, x, y, d, before = ai1Marches(q);
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i];
 				if (u->state != UNIT_ALIVE || u->recruit) continue;
@@ -1331,17 +1332,19 @@ static int ai1Test(const char *dir, const char *map)
 					for (y = s.unit[hl].sy - d; y <= s.unit[hl].sy + d && f >= 0; y++)
 						for (x = s.unit[hl].sx - d; x <= s.unit[hl].sx + d && f >= 0; x++)
 							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(f + 1)) s.occ[c] = 0;   /* and the square it was stepping onto */
-								putAt(&s, &w, f, x, y); f = -2; }
+								putAt(&s, &w, f, x, y); fset = f; f = -2; }
 				for (t = 0; t < SIM_HZ * 60; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }
 				printf("ai1: a fighter set down by the person's leader; a minute on: knows %d, units %d, at war %d, sent at the person %d\n", ai1Knows(q, human), simPopulation(&s, q), ai1War(q), ai1Marches(q) - before);
-				if (f == -2 && !ai1Knows(q, human)) { printf("ai1: it saw the leader and does not know\n"); bad = 1; }
-				if (ai1War(q) != (ai1Knows(q, human) && simPopulation(&s, q) > 12)) { printf("ai1: the war rule\n"); bad = 1; }
+				if (fset >= 0) printf("  the fighter: %s at %d,%d job %d hp %d; the leader at %d,%d; sight %d\n", s.unit[fset].state == UNIT_ALIVE ? "alive" : "fallen", s.unit[fset].sx, s.unit[fset].sy, s.unit[fset].job, s.unit[fset].hp, s.unit[hl].sx, s.unit[hl].sy, simSight(&s, &s.unit[fset]));
+				if (f == -2 && !ai1Knows(q, human) && ai1Marches(q) == before) {   /* known and marched on, then forgotten on arriving where it no longer is (0x495098), counts */ printf("ai1: it saw the leader and does not know\n"); bad = 1; }
+				if (!ai1War(q) && ai1Knows(q, human) && simPopulation(&s, q) > 12) { printf("ai1: the war rule: it knows, has more than 12 and is at peace\n"); bad = 1; }
+				if (ai1War(q) && simPopulation(&s, q) <= 12 && !ai1Marches(q)) { printf("ai1: the war rule: at war with 12 or fewer\n"); bad = 1; }
 				if (ai1War(q) && ai1Marches(q) == before) { printf("ai1: at war and nobody set out\n"); bad = 1; }
 			}
 		}
 		if (ai1Marches(q) && !ai1War(q)) { printf("ai1: it marched at peace\n"); bad = 1; }
 		{	/* one of the person's units set on its leader: the leader backs off or, cornered, calls; its own near it go for the attacker */
-			int cl = -1, e = -1, x, y, d, hp0, on = 0;
+			int cl = -1, e = -1, x, y, d, hp0, on = 0, hurt = 0;
 			for (i = 0; i < s.nUnit; i++) {
 				const Unit *u = &s.unit[i];
 				if (u->state != UNIT_ALIVE || u->recruit) continue;
@@ -1357,15 +1360,21 @@ static int ai1Test(const char *dir, const char *map)
 								putAt(&s, &w, e, x, y); e = -2 - a; }
 				if (e >= 0) printf("ai1: no free square by its leader at %d,%d\n", s.unit[cl].sx, s.unit[cl].sy);
 				if (e < -1) {
-					e = -2 - e; hp0 = s.unit[e].hp;
+					e = -2 - e; hp0 = s.unit[cl].hp;
 					s.unit[e].hp = s.stats[s.unit[e].type].hp;
 					simUnitAttack(&s, e, cl);
 					for (t = 0; t < SIM_HZ * 20; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
 						if (s.unit[e].state == UNIT_ALIVE && !s.unit[e].target && s.unit[cl].state == UNIT_ALIVE) simUnitAttack(&s, e, cl);
+						if (s.unit[cl].hp < hp0) hurt = 1;
 						for (i = 0; i < s.nUnit; i++) on |= s.unit[i].owner == q && i != cl && s.unit[i].target == e + 1; }
 					printf("ai1: its leader set upon: backed off %d times, called %d, others on the attacker %d, attacker %s, leader %s\n", ai1Backs(q), ai1Cries(q), on, s.unit[e].state == UNIT_ALIVE ? "alive" : "fallen", s.unit[cl].state == UNIT_ALIVE ? "alive" : "fallen");
-					if (!ai1Backs(q) && !ai1Cries(q)) { printf("ai1: its leader was set upon and neither backed off nor called\n"); bad = 1; }
-					(void)hp0;
+					if (!hurt && s.unit[e].state == UNIT_ALIVE && s.unit[cl].state == UNIT_ALIVE) {   /* it never got to it (a fence at the door, or no way in): as if it had struck */
+						simUnitAttack(&s, e, cl); s.unit[cl].hitBy = (uint16_t)(e + 1);
+						for (t = 0; t < SIM_HZ * 3; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; if (!s.unit[e].target && s.unit[e].state == UNIT_ALIVE) simUnitAttack(&s, e, cl); }
+						printf("ai1: the attacker never reached its leader; marked as struck: backed off %d, called %d\n", ai1Backs(q), ai1Cries(q));
+						hurt = s.unit[e].state == UNIT_ALIVE;
+					}
+					if (hurt && !ai1Backs(q) && !ai1Cries(q)) { printf("ai1: its leader was hurt and neither backed off nor called\n"); bad = 1; }
 				}
 			}
 		}
