@@ -712,6 +712,53 @@ Cost rows (u16 by race 0..3) [read]:
     main claims (half-hit-point stop, human-only targeting, the Stance bit tests, the Production
     table); the remaining details there are a single reading of the disassembly.
 
+## 12. Measured in the running game (2026-12-21)
+
+The original under Wine, single-player game on "Confluence" (NETWORK/LEVEL50.LVL), the person idle,
+players 2 and 3 computers (Shama'Li and Obblinox as the lobby gave them), the player records read
+from memory once a minute (resources at `B+0x2c`, the meter at `B+0x34`, buildings by role at
+`B+0x3c..0x41`, units at `B+0x98`). Units are without the five creatures each side owns on this
+map. "Ours" is engine/ai1.c the same day on the same map, its Obblinox side.
+
+| min | Obblinox: resources | buildings by role 0-5 | units | ours: resources | buildings | units | Shama'Li: resources | buildings | units | meter |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 0 | 1900 | 1 1 1 0 0 0 | 3 | 4000 | 1 0 0 0 0 0 | 3 | 250 | 1 1 0 0 0 1 | 3 | 5000 |
+| 1 | 1300 | 1 1 2 0 0 0 | 3 | 350 | 1 1 2 0 0 0 | 4 | 250 | 1 1 0 0 0 1 | 3 | 5000 |
+| 2 | 150 | 1 1 3 0 0 0 | 4 | 150 | 1 1 3 0 0 0 | 4 | 250 | 1 1 1 0 0 1 | 3 | 5000 |
+| 3 | 500 | 1 1 4 0 0 0 | 6 | 0 | 1 1 3 0 0 0 | 5 | 250 | 1 1 2 0 0 1 | 3 | 5000 |
+| 4 | 1200 | 1 1 5 0 0 0 | 8 | 450 | 1 1 3 0 0 0 | 6 | 50 | 1 1 3 0 0 1 | 3 | 5000 |
+| 5 | 3800 | 1 1 6 0 0 0 | 8 | 350 | 1 1 4 0 0 0 | 8 | 650 | 1 1 3 0 0 1 | 4 | 5000 |
+| 6 | 7900 | 1 1 6 0 0 0 | 10 | 300 | 1 1 4 0 0 0 | 11 | 850 | 1 1 4 0 0 1 | 7 | 5000 |
+| 7 | 15500 | 1 1 6 0 0 0 | 10 | 850 | 1 1 5 0 0 0 | 14 | 350 | 1 1 4 0 0 1 | 12 | 5000 |
+| 8 | 19400 | 1 1 7 0 0 0 | 12 | 1450 | 1 1 6 0 0 0 | 18 | 50 | 1 1 5 0 0 1 | 14 | 2500 |
+| 9 | 25850 | 1 1 7 0 0 0 | 13 | 2050 | 1 1 8 0 0 0 | 22 | 450 | 1 1 5 0 1 1 | 15 | 5000 |
+| 10 | 31100 | 1 1 8 0 0 0 | 14 | 4600 | 1 1 9 0 1 0 | 24 | 850 | 1 1 5 1 1 1 | 11 | 5000 |
+| 11 | 39750 | 1 1 8 0 0 0 | 15 | 5075 | 1 1 10 1 1 0 | 25 | 1250 | 1 1 5 1 1 1 | 12 | 5000 |
+| 12 | 46400 | 1 1 8 0 0 0 | 16 | 1350 | 1 1 10 1 1 0 | 27 | 1900 | 1 1 5 1 1 1 | 13 | 5000 |
+| 13 | 53250 | 1 1 9 0 0 0 | 17 | 1175 | 1 1 11 1 1 0 | 29 | 850 | 1 1 5 1 1 1 | 13 | 2500 |
+| 14 | 59400 | 1 1 9 0 0 0 | 19 | 2075 | 1 1 12 1 1 0 | 33 | 2500 | 1 1 5 1 1 1 | 13 | 5000 |
+| 15 | 62900 | 1 1 10 0 0 0 | 21 | 5525 | 1 1 13 1 1 0 | 36 | 5100 | 1 1 5 1 1 1 | 14 | 5000 |
+| 16 | 69000 | 1 1 10 1 0 0 | 21 | 9525 | 1 1 14 1 1 0 | 39 | 5800 | 1 1 6 1 1 1 | 16 | 5000 |
+
+What it shows, against the reading above and against ai1.c:
+
+- **Its income is several times ours.** The Obblinox side went from 1200 to 69000 in twelve minutes
+  with 6 to 18 workers and almost nothing spent: about 6000 a minute from a dozen workers. Ours
+  brings in about a third of that from twice the workers. Whether a person's workers earn the
+  same in the original is not measured; section 9 found no free resources in the code.
+- **It hires about one worker a minute**; ours hires two to four.
+- **Homes follow the rule as read**, with the creatures counted among its units:
+  (homes - 1) x 3 < units for the Obblinox side throughout.
+- **The Obblinox side built nothing but homes for sixteen minutes** with tens of thousands in
+  hand; its first other building, at minute 16, was the role-3 one. What held it back is not
+  known. Ours builds the role-4 one at minute 10.
+- **The Shama'Li side built its role-5 building straight after the Inn**, before any home, then
+  homes, the role-4 building at minute 9 and the role-3 at minute 10. It had units of new types by
+  minute 5 and 7, before its role-4 building stood.
+- **Its meter starts full** (5000) for a computer, drops to 2500 when it researches (minutes 8 and
+  13) and is full again within the minute.
+- Neither side had found the person after seventeen minutes.
+
 ## Appendix: dependency matrix at 0x4b821c ("action a unlocks actions ...")
 
 ```
