@@ -709,7 +709,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       parties of three, mercenaries roaming, war once a person is known and it has more than
       12 units, each idle fighter then walking in alone; training by its Production's
       weights (tables read from WW.EXE), research, bio-upgrades (tests: SIMTEST_ONLY=ai1).
-      It trains slowly yet (2-3 units in 8 minutes with 20000): to be looked into. To do:
+      The slow training is found and fixed (40 trainings in 8 minutes with 20000 on one map,
+      9 on the other): three engine faults (a unit stopped in mid-step stood between two
+      squares for good, holding a doorway; a walking unit swapped a builder off its work; a
+      trainee gave up at a blocked door and lost its price) and several of ai1's own (see the
+      list of what is ours in docs/computer-ww1.md). To do:
       the summoned unit (action 37); the leader backing off when threatened; fences, mines and the leader's command;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 

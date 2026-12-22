@@ -11,6 +11,15 @@ be checked as each part goes into the engine. The engine's computer player for W
 the war rule and the march; 6: training, research, bio-upgrades), tried with RTSIGH_AI1=1. Where the engine departs from the reading it
 says so in ai1.c (the scouting point is taken from the party, not the side's leader).
 
+Where ai1.c is ours and not the reading (each marked "ours" in the code): a need for a building
+stays raised until it is ordered (read at 0x479248 a second time: one need bit a step, first match;
+what clears a bit is not read); a wanted building that lacks another building asks for that one;
+a training is ordered only when the building has room and the unit can walk to its door (in our
+engine the price is paid at the order); a wanted advanced fighter that cannot be made asks for the
+basic kind and for research; a builder that leaves at half walks out of the building; a hired
+worker is left alone until it has walked out of the Inn; a unit done with its upgrades steps three
+squares off, and asks again two minutes later.
+
 Summary of the design: the computer player is **hard-coded logic plus a few static tables in the
 executable**. Nothing is scripted per scenario. A scenario contributes only two bytes per player
 (Production, Stance); a campaign level contributes four hard-coded arguments per side.

@@ -1221,6 +1221,7 @@ static void moveUnit(Sim *s, Unit *u)
 	const World *w = s->world;
 	uint16_t me = (uint16_t)(u - s->unit + 1);
 	int left = simSpeedPerTick(s, u);
+	if (!u->npath && u->nx >= 0) { u->path[0][0] = u->nx; u->path[0][1] = u->ny; u->npath = 1; }   /* its way was dropped in the middle of a step (an order that stops it where it stands): the step is finished, or it stood between two squares for good, holding both (found in a computer player's doorway) */
 	while (left > 0 && u->npath) {
 		int px = u->path[u->npath - 1][0], py = u->path[u->npath - 1][1];
 		int32_t gx, gy, ddx, ddy, adx, ady, d;
@@ -1246,7 +1247,7 @@ static void moveUnit(Sim *s, Unit *u)
 					s->swaps++;
 					continue;
 				}
-				if (!other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job && !fixed2(s, other) &&
+				if (!other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job && !other->site && !fixed2(s, other) &&
 				    !other->swing && !other->dormant && !other->aboard && !simIsVehicle(other->type) && u->npath > 1 && canStand(w, other, u->sx, u->sy) && (!w->blocked[u->sy * w->gw + u->sx] || (other->in[2] && inFootprint(other, u->sx, u->sy)))) {   /* also inside a building both are in: one in its door, or waiting in the Inn, in the way of one leaving */
 					/* a unit of its own side standing idle in the way: they change places (ours; a crowd
 					 * would otherwise box a unit in for good) */
@@ -3721,6 +3722,14 @@ static const Training *training(const Unit *u, int kind)
 	return NULL;
 }
 
+void simUnitWalkOut(Sim *s, int unit) { if (unit >= 0 && unit < s->nUnit && s->unit[unit].state == UNIT_ALIVE) walkOut(s, &s->unit[unit]); }
+
+int simTrainRole(const Sim *s, int u, int kind)
+{
+	const Training *t = u >= 0 && u < s->nUnit && !rules2 ? training(&s->unit[u], kind) : NULL;
+	return t ? t->role : -1;
+}
+
 int simTrainKinds(const Sim *s, int u, int kinds[4])
 {
 	const Unit *un = &s->unit[u];
@@ -4247,7 +4256,26 @@ static void study(Sim *s, Unit *u)
 		return;
 	}
 	if (!u->in[2] || u->sx < u->in[0] || u->sy < u->in[1] || u->sx >= u->in[2] || u->sy >= u->in[3]) {
-		if (idle && ++u->tries > 3) u->job = JOB_NONE;       /* can't get in (it has paid: kept, assumed) */
+		if (!idle) return;
+		if (!rules2 && u->in[2] && u->tries < 40) {         /* War Wind (ours; found with the computer's crowds: a unit standing in the doorway, or in the room it was sent to, cost the trainee its price over and over): every third of a second whoever stands idle in the door or before it steps aside, and it tries again for a free room; it gives up after 13 s */
+			const World *w = s->world; int k = houseAt(s, u->in[0], u->in[1]) - 1, x, y, d;
+			if (++u->tries % 10) return;
+			if (k >= 0 && w->thing[k].owner == u->owner) {
+				const Thing *t = &w->thing[k];
+				int dx = u->in[0] + door1[t->type][0], dy = u->in[1] + door1[t->type][1], tx = -1, ty = -1;
+				for (d = 0; d < 2; d++) {
+					int o = dy + d < w->gh ? s->occ[(dy + d) * w->gw + dx] : 0;
+					Unit *v = o ? &s->unit[o - 1] : NULL;
+					if (v && v != u && v->state == UNIT_ALIVE && !v->npath && v->nx < 0 && !v->job && !v->target) walkOutOf(s, v, u->in[0] - 1, u->in[1], u->in[2] + 1, u->in[3] + 2);
+				}
+				for (y = u->in[1] + 1; y < u->in[3] - 1 && tx < 0; y++)
+					for (x = u->in[0] + 1; x < u->in[2] - 1 && tx < 0; x++)
+						if (!s->occ[y * w->gw + x]) { tx = x; ty = y; }
+				if (tx >= 0) { u->entering = 1; moveOne(s, (int)(u - s->unit), tx, ty); u->job = JOB_TRAIN; setIn(u, t->x / WORLD_SQ, t->y / WORLD_SQ, t->x / WORLD_SQ + s->bstats[t->type].w, t->y / WORLD_SQ + s->bstats[t->type].h); }
+			}
+			return;
+		}
+		if (++u->tries > 3) u->job = JOB_NONE;               /* can't get in (it has paid: kept, assumed) */
 		return;
 	}
 	if (!idle) return;
