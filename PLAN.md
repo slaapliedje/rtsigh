@@ -665,6 +665,14 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   WW.EXE 0x42ea08 counts the building from its first stroke of work. "Rubble" may be that
   damaged picture. Whether a new worker's work on an unfinished building is charged (repair,
   0x42edd0) is the open point: to watch in the original, or the player's check.
+  Watched again 2026-12-22 (Eaggra Greenhouse, 550, on Confluence): for about five seconds
+  after the builder arrives the site is a different, dark picture (the player's "rubble"),
+  then the damaged open picture, the whole one from about 35-40 s, done at about 80 s; the
+  price is taken when the place is chosen. I did not manage to call the builder off in time
+  (twice), so whether resumed work is charged is still not seen. Also seen: the outline for a
+  home was accepted at only 2 of 120 places tried across that valley, open ground included,
+  so the original's place test for a person is stricter than ours (the computer's test,
+  0x4796e8, wants two free rows above and below): not matched yet.
 - [x] A fallen building is drawn as rubble (RES.001 164-167, by shape) and shelters nobody
       (0x45d39c). Repairing a ruin into one's own was there already.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work

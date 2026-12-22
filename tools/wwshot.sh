@@ -28,7 +28,7 @@ cd "$(dirname "$0")/.."
 WW_DIR="${WW_DIR:-data-gog/War Wind}"
 export WINEPREFIX="${WW_PREFIX:-$HOME/.local/share/wineprefixes/warwind}"
 export WINEDEBUG=-all
-DISP=:98
+DISP="${WW_DISPLAY:-:98}"                 # another display when :98 is somebody else's
 export DISPLAY=$DISP
 unset WAYLAND_DISPLAY
 
