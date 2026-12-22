@@ -766,6 +766,7 @@ int  simWorkGroup(const Sim *s, const Unit *u);   /* its group for work: the Pri
  * of fire (three quarters of the wait: "+1 level", assumed), +1 speed, 10 less chance to hit and
  * casts no spells. 0 done, SIM_NEED_INFLUENCE, or -1. */
 int  simBattleCry(Sim *s, int owner, int unit);
+int  simBattleCryLeader(Sim *s, int owner, int unit);   /* the computer's when its leader fights: whatever its Influence (WW.EXE 0x494830) */
 int  simCrying(const Sim *s, const Unit *u);   /* under its side's Battle Cry now */
 int  simComplete(const Sim *s, int thing);   /* simFinished and no longer being built (War Wind 1's serve from the first stroke; this is the end of the work) */
 int  simHasRole(const Sim *s, int owner, int role);

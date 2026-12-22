@@ -6552,12 +6552,23 @@ int simCrying(const Sim *s, const Unit *u)
 	return !rules2 && u->owner >= 1 && u->owner <= 8 && s->cryUntil[u->owner] > s->tick && simRank(u->type) != 1 && !simIsVehicle(u->type);
 }
 
+static int cryFree;
+/* The computer's, when its leader itself has to fight: no test of the meter (WW.EXE 0x494830, the
+ * group 1 branch), and not while one is on (its player flag 2). */
+int simBattleCryLeader(Sim *s, int owner, int unit)
+{
+	int r;
+	if (owner < 1 || owner > 8 || s->cryUntil[owner] > s->tick) return -1;
+	cryFree = 1; r = simBattleCry(s, owner, unit); cryFree = 0;
+	return r;
+}
+
 int simBattleCry(Sim *s, int owner, int unit)
 {
 	int i;
 	if (rules2 || owner < 1 || owner > 8 || unit < 0 || unit >= s->nUnit) return -1;
 	if (s->unit[unit].owner != owner || s->unit[unit].state != UNIT_ALIVE || simRank(s->unit[unit].type) != 1) return -1;
-	if (s->influence[owner] < INFLUENCE_MAX) return SIM_NEED_INFLUENCE;
+	if (s->influence[owner] < INFLUENCE_MAX && !cryFree) return SIM_NEED_INFLUENCE;
 	s->influence[owner] = 0;
 	s->cryUntil[owner] = s->tick + 30 * SIM_HZ;
 	for (i = 0; i < s->nUnit; i++) {

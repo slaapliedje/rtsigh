@@ -55,6 +55,7 @@ typedef struct {
 	Ai2 two;                           /* War Wind II's (ai2.c) */
 	/* counts for tests and reports */
 	int builds[9], hires[9], trains[9], researches[9], waves[9], upgrades[9], repairs[9], casts[9], learns[9];
+	int cries[9], backs[9];            /* War Wind's own (ai1.c): leader's commands given, times its leader backed off */
 } Ai;
 
 /* Which players the computer runs: type[] from the scenario (2 computer, 3 either), or NULL for

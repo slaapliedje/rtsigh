@@ -714,7 +714,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       squares for good, holding a doorway; a walking unit swapped a builder off its work; a
       trainee gave up at a blocked door and lost its price) and several of ai1's own (see the
       list of what is ours in docs/computer-ww1.md). To do:
-      the summoned unit (action 37); the leader backing off when threatened; fences, mines and the leader's command;
+      Done too: the leader backing off three squares from whoever is at it, its command when
+      cornered (no meter test) and at a full meter against an enemy leader (its spell, the
+      "losing" verdict and no command on campaign levels 0-1 are not done). To do:
+      the summoned unit (action 37); fences and mines;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
 ### 9b. Atari Falcon (after the V4 build is out)

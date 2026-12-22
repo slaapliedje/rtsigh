@@ -1340,6 +1340,35 @@ static int ai1Test(const char *dir, const char *map)
 			}
 		}
 		if (ai1Marches(q) && !ai1War(q)) { printf("ai1: it marched at peace\n"); bad = 1; }
+		{	/* one of the person's units set on its leader: the leader backs off or, cornered, calls; its own near it go for the attacker */
+			int cl = -1, e = -1, x, y, d, hp0, on = 0;
+			for (i = 0; i < s.nUnit; i++) {
+				const Unit *u = &s.unit[i];
+				if (u->state != UNIT_ALIVE || u->recruit) continue;
+				if (u->owner == q && s.stats[u->type].group == 1) cl = i;
+				if (u->owner == human && !u->aboard && (e < 0 || (s.stats[s.unit[e].type].group == 1 && s.stats[u->type].group != 1))) e = i;   /* its leader if it has nobody else */
+			}
+			if (cl < 0 || e < 0) printf("ai1: no leader (%d) or nobody of the person's (%d) to set on it\n", cl, e);
+			if (cl >= 0 && e >= 0) {
+				for (d = 1; d < 6 && e >= 0; d++)
+					for (y = s.unit[cl].sy - d; y <= s.unit[cl].sy + d && e >= 0; y++)
+						for (x = s.unit[cl].sx - d; x <= s.unit[cl].sx + d && e >= 0; x++)
+							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c, a = e; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(e + 1)) s.occ[c] = 0;
+								putAt(&s, &w, e, x, y); e = -2 - a; }
+				if (e >= 0) printf("ai1: no free square by its leader at %d,%d\n", s.unit[cl].sx, s.unit[cl].sy);
+				if (e < -1) {
+					e = -2 - e; hp0 = s.unit[e].hp;
+					s.unit[e].hp = s.stats[s.unit[e].type].hp;
+					simUnitAttack(&s, e, cl);
+					for (t = 0; t < SIM_HZ * 20; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
+						if (s.unit[e].state == UNIT_ALIVE && !s.unit[e].target && s.unit[cl].state == UNIT_ALIVE) simUnitAttack(&s, e, cl);
+						for (i = 0; i < s.nUnit; i++) on |= s.unit[i].owner == q && i != cl && s.unit[i].target == e + 1; }
+					printf("ai1: its leader set upon: backed off %d times, called %d, others on the attacker %d, attacker %s, leader %s\n", ai.backs[q], ai.cries[q], on, s.unit[e].state == UNIT_ALIVE ? "alive" : "fallen", s.unit[cl].state == UNIT_ALIVE ? "alive" : "fallen");
+					if (!ai.backs[q] && !ai.cries[q]) { printf("ai1: its leader was set upon and neither backed off nor called\n"); bad = 1; }
+					(void)hp0;
+				}
+			}
+		}
 		for (p = 1; p <= 8; p++) ai1Set(p, 0);
 	}
 	return bad;

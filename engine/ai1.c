@@ -22,7 +22,7 @@ static uint32_t noSite[9];             /* the step a site search last found noth
 /* What it knows and is about (0x587b09 on in the original's record): at war or not, where it last
  * saw each person's leader (A) and one of their buildings (B) as 1 + y * gw + x, when its units
  * last stood on each 2 x 2 squares of the map, and the order each of its units is on. */
-enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_BIO = 0x14, ORD_TOWN = 0x18 };
+enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_BACK = 0x10, ORD_BIO = 0x14, ORD_TOWN = 0x18 };
 #define CELLS 128
 static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB; uint32_t barrenAt, trainedAt; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
 static uint32_t (*seen)[CELLS * CELLS];    /* [player][cell]: 1 + the step, 0 never */
@@ -511,6 +511,46 @@ static void look(const Sim *s, int p)
 
 /* Its leader stands in its nearest home, and goes back there whenever it has been drawn away
  * (order 0xf, 0x497094). */
+/* The leader in a fight (0x494830, the group 1 branch; its spell is not done yet): it backs off to
+ * the square three straight away from whoever is at it while every other unit of its side near it
+ * goes for that one; with no such square it fights, and gives its command whatever the meter says.
+ * A fighter that has an enemy leader for a target gives the command at a full meter. "Near": the
+ * reading says "in its box"; taken as five squares. */
+static void leaderFight(Ai *ai, Sim *s, int p)
+{
+	const World *w = s->world; int l = leaderOf(s, p), i, t = -1;
+	Unit *u;
+	for (i = 0; i < s->nUnit && s->influence[p] >= INFLUENCE_MAX; i++) {   /* an enemy leader in a fighter's sights */
+		const Unit *f = &s->unit[i];
+		if (f->owner != p || !fighter(s, f) || !f->target) continue;
+		if (group(s, &s->unit[f->target - 1]) == 1 && foe(s, p, s->unit[f->target - 1].owner) && l >= 0 && simBattleCry(s, p, l) == 0) ai->cries[p]++;
+	}
+	if (l < 0) return;
+	u = &s->unit[l];
+	if (u->target) t = u->target - 1;
+	else if (u->hitBy && s->unit[u->hitBy - 1].state == UNIT_ALIVE && s->unit[u->hitBy - 1].target == l + 1) t = u->hitBy - 1;
+	if (t < 0 || s->unit[t].state != UNIT_ALIVE || s->unit[t].owner == p) return;
+	{
+		const Unit *e = &s->unit[t];
+		int dx = (u->sx > e->sx) - (u->sx < e->sx), dy = (u->sy > e->sy) - (u->sy < e->sy), x = u->sx + 3 * dx, y = u->sy + 3 * dy, back = 0;
+		if (ord[l] == ORD_BACK && u->npath) back = 1;                   /* on its way off already */
+		else if ((dx || dy) && x >= 0 && y >= 0 && x < w->gw && y < w->gh && !w->blocked[y * w->gw + x] && !s->occ[y * w->gw + x]) {
+			simUnitMove(s, l, x, y);
+			if (s->unit[l].npath) { ord[l] = ORD_BACK; back = 1; ai->backs[p]++; }
+		}
+		if (!back) {                                         /* nowhere to go: it fights, and calls */
+			if (!u->target) simUnitAttack(s, l, t);
+			if (simBattleCryLeader(s, p, l) == 0) ai->cries[p]++;
+		}
+		for (i = 0; i < s->nUnit; i++) {                     /* the others near it: at that one */
+			const Unit *f = &s->unit[i];
+			if (i == l || f->owner != p || f->state != UNIT_ALIVE || f->recruit || f->target == t + 1 || f->job == JOB_TRAIN) continue;
+			if (abs(f->sx - u->sx) > 5 || abs(f->sy - u->sy) > 5) continue;
+			simUnitAttack(s, i, t);
+		}
+	}
+}
+
 static void leaderHome(Sim *s, int p)
 {
 	const World *w = s->world; int i = leaderOf(s, p), k, hx = -1, hy = -1; long bd = -1;
@@ -673,6 +713,7 @@ void ai1Step(Ai *ai, Sim *s, int p)
 	hire(ai, s, p, st[p].needB != 0);
 	train(ai, s, p, race, adv);
 	research(ai, s, p, race);
+	leaderFight(ai, s, p);
 	bio(ai, s, p);
 	leaderHome(s, p);                                       /* after the upgrades: those come first (0x499c70) */
 	gather(ai, s, p);
