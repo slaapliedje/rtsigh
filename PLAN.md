@@ -722,6 +722,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       Fences and mines too: an advanced worker lays an offensive wall on the doorstep of its
       side's buildings and land mines along the rest of their fronts (walls seen laid in the
       test; no mine yet: none of the test's sides could make or pay for one).
+      Measured against the original in a running game (docs/computer-ww1.md section 12):
+      one hire every 50 seconds and a full meter taken from that. Not explained yet: its
+      income (about three times ours a side), and an Obblinox side that built only homes.
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 

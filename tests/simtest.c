@@ -1349,7 +1349,8 @@ static int ai1Test(const char *dir, const char *map)
 				const Unit *u = &s.unit[i];
 				if (u->state != UNIT_ALIVE || u->recruit) continue;
 				if (u->owner == q && s.stats[u->type].group == 1) cl = i;
-				if (u->owner == human && !u->aboard && (e < 0 || (s.stats[s.unit[e].type].group == 1 && s.stats[u->type].group != 1))) e = i;   /* its leader if it has nobody else */
+				if (u->owner != q && u->owner >= 1 && u->owner <= 8 && !u->aboard && s.stats[u->type].group != 11 &&
+				    (e < 0 || (s.unit[e].owner != human && u->owner == human) || (s.unit[e].owner == u->owner && s.stats[s.unit[e].type].group == 1 && s.stats[u->type].group != 1))) e = i;   /* one of the person's; if it has none left, another side's */
 			}
 			if (cl < 0 || e < 0) printf("ai1: no leader (%d) or nobody of the person's (%d) to set on it\n", cl, e);
 			if (cl >= 0 && e >= 0) {

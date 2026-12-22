@@ -24,7 +24,7 @@ static uint32_t noSite[9];             /* the step a site search last found noth
  * last stood on each 2 x 2 squares of the map, and the order each of its units is on. */
 enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_BACK = 0x10, ORD_BIO = 0x14, ORD_TOWN = 0x18 };
 #define CELLS 128
-static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB, even; uint32_t barrenAt, trainedAt; int cries, backs, lays[2]; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
+static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB, even; uint32_t barrenAt, trainedAt; int cries, backs, lays[2]; uint32_t hiredAt; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
 static uint32_t (*seen)[CELLS * CELLS];    /* [player][cell]: 1 + the step, 0 never */
 static uint8_t *ord, *arg, *bioDone; static int ordCap;   /* bioDone: it was inside a facility and there was no more for it */
 
@@ -260,6 +260,11 @@ static void hire(Ai *ai, Sim *s, int p, int building)
 			if (group(s, u) == 4) { mercs++; if (firstM < 0) firstM = i; }
 		}
 	}
+	/* Measured in the running game (docs/computer-ww1.md section 12): a computer side took on 18
+	 * in fifteen minutes with its Inn never empty and tens of thousands in hand, where the rule as
+	 * read would hire whoever waits at once. What holds it to that is not found in the code; ours
+	 * waits 50 seconds between hires. */
+	if (st[p].hiredAt && s->tick - st[p].hiredAt < 50 * SIM_HZ) return;
 	wantW = freeW < 2 || !building;
 	wantM = !wantW;
 	if (wantM && !mercs) wantW = 1;
@@ -269,8 +274,8 @@ static void hire(Ai *ai, Sim *s, int p, int building)
 		int g;
 		if (u->owner != p || !u->recruit || u->state != UNIT_ALIVE) continue;
 		g = group(s, u);
-		if (g == 2 && wantW) { if (simHire(s, p, i) == 0) ai->hires[p]++; wantW = 0; }
-		else if (g == 4 && wantM) { if (simHire(s, p, i) == 0) ai->hires[p]++; wantM = 0; }
+		if (g == 2 && wantW) { if (simHire(s, p, i) == 0) { ai->hires[p]++; st[p].hiredAt = s->tick ? s->tick : 1; return; } wantW = 0; }
+		else if (g == 4 && wantM) { if (simHire(s, p, i) == 0) { ai->hires[p]++; st[p].hiredAt = s->tick ? s->tick : 1; return; } wantM = 0; }
 	}
 }
 
@@ -826,6 +831,9 @@ void ai1Step(Ai *ai, Sim *s, int p)
 	train(ai, s, p, race, adv);
 	research(ai, s, p, race);
 	st[p].even = !(ai->stance[p] & 1);
+	/* Its meter (measured, section 12): full from the start, where a person's starts at the map's
+	 * value, and full again within a minute of a research taking half. */
+	if (s->influence[p] < INFLUENCE_MAX) { s->influence[p] += 3; if (s->influence[p] > INFLUENCE_MAX || s->tick < 4) s->influence[p] = INFLUENCE_MAX; }
 	retaliate(s, p);
 	leaderFight(s, p);
 	bio(ai, s, p);

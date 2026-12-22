@@ -759,6 +759,12 @@ What it shows, against the reading above and against ai1.c:
   13) and is full again within the minute.
 - Neither side had found the person after seventeen minutes.
 
+Taken into ai1.c from this, as measured and not as read: one hire every 50 seconds, and the meter
+full from the start and full again within a minute. With those, ours on the same map has its
+role-4 building at minute 5, its role-3 at minute 8, its first fighters at minute 9 and ten of them
+at minute 16, with one worker left: closer to what a long-time player describes than to the
+Obblinox side in this one game.
+
 ## Appendix: dependency matrix at 0x4b821c ("action a unlocks actions ...")
 
 ```
