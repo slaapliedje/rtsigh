@@ -696,8 +696,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       mercenaries sent roaming to find the enemy, then most workers trained at once, upgrades
       as money allows, all sent in once the enemy's base is known, looking for the leader
       building by building; fences and mines at its doors; rebuilds what is lost; Battle Cry
-      at every fight. WW.EXE's routine is not read yet (the scenario's Stance and Production
-      bytes are read at 0x486e24).
+      at every fight. WW.EXE's routine is read: docs/computer-ww1.md (a first reading). It
+      bears the player out on the builder leaving at half hit points, the leader kept on a
+      home, hiring whoever comes, training by score, war once a person's place is known and
+      more than 12 units are counted, each fighter then walking in alone, and the leader's
+      command in fights. Not in the code as read: fences and mines (it makes no items or
+      vehicles), mercenaries sent as scouts (parties of 3 of any fighters scout). To build:
+      engine/ai1.c from that document, ours kept as an option.
 
 ### 9b. Atari Falcon (after the V4 build is out)
 - [ ] Target: Falcon030 with a CT60/CT63 (68060) and SuperVidel (chunky 8-bit 640x480, fast
