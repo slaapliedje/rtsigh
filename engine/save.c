@@ -82,6 +82,10 @@ int saveWrite(const char *path, const SaveInfo *info, const Hall *hall, const Wo
 		ok |= put(f, TAG('F','O','G',' '), fg->explored, sq);
 		ok |= put(f, TAG('V','I','C','T'), v, sizeof *v);
 		ok |= put(f, TAG('G','H','S','T'), ghost, ghostSize);
+		{	/* War Wind's own computer player, when it runs a side: last, so a save without it reads as before */
+			size_t n = ai1StateSize(s->nUnit); void *b = n ? malloc(n) : NULL;
+			if (b) { ai1StateWrite(b, s->nUnit); ok |= put(f, TAG('A','I','1',' '), b, n); free(b); }
+		}
 	}
 	ok |= fclose(f) != 0;
 	return ok ? -1 : 0;
@@ -158,6 +162,13 @@ int saveReadState(const char *path, World *w, Sim *s, Fog *fg, Ai *ai, Victory *
 	    get(f, TAG('F','O','G',' '), fg->explored, sq) ||
 	    get(f, TAG('V','I','C','T'), v, sizeof *v) ||
 	    get(f, TAG('G','H','S','T'), ghost, ghostSize)) goto out;
+	{	/* War Wind's own computer player, if the save has it: else those sides start thinking afresh */
+		uint32_t h[2]; void *b;
+		if (fread(h, sizeof h, 1, f) == 1 && h[0] == TAG('A','I','1',' ') && h[1] && (b = malloc(h[1]))) {
+			if (fread(b, h[1], 1, f) == 1) ai1StateRead(b, h[1], s->nUnit);
+			free(b);
+		}
+	}
 	r = 0;
 out:
 	free(t);

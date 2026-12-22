@@ -1363,10 +1363,21 @@ static int ai1Test(const char *dir, const char *map)
 					for (t = 0; t < SIM_HZ * 20; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
 						if (s.unit[e].state == UNIT_ALIVE && !s.unit[e].target && s.unit[cl].state == UNIT_ALIVE) simUnitAttack(&s, e, cl);
 						for (i = 0; i < s.nUnit; i++) on |= s.unit[i].owner == q && i != cl && s.unit[i].target == e + 1; }
-					printf("ai1: its leader set upon: backed off %d times, called %d, others on the attacker %d, attacker %s, leader %s\n", ai.backs[q], ai.cries[q], on, s.unit[e].state == UNIT_ALIVE ? "alive" : "fallen", s.unit[cl].state == UNIT_ALIVE ? "alive" : "fallen");
-					if (!ai.backs[q] && !ai.cries[q]) { printf("ai1: its leader was set upon and neither backed off nor called\n"); bad = 1; }
+					printf("ai1: its leader set upon: backed off %d times, called %d, others on the attacker %d, attacker %s, leader %s\n", ai1Backs(q), ai1Cries(q), on, s.unit[e].state == UNIT_ALIVE ? "alive" : "fallen", s.unit[cl].state == UNIT_ALIVE ? "alive" : "fallen");
+					if (!ai1Backs(q) && !ai1Cries(q)) { printf("ai1: its leader was set upon and neither backed off nor called\n"); bad = 1; }
 					(void)hp0;
 				}
+			}
+		}
+		{	/* its state out and back, as a save does */
+			size_t n = ai1StateSize(s.nUnit); void *b = n ? malloc(n) : NULL; int war = ai1War(q), kn = ai1Knows(q, human), sc = ai1Scouts(q);
+			if (!b) { printf("ai1: no state to save\n"); bad = 1; }
+			else {
+				ai1StateWrite(b, s.nUnit);
+				for (p = 1; p <= 8; p++) ai1Set(p, 0);
+				if (ai1StateRead(b, n, s.nUnit) || !ai1On(q) || ai1War(q) != war || ai1Knows(q, human) != kn || ai1Scouts(q) != sc) { printf("ai1: its state did not come back from a save\n"); bad = 1; }
+				else printf("ai1: state saved and read back (%lu bytes)\n", (unsigned long)n);
+				free(b);
 			}
 		}
 		for (p = 1; p <= 8; p++) ai1Set(p, 0);

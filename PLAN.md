@@ -717,6 +717,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       Done too: the leader backing off three squares from whoever is at it, its command when
       cornered (no meter test) and at a full meter against an enemy leader (its spell, the
       "losing" verdict and no command on campaign levels 0-1 are not done). To do:
+      Done too: Stance (even: its units take no target themselves and only answer an attack;
+      not tried in a fight yet) and its state in saves (a chunk of its own; older saves load).
       the summoned unit (action 37); fences and mines;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 

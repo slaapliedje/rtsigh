@@ -24,7 +24,7 @@ static uint32_t noSite[9];             /* the step a site search last found noth
  * last stood on each 2 x 2 squares of the map, and the order each of its units is on. */
 enum { ORD_NONE, ORD_LEADER = 3, ORD_ROAM = 5, ORD_BACK = 0x10, ORD_BIO = 0x14, ORD_TOWN = 0x18 };
 #define CELLS 128
-static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB; uint32_t barrenAt, trainedAt; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
+static struct { uint8_t war; int32_t A[9], B[9]; uint32_t rng; int scouts, marches; int researcher; uint8_t barren, needResearch, needB, even; uint32_t barrenAt, trainedAt; int cries, backs; } st[9];   /* researcher: 1 + the unit sent in; barren: a bit a role where there was nothing left to find */
 static uint32_t (*seen)[CELLS * CELLS];    /* [player][cell]: 1 + the step, 0 never */
 static uint8_t *ord, *arg, *bioDone; static int ordCap;   /* bioDone: it was inside a facility and there was no more for it */
 
@@ -37,6 +37,58 @@ void ai1Set(int p, int on)
 	if (seen) memset(seen[p], 0, sizeof seen[p]);
 	if (ord) { memset(ord, 0, (size_t)ordCap); memset(arg, 0, (size_t)ordCap); memset(bioDone, 0, (size_t)ordCap); }
 }
+/* Stance (0x41f4e8; docs/computer-ww1.md section 3): only odd or even counts. Even: every unit of
+ * the side carries flag 0x100 and takes no target by itself (0x477261). The scouting parties' flag
+ * is cleared, and those marching (orders 3, 0x18) attack through the handler's own scan. */
+int ai1Holds(const Sim *s, const Unit *u)
+{
+	int i = (int)(u - s->unit);
+	if (u->owner < 1 || u->owner > 8 || !classic[u->owner] || !st[u->owner].even || !ord || i >= ordCap) return 0;
+	return ord[i] != ORD_ROAM && ord[i] != ORD_LEADER && ord[i] != ORD_TOWN;
+}
+
+/* Its state for a save: all of it, as it is in memory (the same build reads it back). */
+#define STATE_MAGIC 0x31494101u
+size_t ai1StateSize(int nUnit)
+{
+	int p, any = 0;
+	for (p = 1; p <= 8; p++) any |= classic[p];
+	if (!any || !seen || !ord || nUnit > ordCap) return 0;
+	return 8 + sizeof classic + sizeof bases + sizeof st + 9 * sizeof seen[0] + 3 * (size_t)nUnit;
+}
+void ai1StateWrite(void *buf, int nUnit)
+{
+	uint8_t *b = buf; uint32_t h[2] = { STATE_MAGIC, (uint32_t)sizeof st };
+	memcpy(b, h, 8); b += 8;
+	memcpy(b, classic, sizeof classic); b += sizeof classic;
+	memcpy(b, bases, sizeof bases); b += sizeof bases;
+	memcpy(b, st, sizeof st); b += sizeof st;
+	memcpy(b, seen, 9 * sizeof seen[0]); b += 9 * sizeof seen[0];
+	memcpy(b, ord, (size_t)nUnit); b += nUnit; memcpy(b, arg, (size_t)nUnit); b += nUnit; memcpy(b, bioDone, (size_t)nUnit);
+}
+static int room(const Sim *s);
+int ai1StateRead(const void *buf, size_t n, int nUnit)
+{
+	const uint8_t *b = buf; uint32_t h[2];
+	if (!seen) seen = calloc(9, sizeof *seen);          /* a game loaded before it has thought once */
+	if (ordCap < nUnit) {
+		ord = realloc(ord, (size_t)nUnit); arg = realloc(arg, (size_t)nUnit); bioDone = realloc(bioDone, (size_t)nUnit);
+		if (!ord || !arg || !bioDone) { ordCap = 0; return -1; }
+		ordCap = nUnit;
+	}
+	if (!seen || !ord || nUnit > ordCap || n != 8 + sizeof classic + sizeof bases + sizeof st + 9 * sizeof seen[0] + 3 * (size_t)nUnit) return -1;
+	memcpy(h, b, 8); b += 8;
+	if (h[0] != STATE_MAGIC || h[1] != sizeof st) return -1;
+	memcpy(classic, b, sizeof classic); b += sizeof classic;
+	memcpy(bases, b, sizeof bases); b += sizeof bases;
+	memcpy(st, b, sizeof st); b += sizeof st;
+	memcpy(seen, b, 9 * sizeof seen[0]); b += 9 * sizeof seen[0];
+	memcpy(ord, b, (size_t)nUnit); b += nUnit; memcpy(arg, b, (size_t)nUnit); b += nUnit; memcpy(bioDone, b, (size_t)nUnit);
+	memset(noSite, 0, sizeof noSite);
+	return 0;
+}
+int ai1Cries(int p) { return p >= 1 && p <= 8 ? st[p].cries : 0; }
+int ai1Backs(int p) { return p >= 1 && p <= 8 ? st[p].backs : 0; }
 int ai1War(int p) { return p >= 1 && p <= 8 && st[p].war; }
 int ai1Knows(int p, int q) { return p >= 1 && p <= 8 && q >= 1 && q <= 8 ? (st[p].A[q] ? 1 : 0) | (st[p].B[q] ? 2 : 0) : 0; }   /* 1 its leader's place, 2 a building's */
 int ai1Scouts(int p) { return p >= 1 && p <= 8 ? st[p].scouts : 0; }
@@ -511,19 +563,42 @@ static void look(const Sim *s, int p)
 
 /* Its leader stands in its nearest home, and goes back there whenever it has been drawn away
  * (order 0xf, 0x497094). */
+/* An even Stance: its units fight only when one of them is hurt (0x45c314 -> 0x45bac8): every unit
+ * of its near the one hurt goes for whoever did it. "Near": five squares, as for the leader. With an
+ * odd Stance the engine's own target search does this and more. */
+static void retaliate(Sim *s, int p)
+{
+	int i, j;
+	if (!st[p].even || (s->tick + (uint32_t)p) % 16 >= 2) return;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i], *a;
+		if (v->owner != p || v->state != UNIT_ALIVE || !v->hitBy) continue;
+		a = &s->unit[v->hitBy - 1];
+		if (a->state != UNIT_ALIVE || a->owner == p || !a->target || s->unit[a->target - 1].owner != p) continue;   /* still at one of its */
+		if (abs(a->sx - v->sx) > 8 || abs(a->sy - v->sy) > 8) continue;
+		for (j = 0; j < s->nUnit; j++) {
+			const Unit *f = &s->unit[j];
+			if (f->owner != p || f->state != UNIT_ALIVE || f->recruit || f->target || f->job == JOB_TRAIN || f->site || group(s, f) == 1) continue;
+			if (group(s, f) < 4 || group(s, f) > 10) continue;                 /* fighters and mercenaries (which are "eligible" is not read) */
+			if (abs(f->sx - v->sx) > 5 || abs(f->sy - v->sy) > 5) continue;
+			simUnitAttack(s, j, v->hitBy - 1);
+		}
+	}
+}
+
 /* The leader in a fight (0x494830, the group 1 branch; its spell is not done yet): it backs off to
  * the square three straight away from whoever is at it while every other unit of its side near it
  * goes for that one; with no such square it fights, and gives its command whatever the meter says.
  * A fighter that has an enemy leader for a target gives the command at a full meter. "Near": the
  * reading says "in its box"; taken as five squares. */
-static void leaderFight(Ai *ai, Sim *s, int p)
+static void leaderFight(Sim *s, int p)
 {
 	const World *w = s->world; int l = leaderOf(s, p), i, t = -1;
 	Unit *u;
 	for (i = 0; i < s->nUnit && s->influence[p] >= INFLUENCE_MAX; i++) {   /* an enemy leader in a fighter's sights */
 		const Unit *f = &s->unit[i];
 		if (f->owner != p || !fighter(s, f) || !f->target) continue;
-		if (group(s, &s->unit[f->target - 1]) == 1 && foe(s, p, s->unit[f->target - 1].owner) && l >= 0 && simBattleCry(s, p, l) == 0) ai->cries[p]++;
+		if (group(s, &s->unit[f->target - 1]) == 1 && foe(s, p, s->unit[f->target - 1].owner) && l >= 0 && simBattleCry(s, p, l) == 0) st[p].cries++;
 	}
 	if (l < 0) return;
 	u = &s->unit[l];
@@ -536,11 +611,11 @@ static void leaderFight(Ai *ai, Sim *s, int p)
 		if (ord[l] == ORD_BACK && u->npath) back = 1;                   /* on its way off already */
 		else if ((dx || dy) && x >= 0 && y >= 0 && x < w->gw && y < w->gh && !w->blocked[y * w->gw + x] && !s->occ[y * w->gw + x]) {
 			simUnitMove(s, l, x, y);
-			if (s->unit[l].npath) { ord[l] = ORD_BACK; back = 1; ai->backs[p]++; }
+			if (s->unit[l].npath) { ord[l] = ORD_BACK; back = 1; st[p].backs++; }
 		}
 		if (!back) {                                         /* nowhere to go: it fights, and calls */
 			if (!u->target) simUnitAttack(s, l, t);
-			if (simBattleCryLeader(s, p, l) == 0) ai->cries[p]++;
+			if (simBattleCryLeader(s, p, l) == 0) st[p].cries++;
 		}
 		for (i = 0; i < s->nUnit; i++) {                     /* the others near it: at that one */
 			const Unit *f = &s->unit[i];
@@ -713,7 +788,9 @@ void ai1Step(Ai *ai, Sim *s, int p)
 	hire(ai, s, p, st[p].needB != 0);
 	train(ai, s, p, race, adv);
 	research(ai, s, p, race);
-	leaderFight(ai, s, p);
+	st[p].even = !(ai->stance[p] & 1);
+	retaliate(s, p);
+	leaderFight(s, p);
 	bio(ai, s, p);
 	leaderHome(s, p);                                       /* after the upgrades: those come first (0x499c70) */
 	gather(ai, s, p);

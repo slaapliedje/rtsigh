@@ -1842,6 +1842,7 @@ void simBrawl(int on) { brawl = on != 0; }
 static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 {
 	if (!clear1(s, u, v)) return 0;                     /* not into, out of or between buildings, but across a door (0x45d39c) */
+	if (!rules2 && ai1Holds(s, u)) return 0;            /* a computer side with an even Stance: its units take no target themselves (0x477261) */
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
 	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
 	if (rules2 && (v->under || v->dig)) return 0;       /* nor anything the Burrower while it is going under, under or coming up (0x453ae0) */

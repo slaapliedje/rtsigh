@@ -7,6 +7,7 @@
  * selection is never touched, and it is deterministic: the same game gives the same orders. */
 #ifndef AI_H
 #define AI_H
+#include <stddef.h>
 #include <stdint.h>
 #include "sim.h"
 
@@ -55,7 +56,6 @@ typedef struct {
 	Ai2 two;                           /* War Wind II's (ai2.c) */
 	/* counts for tests and reports */
 	int builds[9], hires[9], trains[9], researches[9], waves[9], upgrades[9], repairs[9], casts[9], learns[9];
-	int cries[9], backs[9];            /* War Wind's own (ai1.c): leader's commands given, times its leader backed off */
 } Ai;
 
 /* Which players the computer runs: type[] from the scenario (2 computer, 3 either), or NULL for
@@ -72,7 +72,7 @@ void aiRegions(Ai *ai, const Sim *s);                /* the land in pieces one c
 int aiRegionOf(const Ai *ai, const Sim *s, int x, int y);   /* that square's piece; 0 blocked or not known */   /* War Wind II's part; aiTakeOver calls it */
 void aiStep(Ai *ai, Sim *s);           /* call once per simulation step, before simStep */
 /* War Wind's own computer player as WW.EXE has it (ai1.c; docs/computer-ww1.md), for the players
- * it is set on; aiStep runs it in place of ours. Not finished: see ai1.c. Not kept in saves. */
+ * it is set on; aiStep runs it in place of ours. Not finished: see ai1.c. Its state goes in saves as a chunk of its own (ai1State*). */
 void ai1Set(int p, int on);
 int  ai1On(int p);
 int  ai1Load(const char *exe);        /* its tables from WW.EXE (simInit calls it): 0 read */
@@ -80,6 +80,12 @@ int  ai1War(int p);                   /* at war (it knows where a person is and 
 int  ai1Scouts(int p);                /* scouting parties sent, fighters sent at a person, for tests */
 int  ai1Marches(int p);
 int  ai1Knows(int p, int q);
+int  ai1Cries(int p);                 /* leader's commands given, times its leader backed off, for tests */
+int  ai1Backs(int p);
+int  ai1Holds(const Sim *s, const Unit *u);   /* a unit of a side with an even Stance that takes no target by itself (unit flag 0x100, WW.EXE 0x477261) */
+size_t ai1StateSize(int nUnit);       /* its state for a save: bytes (0: no player is run by it), written, read back (0 read) */
+void ai1StateWrite(void *buf, int nUnit);
+int  ai1StateRead(const void *buf, size_t n, int nUnit);
 void ai1Step(Ai *ai, Sim *s, int p);
 /* The goal players' choice (tests/plan2.h; ours, kept out of Ai so saves are unchanged): War
  * Wind II's computer helper sends none of player p's workers to a tree with an enemy fighter
