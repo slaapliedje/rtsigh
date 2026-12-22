@@ -168,6 +168,9 @@ static int loadStats(Sim *s, const char *exe)
 		u->price = (uint16_t)(r[23] | r[24] << 8);
 		u->known = 1;
 	}
+	{ uint16_t hire[4][2];                                /* an Inn's own prices for a worker and a mercenary (0x4577e8): the mercenary's differ from its record (850, 800: reported 2026-12) */
+	  if ((r = ww1ExeHire(exe, hire))) return r;
+	  for (t = 0; t < 4; t++) { s->stats[13 + 10 * t].price = hire[t][0]; s->stats[15 + 10 * t].price = hire[t][1]; } }
 	{
 		uint8_t b[WW1_BUILDING_TYPES * WW1_BUILDING_SIZE];
 		uint16_t hp[WW1_BUILDING_TYPES];

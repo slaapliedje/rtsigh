@@ -70,6 +70,20 @@ int ww1ExeBuildingDoors(const char *path, uint8_t door[WW1_BUILDING_TYPES][2])
 	return 0;
 }
 
+int ww1ExeHire(const char *path, uint16_t hire[4][2])
+{
+	FILE *f; int r;
+	if (!path || !(f = fopen(path, "rb"))) return -1;
+	for (r = 0; r < 4; r++) {
+		uint8_t b[4];
+		if (fseek(f, (long)(DATA_FILE + 0x4ba4b8 + r * 10 - DATA_VA), SEEK_SET) || fread(b, 1, 4, f) != 4) { fclose(f); return -1; }
+		hire[r][0] = (uint16_t)(b[0] | b[1] << 8); hire[r][1] = (uint16_t)(b[2] | b[3] << 8);
+		if (hire[r][0] < 100 || hire[r][0] > 5000 || hire[r][1] < 100 || hire[r][1] > 5000) { fclose(f); return -2; }
+	}
+	fclose(f);
+	return 0;
+}
+
 int ww1ExePieces(const char *path, uint16_t price[8][4])
 {
 	static const uint32_t va[8] = { 0x4b62a6, 0x4b62b0, 0x4b62ba, 0x4b62ce, 0x4b62c4, 0x4b629c, 0x4b62d8, 0x4b62e2 };

@@ -146,7 +146,8 @@ More measured in the test scenario [seen]:
   were seen waiting); the leader's bar shows the command only once there is an Inn; its icons;
   computer players choose War once they have the workers they keep, else Normal.
   Hiring costs
-  the unit table's price, taken at the click [seen]; it is refused, with nothing taken, while the
+  the Inn's own table for a worker or a mercenary (WW.EXE 0x4ba4b8 by race: workers 1000, 950,
+  900, 900; mercenaries 1200, 1300, 1400, 1000; a hero's is in the code, 0x4577e8), taken at the click [seen]; it is refused, with nothing taken, while the
   player's units (leader included, recruits not) fill its homes [seen]: one home per 4, 3, 4, 5
   units by race [help]. The hired unit walks out below the Inn (assumed). Buildings show open,
   without roof, while any unit is inside (seen on the Hostel and Sanctuary).

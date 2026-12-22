@@ -709,9 +709,17 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       eight segments a player remembers are not in them.
 - [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
       boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
-      land (ours: they die); the hatch on top shows how many are aboard (eight segments, two a
-      unit); the panel lists those aboard; the truck is fast and has no attack; a worker can
+      land (ours: they die); the hatch on top shows how many are aboard (one whole slice lit a
+      unit, the tester's correction with a screenshot, 2026-12-22); the names of up to four aboard
+      are listed under the vehicle's portrait; the truck is fast and has no attack; a worker can
       repair a wreck.
+- [x] Hiring a mercenary costs 1200, 1300, 1400, 1000 (Tha'Roon, Obblinox, Eaggra, Shama'Li),
+      not the unit record's 850/800: the Inn's own table (WW.EXE 0x4ba4b8, read by 0x4577e8), which
+      also holds the workers' 1000, 950, 900, 900 (those matched). Reported by the tester from
+      the Steam copy; he found every other price right, raising influence (1000) included.
+- [ ] Trees against units, by rows (tester, with a screenshot): a tree on the unit's own row or
+      the row above is drawn under the unit; a tree on the row below is drawn over it, partly
+      hiding it. Ours: not checked against this.
 - [x] Panel: another side's unit shows its race's generic portrait (RES.001 224); several of
       one's own selected show the race's group portrait (222). The group one seen on screen;
       the other not yet. The name and bars under a group are still the first unit's.

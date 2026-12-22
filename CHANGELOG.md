@@ -7,6 +7,7 @@ say what was not tried.
 ## Not yet released
 
 New (War Wind):
+- War Wind: hiring a mercenary costs what the original asks (Tha'Roon 1200, Obblinox 1300, Eaggra 1400, Shama'Li 1000); it was 850 or 800.
 - War Wind: your buildings need a free row above and below them, on bare ground, as in the original (its placement test, read from WW.EXE); trees in the way are cut first. The computer's own buildings are unchanged.
 - War Wind: a tree is used up after two loads (measured in the original; it was eight), so forests recede four times faster.
 - War Wind: a new building starts as rubble for its first five seconds of work, as in the original, before its damaged picture.
