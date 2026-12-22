@@ -759,6 +759,13 @@ What it shows, against the reading above and against ai1.c:
   13) and is full again within the minute.
 - Neither side had found the person after seventeen minutes.
 
+A second run of 45 minutes on the same map, the person again idle (2026-12-22): neither computer
+side ever came. The person's eight units stood untouched to the end while the two sides grew to
+56 and 58 units (creatures included), with 34 000 and 59 000 in hand; the Obblinox side had 21
+homes, its role-3 building at minute 18, role-4 at 21 and role-5 at 39. So a computer that does
+not find an idle person on a large map is the original's behaviour, not a fault of ours; ours on
+this map did the same for 20 minutes.
+
 Taken into ai1.c from this, as measured and not as read: one hire every 50 seconds, and the meter
 full from the start and full again within a minute. With those, ours on the same map has its
 role-4 building at minute 5, its role-3 at minute 8, its first fighters at minute 9 and ten of them
