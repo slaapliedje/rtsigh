@@ -266,7 +266,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		if (campaign && !mpFor(slot)) ai.keep[1] = mp.layer ? mp.layer : planKeep;   /* the bridge layer (tests/plans.h), else the general goal player's fetcher */
 		{	static int on1 = -1;                           /* while a bridge is laid our computer player spends nothing for the side: the pieces are paid for as they go down */
 			if (t == 0) on1 = ai.on[1];
-			if (campaign && !mpFor(slot) && on1 > 0) ai.on[1] = mp.layer ? 0 : on1;
+			if (campaign && !mpFor(slot) && on1 > 0) ai.on[1] = mp.layer || planDigging ? 0 : on1;   /* nor while the goal player digs its leader out (it has the one worker) */
 		}
 		if (campaign && getenv("SWEEP_FORCE")) { for (p = 1; p <= 8; p++) ai.on[p] = 0; forceStep(&s, &v, t); }
 		if (campaign && getenv("SWEEP_GURUS") && t == 2 * SIM_HZ) {   /* Shama'Li 7: nine Gurus (type 51) of player 1 put round the place, as if trained (the goal player's work) */

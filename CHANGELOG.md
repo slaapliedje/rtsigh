@@ -7,6 +7,7 @@ say what was not tried.
 ## Not yet released
 
 New (War Wind):
+- War Wind: a crystal gives one load and is gone, as in the original (ours gave four), and a building can be placed over crystal debris. Shama'Li mission 6 could not be got out of before this: the Courthouse you need inside the crystal ring was refused.
 - The original's computer player, rebuilt from WW.EXE and measured against the running game
   (docs/computer-ww1.md), now plays the sides a map gives to a computer on single maps. Like
   the original it leaves its buildings half built, hides its leader in a home, fences its

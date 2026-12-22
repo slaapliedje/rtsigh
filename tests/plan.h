@@ -10,6 +10,7 @@
 #include "../engine/victory.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static int planFighter(const Sim *s, const Unit *u)
 {
@@ -168,6 +169,77 @@ static int planFerry(Sim *s, int p, int i, int x, int y)
 	return 1;
 }
 
+/* Walled in by crystals (Shama'Li 6: the leader and a worker start inside a ring of them, the mark
+ * outside; crystals cannot be walked on, as in the game): a Courthouse where there is room, then
+ * the worker mines the crystal nearest the mark of those it can get beside, one after another,
+ * until the leader has a way. 1 while it is at that (the worker is then its own, not the
+ * computer helper's). */
+static int planDigging;
+static int planDigOut1(Sim *s, const Victory *v, int p, int leader);
+static int planDigOut(Sim *s, const Victory *v, int p, int leader) { return planDigging = planDigOut1(s, v, p, leader); }
+static int planDigOut1(Sim *s, const Victory *v, int p, int leader)
+{
+	const World *w = s->world;
+	int i, k, wk = -1, court = 0, x, y, best = -1; long bd = 0;
+	static uint32_t tried;
+	if (leader < 0 || v->markX < 0 || simPathLength(s, leader, v->markX, v->markY) >= 0) return 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner == p && simAlive(u) && !u->recruit && !simIsVehicle(u->type) && (s->stats[u->type].group == 2 || s->stats[u->type].group == 3) && (wk < 0 || i + 1 == planKeep)) wk = i;
+	}
+	if (wk < 0) return 0;
+	planKeep = wk + 1;
+	for (k = 0; k < w->nThing; k++) court |= w->thing[k].kind == THING_BUILDING && w->thing[k].owner == p && w->thing[k].type < 24 && w->thing[k].type % 6 == 0;
+	for (k = 0; k < SIM_MAXSITES; k++) court |= s->site[k].owner == p && s->site[k].state != 0 && s->site[k].type % 6 == 0;
+	if (!court) {                                        /* the nearest place whose doorstep it can walk to (or it shuts itself in); the leader steps out of the way */
+		int type = planRace(s->unit[wk].type) * 6, d, ddx, ddy;
+		if (type < 0 || s->unit[wk].site || !simDoorOffset(type, &ddx, &ddy)) return 1;
+		for (d = 2; d <= 14; d++)
+			for (y = s->unit[wk].sy - d; y <= s->unit[wk].sy + d; y++)
+				for (x = s->unit[wk].sx - d; x <= s->unit[wk].sx + d; x++)
+					if ((abs(x - s->unit[wk].sx) == d || abs(y - s->unit[wk].sy) == d) && x >= 0 && y >= 0 && simCanPlace(s, type, x, y, wk) &&
+					    simPathLength(s, wk, x + ddx, y + ddy + 2) >= 0 && simPathLength(s, wk, x, y) >= 0 && simPathLength(s, wk, x + 2 * ddx, y) >= 0 &&
+					    simPathLength(s, wk, x, y + ddy) >= 0 && simPathLength(s, wk, x + 2 * ddx, y + ddy) >= 0 && simOrderBuild(s, p, wk, type, x, y) == 0) return 1;   /* and all of it on the worker's own ground */
+		if (planIdle(&s->unit[leader])) {                /* none: the leader to the corner of its ground farthest down and right, and try again */
+			int bx = -1, by = -1;
+			for (y = s->unit[leader].sy - 12; y <= s->unit[leader].sy + 12; y++)
+				for (x = s->unit[leader].sx - 12; x <= s->unit[leader].sx + 12; x++)
+					if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && (bx < 0 || x + y > bx + by) && simPathLength(s, leader, x, y) >= 0) { bx = x; by = y; }
+			if (bx >= 0 && (bx != s->unit[leader].sx || by != s->unit[leader].sy)) simUnitMove(s, leader, bx, by);
+		}
+		return 1;
+	}
+	if (s->unit[wk].site) return 1;                      /* still building it */
+	if (s->unit[wk].job == JOB_MINE || s->unit[wk].job == JOB_HOME) {   /* at it: on to the next when this crystal is gone */
+		if (s->unit[wk].job == JOB_HOME || w->blocked[s->unit[wk].srcy * w->gw + s->unit[wk].srcx]) return 1;
+	}
+	if (tried && s->tick - tried < 4 * SIM_HZ) return 1;
+	tried = s->tick ? s->tick : 1;
+	{	/* the ground the worker can walk over from where it stands, then the crystal beside it nearest the mark */
+		static uint8_t seen[256 * 256]; static int stack[256 * 256];
+		int top = 0, n = w->gw * w->gh;
+		if (n > 256 * 256) return 1;
+		memset(seen, 0, (size_t)n);
+		seen[s->unit[wk].sy * w->gw + s->unit[wk].sx] = 1; stack[top++] = s->unit[wk].sy * w->gw + s->unit[wk].sx;
+		if (!seen[s->unit[leader].sy * w->gw + s->unit[leader].sx]) { seen[s->unit[leader].sy * w->gw + s->unit[leader].sx] = 1; stack[top++] = s->unit[leader].sy * w->gw + s->unit[leader].sx; }   /* and the leader, shut in with it (the worker may stand inside what it built) */
+		while (top) {
+			int q = stack[--top], qx = q % w->gw, qy = q / w->gw, dx, dy;
+			for (dy = -1; dy <= 1; dy++)
+				for (dx = -1; dx <= 1; dx++) {
+					int nx = qx + dx, ny = qy + dy, c = ny * w->gw + nx;
+					long ddx = nx - v->markX, ddy = ny - v->markY, d = ddx * ddx + ddy * ddy;
+					if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= w->gw || ny >= w->gh || seen[c]) continue;
+					if ((w->ground[c] & GROUND_CRYSTAL) && w->blocked[c]) { if (s->left[c] > 0 && (best < 0 || d < bd)) { best = c; bd = d; } continue; }   /* a standing crystal; its debris can be walked over */
+					if (dx && dy) continue;                       /* straight steps only: no squeezing between two corners */
+					if ((w->blocked[c] || (w->ground[c] & (GROUND_FOREST | GROUND_WATER))) && !(s->unit[wk].in[2] && nx >= s->unit[wk].in[0] && ny >= s->unit[wk].in[1] && nx < s->unit[wk].in[2] && ny < s->unit[wk].in[3])) continue;   /* the building it stands in (the Courthouse it has just built) it can cross */
+					seen[c] = 1; stack[top++] = c;
+				}
+		}
+	}
+	if (best >= 0) simOrderMine(s, p, wk, best % w->gw, best / w->gw);
+	return 1;
+}
+
 static void planStep(Sim *s, const Victory *v, int p)
 {
 	const Goals *g = &v->goals;
@@ -240,6 +312,7 @@ static void planStep(Sim *s, const Victory *v, int p)
 		if (others <= 1 || (threat < 0 && (with >= 4 || with >= nf || s->tick > 10u * 60 * SIM_HZ))) { if (planIdle(&s->unit[leader])) simUnitMove(s, leader, v->markX, v->markY); }
 		else if (s->unit[leader].npath && threat < 0) simUnitMove(s, leader, lx, ly);   /* waits for them */
 	}
+	if (planDigOut(s, v, p, leader)) return;
 	/* things to gather */
 	if (planKeep && (planKeep > s->nUnit || !simAlive(&s->unit[planKeep - 1]) || s->unit[planKeep - 1].owner != p)) planKeep = 0;
 	if (g->gatherKind >= 0 && planGatherAt(s, v, &cx, &cy)) {

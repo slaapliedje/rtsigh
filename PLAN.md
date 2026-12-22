@@ -751,6 +751,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       there (does a Courthouse fit elsewhere in the ring, does a builder come out another
       way, does a worker with no Courthouse clear a crystal given longer than two minutes),
       and whether `simCanPlace` should refuse a site whose doorstep cannot be walked to.
+      Settled the same day in the running game: that was wrong. The original takes a Courthouse
+      in the middle of the ring (leader moved aside); ours refused it because crystal debris
+      counted as crystal. With a Courthouse the worker's gather command clears crystals, one
+      load each, and it walks out. Fixed in `simCanPlace` and `CRYSTAL_LOADS`; the goal player
+      now digs out (`planDigOut`) and its leader gets as far as 149,188 of 190,190 in the hour:
+      the rest of 4.6 is still to do. Still open: a site whose doorstep is shut is accepted, and
+      a builder that cannot reach its site stood for the hour without the site being dropped.
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 

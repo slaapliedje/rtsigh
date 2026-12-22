@@ -34,7 +34,7 @@ static int isWall(const Thing *t) { return t->kind == THING_WALL && !t->hidden &
 #define EXTEND2_STEPS   TICKS2(60)
 #define RESEARCH2_PRICE 5000
 #define EXTEND2_PRICE   500
-#define CRYSTAL_LOADS 4
+#define CRYSTAL_LOADS 1                              /* seen in the running game (2026-12-22, Shama'Li 6): about nine crystals gone for 1300 delivered */
 #define FOREST_LOADS  8
 #define SOURCE_REACH  15               /* squares it looks for another source of the same kind */
 /* Inns, by WW.EXE's rules (docs/formats.md): every INN_EVERY steps a player with a leader rolls
@@ -2018,7 +2018,7 @@ int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 	for (y = sy; y < sy + b->h; y++)
 		for (x = sx; x < sx + b->w; x++) {
 			int k = y * w->gw + x, o = s->occ[k];
-			if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER | GROUND_CRYSTAL))) return 0;
+			if (w->blocked[k] || (w->ground[k] & (GROUND_FOREST | GROUND_WATER)) || (rules2 && (w->ground[k] & GROUND_CRYSTAL))) return 0;   /* War Wind: a standing crystal is blocked anyway; its debris takes a building (seen in the running game, Shama'Li 6: a Courthouse inside the ring) */
 			if (o && o - 1 != builder) return 0;
 		}
 	for (x = 0; x < SIM_MAXSITES; x++) {                     /* nor over another planned building */
@@ -3742,6 +3742,13 @@ int simDoorSquare(const Sim *s, int thing, int *x, int *y)
 	t = &s->world->thing[thing];
 	if (t->kind != THING_BUILDING || t->type >= WW1_BUILDING_TYPES) return 0;
 	*x = t->x / WORLD_SQ + door1[t->type][0]; *y = t->y / WORLD_SQ + door1[t->type][1];
+	return 1;
+}
+
+int simDoorOffset(int type, int *dx, int *dy)
+{
+	if (rules2 || type < 0 || type >= WW1_BUILDING_TYPES) return 0;
+	*dx = door1[type][0]; *dy = door1[type][1];
 	return 1;
 }
 
