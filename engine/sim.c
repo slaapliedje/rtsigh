@@ -6386,6 +6386,7 @@ void simStep(Sim *s)
 			const BuildingStats *b;
 			int x0, y0, inside = 0;
 			if (t->kind != THING_BUILDING || t->type >= RACE_BUILDINGS || !finished(s, i)) continue;
+			if (t->set && t->set->count < 4) { t->frame = 0; continue; }   /* a site still drawn as rubble: one picture */
 			b = &s->bstats[t->type]; x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
 			for (j = 0; j < s->nUnit && !inside; j++) {
 				const Unit *v = &s->unit[j];
