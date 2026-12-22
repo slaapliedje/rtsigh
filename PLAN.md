@@ -675,6 +675,19 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   0x4796e8, wants two free rows above and below): not matched yet.
   The rubble picture is RES.001 164 (the same as a fallen home's): done, five seconds of work
   (`RUBBLE_STEPS`), simtest "build".
+  **A person's placement test, read (WW.EXE 0x44c434, called only from the outline at 0x41b3b9; the
+  click sends the order with no second test):** the footprint plus ONE row above and one below, none
+  at the sides; each square must pass the stand test for the builder, hold no other unit, no
+  building, not be a resource square (classes 0x00/0x08) and have map-word type (word >> 11) 31, 4,
+  5, 10 or 11; a fogged square skips all but the type test. No even-square or distance rule.
+  Tried in ours (person's builder only, plant frame taken as the type): Confluence's start gives a
+  3x3 home 9 sites in 475 squares, like the 2 in 120 seen in the original. On Tha'Roon 2's map the
+  original refused the Courthouse over the whole valley (scanned under fog, squares about 42..59 by
+  14..28), as ours then does; and there a Servant told to gather a tree with no Courthouse cut two
+  or three and stopped (seen, 2 minutes), so the first site is made by cutting. NOT merged: with the
+  rule our test player no longer gets a Courthouse in that mission (its workers are full or the
+  tree is stood on), and I have not shown a person can; the patch needs that first. Open too:
+  types 4 and 5 are trees to us (forest frames 0-5) yet pass the original's list.
 - [x] A fallen building is drawn as rubble (RES.001 164-167, by shape) and shelters nobody
       (0x45d39c). Repairing a ruin into one's own was there already.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
