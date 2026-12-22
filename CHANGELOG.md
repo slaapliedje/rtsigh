@@ -27,6 +27,8 @@ Fixed (War Wind, from a player's report with screenshots):
   when it attacks.
 - Another side's building put up on ground you had explored earlier showed through the fog at
   once. It is now hidden until one of your units has seen it.
+- A fallen building kept its damaged picture. It is now a heap of rubble, as in the original,
+  and gives no cover.
 
 Changed (War Wind):
 - A building's roof comes off only when one of your side is inside, or it is yours and occupied,

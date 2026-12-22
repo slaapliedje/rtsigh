@@ -665,6 +665,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   WW.EXE 0x42ea08 counts the building from its first stroke of work. "Rubble" may be that
   damaged picture. Whether a new worker's work on an unfinished building is charged (repair,
   0x42edd0) is the open point: to watch in the original, or the player's check.
+- [x] A fallen building is drawn as rubble (RES.001 164-167, by shape) and shelters nobody
+      (0x45d39c). Repairing a ruin into one's own was there already.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
       turns it into the building at 1 hit point, and the same worker carries on to full for
       nothing more. A builder called away does not resume for free: Repair, at its price.

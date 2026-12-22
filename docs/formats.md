@@ -215,7 +215,9 @@ game picks it at start.
 
 RES.001 layout around the units: entries 28-39 creatures, 40-63 the four races' units (six each),
 64-81 special units and heroes, 82-105 the same shapes as 40-63 in other colours; 112-135 are
-4-frame building sets, repeated as 140-163 in other colours.
+4-frame building sets, repeated as 140-163 in other colours. 164-167: one picture each, the rubble of a fallen
+building by its shape (3x3 homes, 3x4 long buildings, 4x4 courthouses, 5x4 inns); the engine draws
+a ruin with them (not yet looked at on screen).
 (Entry 170 is a boat, not a plant; the class 0 row below was a guess from the map reference.)
 
 The editor's sprite for each class:

@@ -1702,6 +1702,11 @@ static void raze(Sim *s, Unit *u, int k)
 	}
 	if (u && u->owner >= 1 && u->owner <= 8) { s->influence[u->owner] += 7 * life; if (s->influence[u->owner] > INFLUENCE_MAX) s->influence[u->owner] = INFLUENCE_MAX; }
 	t->owner = 0; s->bhp[k] = 0; t->frame = 2;                /* a ruin, nobody's (WW.EXE) */
+	if (!rules2 && t->type < 24) {                          /* War Wind: drawn as rubble, one picture a shape (RES.001 164-167: a home's, a long building's, an Inn's, a Courthouse's; a player's account, and the pictures) */
+		int area = b->w * b->h;
+		const D3gr *rub = worldSet(w, 0, 164u + (area <= 9 ? 0 : area <= 12 ? 1 : area <= 16 ? 2 : 3));
+		if (rub && rub->count) { t->set = rub; t->frame = 0; }
+	}
 }
 
 static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
@@ -1808,7 +1813,7 @@ static int houseAt(const Sim *s, int x, int y)
 		const Thing *t = &w->thing[w->building[i]];
 		const BuildingStats *b;
 		int x0, y0;
-		if (t->kind != THING_BUILDING || t->type >= 24 || t->hidden) continue;
+		if (t->kind != THING_BUILDING || t->type >= 24 || t->hidden || !s->bhp[w->building[i]]) continue;   /* a ruin shelters nobody (0x45d39c takes one in a ruin as outside) */
 		b = &s->bstats[t->type]; x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ;
 		if (x >= x0 && y >= y0 && x < x0 + b->w && y < y0 + b->h) return w->building[i] + 1;
 	}
