@@ -2151,7 +2151,7 @@ static void buildSites(Sim *s)
 				continue;
 			}
 			if (t->state == SITE_WAITING) t->work = 0;
-			else if (u && t->state == SITE_WAITING && !u->npath && u->nx < 0 && s->tick % 30 == (uint32_t)i % 30) {
+			if (u && t->state == SITE_WAITING && !u->npath && u->nx < 0 && s->tick % 30 == (uint32_t)i % 30) {
 				/* Its builder stands still somewhere else (ours; the bots found plans left for ever with their
 				 * price paid): whoever stands on the middle steps off, the builder tries again, and a site it
 				 * cannot walk to is dropped and its price given back. */

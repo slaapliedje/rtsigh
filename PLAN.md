@@ -756,8 +756,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       counted as crystal. With a Courthouse the worker's gather command clears crystals, one
       load each, and it walks out. Fixed in `simCanPlace` and `CRYSTAL_LOADS`; the goal player
       now digs out (`planDigOut`) and its leader gets as far as 149,188 of 190,190 in the hour:
-      the rest of 4.6 is still to do. Still open: a site whose doorstep is shut is accepted, and
-      a builder that cannot reach its site stood for the hour without the site being dropped.
+      the rest of 4.6 (fetch the thing the goal asks for, past another wall at x 179) is still
+      to do. The builder that stood for the hour by a site it could not reach: the check for that
+      in `buildSites` was unreachable code (an `else if` after the same test), now fixed. Still
+      open: a site whose doorstep is shut is accepted (what the original does is not seen).
       the summoned unit (action 37); the leader's spell;
       Stance and Production; ground cleared for a site; its state in saves and network games.
 
