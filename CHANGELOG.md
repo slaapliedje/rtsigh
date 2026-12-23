@@ -6,6 +6,8 @@ say what was not tried.
 
 ## Not yet released
 
+- War Wind: a builder at work has one command in its bar, an X that stops the work, as in the original. The building stays as it stands and nothing is taken or given back.
+
 ## 0.2.8 (2026-12-23)
 
 Saved games from 0.2.7 and earlier do not load in this version.

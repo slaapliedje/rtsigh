@@ -722,7 +722,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       back, and the worker has its usual bar again. The worker sent back in stood inside for 35
       seconds and the resources did not move; whether it was working then, and the building's
       life, could not be read (a click on the building does not select it while a unit is
-      selected). Ours agrees on all that was seen: Stop leaves the site, going back is free.
+      selected). Ours now shows the X alone to a builder at work (it had its whole bar and no X);
+      Stop leaves the site and going back is free, as seen.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
       turns it into the building at 1 hit point, and the same worker carries on to full for
       nothing more. A builder called away does not resume for free: Repair, at its price.

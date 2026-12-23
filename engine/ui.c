@@ -400,6 +400,10 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 		return n;
 	}
 	if (u->recruit) { cmd[n++] = CMD_SENDAWAY; cmd[n++] = CMD_HIRE; return n; }   /* seen, in this order */
+	if (u->site && s->site[u->site - 1].state == SITE_RISING && s->site[u->site - 1].builder - 1 == (int)(u - s->unit)) {
+		cmd[n++] = CMD_STOP;                                /* a builder at work: the X alone (seen: an Obblinox Worker, a Shama'Li Initiate) */
+		return n;
+	}
 	cmd[n++] = CMD_MOVE; cmd[n++] = CMD_ATTACK;
 	if (group == 1) {
 		cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY;
