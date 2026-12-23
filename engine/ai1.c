@@ -648,7 +648,7 @@ static void retaliate(Sim *s, int p)
 	}
 }
 
-/* The leader in a fight (0x494830, the group 1 branch; its spell is not done yet): it backs off to
+/* The leader in a fight (0x494830, the group 1 branch; its spell, if it knows one, is cast by spells() before this): it backs off to
  * the square three straight away from whoever is at it while every other unit of its side near it
  * goes for that one; with no such square it fights, and gives its command whatever the meter says.
  * A fighter that has an enemy leader for a target gives the command at a full meter. "Near": the
@@ -685,6 +685,91 @@ static void leaderFight(Sim *s, int p)
 			if (abs(f->sx - u->sx) > 5 || abs(f->sy - u->sy) > 5) continue;
 			simUnitAttack(s, i, t);
 		}
+	}
+}
+
+/* Spells (0x493f48, tried before an attack is carried on): a caster of its side that has a target
+ * knows all it could learn, for nothing, and casts by its race, the first it knows and has the
+ * mana for:
+ *   Tha'Roon, at a unit: Mental Blast, else Compulsive Fear, else Command Voice;
+ *   Obblinox: Crumbling at a building; Fiery Bolt at a unit;
+ *   Eaggra: Regenerative Touch on its side's most damaged unit within 8; Nature's Voice on a
+ *     creature against it; else Meteor Storm at the target;
+ *   Shama'Li: Healing on its side's most damaged unit within 2; Vision Quest on its side's best
+ *     unit within 3, else on itself.
+ * Ours: "best" is the dearest; the creature is looked for within 8; Crumbling is aimed at the
+ * building's middle (the original looks for where most stands, 0x493c5c); the Shama'Li's cast on
+ * itself has a test in the original that was not understood (object +0x1b not 6) and is left out
+ * here; Fear acts at the caster in our engine. Twice a second a side. */
+static int casts[9];
+int ai1Casts(int p) { return p >= 1 && p <= 8 ? casts[p] : 0; }
+static int hurtFriend(const Sim *s, int p, const Unit *c, int r)
+{
+	int i, best = -1, bd = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i]; int d;
+		if (v->owner != p || v->state != UNIT_ALIVE || v->recruit || group(s, v) == 11 || group(s, v) == 0) continue;
+		if (abs(v->sx - c->sx) > r || abs(v->sy - c->sy) > r) continue;
+		d = (int)s->stats[v->type].hp - (int)v->hp;
+		if (d > bd) { bd = d; best = i; }
+	}
+	return best;
+}
+static void spells(Sim *s, int p)
+{
+	const World *w = s->world; int i;
+	if ((s->tick + (uint32_t)p) % (SIM_HZ / 2) >= 2) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		int race, t, tb, j, x, y; uint32_t k;
+		if (u->owner != p || u->state != UNIT_ALIVE || u->recruit || u->cast || (!u->target && !u->targetB)) continue;
+		race = u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : -1;
+		if (race < 0) continue;
+		simLearnFree(s, i);
+		if (!(k = simKnownSpells(s, i))) continue;
+		t = u->target ? u->target - 1 : -1; tb = u->targetB ? u->targetB - 1 : -1;
+		if (t >= 0 && s->unit[t].state != UNIT_ALIVE) t = -1;
+#define KNOWS(sp) (k >> (sp) & 1)
+#define CAST(sp, on, cx, cy) (KNOWS(sp) && simOrderCast(s, p, i, sp, on, cx, cy) == 0)
+		x = t >= 0 ? s->unit[t].sx : u->sx; y = t >= 0 ? s->unit[t].sy : u->sy;
+		switch (race) {
+		case 0:
+			if (t >= 0 && (CAST(SPELL_MENTAL_BLAST, t, x, y) || CAST(SPELL_FEAR, t, x, y) || CAST(SPELL_COMMAND_VOICE, t, x, y))) casts[p]++;
+			break;
+		case 1:
+			if (tb >= 0 && tb < w->nThing && w->thing[tb].type < 24) {
+				const Thing *b = &w->thing[tb];
+				if (CAST(SPELL_CRUMBLING, -1, b->x / WORLD_SQ + s->bstats[b->type].w / 2, b->y / WORLD_SQ + s->bstats[b->type].h / 2)) { casts[p]++; break; }
+			}
+			if (t >= 0 && CAST(SPELL_FIERY_BOLT, -1, x, y)) casts[p]++;
+			break;
+		case 2:
+			if ((j = hurtFriend(s, p, u, 8)) >= 0 && CAST(SPELL_REGEN_TOUCH, j, s->unit[j].sx, s->unit[j].sy)) { casts[p]++; break; }
+			if (KNOWS(SPELL_NATURES_VOICE)) {
+				int c = -1;
+				for (j = 0; j < s->nUnit && c < 0; j++) {
+					const Unit *v = &s->unit[j];
+					if (v->state == UNIT_ALIVE && group(s, v) == 11 && simHostile(s, u, v) && abs(v->sx - u->sx) <= 8 && abs(v->sy - u->sy) <= 8) c = j;
+				}
+				if (c >= 0 && CAST(SPELL_NATURES_VOICE, c, s->unit[c].sx, s->unit[c].sy)) { casts[p]++; break; }
+			}
+			if (t >= 0 && CAST(SPELL_METEOR_STORM, -1, x, y)) casts[p]++;
+			break;
+		case 3:
+			if ((j = hurtFriend(s, p, u, 2)) >= 0 && CAST(SPELL_HEALING, j, s->unit[j].sx, s->unit[j].sy)) { casts[p]++; break; }
+			if (KNOWS(SPELL_VISION_QUEST)) {
+				int c = -1; long bp = -1;
+				for (j = 0; j < s->nUnit; j++) {
+					const Unit *v = &s->unit[j];
+					if (j == i || v->owner != p || v->state != UNIT_ALIVE || v->recruit || abs(v->sx - u->sx) > 3 || abs(v->sy - u->sy) > 3) continue;
+					if ((long)s->stats[v->type].price > bp) { bp = s->stats[v->type].price; c = j; }
+				}
+				if (c >= 0 && CAST(SPELL_VISION_QUEST, c, s->unit[c].sx, s->unit[c].sy)) casts[p]++;
+			}
+			break;
+		}
+#undef KNOWS
+#undef CAST
 	}
 }
 
@@ -855,6 +940,7 @@ void ai1Step(Ai *ai, Sim *s, int p)
 	 * value, and full again within a minute of a research taking half. */
 	if (s->influence[p] < INFLUENCE_MAX) { s->influence[p] += 3; if (s->influence[p] > INFLUENCE_MAX || s->tick < 4) s->influence[p] = INFLUENCE_MAX; }
 	retaliate(s, p);
+	spells(s, p);
 	leaderFight(s, p);
 	bio(ai, s, p);
 	leaderHome(s, p);                                       /* after the upgrades: those come first (0x499c70) */

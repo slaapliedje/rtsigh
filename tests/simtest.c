@@ -1437,6 +1437,40 @@ static int ai1Test(const char *dir, const char *map)
 				}
 			}
 		}
+		{	/* one of its fighters made an advanced mage with everything researched and set on an enemy: it casts */
+			int m = -1, e = -1, tt, mt = -1, before = ai1Casts(q), race = -1;
+			for (i = 0; i < s.nUnit; i++) {
+				const Unit *u = &s.unit[i];
+				if (u->state != UNIT_ALIVE || u->recruit || u->type < 12 || u->type >= 52) continue;
+				if (u->owner == q && s.stats[u->type].group >= 5 && s.stats[u->type].group <= 10 && m < 0) m = i;
+			}
+			if (m >= 0) {
+				race = (s.unit[m].type - 12) / 10;
+				for (tt = 12 + race * 10; tt < 22 + race * 10; tt++) if (simRank(tt) == 10) mt = tt;
+				for (i = 0; i < s.nUnit; i++) {              /* the nearest enemy unit of a person's */
+					const Unit *u = &s.unit[i];
+					if (u->state != UNIT_ALIVE || u->recruit || u->owner == q || u->owner < 1 || u->owner > 8 || u->aboard || s.stats[u->type].group == 11 || !simHostile(&s, &s.unit[m], u)) continue;
+					if (e < 0 || abs(u->sx - s.unit[m].sx) + abs(u->sy - s.unit[m].sy) < abs(s.unit[e].sx - s.unit[m].sx) + abs(s.unit[e].sy - s.unit[m].sy)) e = i;
+				}
+			}
+			if (m < 0 || mt < 0 || e < 0) printf("ai1: spells not tried (fighter %d, mage type %d, enemy %d)\n", m, mt, e);
+			else {
+				int x, y, d, put = 0;
+				s.unit[m].type = (uint8_t)mt; w.thing[s.unit[m].thing].type = (uint8_t)mt;
+				s.unit[m].mana = s.stats[mt].mana; s.discovered[q] = 0x3ffff;
+				if (s.unit[m].hp > 6) s.unit[m].hp -= 5;        /* something for a healer to mend */
+				for (d = 1; d < 6 && !put; d++)
+					for (y = s.unit[e].sy - d; y <= s.unit[e].sy + d && !put; y++)
+						for (x = s.unit[e].sx - d; x <= s.unit[e].sx + d && !put; x++)
+							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(m + 1)) s.occ[c] = 0;
+								putAt(&s, &w, m, x, y); put = 1; }
+				simUnitAttack(&s, m, e);
+				for (t = 0; t < SIM_HZ * 30 && ai1Casts(q) == before; t++) { s.cryUntil[q] = 0;   /* (nobody casts under the leader's command, which the test before set off) */ aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
+					if (s.unit[m].state == UNIT_ALIVE && s.unit[e].state == UNIT_ALIVE && !s.unit[m].target && !s.unit[m].cast) simUnitAttack(&s, m, e); }
+				printf("ai1: a race %d advanced mage (mana %d, knows %05lx) set on an enemy: %d spell(s) cast in %.1f s\n", race, s.stats[mt].mana, (unsigned long)simKnownSpells(&s, m), ai1Casts(q) - before, (double)t / SIM_HZ);
+				if (ai1Casts(q) == before && s.unit[m].state == UNIT_ALIVE && s.unit[e].state == UNIT_ALIVE) { printf("ai1: its mage cast nothing\n"); bad = 1; }
+			}
+		}
 		{	/* its state out and back, as a save does */
 			size_t n = ai1StateSize(s.nUnit); void *b = n ? malloc(n) : NULL; int war = ai1War(q), kn = ai1Knows(q, human), sc = ai1Scouts(q);
 			if (!b) { printf("ai1: no state to save\n"); bad = 1; }

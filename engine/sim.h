@@ -877,6 +877,7 @@ enum { TARGET_FRIEND, TARGET_ENEMY, TARGET_GROUND, TARGET_ANY, TARGET_SELF };   
 uint32_t simLearnable(const Sim *s, int u);
 uint32_t simKnownSpells(const Sim *s, int u);
 int  simSpellTarget(int spell);        /* TARGET_..., or -1: not in the engine yet */
+void simLearnFree(Sim *s, int u);      /* the original's computer player: its caster knows all it could learn */
 int  simOrderLearn(Sim *s, int owner, int u, int spell);   /* 0, SIM_NEED_RESOURCES or SIM_CANNOT */
 /* target: a unit, or -1 and the square (sx, sy). 0, SIM_NEED_MANA or SIM_CANNOT. */
 int  simOrderCast(Sim *s, int owner, int u, int spell, int target, int sx, int sy);

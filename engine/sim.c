@@ -4540,6 +4540,16 @@ int simSpellTarget(int spell)
 	}
 }
 
+/* A computer player's caster knows whatever it could learn, for nothing (WW.EXE 0x493f48 ORs
+ * what 0x455674 allows into the learned byte before it looks for a spell to cast). */
+void simLearnFree(Sim *s, int ui)
+{
+	Unit *u = &s->unit[ui];
+	uint32_t m = simLearnable(s, ui); int race = raceOf(u), k;
+	if (race < 0 || !m) return;
+	for (k = 0; k < 6; k++) if (m >> s->learn[race][k].spell & 1) u->spells |= s->learn[race][k].bit;
+}
+
 int simOrderLearn(Sim *s, int owner, int ui, int spell)
 {
 	Unit *u = &s->unit[ui];

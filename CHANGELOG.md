@@ -6,6 +6,7 @@ say what was not tried.
 
 ## Not yet released
 
+- War Wind: the original's computer player casts spells. Its mages know every spell their side could learn, as in the original, and cast by race when they have a target: Tha'Roon Mental Blast, Fear or Command Voice; Obblinox Crumbling at buildings and Fiery Bolt at units; Eaggra Regenerative Touch, Nature's Voice or Meteor Storm; Shama'Li Healing and Vision Quest.
 - War Wind: the worker who starts a building finishes it for its price, but work on a building its builder left is repair and is paid as repair, stroke by stroke, as in the original. If the resources run out the work stops. (reported)
 - War Wind: a new building cannot be attacked or harmed in its first seconds, while it is rubble, as in the original. (reported)
 - War Wind: a builder at work has one command in its bar, an X that stops the work, as in the original. The building stays as it stands and nothing is taken or given back.

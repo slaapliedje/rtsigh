@@ -580,8 +580,12 @@ Runs every step, only when `S+0x75ef != 0` (always in scenario games; per level 
   `U+0x27`) and has the mana (`U+0x12`); commands 0x33 + spell index. Costs (0x12-byte records around
   0x4b6400): race 0 on a unit: 10 / 10 / 60; race 1: 35 on a building (aimed at the densest point), 15
   on a unit; race 2: 25 (on the most damaged own unit within 8), 40 (on an enemy creature), 60 (at the
-  target); race 3: 10 (most damaged own unit within 2), 25 (best own unit within 3). Names and effects
-  of the spells were not determined.
+  target); race 3: 10 (most damaged own unit within 2), 25 (best own unit within 3). Named
+  2026-12-23 from the spell records (cost at 0x4b63ee + 18 x spell; a race's first spell is 0, 5, 9,
+  15): Tha'Roon Mental Blast, Compulsive Fear, Command Voice; Obblinox Crumbling (building), Fiery
+  Bolt (unit); Eaggra Regenerative Touch, Nature's Voice, Meteor Storm; Shama'Li Healing, Vision
+  Quest. Before choosing, the routine ORs what the unit could learn into its learned byte: a
+  computer's caster pays nothing to learn. In engine/ai1.c as `spells()`.
 - Vehicles: an idle fighter boards an unowned, undamaged-enough vehicle in view (`FUN_004916e8`;
   types 3 and 5 excluded); the highest-ranking crew member gets marker order 0x16 (driver); a vehicle
   that acquires a target makes the rest of its crew dismount and attack.
