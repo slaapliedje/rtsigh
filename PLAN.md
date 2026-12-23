@@ -693,8 +693,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   kills both workers at about 350-430 s, before it is finished,
   (The hunter is the mission's own script: its first trigger, condition 1 with action 2, sends the
   two side-4 scouts at 173,7 and 173,9 toward a unit of the human's as the map starts, and they
-  fight what they meet on the way. Not timed against the original: a campaign map loaded as a
-  single map runs no script there, so that needs the campaign itself played to mission 2. A plan
+  fight what they meet on the way. Watched in the original's own campaign (mission 1 won with the
+  cheat, 2026-12-22): with the player idle at the start nobody came in nine minutes, and ours
+  idle is the same (the two scouts stay at 173,7 and 173,9 for ten minutes). So the trigger waits
+  for something the player does, most likely the first building (its condition counts the
+  human's objects of a class); ours sets them off when the Courthouse is placed and they arrive
+  five to six minutes later. How long the original's take from there is not measured. The
+  briefing warns of it ("Be alert for enemy reconnaissance, including Eaggra and Shama'Li units"). A plan
   step that turned every unit on a raider within 8 squares changed nothing (the builders are at
   their site and the leader stays in), dropped.)
   nor 2.3 (lost at 1189 s with two-load trees, won with eight): test-player work. Open: types 4
