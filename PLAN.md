@@ -691,6 +691,12 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   `mpBuildCleared`: one worker a tree, the others step off the cleared site) but no longer wins
   it: wherever the Inn goes (45,30; 47,33; 52,14 tried) a hunter of side 4 (unit 13, type 37)
   kills both workers at about 350-430 s, before it is finished,
+  (The hunter is the mission's own script: its first trigger, condition 1 with action 2, sends the
+  two side-4 scouts at 173,7 and 173,9 toward a unit of the human's as the map starts, and they
+  fight what they meet on the way. Not timed against the original: a campaign map loaded as a
+  single map runs no script there, so that needs the campaign itself played to mission 2. A plan
+  step that turned every unit on a raider within 8 squares changed nothing (the builders are at
+  their site and the leader stays in), dropped.)
   nor 2.3 (lost at 1189 s with two-load trees, won with eight): test-player work. Open: types 4
   and 5 are trees to us (forest frames 0-5) yet pass the original's list; they may be what a cut
   tree leaves (the litter seen where a forest was cut), as 10 and 11 are crystal debris.
