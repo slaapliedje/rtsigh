@@ -771,11 +771,12 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         colours' shades are ours. Ours draws them over the unit, the original under it.
       - Found on the way: RES.001 173 and 174 hold eight plain colours (red, purple, blue,
         green, yellow, cyan, pink, light green), probably the players' colours; player 1's red
-        would explain the truck's hatch. Not used yet.
+        would explain the truck's hatch. Not used: where WW.EXE uses them was not found, and
+        an enemy's occupied truck has not been seen in the original, so the hatch stays red.
       - [x] Bio-upgrades: the small figure gains each upgrade's piece, seen by anyone: RES.001
         227 + race, frames 1-5 in the order of the unit's bits (Strength, Stealth, Vision,
-        Resilience, Speed). Compared with the player's sheet for Obblinox, Eaggra and Shama'Li,
-        all seven columns; the Tha'Roon row by its frames only.
+        Resilience, Speed). Compared with the player's sheet for all four races, all seven
+        columns.
 - [ ] War Wind's computer player as the original has it (ours is our own design): never builds
       past the first whole picture, hides its leader in a house, one inn, many workers, 2-3
       mercenaries sent roaming to find the enemy, then most workers trained at once, upgrades
