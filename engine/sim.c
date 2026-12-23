@@ -1739,13 +1739,29 @@ static void flyShots(Sim *s)
 
 static void walkOut(Sim *s, Unit *u);
 
+#define RUBBLE_STEPS (5 * SIM_HZ)      /* seen in the running game (2026-12-22, an Eaggra Greenhouse): on one capture of those taken every 5 s */
+/* War Wind: a site in its rubble seconds. The original puts the building down with no life, as
+ * a ruin (the rubble picture is a ruin's), and only its first stroke of work makes it a building
+ * of the builder's race (WW.EXE 0x42ea08, the test for no life); a ruin is nobody's target. A
+ * player's account too ("not attackable"). Ours keeps 2 points on it, so this stands in. */
+static int inRubble(const Sim *s, int k)
+{
+	int i;
+	if (rules2) return 0;
+	for (i = 0; i < SIM_MAXSITES; i++) {
+		const Site *t = &s->site[i];
+		if (t->state == SITE_RISING && t->thing == k) return t->work < RUBBLE_STEPS && s->bstats[t->type].need > 2 * RUBBLE_STEPS;
+	}
+	return 0;
+}
+
 int simHostileBuilding(const Sim *s, const Unit *u, int k)
 {
 	const Thing *t;
 	if (k < 0 || k >= s->world->nThing) return 0;
 	t = &s->world->thing[k];
 	if (isWall(t)) return !simAllied(s, u->owner, t->owner) && t->owner <= 8 && !t->hidden && s->bhp[k] > 0;      /* walls: anyone's but its own, nobody's too */
-	return t->kind == THING_BUILDING && !simAllied(s, u->owner, t->owner) && t->owner != 0 && t->owner <= 8 && t->type < SIM_BUILDING_TYPES && s->bhp[k];
+	return t->kind == THING_BUILDING && !simAllied(s, u->owner, t->owner) && t->owner != 0 && t->owner <= 8 && t->type < SIM_BUILDING_TYPES && s->bhp[k] && !inRubble(s, k);
 }
 
 /* Squares from u to building k's footprint (0 inside it, 1 next to it); its middle square. */
@@ -1779,7 +1795,6 @@ static int buildingDist(const Sim *s, const Unit *u, int k, int *cx, int *cy)
 
 /* War Wind's rubble, one picture a shape (RES.001 164-167: a home's, a long building's, an Inn's, a
  * Courthouse's): a fallen building, and a site for its first seconds. */
-#define RUBBLE_STEPS (5 * SIM_HZ)      /* seen in the running game (2026-12-22, an Eaggra Greenhouse): on one capture of those taken every 5 s */
 static const D3gr *rubbleSet(World *w, const BuildingStats *b)
 {
 	int area = b->w * b->h;
@@ -1829,7 +1844,7 @@ static void hurtBuilding(Sim *s, Unit *u, int k, int dmg)
 {
 	const Thing *t = &s->world->thing[k];
 	int32_t ex = (int32_t)t->x << 8, ey = (int32_t)t->y << 8;
-	if ((t->kind != THING_BUILDING && !isWall(t)) || !s->bhp[k]) return;
+	if ((t->kind != THING_BUILDING && !isWall(t)) || !s->bhp[k] || inRubble(s, k)) return;
 	if (rules2 && isWall(t) && ((u && u->owner == t->owner) || blastOwner2 == (int)t->owner || (dmg -= t->type == WW2_BARRICADE ? 3 : t->type == WW2_ALARM ? 1 : 0) <= 0)) return;   /* 0x44fb30: nothing from its own owner; the help's armour: a barricade 3, an alarm 1, a fence none */
 	if (s->bhp[k] > dmg) { s->bhp[k] = (uint16_t)(s->bhp[k] - dmg); event(s, SIM_EV_STRUCT_HIT, k, ex, ey); return; }
 	if (isWall(t)) { breakWall(s, k); event(s, SIM_EV_WALL_BROKEN, k, ex, ey); return; }
@@ -2193,6 +2208,7 @@ static void walkOut(Sim *s, Unit *u) { walkOutOf(s, u, u->in[0], u->in[1], u->in
  * vehicles its workers are on their way to lay down. A new plan or vehicle needs its price on
  * top of that (ours: so that nobody, the computer players least of all, plans more than it has). */
 static int raceOf(const Unit *u);
+static const uint8_t repairPrice[4] = { 2, 1, 1, 2 };   /* per point, by race (the help) */
 static long promised(const Sim *s, int owner)
 {
 	long n = 0; int i;
@@ -2216,7 +2232,7 @@ int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 	for (i = 0; i < SIM_MAXSITES && s->site[i].state != SITE_FREE; i++) ;
 	if (i == SIM_MAXSITES) return -1;
 	if (rules2) s->resources[owner] -= b->price;           /* War Wind: paid when the builder gets there (below) */
-	s->site[i].state = SITE_WAITING; s->site[i].type = (uint8_t)type; s->site[i].owner = (uint8_t)owner;
+	s->site[i].state = SITE_WAITING; s->site[i].type = (uint8_t)type; s->site[i].owner = (uint8_t)owner; s->site[i].left = 0;
 	s->site[i].sx = (int16_t)sx; s->site[i].sy = (int16_t)sy; s->site[i].thing = -1;
 	s->site[i].builder = (uint16_t)(builder + 1); s->site[i].work = 0;
 	u = &s->unit[builder];
@@ -2276,6 +2292,10 @@ static void buildSites(Sim *s)
 		          u->sx == t->sx + spotX(b) && u->sy == t->sy + spotY(b);
 		if (!working) {
 			if (u && (u->state != UNIT_ALIVE || u->site != i + 1)) t->builder = 0;   /* sent elsewhere: it waits */
+			/* War Wind: the building job is free to its end only for the worker who began it and
+			 * stays (WW.EXE 0x42ea08 pays nothing); anyone's work on it afterwards is the repair
+			 * stroke, which pays before each (0x42edd0, through 0x421844). A player's account too. */
+			if (!rules2 && t->state == SITE_RISING) t->left = 1;
 			if (!t->builder && t->state == SITE_WAITING) {
 				/* Nothing stands yet and nobody is coming (ours; a player reported the price gone and no
 				 * building, 2026-12): after two seconds without a builder the plan is dropped and its
@@ -2347,7 +2367,14 @@ static void buildSites(Sim *s)
 			long past = (long)++t->work - (long)b->first, hp = past < 0 ? 2 : 2 + 2 * (past * 16 / ((long)SIM_HZ * b->per));
 			s->bhp[t->thing] = (uint16_t)(hp < b->hp ? hp : b->hp);   /* (the game shows 0 until then; 2 here, as 0 is a ruin) */
 		}
-		else if (++t->work % b->step == 0) s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
+		else if (++t->work % b->step == 0) {
+			if (t->left) {                                      /* resumed: each two points at the repair price, or the work stops */
+				int race = raceOf(u) < 0 ? 0 : raceOf(u);
+				if (s->resources[t->owner] < 2 * repairPrice[race]) { t->work--; u->site = 0; continue; }
+				s->resources[t->owner] -= 2 * repairPrice[race];
+			}
+			s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
+		}
 		if (rules2 ? s->bhp[t->thing] >= b->hp || s->quickWork : t->work >= b->need || s->quickWork) {              /* done: the builder walks out below it (assumed) */
 			s->bhp[t->thing] = b->hp;
 			t->state = SITE_DONE; u->site = 0; s->built[t->owner]++;
@@ -5333,7 +5360,6 @@ static void lay(Sim *s, Unit *u)
 
 /* ---- repair ---- */
 
-static const uint8_t repairPrice[4] = { 2, 1, 1, 2 };   /* per point, by race (the help) */
 
 int simRuin(const Sim *s, int k)
 {

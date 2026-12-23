@@ -89,6 +89,7 @@ enum { SITE_FREE, SITE_WAITING, SITE_RISING, SITE_DONE };
 #define SIM_SPARE_UNITS 512            /* room for units that arrive during play */
 typedef struct {
 	uint8_t state, type, owner;
+	uint8_t left;                      /* War Wind: its builder left it as it rose: work on it from then on is repair, and paid as repair (in what was padding: old saves read 0) */
 	int16_t sx, sy;                    /* top-left square of the footprint */
 	int thing;                         /* its World.thing once it stands, else -1 */
 	uint16_t builder;                  /* 1 + the unit building it, 0 = none */

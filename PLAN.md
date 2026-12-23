@@ -724,10 +724,19 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       life, could not be read (a click on the building does not select it while a unit is
       selected). Ours now shows the X alone to a builder at work (it had its whole bar and no X);
       Stop leaves the site and going back is free, as seen.
-- [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
+- [x] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
       turns it into the building at 1 hit point, and the same worker carries on to full for
       nothing more. A builder called away does not resume for free: Repair, at its price.
       A destroyed building leaves rubble that any side may repair into its own.
+      Done 2026-12-23, from WW.EXE: the building stroke (0x42ea08) pays nothing; the repair
+      stroke (0x42edd0) pays through 0x421844 before each; both, on a building with no life, make
+      it the worker's own and of the worker's race, so the site is laid down as a ruin and its
+      first stroke makes it a building. Ours: `Site.left` once the builder has gone, then two
+      points for the repair price a step; `inRubble` keeps harm and attackers off for
+      `RUBBLE_STEPS`; simtest "build". Not seen in the running game: the charge itself (the
+      worker I sent back in stood 35 s with the resources unmoved, and I could not tell whether
+      it was working), and whether a right-click sends a worker back to work at all there (ours
+      does). The computer players pay it too.
 - [x] A unit inside a building does not run out after enemies by itself; nobody shoots into,
       out of or through a building: the fight is inside, or the building is razed. Found in
       WW.EXE 0x45d39c (across a door square it is allowed); simtest "walls".

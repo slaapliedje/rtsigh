@@ -98,6 +98,10 @@ static int buildTest(const char *dir, const char *map)
 		}
 		if (s.site[0].state == SITE_RISING && (s.site[0].work == SIM_HZ || s.site[0].work == 10 * SIM_HZ)) {   /* rubble for its first seconds, then its own picture */
 			const D3gr *own = worldSet(&w, 0, s.bstats[type].sprite), *now = w.thing[s.site[0].thing].set;
+			{ int th = s.site[0].thing, was = s.bhp[th];        /* as rubble nothing harms it; after that it can be harmed */
+			simHurtBuilding(&s, th, 1);
+			if ((s.site[0].work == SIM_HZ) != (s.bhp[th] == was)) { printf("build: harm after %u steps of work %s\n", (unsigned)s.site[0].work, s.bhp[th] == was ? "did nothing" : "told on the rubble"); return 1; }
+			s.bhp[th] = (uint16_t)was; }
 			if ((s.site[0].work == SIM_HZ) == (now == own)) { printf("build: the site's picture after %u steps of work is %s\n", (unsigned)s.site[0].work, now == own ? "the building's, not rubble" : "still rubble"); return 1; }
 		}
 		if (s.site[0].state == SITE_RISING && s.site[0].work == s.bstats[type].need / 2 && !away++) {
@@ -108,11 +112,14 @@ static int buildTest(const char *dir, const char *map)
 			simOrderMove(&s, 1, s.site[0].sx + s.bstats[type].w / 2, s.site[0].sy + s.bstats[type].h + 4);
 			for (k = 0; k < SIM_HZ * 8; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
 			if (s.site[0].work != work || s.unit[worker].site) { printf("build: the site went on without its builder\n"); return 1; }
+			if (s.resources[1] != 10000 - s.bstats[type].price) { printf("build: the first builder's work was charged\n"); return 1; }
 			if (simSiteAt(&s, 1, s.site[0].sx, s.site[0].sy) != 0 || simOrderResume(&s, 1, worker, 0)) { printf("build: could not send the builder back\n"); return 1; }
 			paused += SIM_HZ * 8;                           /* the time away doesn't count */
 		}
 	}
 	if (s.site[0].state != SITE_DONE) { printf("build: not done after 10 min\n"); return 1; }
+	if (s.resources[1] >= 10000 - s.bstats[type].price) { printf("build: the work after the builder left was not charged as repair\n"); return 1; }
+	printf("build: %ld more paid as repair after the builder was called away; ", 10000 - s.bstats[type].price - s.resources[1]);
 	if (w.thing[s.site[0].thing].set != worldSet(&w, 0, s.bstats[type].sprite)) { printf("build: the finished building is not drawn as itself\n"); return 1; }
 	done = s.tick - paused;
 	}
