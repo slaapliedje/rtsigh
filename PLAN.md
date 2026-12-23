@@ -731,6 +731,7 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       square within two. simtest "vehicles". The panel shows a vehicle's picture (RES.001 219:
       Truck seen in a player's screenshot; Barge, Cruiser, Ferry by order; drones 220; the
       campaign truck 223 frame 3 by its look) and the riders' names (536,401, 13 apart, seen).
+- [x] A vehicle emptied by the Unload order is nobody's (owner 0), and whoever boards takes it.
 - [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
       boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
       land (ours: they die); the hatch on top shows how many are aboard (one whole slice lit a

@@ -8876,7 +8876,11 @@ int simOrderUnload(Sim *s, int owner, int vi)
 	if (vi < 0 || vi >= s->nUnit) return -1;
 	v = &s->unit[vi];
 	if (v->owner != owner || v->state != UNIT_ALIVE || !simIsVehicle(v->type) || v->ferry) return -1;   /* the Ferry is offered no Unload (WW.EXE 0x44ce00): it unloads at its docks */
-	return unloadAll(s, v);
+	{
+		int r = unloadAll(s, v);
+		if (!rules2 && !simPassengers(v)) { v->owner = 0; s->world->thing[v->thing].owner = 0; v->selected = 0; }   /* emptied: nobody's, for whoever gets in next (WW.EXE 0x43d234) */
+		return r;
+	}
 }
 
 static int unloadAll(Sim *s, Unit *v)                     /* everybody out onto free squares round it; 0 if anybody got out */

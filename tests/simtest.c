@@ -992,6 +992,7 @@ static int vehicleTest(const char *dir)
 	if (abs(s.unit[b].sx - tx) > 1 || abs(s.unit[b].sy - ty) > 1) { printf("vehicles: the barge did not reach the shore at %d,%d (at %d,%d)\n", tx, ty, s.unit[b].sx, s.unit[b].sy); return 1; }
 	if (simOrderUnload(&s, 1, b)) { printf("vehicles: nobody got out at %d,%d\n", s.unit[b].sx, s.unit[b].sy); return 1; }
 	for (j = 0; j < SIM_CARGO; j++) if (s.unit[b].cargo[j]) { printf("vehicles: someone stayed aboard\n"); return 1; }
+	if (s.unit[b].owner != 0) { printf("vehicles: the emptied barge is still player %d's\n", s.unit[b].owner); return 1; }
 	for (i = 0; i < s.nUnit; i++) {
 		const Unit *u = &s.unit[i];
 		if (u->owner != 1 || simIsVehicle(u->type) || u->state != UNIT_ALIVE || abs(u->sx - s.unit[b].sx) > 2 || abs(u->sy - s.unit[b].sy) > 2) continue;
@@ -1002,6 +1003,7 @@ static int vehicleTest(const char *dir)
 	for (i = 0; i < 10; i++) simStep(&s);
 	if (simOrderBoard(&s, 1, p, b)) { printf("vehicles: a unit would not board\n"); return 1; }
 	for (t = 0; t < SIM_HZ * 30 && s.unit[p].state != UNIT_ABOARD; t++) simStep(&s);
+	if (s.unit[p].state == UNIT_ABOARD && s.unit[b].owner != 1) { printf("vehicles: the barge is not its new rider's\n"); return 1; }
 	if (s.unit[p].state != UNIT_ABOARD || s.unit[p].aboard != b + 1) { printf("vehicles: the unit did not get back in (unit at %d,%d job %d tries %d npath %d, barge at %d,%d passengers %d)\n", s.unit[p].sx, s.unit[p].sy, s.unit[p].job, s.unit[p].tries, s.unit[p].npath, s.unit[b].sx, s.unit[b].sy, simPassengers(&s.unit[b])); return 1; }
 	simHurtUnit(&s, b, 30000);                              /* the barge lost at the shore: its rider gets out onto land and lives (WW.EXE 0x45a7f4) */
 	for (t = 0; t < SIM_HZ; t++) simStep(&s);

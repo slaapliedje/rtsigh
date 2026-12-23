@@ -7,6 +7,8 @@ say what was not tried.
 ## Not yet released
 
 New (War Wind):
+- War Wind: a vehicle everyone has left belongs to nobody, and whoever gets in next takes it,
+  enemy or friend. (reported)
 - War Wind: when a vehicle is destroyed those aboard get out onto the land beside it; only those
   with nowhere to stand (open water) are lost with it. Before, everyone aboard died. (reported)
 - War Wind: a selected vehicle shows its picture, and the names of those aboard under its bars.
