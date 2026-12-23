@@ -97,6 +97,10 @@ void sceneThings(const View *v, const World *w)
 		const D3grFrame *f; int fr;
 		if (t->hidden || t->unseen || t->kind == THING_GONE) continue;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
+		if (t->corner) {
+			int k, dx, dy;
+			for (k = 0; k < 4; k++) if ((f = viewCorner(t->corner, k, &dx, &dy)) != NULL) sceneAdd(v, f, ox + t->x + t->ox + dx, oy + t->y + t->oy + dy, 0, 0);
+		}
 		fr = t->frame; if (t->roofed && !(fr & 1) && t->set->count > fr + 1) fr++;
 		if (w->game == 1 && t->kind == THING_BUILDING && t->type < 24 && (fr & 1) && t->set->count > fr) {
 			/* War Wind: the roofed picture (1, damaged 3) is the roof alone; it goes over the open one (0, 2) */

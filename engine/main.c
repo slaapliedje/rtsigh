@@ -2219,25 +2219,34 @@ static int sceneOn;                    /* this frame's map picture goes through 
  *   shades are ours.
  * - on a specialist (the advanced worker, scout, warrior and mage) its race's blue sign, RES.001
  *   271 frame = race, placed by the frame's own offset like the unit's picture. */
-static void drawCorners(Game *g, Surface *s, int cx, int cy, int level)
+/* Stealth corners: each of one's own units of the four races has its level's under it (view.h).
+ * Red, yellow, cyan, white for levels 1-4: yellow's three shades are the original's (a Disguised
+ * Rogue, seen); the others' are ours, made alike. */
+static void setCorners(Game *g)
 {
-	static const uint8_t rgb[4][3][3] = {
-		{ { 216, 0, 0 }, { 248, 60, 60 }, { 160, 0, 0 } },          /* edge, inside, shade */
-		{ { 236, 204, 0 }, { 232, 248, 0 }, { 240, 156, 0 } },
-		{ { 0, 204, 236 }, { 0, 248, 248 }, { 0, 156, 240 } },
-		{ { 216, 216, 216 }, { 248, 248, 248 }, { 160, 160, 160 } } };
-	uint8_t col[4]; int k, i, j;
-	if (level < 1 || level > 4) return;
-	for (k = 0; k < 3; k++) col[k] = nearestColour(g->world.palette, rgb[level - 1][k][0], rgb[level - 1][k][1], rgb[level - 1][k][2]);
-	col[3] = nearestColour(g->world.palette, 0, 0, 0);
-	for (k = 0; k < 4; k++) {                           /* the four corners of a box of 30 */
-		int fx = k & 1, fy = k >> 1, ox = fx ? cx + 14 : cx - 15, oy = fy ? cy + 14 : cy - 15;
-		for (j = 0; j < 6; j++)
-			for (i = 0; i + j < 6; i++) {
-				int c = i + j == 5 ? 3 : i + j == 4 ? 2 : (i == 0 || j == 0) ? 0 : 1;
-				int x = fx ? ox - i : ox + i, y = fy ? oy - j : oy + j;
-				gfxFillClip(s, g->view.screen, (Rect){ x, y, x + 1, y + 1 }, col[c]);
+	static const uint8_t rgb[4][4][3] = {
+		{ { 216, 0, 0 }, { 248, 60, 60 }, { 160, 0, 0 }, { 0, 0, 0 } },          /* edge, inside, shade, dark */
+		{ { 236, 204, 0 }, { 232, 248, 0 }, { 240, 156, 0 }, { 0, 0, 0 } },
+		{ { 0, 204, 236 }, { 0, 248, 248 }, { 0, 156, 240 }, { 0, 0, 0 } },
+		{ { 216, 216, 216 }, { 248, 248, 248 }, { 160, 160, 160 }, { 0, 0, 0 } } };
+	static uint32_t madeFor;
+	uint32_t h = 1;
+	int i, l, k;
+	for (i = 0; i < 768; i++) h = h * 31 + g->world.palette[i];   /* the palette is another from map to map */
+	if (madeFor != h) {
+		uint8_t col[4][4];
+		for (l = 0; l < 4; l++)
+			for (k = 0; k < 4; k++) {
+				col[l][k] = nearestColour(g->world.palette, rgb[l][k][0], rgb[l][k][1], rgb[l][k][2]);
+				if (!col[l][k]) col[l][k] = g->fog.black ? g->fog.black : 1;   /* 0 lets the ground through */
 			}
+		viewCornerColours(col);
+		madeFor = h;
+	}
+	for (i = 0; i < g->sim.nUnit; i++) {
+		const Unit *u = &g->sim.unit[i];
+		if (u->thing < 0 || u->thing >= g->world.nThing) continue;
+		g->world.thing[u->thing].corner = !g->two && u->owner == PLAYER && u->state == UNIT_ALIVE && u->type >= 12 && u->type < 52 ? (uint8_t)simStealth(&g->sim, u) : 0;
 	}
 }
 
@@ -2339,6 +2348,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 	{
 		static int plain = -1;                              /* RTSIGH_PLAIN: every picture drawn whole, to compare with */
 		if (plain < 0) plain = getenv("RTSIGH_PLAIN") != NULL;
+		setCorners(g);
 		swapGhosts(g, 1);
 		worldSortDepth(&g->world);
 		sceneOn = !plain && sceneBegin(&g->view, &g->world, &g->fog, s);
@@ -2383,7 +2393,6 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		if (!g->two && u->owner == PLAYER && u->state == UNIT_ALIVE && !g->world.thing[u->thing].hidden && u->type >= 12 && u->type < 52) {
 			const Thing *t = &g->world.thing[u->thing];
 			int grp = g->sim.stats[u->type].group;
-			drawCorners(g, s, g->view.screen.x0 - g->view.x + t->x + t->ox + WORLD_SQ / 2, g->view.screen.y0 - g->view.y + t->y + t->oy + WORLD_SQ / 2 - 4, simStealth(&g->sim, u));
 			if (grp == 3 || grp == 6 || grp == 8 || grp == 10) {
 				const D3gr *set = worldSet(&g->world, 0, 271);
 				int race = (u->type - 12) / 10;

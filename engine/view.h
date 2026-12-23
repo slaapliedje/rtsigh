@@ -20,6 +20,12 @@ typedef struct {
 
 void viewScroll(View *v, const World *w, int dx, int dy);   /* moves and keeps inside the map */
 void viewDraw(const View *v, const World *w, Surface *s);
+/* The four corners that go under a thing whose corner is level (1-4): k 0-3 is top left, top
+ * right, bottom left, bottom right; *dx, *dy where the picture goes from the thing's x + ox,
+ * y + oy. col[level - 1] is its colours (edge, inside, shade, dark; none of them 0), given with
+ * viewCornerColours whenever the palette is another. */
+const D3grFrame *viewCorner(int level, int k, int *dx, int *dy);
+void viewCornerColours(const uint8_t col[4][4]);
 /* The ground alone for the view's squares that are not to be kept (all of them without v->dark):
  * as it is, or as it looks out of sight where the square is. */
 void viewDrawGround(const View *v, const World *w, Surface *s);

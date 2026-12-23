@@ -29,6 +29,7 @@ typedef struct {
 	uint8_t mirror;                    /* draw the frame flipped left-right */
 	uint8_t hidden;                    /* not drawn and not clickable (out of the player's sight) */
 	uint8_t faint;                     /* drawn see-through (a Hidden unit the player has not found) */
+	uint8_t corner;                    /* War Wind: 1-4, its stealth level shown as four coloured corners under it (view.h); 0 none */
 	uint8_t unseen;                    /* not drawn, for the player's eyes only (an enemy's land mine); the simulation never reads it */
 	uint8_t stance;                    /* War Wind II: a unit's stance as the map has it (sim.h, STANCE2_); read once, at the start */
 	uint8_t must;                      /* War Wind II: the mission is lost when this unit dies */

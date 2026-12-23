@@ -226,6 +226,33 @@ void viewDrawGround(const View *v, const World *w, Surface *s)
 	}
 }
 
+/* Stealth corners (seen in WW.EXE on one's own units, under the unit's picture): a triangle of 6
+ * a side at each corner of a box of 30 round the middle of the square, 4 higher. */
+static uint8_t cornerPix[4][4][36];
+static D3grFrame cornerFr[4][4];
+
+void viewCornerColours(const uint8_t col[4][4])
+{
+	int l, k, i, j;
+	for (l = 0; l < 4; l++)
+		for (k = 0; k < 4; k++) {
+			int fx = k & 1, fy = k >> 1;
+			for (j = 0; j < 6; j++)
+				for (i = 0; i < 6; i++) {
+					int c = i + j > 5 ? -1 : i + j == 5 ? 3 : i + j == 4 ? 2 : (i == 0 || j == 0) ? 0 : 1;
+					cornerPix[l][k][(fy ? 5 - j : j) * 6 + (fx ? 5 - i : i)] = c < 0 ? 0 : col[l][c];
+				}
+			cornerFr[l][k].w = 6; cornerFr[l][k].h = 6; cornerFr[l][k].pixels = cornerPix[l][k];
+		}
+}
+
+const D3grFrame *viewCorner(int level, int k, int *dx, int *dy)
+{
+	if (level < 1 || level > 4 || !cornerFr[level - 1][k].pixels) return NULL;
+	*dx = WORLD_SQ / 2 + (k & 1 ? 9 : -15); *dy = WORLD_SQ / 2 - 4 + (k >> 1 ? 9 : -15);
+	return &cornerFr[level - 1][k];
+}
+
 void viewDraw(const View *v, const World *w, Surface *s)
 {
 	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0, i;
@@ -236,6 +263,10 @@ void viewDraw(const View *v, const World *w, Surface *s)
 		const D3grFrame *f; int fr;
 		if (t->hidden || t->unseen || t->kind == THING_GONE) continue;
 		if (t->y < v->y - MARGIN || t->y > v->y + vh + MARGIN || t->x < v->x - MARGIN || t->x > v->x + vw + MARGIN) continue;
+		if (t->corner) {
+			int k, dx, dy;
+			for (k = 0; k < 4; k++) if ((f = viewCorner(t->corner, k, &dx, &dy)) != NULL) viewBlit(v, s, f, ox + t->x + t->ox + dx, oy + t->y + t->oy + dy, 0, 0);
+		}
 		fr = t->frame; if (t->roofed && !(fr & 1) && t->set->count > fr + 1) fr++;
 		if (w->game == 1 && t->kind == THING_BUILDING && t->type < 24 && (fr & 1) && t->set->count > fr) {
 			/* War Wind: the roofed picture (1, damaged 3) is the roof alone; it goes over the open one (0, 2) */
