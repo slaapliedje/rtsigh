@@ -6,6 +6,7 @@ say what was not tried.
 
 ## Not yet released
 
+- War Wind: your own units show their stealth level as four coloured corners (Masked red, Disguised yellow, Hidden cyan, Invisible white), and your specialists carry their race's blue sign, as in the original. Other players do not see either. (reported)
 - War Wind: a unit's bio-upgrades show on the small figure in the panel, each as its own piece, as in the original. (reported)
 
 ## 0.2.7 (2026-12-23)

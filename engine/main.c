@@ -2212,6 +2212,35 @@ static void step(Game *g, Input *in)
 /* A spark-set frame centred on map point (x, y): frames of one set share frame 0's centre. */
 static int sceneOn;                    /* this frame's map picture goes through scene.h (not with RTSIGH_PLAIN, or without memory) */
 
+/* What only a unit's owner sees on it (a player's screenshots of the original, 2026-12-23):
+ * - its stealth level as four corners round it: Masked red, Disguised yellow, Hidden cyan,
+ *   Invisible white. Each is a triangle of 6 pixels a side with a black edge; the yellow one's
+ *   pixels and the 30-pixel box were measured on a Rogue in the running game, the other colours'
+ *   shades are ours.
+ * - on a specialist (the advanced worker, scout, warrior and mage) its race's blue sign, RES.001
+ *   271 frame = race, placed by the frame's own offset like the unit's picture. */
+static void drawCorners(Game *g, Surface *s, int cx, int cy, int level)
+{
+	static const uint8_t rgb[4][3][3] = {
+		{ { 216, 0, 0 }, { 248, 60, 60 }, { 160, 0, 0 } },          /* edge, inside, shade */
+		{ { 236, 204, 0 }, { 232, 248, 0 }, { 240, 156, 0 } },
+		{ { 0, 204, 236 }, { 0, 248, 248 }, { 0, 156, 240 } },
+		{ { 216, 216, 216 }, { 248, 248, 248 }, { 160, 160, 160 } } };
+	uint8_t col[4]; int k, i, j;
+	if (level < 1 || level > 4) return;
+	for (k = 0; k < 3; k++) col[k] = nearestColour(g->world.palette, rgb[level - 1][k][0], rgb[level - 1][k][1], rgb[level - 1][k][2]);
+	col[3] = nearestColour(g->world.palette, 0, 0, 0);
+	for (k = 0; k < 4; k++) {                           /* the four corners of a box of 30 */
+		int fx = k & 1, fy = k >> 1, ox = fx ? cx + 14 : cx - 15, oy = fy ? cy + 14 : cy - 15;
+		for (j = 0; j < 6; j++)
+			for (i = 0; i + j < 6; i++) {
+				int c = i + j == 5 ? 3 : i + j == 4 ? 2 : (i == 0 || j == 0) ? 0 : 1;
+				int x = fx ? ox - i : ox + i, y = fy ? oy - j : oy + j;
+				gfxFillClip(s, g->view.screen, (Rect){ x, y, x + 1, y + 1 }, col[c]);
+			}
+	}
+}
+
 static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int y)
 {
 	const D3gr *set = worldSet(&g->world, 0, entry);
@@ -2351,6 +2380,19 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		const Unit *u = &g->sim.unit[i];
 		Rect r;
 		int bars = g->opt.v[OPT_HEALTH] && u->state == UNIT_ALIVE && (u->owner == PLAYER || fogSees(&g->fog, u->sx, u->sy));   /* Enemy Health Bars: every unit in sight (WW.EXE) */
+		if (!g->two && u->owner == PLAYER && u->state == UNIT_ALIVE && !g->world.thing[u->thing].hidden && u->type >= 12 && u->type < 52) {
+			const Thing *t = &g->world.thing[u->thing];
+			int grp = g->sim.stats[u->type].group;
+			drawCorners(g, s, g->view.screen.x0 - g->view.x + t->x + t->ox + WORLD_SQ / 2, g->view.screen.y0 - g->view.y + t->y + t->oy + WORLD_SQ / 2 - 4, simStealth(&g->sim, u));
+			if (grp == 3 || grp == 6 || grp == 8 || grp == 10) {
+				const D3gr *set = worldSet(&g->world, 0, 271);
+				int race = (u->type - 12) / 10;
+				if (set && race < set->count) {
+					const D3grFrame *f = &set->frame[race];
+					viewBlit(&g->view, s, f, g->view.screen.x0 - g->view.x + t->x + t->ox + f->x - WORLD_ANCHOR_X, g->view.screen.y0 - g->view.y + t->y + t->oy + f->y - WORLD_ANCHOR_Y, 0, 0);
+				}
+			}
+		}
 		if ((!u->selected && !bars) || g->world.thing[u->thing].hidden) continue;
 		r = viewThingRect(&g->view, &g->world, u->thing);
 		if (u->selected) gfxRect(s, g->view.screen, r.x0 - 2, r.y0 - 2, r.x1 + 1, r.y1 + 1, g->selColour);

@@ -761,9 +761,17 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       on screen). Still live in the fog once met: its damage and its fall.
 - [ ] The same player's next report (2026-12-23, for after the update; three screenshots kept
       outside the repository):
-      - Specialists (the promoted worker, warrior, scout and mage) carry a small blue symbol of
-        their race beside them, which only their owner sees; an enemy must select the unit.
-      - Stealth: each rank shows as four coloured corners round the unit, to its owner only.
+      - [x] Specialists (the advanced worker, scout, warrior and mage: groups 3, 6, 8, 10) carry
+        their race's blue sign, to their owner only: RES.001 271, frame = race, at the frame's
+        own offset. Seen in ours on Obblinox 7's army, placed as in the player's picture.
+      - [x] Stealth: four coloured corners round the unit, to its owner only (red, yellow, cyan,
+        white for levels 1-4). Drawn by us: no such pictures were found in RES.001. The yellow
+        triangle's pixels and the box of 30 were measured on a Rogue in the original; ours
+        beside it on Tha'Roon 4's start looks the same, the leader's red too. The other three
+        colours' shades are ours. Ours draws them over the unit, the original under it.
+      - Found on the way: RES.001 173 and 174 hold eight plain colours (red, purple, blue,
+        green, yellow, cyan, pink, light green), probably the players' colours; player 1's red
+        would explain the truck's hatch. Not used yet.
       - [x] Bio-upgrades: the small figure gains each upgrade's piece, seen by anyone: RES.001
         227 + race, frames 1-5 in the order of the unit's bits (Strength, Stealth, Vision,
         Resilience, Speed). Compared with the player's sheet for Obblinox, Eaggra and Shama'Li,
