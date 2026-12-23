@@ -313,7 +313,15 @@ static int mpTharoon2(Sim *s, MPlan *m, const Victory *v, int p)
 		}
 		m->hireRank = 4; m->allIn = 0;
 		mpLeaderHome(s, m, 54, 20);
-		if (!mpDefend(s, m, p, 12)) mpMove(s, p, 54, 20);   /* the Rovers stay with the leader and fight there, together */
+		if (!mpDefend(s, m, p, 18)) mpMove(s, p, 54, 20);   /* the Rovers stay with the leader and fight there, together; 18 squares reaches the Inn, where the raid goes for its builder */
+		if (m->leader >= 0)                                 /* the raid goes for the Inn's builder (it starts as the second building
+		                                                       rises and is there in a minute and a half): the leader meets it */
+			for (i = 0; i < s->nUnit; i++)
+				if ((i == 8 || i == 13) && simAlive(&s->unit[i]) && planDist(s->unit[i].sx, s->unit[i].sy, 49, 29) <= 12) {
+					Unit *l = &s->unit[m->leader];
+					if (!(l->target && simAlive(&s->unit[l->target - 1]))) simUnitAttack(s, m->leader, i);
+					break;
+				}
 		if (!inn) return 0;
 		for (i = 0; i < s->nUnit; i++) if ((i == 8 || i == 13) && simAlive(&s->unit[i])) return 0;   /* the Scout and the Ranger */
 		return 1;

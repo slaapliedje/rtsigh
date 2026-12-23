@@ -698,7 +698,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   idle is the same (the two scouts stay at 173,7 and 173,9 for ten minutes). So the trigger waits
   for something the player does, most likely the first building (its condition counts the
   human's objects of a class); ours sets them off when the Courthouse is placed and they arrive
-  five to six minutes later. How long the original's take from there is not measured. The
+  five to six minutes later. How long the original's take from there is not measured.
+  Read again from the script (2026-12-22): the trigger is "the human has two buildings", the
+  same data in both games, so it fires as the second building leaves its rubble; the scouts are
+  at the Inn a minute and a half later and kill its builder. The test player's leader now meets
+  them there and the mission is won again (1117 s). The
   briefing warns of it ("Be alert for enemy reconnaissance, including Eaggra and Shama'Li units"). A plan
   step that turned every unit on a raider within 8 squares changed nothing (the builders are at
   their site and the leader stays in), dropped.)
