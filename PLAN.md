@@ -739,12 +739,15 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       colour (both sightings player 1), and how the original fills them. In the original a
       click on the minimap with a unit selected sends the unit there, and a left click on a
       vehicle boards it.
-- [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
-      boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
-      land (ours: they die); the hatch on top shows how many are aboard (one whole slice lit a
-      unit, the tester's correction with a screenshot, 2026-12-22); the names of up to four aboard
-      are listed under the vehicle's portrait; the truck is fast and has no attack; a worker can
-      repair a wreck.
+- [x] Vehicles made and lost as the original (tester's list; WW.EXE 0x436568, 0x45a7f4, 0x42edd0,
+      0x43f964; the original run on Eaggra 1, 2026-12-23): paid and laid down as a wreck of
+      nobody's when the maker gets there, whole after its work (12 s seen) with hardly any life,
+      the maker mending on; a lost vehicle stays as a wreck that a worker's Repair makes whole.
+      docs/rules.md, "Wrecks", says what is ours. simtest "vehicle making".
+- [ ] Vehicles, still open: two squares by two (the original's footprint; ours one); the hatch
+      showing how many are aboard (one whole slice lit a unit, the tester's correction with a
+      screenshot, 2026-12-22); how long the work is for a barge and a cruiser, and a repair
+      stroke's points and price on a vehicle (not measured); what calling the maker away does.
 - [x] Hiring a mercenary costs 1200, 1300, 1400, 1000 (Tha'Roon, Obblinox, Eaggra, Shama'Li),
       not the unit record's 850/800: the Inn's own table (WW.EXE 0x4ba4b8, read by 0x4577e8), which
       also holds the workers' 1000, 950, 900, 900 (those matched). Reported by the tester from

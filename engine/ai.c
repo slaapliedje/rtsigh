@@ -524,6 +524,9 @@ static int shoreOf(const Ai *ai, const Sim *s, int x, int y, int region)   /* a 
 	return 0;
 }
 
+/* A barge is p's to use: its own, or one it made that nobody has got into yet (War Wind: a new vehicle is nobody's). */
+static int bargeOf(const Unit *u, int p) { return u->owner == p || (!u->owner && u->madeBy == p); }
+
 static int cargoOf(const Unit *b) { int k, n = 0; for (k = 0; k < SIM_CARGO; k++) n += !!b->cargo[k]; return n; }
 
 /* Across the water (ours; WW.EXE's computer is not read): when no enemy stands on its own land it
@@ -552,13 +555,13 @@ static int cross(Ai *ai, Sim *s, int p, int hx, int hy)
 	if (!(enemyR = regionAt(ai, s, ex, ey))) return 0;
 	for (k = 0; k < AI_FERRIES; k++) {                      /* its barges: drop the lost, take in the new */
 		int u = ai->ferry[p][k].unit - 1;
-		if (u >= 0 && (s->unit[u].owner != p || !simAlive(&s->unit[u]) || s->unit[u].type != SIM_VEHICLE + 1)) ai->ferry[p][k].unit = 0;
+		if (u >= 0 && (!bargeOf(&s->unit[u], p) || !simAlive(&s->unit[u]) || s->unit[u].type != SIM_VEHICLE + 1)) ai->ferry[p][k].unit = 0;
 		nb += ai->ferry[p][k].unit != 0;
 	}
 	for (i = 0; i < s->nUnit && nb < AI_FERRIES; i++) {
 		const Unit *u = &s->unit[i];
 		int known = 0;
-		if (u->owner != p || u->state != UNIT_ALIVE || u->type != SIM_VEHICLE + 1) continue;
+		if (!bargeOf(u, p) || u->state != UNIT_ALIVE || u->type != SIM_VEHICLE + 1) continue;
 		for (k = 0; k < AI_FERRIES; k++) known |= ai->ferry[p][k].unit == i + 1;
 		if (known) continue;                                /* wherever it is: that is where it comes back to */
 		for (k = 0; k < AI_FERRIES; k++) if (!ai->ferry[p][k].unit) break;

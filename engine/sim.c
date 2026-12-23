@@ -1450,6 +1450,10 @@ static void letGo(Sim *s, int k, uint16_t me)
 	}
 }
 
+/* War Wind's vehicles that are wrecks when lost and when laid down: the Truck, Barge, Cruiser,
+ * Ferry and the monument Truck (the Mondra Harth is a beast and the drones fly: as before). */
+static int wrecks(const Unit *v) { return !rules2 && v->type >= SIM_VEHICLE && v->type < SIM_VEHICLE + 5; }
+
 static void release(Sim *s, Unit *u)
 {
 	const World *w = s->world;
@@ -1593,6 +1597,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		v->dormant = 0; v->waking = 1;
 		if (u) { v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }
 	}
+	if (v->state == UNIT_WRECK) return;
 	if (u) v->hitBy = (uint16_t)(u - s->unit + 1);
 	if (v->hp > dmg) {
 		v->hp = (uint16_t)(v->hp - dmg);
@@ -1643,16 +1648,28 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		if (v->type == 91 && v->owner == 10) s->ev2 |= EV2_T91;
 		if (u && (u->type == 0 || u->type == 2) && s->stats[v->type].cls == 1) s->ev2 |= EV2_BONCA;
 	}
-	v->hp = 0; v->state = UNIT_DYING; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
-	release(s, v);
+	v->hp = 0; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
+	if (wrecks(v)) {                                        /* War Wind (0x45a7f4): a lost vehicle stays where it is, a wreck */
+		uint16_t me = (uint16_t)(v - s->unit + 1);
+		if (v->nx >= 0 && s->occ[v->ny * s->world->gw + v->nx] == me) s->occ[v->ny * s->world->gw + v->nx] = 0;
+		v->nx = v->ny = -1; v->x = (v->sx * WORLD_SQ) << 8; v->y = (v->sy * WORLD_SQ) << 8;
+		v->state = UNIT_WRECK; v->job = JOB_NONE; v->route = 0;
+	} else {
+		v->state = UNIT_DYING;
+		release(s, v);
+	}
 	s->deaths++;
 	if (v->owner >= 1 && v->owner <= 8 && s->stats[v->type].group != 11) s->lost[v->owner]++;   /* creatures aside, as in clan */
-	if (!u) return;                                         /* hurt by no one (an offensive wall) */
-	if (u->owner <= 8 && v->owner != u->owner) s->killed[u->owner]++;
-	if (v->owner != u->owner) {                             /* influence (WW.EXE): +7 x the victim's life, -5 x for its owner */
+	if (u && u->owner <= 8 && v->owner != u->owner) s->killed[u->owner]++;
+	if (u && v->owner != u->owner) {                        /* influence (WW.EXE): +7 x the victim's life, -5 x for its owner; none when hurt by no one (an offensive wall) */
 		long life = s->stats[v->type].hp;
 		if (u->owner >= 1 && u->owner <= 8) { s->influence[u->owner] += 7 * life; if (s->influence[u->owner] > INFLUENCE_MAX) s->influence[u->owner] = INFLUENCE_MAX; }
 		if (v->owner >= 1 && v->owner <= 8) { s->influence[v->owner] -= 5 * life; if (s->influence[v->owner] < 0) s->influence[v->owner] = 0; }
+	}
+	if (v->state == UNIT_WRECK) {                           /* and nobody's */
+		Thing *t = &s->world->thing[v->thing];
+		v->owner = 0; t->owner = 0; t->x = v->sx * WORLD_SQ; t->y = v->sy * WORLD_SQ; t->ox = t->oy = 0;
+		setFrame(s, v);
 	}
 }
 
@@ -5042,8 +5059,8 @@ int simVehicleCheck(const Sim *s, int wi, int kind)
 	case 5: NEED_ADV(); NEED_BIT(4); NEED_ROLE(4); break;
 	case 6: {                                                      /* Eaggra truck: two Scrubs a truck */
 		int i, trucks = 0;
-		for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == owner && s->unit[i].state == UNIT_ALIVE && s->unit[i].type == SIM_VEHICLE) trucks++;
-		if (countRankOf(s, owner, 1) / 2 <= trucks) return SIM_NEED_UNIT - 1;
+		for (i = 0; i < s->nUnit; i++) if ((s->unit[i].owner == owner || (!s->unit[i].owner && s->unit[i].madeBy == owner)) && (s->unit[i].state == UNIT_ALIVE || (s->unit[i].state == UNIT_WRECK && s->unit[i].madeBy == owner && !s->unit[i].hitBy)) && s->unit[i].type == SIM_VEHICLE) trucks++;   /* its own, and those it made that nobody is in yet or that are still being made */
+		if (countRankOf(s, owner, 2) / 2 <= trucks) return SIM_NEED_UNIT - 1;   /* group 2: the Scrubs (it counted group 1, the leader, so no Eaggra could make a truck; the original offers one on Eaggra 1, seen) */
 		break;
 	}
 	case 7: NEED_ADV(); NEED_ROLE(4); break;                       /* barge: Artisan, a Plant */
@@ -5099,39 +5116,65 @@ int simOrderVehicle(Sim *s, int owner, int wi, int kind, int sx, int sy)
 	if ((r = simVehicleCheck(s, wi, kind))) return r;
 	if (!simCanPlaceVehicle(s, kind, sx, sy)) return SIM_CANNOT;
 	u = &s->unit[wi];
-	s->resources[owner] -= s->vehiclePrice[kind][raceOf(u)];      /* at the order, as buildings (assumed) */
+	if (kind >= 6) s->resources[owner] -= s->vehiclePrice[kind][raceOf(u)];   /* a drone: at the order (assumed); a vehicle: when it is laid down (WW.EXE 0x436568) */
+	u->making = 0;
 	u->job = JOB_VEHICLE; u->vehType = (uint8_t)kind; u->vehX = (int16_t)sx; u->vehY = (int16_t)sy; u->jobt = 0; u->tries = 0;
 	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->repairB = 0;
 	walkToMake(s, u);
 	return 0;
 }
 
-/* At the spot it works, a swing for every 2 hit points of the vehicle as for a building
- * (assumed), then the vehicle stands there, its side's and empty, facing north. */
+/* A vehicle (WW.EXE 0x436568): within two squares of the spot the maker pays and lays it down, a
+ * wreck of nobody's with no life (seen: Eaggra 1, a Scrub's truck; 850 gone as the wreck
+ * appeared). After its work the wreck is whole, with hardly any life (seen 11-13 s later, the
+ * panel's bar a sliver), and the maker goes on mending it as a repair does (0x42edd0). How long
+ * the work is for the other vehicles was not seen: the same here. Called away, the maker leaves
+ * the wreck, which any worker's Repair makes whole.
+ * A drone: a swing for every 2 hit points as for a building (assumed), then it is there. */
+#define VEHICLE_STEPS (12 * SIM_HZ)
+static void wholeVehicle(Sim *s, Unit *v)
+{
+	v->state = UNIT_ALIVE; v->hp = 2; v->facing = 0;
+	setFrame(s, v);
+}
+
 static void makeVehicle(Sim *s, Unit *u)
 {
 	World *w = s->world;
-	int kind = u->vehType, d, vi, type = SIM_VEHICLE + kind;
+	int kind = u->vehType, d, vi, type = SIM_VEHICLE + kind, price = s->vehiclePrice[kind][raceOf(u)];
 	if (u->nx >= 0 || u->npath) return;
+	if (kind < 6 && u->making) {                            /* at work on the wreck */
+		Unit *v = &s->unit[u->making - 1];
+		if (v->state != UNIT_WRECK || v->type != type) { u->job = JOB_NONE; u->making = 0; return; }   /* somebody else made it whole */
+		if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }
+		if (++u->jobt < VEHICLE_STEPS) return;
+		wholeVehicle(s, v);
+		u->job = JOB_REPAIR; u->repairB = 0; u->takeT = u->making; u->making = 0; u->jobt = 0; u->tries = 0;
+		return;
+	}
 	d = abs(u->vehX - u->sx) > abs(u->vehY - u->sy) ? abs(u->vehX - u->sx) : abs(u->vehY - u->sy);
-	if (d > 2) { if (++u->tries > 3) { u->job = JOB_NONE; s->resources[u->owner] += s->vehiclePrice[kind][raceOf(u)]; } else walkToMake(s, u); return; }
+	if (d > 2) { if (++u->tries > 3) { u->job = JOB_NONE; if (kind >= 6) s->resources[u->owner] += price; } else walkToMake(s, u); return; }
 	if (d) u->facing = (uint8_t)facingOf(u->vehX - u->sx, u->vehY - u->sy);
+	if (kind < 6) {
+		Unit *v;
+		if (s->resources[u->owner] < price || !simCanPlaceVehicle(s, kind, u->vehX, u->vehY) || (vi = addUnit(s, type, 0, u->vehX, u->vehY)) < 0) { u->job = JOB_NONE; return; }
+		s->resources[u->owner] -= price;
+		v = &s->unit[vi];
+		v->swims = kind == 1; v->amphib = kind == 2; v->facing = 0; v->hp = 0; v->state = UNIT_WRECK; v->madeBy = u->owner;
+		v->animates = w->thing[v->thing].set && w->thing[v->thing].set->count >= 21;
+		setFrame(s, v);
+		s->vehiclesMade[u->owner]++;
+		u->making = (uint16_t)(vi + 1); u->jobt = 0;
+		return;
+	}
 	if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }
 	if (++u->jobt < (s->stats[type].hp / 2) * (WORK_SWING + 1)) return;
 	u->job = JOB_NONE;
 	if (!simCanPlaceVehicle(s, kind, u->vehX, u->vehY) || (vi = addUnit(s, type, u->owner, u->vehX, u->vehY)) < 0) {
-		s->resources[u->owner] += s->vehiclePrice[kind][raceOf(u)];   /* the spot was taken: paid back (ours) */
+		s->resources[u->owner] += price;                      /* the spot was taken: paid back (ours) */
 		return;
 	}
-	{
-		Unit *v = &s->unit[vi];
-		Thing *t = &w->thing[v->thing];
-		v->swims = kind == 1; v->amphib = kind == 2; v->facing = 0;
-		v->animates = kind < 6 && t->set && t->set->count >= 21;
-		if (kind >= 6) t->frame = 0;
-		else setFrame(s, v);
-	}
-	if (kind < 6) s->vehiclesMade[u->owner]++;
+	w->thing[s->unit[vi].thing].frame = 0;
 }
 
 /* A bridge going up: within 2 squares of the block, the work (three times a wall's: WW.EXE's time
@@ -5277,13 +5320,54 @@ int simOrderRepair(Sim *s, int owner, int wi, int k)
 	return 0;
 }
 
+int simOrderRepairVehicle(Sim *s, int owner, int wi, int vi)
+{
+	Unit *u, *v; int g;
+	if (rules2 || wi < 0 || wi >= s->nUnit || vi < 0 || vi >= s->nUnit) return SIM_CANNOT;
+	u = &s->unit[wi]; v = &s->unit[vi]; g = simWorkGroup(s, u);
+	if (u->owner != owner || u->state != UNIT_ALIVE || (g != 2 && g != 3) || raceOf(u) < 0 || !wrecks(v)) return SIM_CANNOT;
+	if (v->state != UNIT_WRECK && (v->state != UNIT_ALIVE || (v->owner && v->owner != owner) || v->hp >= s->stats[v->type].hp)) return SIM_CANNOT;
+	u->job = JOB_REPAIR; u->repairB = 0; u->takeT = (uint16_t)(vi + 1); u->jobt = 0; u->tries = 0; u->making = 0;
+	u->target = 0; u->targetB = 0; u->site = 0; u->cast = 0; u->tgx = u->tgy = -1; u->repath = 0;
+	return 0;
+}
+
+/* A vehicle mended (WW.EXE 0x42edd0, 0x43f964): next to it, a stroke adds to its life, the first
+ * on a wreck making it whole (state 2), until it is full. Paid a stroke; the points and price of a
+ * stroke are a building's here (not measured). */
+static void repairVehicle(Sim *s, Unit *u)
+{
+	Unit *v = &s->unit[u->takeT - 1];
+	int race = raceOf(u), full = s->stats[v->type].hp, r = v->swims && !u->swims ? 2 : 1;
+	if (!wrecks(v) || (v->state != UNIT_WRECK && (v->state != UNIT_ALIVE || (v->owner && v->owner != u->owner) || v->hp >= full))) { u->job = JOB_NONE; u->takeT = 0; return; }
+	if (u->nx >= 0) return;
+	if (abs(v->sx - u->sx) > r || abs(v->sy - u->sy) > r) {  /* walk up to it */
+		if (u->npath) return;
+		if (++u->tries > 5) { u->job = JOB_NONE; u->takeT = 0; return; }
+		walkToVehicle(s, u, v);
+		return;
+	}
+	u->npath = 0;
+	faceTo(u, v->sx - u->sx, v->sy - u->sy);
+	if (!u->swing && u->jobt == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }
+	if (++u->jobt < WORK_SWING + 1) return;
+	u->jobt = 0;
+	if (s->resources[u->owner] < 2 * repairPrice[race]) { u->job = JOB_NONE; u->takeT = 0; return; }
+	s->resources[u->owner] -= 2 * repairPrice[race];
+	if (v->state == UNIT_WRECK) wholeVehicle(s, v);
+	else v->hp = (uint16_t)(v->hp + 2 < full ? v->hp + 2 : full);
+	if (v->hp >= full) { u->job = JOB_NONE; u->takeT = 0; }
+}
+
 static void repair(Sim *s, Unit *u)
 {
 	World *w = s->world;
 	int k = u->repairB - 1, race = raceOf(u), cx, cy, d;
-	Thing *t = &w->thing[k];
+	Thing *t;
 	const BuildingStats *b;
 	uint32_t every;
+	if (k < 0) { if (u->takeT) repairVehicle(s, u); else u->job = JOB_NONE; return; }
+	t = &w->thing[k];
 	if (t->kind != THING_BUILDING || (t->owner != u->owner && !simRuin(s, k))) { u->job = JOB_NONE; return; }
 	if (u->nx >= 0) return;
 	d = buildingDist(s, u, k, &cx, &cy);
@@ -6435,7 +6519,7 @@ void simStep(Sim *s)
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
 		Thing *t = &s->world->thing[u->thing];
-		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD) continue;
+		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD || u->state == UNIT_WRECK) continue;
 		if (u->state == UNIT_FLYING) { droneStep(s, u); continue; }
 		if (u->state == UNIT_DYING) {
 			if (!u->animates || ++u->dead >= BODY_STEPS) { u->state = UNIT_DEAD; t->hidden = 1; continue; }

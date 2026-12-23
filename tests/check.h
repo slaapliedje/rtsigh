@@ -13,6 +13,10 @@ static int check(const Sim *s, uint32_t tick)
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
 		uint16_t me = (uint16_t)(i + 1);
+		if (u->state == UNIT_WRECK) {                       /* War Wind's wreck: on its square, nobody's, lifeless, still */
+			if (u->hp || u->owner || u->nx >= 0 || s->occ[u->sy * w->gw + u->sx] != me) { printf("tick %u: wreck %d has life %d, owner %d, a step %d or not its square (held by %d)\n", tick, i, u->hp, u->owner, u->nx >= 0, s->occ[u->sy * w->gw + u->sx]); return 1; }
+			continue;
+		}
 		if (u->state != UNIT_ALIVE) {
 			int k;
 			for (k = 0; k < w->gw * w->gh; k++) if (s->occ[k] == me) { printf("tick %u: fallen unit %d still holds a square\n", tick, i); return 1; }

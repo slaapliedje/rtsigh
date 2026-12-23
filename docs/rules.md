@@ -517,6 +517,21 @@ Other unit facts [help]:
   rough and slows units. Ruins slow by forcing detours.
 - A destroyed vehicle unloads first; riders with no square to stand on die with it [code: WW.EXE
   0x45a7f4, 0x43d234]. A vehicle emptied by Unload is nobody's.
+- Wrecks [code: WW.EXE 0x436568, 0x43c0ac, 0x45a7f4, 0x42edd0, 0x43f964; seen: Eaggra 1, a
+  Scrub's truck, twice]. A vehicle's object has a state byte: 1 someone aboard, 2 empty, 9 a
+  wreck, 0x14 just laid down. Making one: when the maker stands within two squares of the spot
+  the price is paid and the vehicle is put there with 0 hit points, nobody's, state 0x14 (seen:
+  the wreck picture appears and 850 goes as the Scrub arrives, not at the order). The maker
+  works; 11-13 s later the picture is the whole truck and its bar in the panel is a sliver. The
+  repair routine is what does it: a stroke on a vehicle with 0 hit points sets state 2 and adds
+  the stroke's points, and strokes go on until it is full. A lost vehicle (0x45a7f4) is not
+  taken off the map: state 9, nobody's, 0 hit points, so a worker's Repair makes it whole again
+  the same way. The routine that lays a vehicle down marks two squares by two as taken, and the
+  placing cursor is a box of 48 pixels. Ours: one square; the work before a wreck is whole is 12 s
+  for every vehicle (only the truck was timed); a repair stroke is a building's (2 points, the
+  race's price a point), not measured on a vehicle; a wreck being repaired after a loss is whole
+  at the first stroke without the 12 s. Not seen: what calling the maker away does (ours: the
+  wreck stays for any worker's Repair).
 - Vehicles move only with at least one unit aboard; each holds up to 4 units, all of one race;
   any race may use any race's vehicle. Ferries are pre-placed and cost 100 resources per trip;
   units leave a ferry by themselves when it docks. The Ferry sails between its two docks all game,

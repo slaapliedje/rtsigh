@@ -429,6 +429,7 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 		mpDefend(s, m, p, 14);
 		for (i = 0; i < s->nUnit; i++) {
 			const Unit *u = &s->unit[i];
+			if (!u->owner && u->madeBy == p && u->type == SIM_VEHICLE + 1) nb++;   /* a new barge is nobody's; a wreck being made counts too */
 			if (u->owner != p || !simAlive(u)) continue;
 			if (u->type == 44) d = i;
 			if (u->type == 43 && !u->recruit && u->state == UNIT_ALIVE && u->job != JOB_TRAIN && u->job != JOB_HOME && !u->site) w2 = i;
@@ -436,7 +437,7 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 		}
 		if (nb >= 3) return 1;
 		if (d < 0) { if (w2 >= 0 && s->resources[p] >= 400) simOrderTrain(s, p, w2, TRAIN_ADVWORKER); return 0; }
-		if (s->unit[d].job == JOB_VEHICLE) return 0;
+		if (s->unit[d].job == JOB_VEHICLE || (s->unit[d].job == JOB_REPAIR && s->unit[d].takeT)) return 0;   /* making one, or mending the one it made */
 		{
 			int x, y, dd, done = 0;
 			for (dd = 0; dd <= 6 && !done; dd++)
@@ -471,7 +472,7 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 		for (i = 0; i < s->nUnit; i++) {
 			Unit *b = &s->unit[i];
 			int cargo = 0;
-			if (b->owner != p || !simAlive(b) || b->type != SIM_VEHICLE + 1) continue;
+			if ((b->owner != p && !(!b->owner && b->madeBy == p)) || !simAlive(b) || b->type != SIM_VEHICLE + 1) continue;
 			for (k = 0; k < SIM_CARGO; k++) cargo += !!b->cargo[k];
 			if (b->npath || b->nx >= 0) continue;
 			if (b->sy >= 160) {                          /* at their land: everyone off, back */
@@ -491,7 +492,7 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 					for (j2 = 0; j2 < s->nUnit; j2++) {
 						const Unit *o = &s->unit[j2];
 						int c2 = 0, b2 = 0;
-						if (o->owner != p || !simAlive(o) || o->type != SIM_VEHICLE + 1 || o->sy >= 160 || o->npath) continue;
+						if ((o->owner != p && !(!o->owner && o->madeBy == p)) || !simAlive(o) || o->type != SIM_VEHICLE + 1 || o->sy >= 160 || o->npath) continue;
 						for (k2 = 0; k2 < SIM_CARGO; k2++) c2 += !!o->cargo[k2];
 						for (k2 = 0; k2 < s->nUnit; k2++) b2 += s->unit[k2].owner == p && s->unit[k2].job == JOB_BOARD && s->unit[k2].aboard == j2 + 1;
 						if (b2 || (c2 < SIM_CARGO && boarding)) ready = 0;
@@ -499,7 +500,7 @@ static int mpShamali2(Sim *s, MPlan *m, const Victory *v, int p)
 					if (ready) for (j2 = 0; j2 < s->nUnit; j2++) {
 						const Unit *o = &s->unit[j2];
 						int c2 = 0;
-						if (o->owner != p || !simAlive(o) || o->type != SIM_VEHICLE + 1 || o->sy >= 160 || o->npath) continue;
+						if ((o->owner != p && !(!o->owner && o->madeBy == p)) || !simAlive(o) || o->type != SIM_VEHICLE + 1 || o->sy >= 160 || o->npath) continue;
 						for (k2 = 0; k2 < SIM_CARGO; k2++) c2 += !!o->cargo[k2];
 						if (c2) simUnitMove(s, j2, 157, 168 + 2 * (j2 % 3));
 					}

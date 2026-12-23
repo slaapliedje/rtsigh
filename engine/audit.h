@@ -50,7 +50,7 @@ static const char *auditStep(Audit *a, const Sim *s)
 		if (!s->occ[k]) continue;
 		if (s->occ[k] > s->nUnit) AUDIT_FAIL("square %d,%d is held by unit %d of %d", k % w->gw, k / w->gw, s->occ[k] - 1, s->nUnit);
 		u = &s->unit[s->occ[k] - 1];
-		if (u->state != UNIT_ALIVE) AUDIT_FAIL("square %d,%d is held by unit %d (type %d), which is not on the map (state %d)", k % w->gw, k / w->gw, s->occ[k] - 1, u->type, u->state);
+		if (u->state != UNIT_ALIVE && u->state != UNIT_WRECK) AUDIT_FAIL("square %d,%d is held by unit %d (type %d), which is not on the map (state %d)", k % w->gw, k / w->gw, s->occ[k] - 1, u->type, u->state);
 		if (!(u->sx == k % w->gw && u->sy == k / w->gw) && !(u->nx == k % w->gw && u->ny == k / w->gw))
 			AUDIT_FAIL("square %d,%d is held by unit %d (type %d), which stands on %d,%d", k % w->gw, k / w->gw, s->occ[k] - 1, u->type, u->sx, u->sy);
 	}

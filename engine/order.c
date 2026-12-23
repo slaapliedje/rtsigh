@@ -47,6 +47,14 @@ static int repairAt(Sim *s, int player, int sx, int sy, int ruinsOnly)
 			if (s->unit[i].selected && simOrderRepair(s, player, i, k) == 0) any = 1;
 		return any;
 	}
+	for (k = 0; k < 2 * s->nUnit && !ruinsOnly; k++) {    /* War Wind: a wreck or a damaged vehicle on that square, or (its picture is wider than its square) next to it */
+		const Unit *v = &s->unit[k % s->nUnit];
+		int far = k >= s->nUnit;
+		if (!simIsVehicle(v->type) || (v->state != UNIT_WRECK && v->state != UNIT_ALIVE) || abs(v->sx - sx) > far || abs(v->sy - sy) > far) continue;
+		for (i = 0; i < s->nUnit; i++)
+			if (s->unit[i].selected && simOrderRepairVehicle(s, player, i, k % s->nUnit) == 0) any = 1;
+		if (any) return 1;
+	}
 	return 0;
 }
 

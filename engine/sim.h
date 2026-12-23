@@ -158,6 +158,7 @@ typedef struct {
 	uint8_t fly, nway;                 /* UNIT_FLYING: 1 taking off, 2 flying, 3 hovering (the scout, until its fuel is gone), 4 diving or falling; waypoints left */
 	int16_t wayX[3], wayY[3];          /* the drone's waypoints, the last its end */
 	uint32_t flyT;                     /* steps in the present stage */
+	uint8_t madeBy;                    /* War Wind: a vehicle's maker (side 1-8), 0 one of the map's; it is nobody's until someone gets in */
 	uint8_t vehType, amphib;           /* JOB_VEHICLE: the vehicle being made (0 Truck, 1 Barge, 2 Cruiser); amphib 1 goes on land and water (the Cruiser), 2 flies over anything (War Wind II) */
 	int16_t vehX, vehY;                /* JOB_VEHICLE: where it will stand */
 	int8_t layDx, layDy;               /* and the way the line runs */
@@ -236,7 +237,7 @@ enum { SIM_EV_FIRE = 1, SIM_EV_LAND, SIM_EV_DEATH, SIM_EV_SPELL, SIM_EV_STRUCT_H
        SIM_EV_USE, SIM_EV_BLAST, SIM_EV_ALARM, SIM_EV_CAST2, SIM_EV_NOCAST };   /* CAST2: a War Wind II spell (a) has been cast; NOCAST: one (a) came to nothing where it was to be cast */       /* War Wind II: a unit (a) has used a thing it held; a bomb of kind a (ITEM2_) has gone off */   /* NOWAY: a planned building dropped, its builder cannot walk there (a = the owner) */
              /* a worker's stroke at a resource (a = the unit); a building begins to rise (a = the owner) */   /* DRONE: a = the drone's sound (RES.003) */          /* MINE: a land mine went off */                       /* SAY: a = a RES.000 string for the human player (a spell failed) */
 /* a: the bolt's colour (0-4) for fire and land, the unit's index for death, the spell for a spell cast */
-enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING };   /* ABOARD: a passenger in a vehicle, off the map; FLYING: a drone in the air, over everything and not to be hurt (WW.EXE) */
+enum { UNIT_ALIVE, UNIT_DYING, UNIT_DEAD, UNIT_ABOARD, UNIT_FLYING, UNIT_WRECK };   /* ABOARD: a passenger in a vehicle, off the map; FLYING: a drone in the air, over everything and not to be hurt (WW.EXE) */
 
 /* A ranged attack in flight, and the sparks it leaves behind (seen in the game: the Shaman's bolt
  * is frame 0 of RES.001 set 269, its trail and the burst on the target frames 1-3). */
@@ -808,6 +809,13 @@ int  simCanLay(const Sim *s, int kind, int sx, int sy, int worker);
  * Cruiser) or water at the shore (Barge). simOrderVehicle pays at the order and sends the worker to
  * within two squares, where it works and the empty vehicle appears: 0 or a refusal. */
 int  simVehicleCheck(const Sim *s, int worker, int kind);
+/* War Wind's wrecks (WW.EXE 0x436568, 0x45a7f4, 0x42edd0, 0x43f964): a vehicle is laid down as a
+ * wreck (UNIT_WRECK: on its square, nobody's, 0 hit points, not to be hurt, boarded or ordered)
+ * when its maker gets there, which is when it is paid; the maker's work makes it whole, with
+ * hardly any life, and then goes on as a repair. A vehicle that is lost is a wreck again, and
+ * stays. A worker's Repair makes a wreck whole at its first stroke and mends a damaged vehicle of
+ * its side or nobody's: 0 or SIM_CANNOT. */
+int  simOrderRepairVehicle(Sim *s, int owner, int worker, int vehicle);
 /* Bio-upgrades and treatment in a technical facility (WW.EXE 0x450ea4, 0x450f48): kind 0 Strength,
  * 1 Stealth, 2 Vision, 3 Speed, 4 Resilience. simUpgrades: the mask (bit per kind) a unit inside its
  * clan's finished technical facility may still have; not mercenaries (rank 4) nor heroes. A
