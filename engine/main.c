@@ -333,6 +333,7 @@ static void eventSounds(Game *g)
 			if (a >= 0 && a < g->sim.nUnit && g->sim.unit[a].owner == PLAYER) uiMessageText(&g->ui, ui2Text(&g->ui2, 1051, buf, sizeof buf));
 			continue;
 		}
+		if (k == SIM_EV_NOFUNDS) { if (g->sim.ev[i].a == PLAYER) uiMessageText(&g->ui, "Not enough resources for the building: the plan is dropped."); continue; }   /* our own words */
 		if (k == SIM_EV_NOWAY && g->sim.ev[i].a != PLAYER) continue;
 		if (k == SIM_EV_NOWAY) { uiMessageText(&g->ui, "No way to the building site: the plan is dropped."); continue; }   /* our own words */
 		if (k != SIM_EV_FIRE && k != SIM_EV_LAND && k != SIM_EV_DEATH && k != SIM_EV_STRUCT_HIT && k != SIM_EV_MINE) continue;

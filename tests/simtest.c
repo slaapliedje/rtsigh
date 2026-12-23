@@ -88,11 +88,14 @@ static int buildTest(const char *dir, const char *map)
 	if (site < 0) { printf("build: no room for building %d\n", type); return 1; }
 	{ int away = 0;
 	uint32_t paused = 0;
-	if (s.resources[1] != 10000 - s.bstats[type].price) { printf("build: price not paid\n"); return 1; }
+	if (s.resources[1] != 10000) { printf("build: price paid at the order\n"); return 1; }   /* War Wind: when the builder gets there (seen) */
 	for (t = 0; t < SIM_HZ * 600 && s.site[0].state != SITE_DONE; t++) {
 		simStep(&s);
 		if (check(&s, s.tick)) return 1;
-		if (!start && s.site[0].state == SITE_RISING) start = s.tick;
+		if (!start && s.site[0].state == SITE_RISING) {
+			start = s.tick;
+			if (s.resources[1] != 10000 - s.bstats[type].price) { printf("build: price not paid as the site went up\n"); return 1; }
+		}
 		if (s.site[0].state == SITE_RISING && (s.site[0].work == SIM_HZ || s.site[0].work == 10 * SIM_HZ)) {   /* rubble for its first seconds, then its own picture */
 			const D3gr *own = worldSet(&w, 0, s.bstats[type].sprite), *now = w.thing[s.site[0].thing].set;
 			if ((s.site[0].work == SIM_HZ) == (now == own)) { printf("build: the site's picture after %u steps of work is %s\n", (unsigned)s.site[0].work, now == own ? "the building's, not rubble" : "still rubble"); return 1; }

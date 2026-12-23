@@ -2189,6 +2189,22 @@ static void walkOutOf(Sim *s, Unit *u, int x0, int y0, int x1, int y1)
 
 static void walkOut(Sim *s, Unit *u) { walkOutOf(s, u, u->in[0], u->in[1], u->in[2], u->in[3]); }
 
+/* War Wind: what a side has promised and not yet paid: its plans no builder has reached, and the
+ * vehicles its workers are on their way to lay down. A new plan or vehicle needs its price on
+ * top of that (ours: so that nobody, the computer players least of all, plans more than it has). */
+static int raceOf(const Unit *u);
+static long promised(const Sim *s, int owner)
+{
+	long n = 0; int i;
+	if (rules2) return 0;
+	for (i = 0; i < SIM_MAXSITES; i++) if (s->site[i].state == SITE_WAITING && s->site[i].owner == owner) n += s->bstats[s->site[i].type].price;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *u = &s->unit[i];
+		if (u->owner == owner && u->state == UNIT_ALIVE && u->job == JOB_VEHICLE && u->vehType < 6 && !u->making) n += s->vehiclePrice[u->vehType][raceOf(u) < 0 ? 0 : raceOf(u)];
+	}
+	return n;
+}
+
 int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 {
 	Unit *u; const BuildingStats *b; int i;
@@ -2199,7 +2215,7 @@ int simOrderBuild(Sim *s, int owner, int builder, int type, int sx, int sy)
 	b = &s->bstats[type];
 	for (i = 0; i < SIM_MAXSITES && s->site[i].state != SITE_FREE; i++) ;
 	if (i == SIM_MAXSITES) return -1;
-	s->resources[owner] -= b->price;
+	if (rules2) s->resources[owner] -= b->price;           /* War Wind: paid when the builder gets there (below) */
 	s->site[i].state = SITE_WAITING; s->site[i].type = (uint8_t)type; s->site[i].owner = (uint8_t)owner;
 	s->site[i].sx = (int16_t)sx; s->site[i].sy = (int16_t)sy; s->site[i].thing = -1;
 	s->site[i].builder = (uint16_t)(builder + 1); s->site[i].work = 0;
@@ -2266,7 +2282,7 @@ static void buildSites(Sim *s)
 				 * price given back (a computer player hands a plan to another worker within that; `work`
 				 * counts the wait, it is not used before the building stands). What the original does
 				 * here has not been watched. */
-				if (++t->work > 2 * SIM_HZ) { s->resources[t->owner] += b->price; t->state = SITE_FREE; }
+				if (++t->work > 2 * SIM_HZ) { if (rules2) s->resources[t->owner] += b->price; t->state = SITE_FREE; }
 				continue;
 			}
 			if (t->state == SITE_WAITING) t->work = 0;
@@ -2280,7 +2296,7 @@ static void buildSites(Sim *s)
 					if (!v->npath && v->nx < 0) walkOutOf(s, v, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 				}
 				else if (simPathLength(s, t->builder - 1, cx, cy) < 0) {
-					s->resources[t->owner] += b->price;
+					if (rules2) s->resources[t->owner] += b->price;
 					t->state = SITE_FREE; t->builder = 0; u->site = 0;
 					if (simPerson(s, t->owner)) event(s, SIM_EV_NOWAY, t->owner, u->x, u->y);
 				}
@@ -2301,6 +2317,18 @@ static void buildSites(Sim *s)
 				if (!v->npath && v->nx < 0) walkOutOf(s, v, t->sx, t->sy, t->sx + b->w, t->sy + b->h);
 			}
 			if (!clear) continue;
+			if (!rules2) {
+				/* War Wind: the price goes as the builder gets there and the rubble appears, not when
+				 * the place is chosen (seen: Obblinox 1, a Dormitory, 5000 for the four seconds the
+				 * Worker walked, 4400 from the first picture of the site; as a vehicle's, 0x436568).
+				 * Ours: without the price by then the plan is dropped. */
+				if (s->resources[t->owner] < b->price) {
+					t->state = SITE_FREE; t->builder = 0; u->site = 0;
+					if (simPerson(s, t->owner)) event(s, SIM_EV_NOFUNDS, t->owner, u->x, u->y);
+					continue;
+				}
+				s->resources[t->owner] -= b->price;
+			}
 			k = rules2 ? worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, (unsigned)(w->buildingArt + t->type)), 1)   /* its damaged picture while it rises (ours) */
 			           : worldAddThing(w, t->sx, t->sy, THING_BUILDING, t->type, t->owner, worldSet(w, 0, b->sprite), 2);
 			if (k < 0) continue;
@@ -5072,7 +5100,7 @@ int simVehicleCheck(const Sim *s, int wi, int kind)
 #undef NEED_ADV
 #undef NEED_ROLE
 #undef NEED_BIT
-	if (s->resources[owner] < s->vehiclePrice[kind][race]) return SIM_NEED_RESOURCES;
+	if (s->resources[owner] - promised(s, owner) < s->vehiclePrice[kind][race]) return SIM_NEED_RESOURCES;
 	return 0;
 }
 
@@ -5563,7 +5591,7 @@ int simMayBuild(const Sim *s, int bi, int type)
 		if ((r->roles >> role & 1) && !hasRole(s, u->owner, role)) return SIM_NEED_BUILDING - role;
 	if (r->rank && !countRank(s, u->owner, race, r->rank)) return SIM_NEED_UNIT - r->rank;
 	if (r->research != NONE && !(s->discovered[u->owner] >> r->research & 1)) return SIM_NEED_RESEARCH - 4;   /* all such: the technical facility */
-	if (s->resources[u->owner] < s->bstats[type].price) return SIM_NEED_RESOURCES;
+	if (s->resources[u->owner] - promised(s, u->owner) < s->bstats[type].price) return SIM_NEED_RESOURCES;
 	return 0;
 }
 
