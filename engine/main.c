@@ -1528,7 +1528,7 @@ static int placeAt(Game *g, int x, int y, int *sx, int *sy)
 {
 	const BuildingStats *b;
 	int i, j;
-	if (g->placing >= PLACE_VEHICLE) {                  /* a vehicle: one square */
+	if (g->placing >= PLACE_VEHICLE) {                  /* a vehicle: the square under the mouse is its top left (seen) */
 		*sx = (g->view.x + x - g->view.screen.x0) / WORLD_SQ;
 		*sy = (g->view.y + y - g->view.screen.y0) / WORLD_SQ;
 		return simCanPlaceVehicle(&g->sim, g->placing - PLACE_VEHICLE, *sx, *sy) && g->fog.explored[*sy * g->fog.gw + *sx];
@@ -2420,6 +2420,7 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		int x0 = g->view.screen.x0 - g->view.x + sx * WORLD_SQ, y0 = g->view.screen.y0 - g->view.y + sy * WORLD_SQ;
 		if (g->placing < PLACE_PIECE) { bw = g->sim.bstats[g->placing].w; bh = g->sim.bstats[g->placing].h; }
 		else if (g->placing == PLACE_PIECE + PIECE_BRIDGE) bw = bh = 2;
+		else if (g->placing == PLACE_VEHICLE || g->placing == PLACE_VEHICLE + 2) bw = bh = 2;   /* a Truck or Cruiser: the original's box of 48 (seen) */
 		gfxRect(s, g->view.screen, x0, y0, x0 + bw * WORLD_SQ, y0 + bh * WORLD_SQ, ok ? g->okColour : g->badColour);
 	}
 	if (in && g->two && g->pending >= PEND2_MAKE && inView(g, in->mx, in->my)) {   /* a machine's place: one square or four, in the colour that says whether it may stand there (0x46e0d5) */

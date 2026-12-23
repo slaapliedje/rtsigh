@@ -5082,6 +5082,14 @@ int simCanPlaceVehicle(const Sim *s, int kind, int sx, int sy)
 	int dx, dy, water;
 	if (sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh || s->occ[sy * w->gw + sx]) return 0;
 	water = (w->ground[sy * w->gw + sx] & GROUND_WATER) != 0;
+	if (kind == 0 || kind == 2) {                                  /* a Truck or Cruiser: two squares by two of free land, this one the top left (WW.EXE 0x43cae4 tests them, 0x43c0ac takes them; ours then holds only this one) */
+		for (dy = 0; dy < 2; dy++)
+			for (dx = 0; dx < 2; dx++) {
+				int x = sx + dx, y = sy + dy;
+				if (x >= w->gw || y >= w->gh || s->occ[y * w->gw + x] || (w->ground[y * w->gw + x] & GROUND_WATER) || w->blocked[y * w->gw + x]) return 0;
+			}
+		return 1;
+	}
 	if (kind != 1) return !water && !w->blocked[sy * w->gw + sx];
 	if (!water) return 0;
 	for (dy = -1; dy <= 1; dy++)                                   /* a barge: at the water's edge (help) */
@@ -5101,7 +5109,7 @@ static void walkToMake(Sim *s, Unit *u)
 	for (dy = -2; dy <= 2; dy++)
 		for (dx = -2; dx <= 2; dx++) {
 			int x = u->vehX + dx, y = u->vehY + dy; long d;
-			if ((dx == 0 && dy == 0) || !canStand(w, u, x, y) || (s->occ[y * w->gw + x] && s->occ[y * w->gw + x] != (uint16_t)(u - s->unit + 1))) continue;
+			if ((dx == 0 && dy == 0) || (u->vehType != 1 && u->vehType < 6 && dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) || !canStand(w, u, x, y) || (s->occ[y * w->gw + x] && s->occ[y * w->gw + x] != (uint16_t)(u - s->unit + 1))) continue;
 			d = (long)(x - u->sx) * (x - u->sx) + (long)(y - u->sy) * (y - u->sy);
 			if (bx < 0 || d < bd) { bx = x; by = y; bd = d; }
 		}

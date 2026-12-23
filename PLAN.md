@@ -744,7 +744,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       nobody's when the maker gets there, whole after its work (12 s seen) with hardly any life,
       the maker mending on; a lost vehicle stays as a wreck that a worker's Repair makes whole.
       docs/rules.md, "Wrecks", says what is ours. simtest "vehicle making".
-- [ ] Vehicles, still open: two squares by two (the original's footprint; ours one); the hatch
+- [ ] Vehicles, still open: two squares by two (the original's footprint, 0x43cae4 and 0x43c0ac;
+      ours asks for the four free squares of land when a Truck or Cruiser is placed and draws
+      the box that size, but the vehicle then holds one; the Barge's test, mode -5, not read); the hatch
       showing how many are aboard (one whole slice lit a unit, the tester's correction with a
       screenshot, 2026-12-22); how long the work is for a barge and a cruiser, and a repair
       stroke's points and price on a vehicle (not measured); what calling the maker away does.

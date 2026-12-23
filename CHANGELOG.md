@@ -7,6 +7,7 @@ say what was not tried.
 ## Not yet released
 
 - War Wind: vehicles are made as in the original. The price is paid when the worker reaches the spot, and a wreck of nobody's is put down there; after about 12 seconds of work it is whole, with hardly any life, and the worker goes on mending it. A new vehicle is nobody's until someone gets in. A vehicle that is destroyed stays on the map as a wreck, and a worker's Repair on it makes it usable again. Saved games from 0.2.7 do not load. (reported)
+- War Wind: a truck or cruiser needs two squares by two of free land to be put down, and its outline is that size, as in the original.
 - War Wind: the stealth corners are drawn under the unit, not over it.
 - War Wind: Eaggra workers can build a truck. The rule (two Scrubs a truck) counted the wrong units, so the truck was never offered.
 - War Wind: your own units show their stealth level as four coloured corners (Masked red, Disguised yellow, Hidden cyan, Invisible white), and your specialists carry their race's blue sign, as in the original. Other players do not see either. (reported)
