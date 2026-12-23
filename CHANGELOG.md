@@ -4,7 +4,7 @@ What changed in each release of RTSigh, newest first. The downloads are on the
 [releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
 say what was not tried.
 
-## Not yet released
+## 0.2.7 (2026-12-23)
 
 New (War Wind):
 - War Wind: a truck's hatch lights up red while someone is aboard, as in the original. (reported)
