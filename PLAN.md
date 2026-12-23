@@ -688,7 +688,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
   (`simCanPlace`, a person's builder only; a cut tree counts as bare). With it a tree is 2 loads
   (`FOREST_LOADS`, was 8 assumed: on Confluence 9200 delivered in 23 trips cleared about 15-20
   squares). The test player gets its Courthouse in Tha'Roon 2 by cutting one tree (`mpSiteNear`,
-  `mpBuildCleared`) but no longer wins it (the Inn at 47,32 is not finished and its workers die),
+  `mpBuildCleared`: one worker a tree, the others step off the cleared site) but no longer wins
+  it: wherever the Inn goes (45,30; 47,33; 52,14 tried) a hunter of side 4 (unit 13, type 37)
+  kills both workers at about 350-430 s, before it is finished,
   nor 2.3 (lost at 1189 s with two-load trees, won with eight): test-player work. Open: types 4
   and 5 are trees to us (forest frames 0-5) yet pass the original's list; they may be what a cut
   tree leaves (the litter seen where a forest was cut), as 10 and 11 are crystal debris.
