@@ -716,8 +716,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       walked, 4400 from the first picture of the site; the earlier note of "when the place is
       chosen" was a builder standing next to it). Ours: plans not yet paid count against new ones;
       without the price on arrival the plan is dropped with a message. War Wind II unchanged.
-      Also seen: a builder at work has one command in its bar, an X. What the X leaves behind, and
-      what going back costs, not seen (the mission was lost twice while trying).
+      Also seen: a builder at work has one command in its bar, an X. Seen on a single map the
+      same day (a Shama'Li Initiate, a home for 600): the X stops the work at once, the building
+      stays as it stands (it shows its roof when the worker steps out), nothing is taken or given
+      back, and the worker has its usual bar again. The worker sent back in stood inside for 35
+      seconds and the resources did not move; whether it was working then, and the building's
+      life, could not be read (a click on the building does not select it while a unit is
+      selected). Ours agrees on all that was seen: Stop leaves the site, going back is free.
 - [ ] Building: a site starts as a rubble picture (four shapes), unusable and not attackable; work
       turns it into the building at 1 hit point, and the same worker carries on to full for
       nothing more. A builder called away does not resume for free: Repair, at its price.
