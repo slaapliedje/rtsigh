@@ -1003,7 +1003,20 @@ static int vehicleTest(const char *dir)
 	if (simOrderBoard(&s, 1, p, b)) { printf("vehicles: a unit would not board\n"); return 1; }
 	for (t = 0; t < SIM_HZ * 30 && s.unit[p].state != UNIT_ABOARD; t++) simStep(&s);
 	if (s.unit[p].state != UNIT_ABOARD || s.unit[p].aboard != b + 1) { printf("vehicles: the unit did not get back in (unit at %d,%d job %d tries %d npath %d, barge at %d,%d passengers %d)\n", s.unit[p].sx, s.unit[p].sy, s.unit[p].job, s.unit[p].tries, s.unit[p].npath, s.unit[b].sx, s.unit[b].sy, simPassengers(&s.unit[b])); return 1; }
-	printf("vehicles: Eaggra 2's six units start in two barges; one barge sailed %d squares to the shore and let them out onto land; one got back in\n", best);
+	simHurtUnit(&s, b, 30000);                              /* the barge lost at the shore: its rider gets out onto land and lives (WW.EXE 0x45a7f4) */
+	for (t = 0; t < SIM_HZ; t++) simStep(&s);
+	if (s.unit[p].state != UNIT_ALIVE || s.unit[p].hp <= 0 || w.blocked[s.unit[p].sy * w.gw + s.unit[p].sx]) { printf("vehicles: the rider of a barge lost at the shore did not get out alive (state %d hp %d at %d,%d)\n", s.unit[p].state, s.unit[p].hp, s.unit[p].sx, s.unit[p].sy); return 1; }
+	{                                                       /* the other barge, out on the water: those aboard go down with it */
+		int b2 = -1, k, r = -1;
+		for (i = 0; i < s.nUnit; i++) if (i != b && simIsVehicle(s.unit[i].type) && s.unit[i].state == UNIT_ALIVE && simPassengers(&s.unit[i])) b2 = i;
+		if (b2 >= 0) {
+			for (k = 0; k < SIM_CARGO; k++) if (s.unit[b2].cargo[k]) r = s.unit[b2].cargo[k] - 1;
+			simHurtUnit(&s, b2, 30000);
+			for (t = 0; t < SIM_HZ; t++) simStep(&s);
+			if (r >= 0 && s.unit[r].state == UNIT_ALIVE && s.unit[r].hp > 0 && (w.ground[s.unit[r].sy * w.gw + s.unit[r].sx] & GROUND_WATER)) { printf("vehicles: a rider of a barge lost on the water stands on water\n"); return 1; }
+		}
+	}
+	printf("vehicles: Eaggra 2's six units start in two barges; one barge sailed %d squares to the shore and let them out onto land; one got back in, and out alive when the barge was lost\n", best);
 	simFree(&s); worldFree(&w);
 	return 0;
 }

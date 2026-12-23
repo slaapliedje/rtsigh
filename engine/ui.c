@@ -38,8 +38,12 @@
 #define LEADER_BAR  ((Rect){ 531, 103, 626, 107 })   /* the leader's health, as measured */
 #define BAR         ((Rect){ 531, 378, 626, 382 })   /* the selected unit's: same size, in its slot (531,378 96x5) */
 #define MANA_BAR    ((Rect){ 531, 388, 626, 392 })   /* its mana, in yellow */
+#define RIDERS_X    536                /* a vehicle's riders: the first name's pen, the rest 13 below each */
+#define RIDERS_Y    401
 #define SLOT1       ((Rect){ 594, 302, 625, 333 })   /* first inventory slot: black when empty */
 #define SLOT2       ((Rect){ 594, 340, 625, 371 })   /* second: a worker's other load (black when empty: assumed) */
+#define SET_VEHICLES 219               /* a vehicle's picture: frames Truck, Barge, Cruiser, Ferry (the Truck's seen in a player's screenshot of the original; the
+                                          others by their order and look); 220 the two drones; the campaign's loaded truck is 223 frame 3 (by its look) */
 #define SET_SACK    225                /* a load of resources in a slot: frame 0, seen on an Initiate */
 #define SET_BUILDING 207               /* + race: a selected building's picture, frame BUILDING_FRAME[role] (WW.EXE) */
 #define BUILDING_NAMES 425             /* RES.000 string of building type 0 */
@@ -235,7 +239,9 @@ static void panelDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long re
 			for (j = 0; j < s->nUnit && many < 2; j++) many += s->unit[j].selected && s->unit[j].owner == ui->player && s->unit[j].state == UNIT_ALIVE;
 			if (many > 1 && u->owner == ui->player) draw(w, out, SET_GROUP, ui->race, FACE_AT);
 			else if (u->type >= 12 && u->type < 52 && u->owner != ui->player) draw(w, out, SET_OTHERS, (u->type - 12) / 10, FACE_AT);
-			else if (u->type >= 12 && u->type < 52) draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);
+			else if (u->type >= 12 && u->type < 52) draw(w, out, SET_FACES + (u->type - 12) / 10, (u->type - 12) % 10, FACE_AT);			else if (w->game != 2 && simIsDrone(u->type)) draw(w, out, SET_VEHICLES + 1, u->type == SIM_DRONE ? 1 : 0, FACE_AT);
+			else if (w->game != 2 && simIsVehicle(u->type) && u->type - SIM_VEHICLE < 4) draw(w, out, SET_VEHICLES, u->type - SIM_VEHICLE, FACE_AT);
+			else if (w->game != 2 && u->type == SIM_VEHICLE + 4) draw(w, out, SET_VEHICLES + 4, 3, FACE_AT);
 		}
 		if (simUnitName(s, u)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, simUnitName(s, u));   /* named in the Hall: the name in place of the type's (seen) */
 		else if (string(ui, simIsDrone(u->type) ? VEHICLE_NAMES + (u->type == SIM_DRONE ? 7 : 6) : simIsVehicle(u->type) ? VEHICLE_NAMES + u->type - SIM_VEHICLE : UNIT_NAMES + u->type, buf, sizeof buf)) uiTextCentred(ui, w, out, NAME_X, NAME_Y, buf);
@@ -246,7 +252,7 @@ static void panelDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long re
 			m.x1 = m.x0 + (m.x1 - m.x0) * u->mana / s->stats[u->type].mana;
 			if (m.x1 > m.x0) gfxFill(out, m, ui->mana);
 		}
-		gfxFill(out, SLOT1, 0);
+		if (w->game == 2 || !simIsVehicle(u->type)) gfxFill(out, SLOT1, 0);   /* a vehicle holds nothing: its slots stay plain (a player's screenshot) */
 		{                                            /* the slots: a worker's loads, then items (WW.EXE: 225, frame per kind) */
 			int pic[2] = { -1, -1 }, n = 0, j;
 			for (j = 0; j < u->loads && n < 2; j++) pic[n++] = 0;
@@ -255,6 +261,18 @@ static void panelDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long re
 			if (simWorkGroup(s, u) == 2 || simWorkGroup(s, u) == 3 || pic[1] >= 0) gfxFill(out, SLOT2, 0);
 			if (pic[0] >= 0) draw(w, out, SET_SACK, pic[0], SLOT1.x0, SLOT1.y0);
 			if (pic[1] >= 0) draw(w, out, SET_SACK, pic[1], SLOT2.x0, SLOT2.y0);
+		}
+		if (w->game != 2 && simIsVehicle(u->type) && u->owner == ui->player) {   /* a vehicle: those aboard, a name a line, in the box under its
+		                                                       bars (a player's screenshot of the original, 2026-12-22: 536,403 and 13 apart) */
+			int j, n = 0;
+			for (j = 0; j < SIM_CARGO; j++)
+				if (u->cargo[j]) {
+					const Unit *r = &s->unit[u->cargo[j] - 1];
+					const char *nm = simUnitName(s, r);
+					if (!nm && string(ui, UNIT_NAMES + r->type, buf, sizeof buf)) nm = buf;
+					if (nm) uiTextAt(ui, w, out, RIDERS_X, RIDERS_Y + 13 * n, nm);
+					n++;
+				}
 		}
 		if (u->type >= 12 && u->type < 52) draw(w, out, SET_BODY + (u->type - 12) / 10, 0, -1, 0);
 	} else {                                        /* nothing selected: the empty slots are covered */

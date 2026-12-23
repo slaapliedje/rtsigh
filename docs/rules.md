@@ -515,6 +515,8 @@ Other unit facts [help]:
 - Rock road +1 speed (max 9), paved road +2 (max 10).
 - Rock, water, chasms, buildings and other units block movement. Mined-out forest or rock is
   rough and slows units. Ruins slow by forcing detours.
+- A destroyed vehicle unloads first; riders with no square to stand on die with it [code: WW.EXE
+  0x45a7f4, 0x43d234]. A vehicle emptied by Unload is nobody's.
 - Vehicles move only with at least one unit aboard; each holds up to 4 units, all of one race;
   any race may use any race's vehicle. Ferries are pre-placed and cost 100 resources per trip;
   units leave a ferry by themselves when it docks. The Ferry sails between its two docks all game,

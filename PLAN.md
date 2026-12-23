@@ -724,6 +724,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
 - [x] Vehicles' pictures: lit with a crew, dark without, the attack picture only in an attack
       (the engine cycled all four while driving). The hatch is lit or dark in the sprites; the
       eight segments a player remembers are not in them.
+- [x] A lost vehicle unloads first (WW.EXE 0x45a7f4 calls the Unload routine 0x43d234, then kills
+      whoever is still aboard): on land the riders live, on open water they are lost. Unload also
+      makes an emptied vehicle nobody's (owner 0). The original's search starts at the square the
+      vehicle faces and spreads through touching own units (0x43ce4c); ours takes the nearest free
+      square within two. simtest "vehicles". The panel shows a vehicle's picture (RES.001 219:
+      Truck seen in a player's screenshot; Barge, Cruiser, Ferry by order; drones 220; the
+      campaign truck 223 frame 3 by its look) and the riders' names (536,401, 13 apart, seen).
 - [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
       boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
       land (ours: they die); the hatch on top shows how many are aboard (one whole slice lit a

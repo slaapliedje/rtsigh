@@ -1547,7 +1547,9 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		if ((v->type == 0 || v->type == 2) && s->food) groundItem2(s, v->sx, v->sy, ITEM2_SUPPLIES, 400 + (int)rnd(s, 200));
 		if (v->type == 10) groundItem2(s, v->sx, v->sy, ITEM2_RESOURCES, 600 + (int)rnd(s, 400));
 	}
-	if (simIsVehicle(v->type) || (rules2 && v->type == WW2_MOUNT)) {   /* those aboard go down with it (WW.EXE kills each on its loss; assumed for land vehicles too); War Wind II's mount: its rider is on foot again (the game's help) */
+	if (!rules2 && simIsVehicle(v->type)) unloadAll(s, v);   /* War Wind (WW.EXE 0x45a7f4): a lost vehicle first unloads, as the order does (0x43d234);
+	                                                            those who find no square to stand on (water all round) go down with it */
+	if (simIsVehicle(v->type) || (rules2 && v->type == WW2_MOUNT)) {   /* those still aboard go down with it; War Wind II's mount: its rider is on foot again (the game's help) */
 		int j;
 		for (j = 0; j < SIM_CARGO; j++)
 			if (v->cargo[j]) {
