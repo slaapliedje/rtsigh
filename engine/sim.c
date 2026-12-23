@@ -461,6 +461,77 @@ static void board(Sim *s, Unit *u);
 static int unloadAll(Sim *s, Unit *v);
 static void walkToVehicle(Sim *s, Unit *u, const Unit *v);
 
+/* War Wind's vehicles: in the pictures with someone aboard the hatch's eight slices are holes
+ * (colour 0 inside the picture), and the game shows them bright red (seen in the original with
+ * one rider, Tha'Roon 4's truck, 2026-12-22, and in a player's screenshot: #F80000, all eight).
+ * Ours: holes of 3-12 pixels closed in by the picture, four or more close together, are made
+ * that red in the set itself, once (the pictures with nobody aboard have none). Whether the red is the owner's colour is
+ * open: both sightings were player 1's. */
+static void lightHatches(const World *w, const D3gr *set)
+{
+	int f, i, red = 1; long bd = -1;
+	if (!set) return;
+	for (i = 1; i < 256; i++) {
+		long dr = w->palette[3 * i] - 248, dg = w->palette[3 * i + 1], db = w->palette[3 * i + 2], d = dr * dr + dg * dg + db * db;
+		if (bd < 0 || d < bd) { bd = d; red = i; }
+	}
+	for (f = 0; f < set->count; f++) {
+		D3grFrame *fr = &set->frame[f];
+		int fw = fr->w, fh = fr->h, n = fw * fh, head, tail, k;
+		uint8_t *px = (uint8_t *)fr->pixels, *mark; int *q;
+		if (!px || n <= 0 || !(mark = calloc((size_t)n, 1))) continue;
+		if (!(q = malloc((size_t)n * sizeof *q))) { free(mark); continue; }
+		head = tail = 0;                                   /* 1: colour 0 that reaches the frame's edge */
+		for (k = 0; k < n; k++) {
+			int x = k % fw, y = k / fw;
+			if ((x == 0 || y == 0 || x == fw - 1 || y == fh - 1) && !px[k]) { mark[k] = 1; q[tail++] = k; }
+		}
+		while (head < tail) {
+			int c = q[head++], x = c % fw, y = c / fw, d;
+			static const int dx[4] = { 1, -1, 0, 0 }, dy[4] = { 0, 0, 1, -1 };
+			for (d = 0; d < 4; d++) {
+				int X = x + dx[d], Y = y + dy[d], j = Y * fw + X;
+				if (X >= 0 && Y >= 0 && X < fw && Y < fh && !px[j] && !mark[j]) { mark[j] = 1; q[tail++] = j; }
+			}
+		}
+		{                                                  /* each closed-in hole of 3-12 pixels; a hatch is at least four of them close together */
+			int hx[64], hy[64], hk[64], nh = 0, a, b2;
+			for (k = 0; k < n && nh < 64; k++) {
+				int c, d, sx2 = 0, sy2 = 0;
+				if (px[k] || mark[k]) continue;
+				head = tail = 0; mark[k] = 2; q[tail++] = k;
+				while (head < tail) {
+					int x, y;
+					static const int dx[4] = { 1, -1, 0, 0 }, dy[4] = { 0, 0, 1, -1 };
+					c = q[head++]; x = c % fw; y = c / fw; sx2 += x; sy2 += y;
+					for (d = 0; d < 4; d++) {
+						int X = x + dx[d], Y = y + dy[d], j = Y * fw + X;
+						if (X >= 0 && Y >= 0 && X < fw && Y < fh && !px[j] && !mark[j]) { mark[j] = 2; q[tail++] = j; }
+					}
+				}
+				if (tail >= 3 && tail <= 12) { hx[nh] = sx2 / tail; hy[nh] = sy2 / tail; hk[nh] = k; nh++; }
+			}
+			for (a = 0; a < nh; a++) {
+				int near = 0, c, d;
+				for (b2 = 0; b2 < nh; b2++) near += b2 != a && abs(hx[b2] - hx[a]) <= 9 && abs(hy[b2] - hy[a]) <= 9;
+				if (near < 3) continue;
+				head = tail = 0; px[hk[a]] = (uint8_t)red; q[tail++] = hk[a];   /* fill it */
+				while (head < tail) {
+					int x, y;
+					static const int dx[4] = { 1, -1, 0, 0 }, dy[4] = { 0, 0, 1, -1 };
+					c = q[head++]; x = c % fw; y = c / fw;
+					for (d = 0; d < 4; d++) {
+						int X = x + dx[d], Y = y + dy[d], j = Y * fw + X;
+						if (X >= 0 && Y >= 0 && X < fw && Y < fh && !px[j] && mark[j] == 2) { px[j] = (uint8_t)red; q[tail++] = j; }
+					}
+				}
+				free(fr->runs); fr->runs = NULL;
+			}
+		}
+		free(q); free(mark);
+	}
+}
+
 int simInit(Sim *s, World *w, const char *exe)
 {
 	int nPlace = 0;                                     /* War Wind II's hero places so far */
@@ -474,6 +545,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (t = 0; t < SIM_BUILDING_TYPES; t++) { s->bstats[t].w = s->bstats[t].h = 3; s->bstats[t].need = 9 * BUILD_STEPS; s->bstats[t].hp = 500; s->bstats[t].step = 11; }
 	rules2 = w->game == 2; memset(vehicle2, 0, sizeof vehicle2);
 	if (exe && (w->game == 2 ? loadStats2(s, exe) : loadStats(s, exe))) fprintf(stderr, "rtsigh: no unit table in %s, using placeholder stats\n", exe);
+	if (w->game != 2) { int k; for (k = 0; k < 5; k++) if (s->vehicleSprite[k]) lightHatches(w, worldSet(w, 0, s->vehicleSprite[k])); }   /* not the Mondra Harth, a beast */
 	s->rng = 0x5eed1234u;
 	for (i = 0; i < w->nThing; i++) if (w->thing[i].kind == THING_UNIT || (w->thing[i].kind == THING_VEHICLE && w->thing[i].type < 6)) n++;
 	s->capUnit = n + SIM_SPARE_UNITS;

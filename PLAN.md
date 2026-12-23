@@ -732,6 +732,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       Truck seen in a player's screenshot; Barge, Cruiser, Ferry by order; drones 220; the
       campaign truck 223 frame 3 by its look) and the riders' names (536,401, 13 apart, seen).
 - [x] A vehicle emptied by the Unload order is nobody's (owner 0), and whoever boards takes it.
+- [x] The hatch: the pictures with someone aboard have the hatch's eight slices as holes (colour
+      0), which the original shows bright red (#F80000), all eight with one rider (seen: Tha'Roon
+      4's truck boarded by a Rogue, 2026-12-22; a player's screenshot). Ours fills them in the
+      set as the game starts. It does not count riders. Open: whether the red is the owner's
+      colour (both sightings player 1), and how the original fills them. In the original a
+      click on the minimap with a unit selected sends the unit there, and a left click on a
+      vehicle boards it.
 - [ ] Vehicles: built from a broken picture, then usable at 1 hit point; owned by nobody until
       boarded, still without a crew, up to four aboard; those aboard get out when it is lost on
       land (ours: they die); the hatch on top shows how many are aboard (one whole slice lit a

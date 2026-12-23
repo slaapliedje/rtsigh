@@ -7,6 +7,7 @@ say what was not tried.
 ## Not yet released
 
 New (War Wind):
+- War Wind: a truck's hatch lights up red while someone is aboard, as in the original. (reported)
 - War Wind: a vehicle everyone has left belongs to nobody, and whoever gets in next takes it,
   enemy or friend. (reported)
 - War Wind: when a vehicle is destroyed those aboard get out onto the land beside it; only those

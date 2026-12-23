@@ -1005,6 +1005,13 @@ static int vehicleTest(const char *dir)
 	for (t = 0; t < SIM_HZ * 30 && s.unit[p].state != UNIT_ABOARD; t++) simStep(&s);
 	if (s.unit[p].state == UNIT_ABOARD && s.unit[b].owner != 1) { printf("vehicles: the barge is not its new rider's\n"); return 1; }
 	if (s.unit[p].state != UNIT_ABOARD || s.unit[p].aboard != b + 1) { printf("vehicles: the unit did not get back in (unit at %d,%d job %d tries %d npath %d, barge at %d,%d passengers %d)\n", s.unit[p].sx, s.unit[p].sy, s.unit[p].job, s.unit[p].tries, s.unit[p].npath, s.unit[b].sx, s.unit[b].sy, simPassengers(&s.unit[b])); return 1; }
+	{                                                       /* the Truck's hatch: lit red in the pictures with someone aboard, dark in the empty one */
+		const D3gr *set = worldSet(&w, 0, s.vehicleSprite[0]);
+		int f, k, red = 1, n[3] = { 0, 0, 0 }; long bd = -1;
+		for (k = 1; k < 256; k++) { long dr = w.palette[3 * k] - 248, dg = w.palette[3 * k + 1], db = w.palette[3 * k + 2], d = dr * dr + dg * dg + db * db; if (bd < 0 || d < bd) { bd = d; red = k; } }
+		for (f = 0; set && f < 3 && f < set->count; f++) for (k = 0; k < set->frame[f].w * set->frame[f].h; k++) n[f] += set->frame[f].pixels[k] == red;
+		if (!set || n[0] < 30 || n[1] < 30 || n[2] > 10) { printf("vehicles: the Truck's hatch is not lit as expected (%d, %d red pixels aboard, %d empty)\n", n[0], n[1], n[2]); return 1; }
+	}
 	simHurtUnit(&s, b, 30000);                              /* the barge lost at the shore: its rider gets out onto land and lives (WW.EXE 0x45a7f4) */
 	for (t = 0; t < SIM_HZ; t++) simStep(&s);
 	if (s.unit[p].state != UNIT_ALIVE || s.unit[p].hp <= 0 || w.blocked[s.unit[p].sy * w.gw + s.unit[p].sx]) { printf("vehicles: the rider of a barge lost at the shore did not get out alive (state %d hp %d at %d,%d)\n", s.unit[p].state, s.unit[p].hp, s.unit[p].sx, s.unit[p].sy); return 1; }
