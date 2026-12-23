@@ -275,6 +275,12 @@ static void panelDraw(Ui *ui, World *w, const Sim *s, int sel, int selB, long re
 				}
 		}
 		if (u->type >= 12 && u->type < 52) draw(w, out, SET_BODY + (u->type - 12) / 10, 0, -1, 0);
+		if (u->type >= 12 && u->type < 52) {            /* and each bio-upgrade it has: frames 1-5 in the order of WW.EXE's bits (Strength, Stealth,
+		                                                   Vision, Resilience, Speed), each at its own place; seen by anyone (a player's screenshots
+		                                                   of all four races, 2026-12-23) */
+			int k;
+			for (k = 0; k < 5; k++) if (u->bio & (1 << k)) draw(w, out, SET_BODY + (u->type - 12) / 10, 1 + k, -1, 0);
+		}
 	} else {                                        /* nothing selected: the empty slots are covered */
 		draw(w, out, SET_FRAME + ui->race, 10, -1, 0);
 		draw(w, out, SET_FRAME + ui->race, 14, -1, 0);

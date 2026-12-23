@@ -764,8 +764,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       - Specialists (the promoted worker, warrior, scout and mage) carry a small blue symbol of
         their race beside them, which only their owner sees; an enemy must select the unit.
       - Stealth: each rank shows as four coloured corners round the unit, to its owner only.
-      - Bio-upgrades: the small portrait gains each upgrade's piece (probably a base portrait
-        and separate pieces), seen by anyone.
+      - [x] Bio-upgrades: the small figure gains each upgrade's piece, seen by anyone: RES.001
+        227 + race, frames 1-5 in the order of the unit's bits (Strength, Stealth, Vision,
+        Resilience, Speed). Compared with the player's sheet for Obblinox, Eaggra and Shama'Li,
+        all seven columns; the Tha'Roon row by its frames only.
 - [ ] War Wind's computer player as the original has it (ours is our own design): never builds
       past the first whole picture, hides its leader in a house, one inn, many workers, 2-3
       mercenaries sent roaming to find the enemy, then most workers trained at once, upgrades

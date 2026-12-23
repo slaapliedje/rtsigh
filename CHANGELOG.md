@@ -4,6 +4,10 @@ What changed in each release of RTSigh, newest first. The downloads are on the
 [releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
 say what was not tried.
 
+## Not yet released
+
+- War Wind: a unit's bio-upgrades show on the small figure in the panel, each as its own piece, as in the original. (reported)
+
 ## 0.2.7 (2026-12-23)
 
 New (War Wind):
