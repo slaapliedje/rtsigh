@@ -6,6 +6,10 @@ say what was not tried.
 
 ## Not yet released
 
+## 0.2.8 (2026-12-23)
+
+Saved games from 0.2.7 and earlier do not load in this version.
+
 - War Wind: a building is paid for when the builder reaches the place and the site appears, as in the original, not when the place is chosen. If the resources are gone by then the plan is dropped, with a message. A plan nobody reaches costs nothing.
 - War Wind: vehicles are made as in the original. The price is paid when the worker reaches the spot, and a wreck of nobody's is put down there; after about 12 seconds of work it is whole, with hardly any life, and the worker goes on mending it. A new vehicle is nobody's until someone gets in. A vehicle that is destroyed stays on the map as a wreck, and a worker's Repair on it makes it usable again. Saved games from 0.2.7 do not load. (reported)
 - War Wind: a truck or cruiser needs two squares by two of free land to be put down, and its outline is that size, as in the original.
