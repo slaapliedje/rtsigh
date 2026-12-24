@@ -62,7 +62,7 @@ Resources (R). Each race pays its own prices:
 | Vision upgrade | 75 | 150 | 150 | 125 |
 | Speed upgrade | 100 | 200 | 200 | 200 |
 | Resilience upgrade | 75 | 100 | 175 | 125 |
-| Repair, per point | 2 | 1 | 1 | 2 |
+| Repair, per stroke of two points (the help says "per point"; see below) | 2 | 1 | 1 | 2 |
 | Treatment (healing), per point | 2 | 4 | 3 | 5 |
 | Raise influence by 1000 [help] | 1000 | 1000 | 1000 | 1000 |
 
@@ -86,10 +86,25 @@ More measured in the test scenario [seen]:
 - Shama'Li Shelter cost 600, as printed, three times. One Initiate builds it in 92-95 s (the
   money is taken when work starts; the worker's full command bar came back 91-95 s later).
 - A second worker does not join a building by being sent to it: it has to use Repair on the
-  unfinished building. Repairing it is charged at the repair price (Shama'Li 2 per point) and
+  unfinished building. Repairing it is charged at the repair price (Shama'Li 1 per point of life, see below) and
   speeds the build up: a Shelter started at 4 s, helped by a second Initiate from about 58 s (66
   resources = 33 points of repair), was finished by 71 s instead of about 97 s.
-- One Initiate repairs at 3.1-3.2 points a second (6.2-6.4 resources a second at 2 per point),
+- **Read from the running game's memory, 2026-12-23** (a building's life is the 16-bit word at
+  0x503f28 + 7 x its index + 2; the single test map, as Shama'Li and again as Obblinox). These
+  correct the lines around them, whose "points" were worked out from the counter at an assumed 2
+  a point:
+  - A site appears when the builder arrives and the price is taken then; its life stays 0 for
+    about 6 s (the rubble), then rises about 6.3 a second (19 every 3 s) and, left alone, goes
+    all the way to full (an Obblinox Dormitory: 0 at 9-12 s, 4 at 15 s, 400 at 80 s). The
+    resources do not move in that time: the builder's own work is free.
+  - The S key or the X stops it where it stands (a Shelter at 34, a Dormitory at 70; unchanged
+    seconds later). A box-select and right-click on the building with its builder in it also
+    stopped the work (a Shelter at 222).
+  - The worker's Repair on that unfinished building raises it again at about 6.3 a second and is
+    paid as it goes: a Shama'Li 366 resources for 34 -> 400 (1 a point of life), an Obblinox 128
+    for 70 -> 326 (1 for two points). So the help's "per point" prices (2, 1, 1, 2) are the price
+    of a stroke of two points. Ours charged double until 2026-12-23.
+- One Initiate repairs at 6.2-6.4 points a second (6.2-6.4 resources a second, see above),
   logged from the counter every 2-5 s on two buildings. Helping from the start:
   - Shelter: work began at 2 s, the helper from about 14 s; repair stopped at about 44 s after
     94 points (188 resources), and both workers were free. So about 42 s instead of 92-95 s.

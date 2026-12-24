@@ -532,7 +532,7 @@ static int razeTest(const char *dir, const char *map)
 		if (simOrderRepair(&s, 1, wk, best)) { printf("repair refused\n"); return 1; }
 		run_for(&s, 120);
 		if (w.thing[best].owner != 1 || w.thing[best].type != race * 6 + role || !s.bhp[best]) { printf("repair: ruin not taken over (owner %d type %d hp %d; worker at %d,%d job %d)\n", w.thing[best].owner, w.thing[best].type, s.bhp[best], s.unit[wk].sx, s.unit[wk].sy, s.unit[wk].job); return 1; }
-		if (s.resources[1] != res - (long)s.bhp[best] * (race == 1 || race == 2 ? 1 : 2)) { printf("repair: %ld paid for %d hp\n", res - s.resources[1], s.bhp[best]); return 1; }
+		if (s.resources[1] != res - (long)(s.bhp[best] / 2) * (race == 1 || race == 2 ? 1 : 2)) {   /* a stroke of two points at the race's price */ printf("repair: %ld paid for %d hp\n", res - s.resources[1], s.bhp[best]); return 1; }
 		printf("repaired to %d hp in 2 min, paid %ld; ", s.bhp[best], res - s.resources[1]);
 	}
 	{	/* Crumbling on another of its buildings */

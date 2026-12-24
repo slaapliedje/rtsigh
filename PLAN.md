@@ -733,10 +733,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       it the worker's own and of the worker's race, so the site is laid down as a ruin and its
       first stroke makes it a building. Ours: `Site.left` once the builder has gone, then two
       points for the repair price a step; `inRubble` keeps harm and attackers off for
-      `RUBBLE_STEPS`; simtest "build". Not seen in the running game: the charge itself (the
-      worker I sent back in stood 35 s with the resources unmoved, and I could not tell whether
-      it was working), and whether a right-click sends a worker back to work at all there (ours
-      does). The computer players pay it too.
+      `RUBBLE_STEPS`; simtest "build". Seen in the running game 2026-12-23, life read from
+      its memory: the builder's own work is free and goes to full; stopped (S or the X) the
+      building stays as it is; the worker's Repair on it is paid as it goes, a Shama'Li 1 a
+      point and an Obblinox 1 for two points, which is half of what ours charged for all
+      repair (now a stroke of two points for the help's price; docs/rules.md). Not seen:
+      whether a right-click sends a worker back to work there (the notes say only Repair
+      does; ours takes the right-click as that). The computer players pay it too.
 - [x] A unit inside a building does not run out after enemies by itself; nobody shoots into,
       out of or through a building: the fight is inside, or the building is razed. Found in
       WW.EXE 0x45d39c (across a door square it is allowed); simtest "walls".

@@ -2208,7 +2208,7 @@ static void walkOut(Sim *s, Unit *u) { walkOutOf(s, u, u->in[0], u->in[1], u->in
  * vehicles its workers are on their way to lay down. A new plan or vehicle needs its price on
  * top of that (ours: so that nobody, the computer players least of all, plans more than it has). */
 static int raceOf(const Unit *u);
-static const uint8_t repairPrice[4] = { 2, 1, 1, 2 };   /* per point, by race (the help) */
+static const uint8_t repairPrice[4] = { 2, 1, 1, 2 };   /* a stroke of two points, by race (the help says "per point"; read from the running game's memory, 2026-12-23: a Shama'Li paid 366 for 366 points, an Obblinox 128 for 256) */
 static long promised(const Sim *s, int owner)
 {
 	long n = 0; int i;
@@ -2370,8 +2370,8 @@ static void buildSites(Sim *s)
 		else if (++t->work % b->step == 0) {
 			if (t->left) {                                      /* resumed: each two points at the repair price, or the work stops */
 				int race = raceOf(u) < 0 ? 0 : raceOf(u);
-				if (s->resources[t->owner] < 2 * repairPrice[race]) { t->work--; u->site = 0; continue; }
-				s->resources[t->owner] -= 2 * repairPrice[race];
+				if (s->resources[t->owner] < repairPrice[race]) { t->work--; u->site = 0; continue; }
+				s->resources[t->owner] -= repairPrice[race];
 			}
 			s->bhp[t->thing] = (uint16_t)(s->bhp[t->thing] + 2 < b->hp ? s->bhp[t->thing] + 2 : b->hp);
 		}
@@ -5424,8 +5424,8 @@ static void repairVehicle(Sim *s, Unit *u)
 	if (!u->swing && u->jobt == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }
 	if (++u->jobt < WORK_SWING + 1) return;
 	u->jobt = 0;
-	if (s->resources[u->owner] < 2 * repairPrice[race]) { u->job = JOB_NONE; u->takeT = 0; return; }
-	s->resources[u->owner] -= 2 * repairPrice[race];
+	if (s->resources[u->owner] < repairPrice[race]) { u->job = JOB_NONE; u->takeT = 0; return; }
+	s->resources[u->owner] -= repairPrice[race];
 	if (v->state == UNIT_WRECK) wholeVehicle(s, v);
 	else v->hp = (uint16_t)(v->hp + 2 < full ? v->hp + 2 : full);
 	if (v->hp >= full) { u->job = JOB_NONE; u->takeT = 0; }
@@ -5462,8 +5462,8 @@ static void repair(Sim *s, Unit *u)
 	every = b->step ? b->step : 1;
 	if (++u->jobt < every) return;
 	u->jobt = 0;
-	if (s->resources[u->owner] < 2 * repairPrice[race]) { u->job = JOB_NONE; return; }
-	s->resources[u->owner] -= 2 * repairPrice[race];
+	if (s->resources[u->owner] < repairPrice[race]) { u->job = JOB_NONE; return; }
+	s->resources[u->owner] -= repairPrice[race];
 	s->bhp[k] = (uint16_t)(s->bhp[k] + 2 < b->hp ? s->bhp[k] + 2 : b->hp);
 	if (s->bhp[k] >= b->hp) u->job = JOB_NONE;
 }
