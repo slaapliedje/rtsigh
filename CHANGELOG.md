@@ -6,6 +6,10 @@ say what was not tried.
 
 ## Not yet released
 
+Nothing yet.
+
+## 0.2.11 (2026-12-24)
+
 - Linux, Windows, Mac: even pixels at any window size. Where the window is not a whole number of times the game's picture (most full-screen sizes), some pixels used to come out wider than others. The picture is now enlarged a whole number of times with hard edges and then fitted smoothly, so pixels stay sharp and the same size. At a whole multiple nothing changes. It is the Even Pixels switch on the new Graphics page (on at first).
 - Our options are three pages now instead of one full one: Display (screen size, full screen, VSync), Graphics (Smooth Fog, Even Pixels) and Play (the computer player's option, Command Strip, Computers Fight). The word between Accept and Back names the next page and turns to it.
 
