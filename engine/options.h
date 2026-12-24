@@ -18,6 +18,7 @@ enum { OPT_SPEED, OPT_DIFFICULTY, OPT_SCROLL,      /* sliders, 0-5 */
        OPT_AUTOBAR,                                 /* ours: the selection's commands in the bottom bar (the original: a bar beside the unit, on a right click) */
        OPT_AIBRAWL,                                 /* ours: computer sides and creatures pick fights with each other too (the original: only where a person's units are involved) */
        OPT_AIOWN,                                   /* ours: War Wind's computer opponents on single maps by RTSigh's own design (off: the original's, engine/ai1.c, docs/computer-ww1.md) */
+       OPT_EVENPIX,                                 /* ours: pixels of one size at any window size (platSmooth) */
        OPT_COUNT };
 
 typedef struct { int v[OPT_COUNT]; char midiPort[64]; } Options;   /* midiPort: "client:port", part of a name, or empty for the first */

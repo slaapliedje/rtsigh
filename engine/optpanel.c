@@ -69,18 +69,32 @@ void optPanelSizes(int dw, int dh)
 			if (dw / n >= optionsMin(OPT_WIDTH) && dh / n >= optionsMin(OPT_HEIGHT)) sizeAdd(dw / n, dh / n);
 	if (!MORE_SIZES) sizeAdd(640, 480);
 }
-static const int moreOpt1[6] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIOWN, OPT_AUTOBAR, OPT_AIBRAWL };   /* War Wind */
-static const int moreOpt2[6] = { OPT_FULLSCREEN, OPT_VSYNC, OPT_SMOOTHFOG, OPT_AIFIX, OPT_AUTOBAR, OPT_AIBRAWL };   /* War Wind II */
-static const char *const moreLabel1[7] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Own Computer", "Command Strip", "Computers Fight" };
-static const char *const moreLabel2[7] = { "Screen Size", "Full Screen", "VSync", "Smooth Fog", "Fix Computer", "Command Strip", "Computers Fight" };
-static const int *moreOpt = moreOpt1;
-static const char *const *moreLabel = moreLabel1;
-void optPanelGame(int game) { moreOpt = game == 2 ? moreOpt2 : moreOpt1; moreLabel = game == 2 ? moreLabel2 : moreLabel1; }   /* the fourth row is the game's own: each has its computer player's option */
-#define MORE_STEP 30                                /* six rows where the original panel has five: a little closer, and begun higher */
-#define MORE_TOP 34
-#define MORE_N 6                                    /* the off/on rows */
-#define MORE_ROW 2                                  /* the first off/on row */
-
+/* Ours: three pages after the game's own, turned by the word between Accept and Back (Tab: to
+ * the first of them and back): Display (the screen's size, the whole display, vsync), Graphics
+ * (how the picture is made) and Play (how the game is played). A page holds up to six rows. */
+#define PAGES 3
+#define ROWS_MAX 6
+typedef struct { const char *name; int slider, n; int opt[ROWS_MAX]; const char *label[ROWS_MAX]; } Page;
+static Page page[PAGES] = {
+	{ "Display", 1, 2, { OPT_FULLSCREEN, OPT_VSYNC }, { "Full Screen", "VSync" } },
+	{ "Graphics", 0, 2, { OPT_SMOOTHFOG, OPT_EVENPIX }, { "Smooth Fog", "Even Pixels" } },
+	{ "Play", 0, 3, { OPT_AIOWN, OPT_AUTOBAR, OPT_AIBRAWL }, { "Own Computer", "Command Strip", "Computers Fight" } },
+};
+void optPanelGame(int game)                         /* Play's first row is the game's own: each has its computer player's option */
+{
+	page[2].opt[0] = game == 2 ? OPT_AIFIX : OPT_AIOWN; page[2].label[0] = game == 2 ? "Fix Computer" : "Own Computer";
+}
+void optPanelHide(int opt)                          /* an option this system has no use for */
+{
+	int k, j;
+	for (k = 0; k < PAGES; k++)
+		for (j = 0; j < page[k].n; j++)
+			if (page[k].opt[j] == opt) { for (; j + 1 < page[k].n; j++) { page[k].opt[j] = page[k].opt[j + 1]; page[k].label[j] = page[k].label[j + 1]; } page[k].n--; return; }
+}
+#define MORE_STEP 30                                /* a little closer than the original panel's rows */
+#define MORE_TOP 34                                 /* under the size's slider, where the page has one */
+#define PG(p) (&page[((p)->more - 1) % PAGES])
+#define ROW_Y(pg, k) (Y0 + 32 + ((pg)->slider ? MORE_TOP : 0) + MORE_STEP * (k))
 static int moreSizeAt(const int *v)                 /* the listed size nearest to the setting */
 {
 	int k, best = 0, bd = 1 << 30;
@@ -180,13 +194,14 @@ static int at(const OptPanel *p, int x, int y)
 	x -= p->x - 328;                                   /* the menu's coordinates */
 	if (y >= 345 && y < 372 && x >= 445 && x < 533) return OC_MORE;
 	if (p->more) {
-		if (y >= Y0 + 32 && y < Y0 + 48) {
+		const Page *pg = PG(p);
+		if (pg->slider && y >= Y0 + 32 && y < Y0 + 48) {
 			if (x >= 505 && x < 521) return OC_LEFT;
 			if (x >= 585 && x < 601) return OC_RIGHT;
 			if (x >= 521 && x < 585) return OC_DRAG;
 		}
-		for (k = 0; k < MORE_N; k++) {
-			int by = Y0 + 32 + MORE_TOP + MORE_STEP * k;
+		for (k = 0; k < pg->n; k++) {
+			int by = ROW_Y(pg, k);
 			if (y < by || y >= by + 16) continue;
 			if (x >= 551 && x < 567) return OC_OFF + k;
 			if (x >= 585 && x < 601) return OC_ON + k;
@@ -265,12 +280,12 @@ int optPanelStep(OptPanel *p, Input *in)
 		return in->mx >= p->x && in->mx < p->x + 16 * 19 && in->my >= SY0 && in->my < SY0 + 16 * 27 && (in->pressed | in->released | in->buttons);
 	}
 	if (in->hit[KEY_TAB]) { in->hit[KEY_TAB] = 0; p->more = !p->more; p->held = OC_NONE; return 1; }
-	if ((in->pressed & 1) && here == OC_MORE) { p->more = !p->more; p->held = OC_NONE; return 1; }
+	if ((in->pressed & 1) && here == OC_MORE) { p->more = (p->more + 1) % (PAGES + 1); p->held = OC_NONE; return 1; }
 	if (p->more) {
 		if (in->pressed & 1) {
 			p->held = here; p->repeat = 0;
-			if (here >= OC_OFF && here < OC_OFF + MORE_N) v[moreOpt[here - OC_OFF]] = 0;
-			else if (here >= OC_ON && here < OC_ON + MORE_N) v[moreOpt[here - OC_ON]] = 1;
+			if (here >= OC_OFF && here < OC_OFF + PG(p)->n) v[PG(p)->opt[here - OC_OFF]] = 0;
+			else if (here >= OC_ON && here < OC_ON + PG(p)->n) v[PG(p)->opt[here - OC_ON]] = 1;
 		}
 		if ((in->buttons & 1) && (p->held == OC_LEFT || p->held == OC_RIGHT || p->held == OC_DRAG)) {
 			int k = moreSizeAt(v), was = k;
@@ -347,14 +362,16 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 	optPanelBox(p->tiles, out, p->x, Y0, 18, 20);
 	put(p->kit, out, held == OC_ACCEPT && here == OC_ACCEPT ? 7 : held == OC_BACK && here == OC_BACK ? 8 : 6, p->x + 33, Y0 + 271);
 	{	/* ours: the word that turns the page */
-		const char *word = p->more ? "Game" : "Display";
+		const char *word = p->more == PAGES ? "Game" : page[p->more].name;   /* the page it turns to */
 		text(p->font, out, 489 + dx - textWidth(p->font, word) / 2, 353, word);
 	}
 	if (p->more) {
 		char size[32];
+		const Page *pg = PG(p);
 		int y = Y0 + 32, at = moreSizeAt(v);
 		snprintf(size, sizeof size, "%d x %d", v[OPT_WIDTH], v[OPT_HEIGHT]);
-		text(p->font, out, p->x + 31, Y0 + 34, moreLabel[0]);
+		if (!pg->slider) goto rows;
+		text(p->font, out, p->x + 31, Y0 + 34, "Screen Size");
 		if (optPanelNextStart) text(p->font, out, p->x + 31, Y0 + 52, "from the next start");
 		else if (dispW > 0 && v[OPT_WIDTH] > 0 && v[OPT_HEIGHT] > 0) {   /* a larger size shows more of the map, not larger things: say how large they come out */
 			char zoom[40]; int z = dispW / v[OPT_WIDTH] < dispH / v[OPT_HEIGHT] ? dispW / v[OPT_WIDTH] : dispH / v[OPT_HEIGHT];
@@ -366,10 +383,11 @@ void optPanelDraw(const OptPanel *p, Surface *out, const Input *in)
 		if (held == OC_RIGHT && here == held) put(p->kit, out, 13, 505 + dx, y);
 		put(p->kit, out, 1, 521 + dx + (MORE_SIZES > 1 ? at * 57 / (MORE_SIZES - 1) : 0), y);
 		text(p->font, out, 505 + dx + (96 - textWidth(p->font, size)) / 2, y + 18, size);
-		for (k = 0; k < MORE_N; k++) {
-			int on = v[moreOpt[k]];
-			y = Y0 + 32 + MORE_TOP + MORE_STEP * k;
-			text(p->font, out, p->x + 31, y + 2, moreLabel[1 + k]);
+	rows:
+		for (k = 0; k < pg->n; k++) {
+			int on = v[pg->opt[k]];
+			y = ROW_Y(pg, k);
+			text(p->font, out, p->x + 31, y + 2, pg->label[k]);
 			put(p->kit, out, on ? 3 : 2, 551 + dx, y); put(p->kit, out, on ? 2 : 3, 585 + dx, y);
 			text(p->font, out, 547 + dx + (24 - textWidth(p->font, p->off)) / 2, y + 18, p->off);
 			text(p->font, out, 581 + dx + (24 - textWidth(p->font, p->on)) / 2, y + 18, p->on);

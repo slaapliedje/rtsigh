@@ -15,8 +15,8 @@ typedef struct {
 	int x;                             /* the panel's left edge (328 over the menu, 144 in play); top 59 */
 	const D3gr *tiles, *kit, *font;    /* box pieces (RES.001 201, or 197 + race), kit (RES.004 14, or 10 + race), labels */
 	char label[7][40], off[8], on[8];  /* RES.000 strings (optPanelLabel, 643, 644) */
-	int more;                          /* ours: the panel's second page (the play screen's size, the whole display, vsync, the
-	                                      smooth fog), reached by the word between Accept and Back, or Tab */
+	int more;                          /* ours: 0 the game's page, 1-3 our Display, Graphics and Play pages, turned by the word
+	                                      between Accept and Back (Tab: to Display and back) */
 	int sound;                         /* the sound panel instead: */
 	char volume[2][24], track[10][32]; /* RES.000 641-642, 645-654 */
 	int ntrack;                        /* the tracks listed: 10 (War Wind II: 9) */
@@ -27,6 +27,7 @@ typedef struct {
 extern const unsigned short optPanelLabel[7];
 extern int optPanelNextStart;          /* the screen's size counts from the next start only (said under it); else at once */
 void optPanelSizeList(const short (*size)[2], int n);   /* just these sizes (a system with a fixed set of screen modes) */
+void optPanelHide(int opt);            /* an option this system has no use for: not shown */
 void optPanelGame(int game);           /* 1 War Wind, 2 War Wind II: which options the page of ours shows */
 void optPanelSizes(int dw, int dh);    /* the screen sizes offered, for a display of dw x dh (0, 0: not known) */
 void optPanelOpen(OptPanel *p);       /* set sound (and its strings) first for the sound panel */

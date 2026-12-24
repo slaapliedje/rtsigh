@@ -107,9 +107,10 @@ def main():
     check(r.get("art") == "two", "the options panel is in War Wind II's pictures (%s)" % r.get("art"))
     g.shot("options-panel")
     if check(r.get("scr") == "options", "the game menu's options line opens the options (%s)" % r.get("scr")):
-        r = g.send("click 305 357")
-        check(r.get("more") == "1" and r.get("aifix") == "0", "our page, Fix Computer off (%s, %s)" % (r.get("more"), r.get("aifix")))
-        r = g.send("click 409 259")
+        for _ in range(3):                       # the word between Accept and Back: Display, Graphics, Play
+            r = g.send("click 305 357")
+        check(r.get("more") == "3" and r.get("aifix") == "0", "our Play page, Fix Computer off (%s, %s)" % (r.get("more"), r.get("aifix")))
+        r = g.send("click 409 99")               # its first row
         check(r.get("aifix") == "1", "a click on its ON turns it on (%s)" % r.get("aifix"))
         g.shot("fix-on")
         r = g.send("click 216 362")
@@ -120,9 +121,10 @@ def main():
         check(r.get("scr") == "play", "Accept goes back to play (%s)" % r.get("scr"))
         check(g.players().get(2, [0] * 7)[6] == 0, "the running players keep the slips until the next start")
         g.send("key esc"); r = g.send("click 304 190")
-        if r.get("more") != "1":                 # the panel opens on the page it was left on
-            r = g.send("click 305 357")
-        r = g.send("click 375 259"); r = g.send("click 216 362")
+        for _ in range(3):                       # to the Play page again
+            if r.get("more") != "3":
+                r = g.send("click 305 357")
+        r = g.send("click 375 99"); r = g.send("click 216 362")
         txt = open(cfg).read() if os.path.exists(cfg) else ""
         check("Fix Computer Players=0" in txt, "and off again")
     g.quit()

@@ -29,6 +29,7 @@ int      platInit(int w, int h, int scale, const char *title);   /* window = w, 
 void     platIcon(const uint8_t *px, int w, int h, const uint8_t *rgb);   /* the window's icon: indices, 0 clear, into rgb */
 void     platPalette(const uint8_t rgb[768]);         /* 8-bit RGB */
 void     platPresent(const Surface *s);               /* a surface of any size, scaled into the window; the mouse is then in its pixels */
+int      platSmooth(int on);                          /* pixels of one size at any window size, on or off; -1 asks: 1 when this system can */
 void     platVsync(int on);                           /* show pictures in step with the display (on at first where it can be) */
 void     platFullscreen(int on);                      /* the whole display, at its own resolution */
 /* The play screen changes size while running: the window follows (w, h times scale, as platInit; the

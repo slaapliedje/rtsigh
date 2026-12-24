@@ -22,7 +22,8 @@ static int W, H, full, resized;
  * enlarged a whole number of times with hard edges, and that is fitted to the window smoothly:
  * pixels stay sharp, with a thin blend only along their edges. At a whole multiple nothing
  * changes. RTSIGH_HARD=1 in the environment keeps plain nearest scaling. */
-static SDL_Texture *mid; static int midK, hard = -1;
+static SDL_Texture *mid; static int midK, hard = -1, even = 1;
+int platSmooth(int on) { if (on >= 0) even = on; return 1; }
 
 int platInit(int w, int h, int scale, const char *title)
 {
@@ -171,7 +172,7 @@ void platPresent(const Surface *s)
 	{
 		int ow = 0, oh = 0, k = 0;
 		if (hard < 0) { const char *e = SDL_getenv("RTSIGH_HARD"); hard = (e && *e && *e != '0') || !SDL_RenderTargetSupported(ren); }
-		if (!hard && SDL_GetRendererOutputSize(ren, &ow, &oh) == 0 && ow > 0 && oh > 0) {
+		if (!hard && even && SDL_GetRendererOutputSize(ren, &ow, &oh) == 0 && ow > 0 && oh > 0) {
 			int fit = ow * H < oh * W;                      /* the width binds */
 			int num = fit ? ow : oh, den = fit ? W : H;
 			if (num > den && num % den) {                   /* enlarged, and not a whole number of times */

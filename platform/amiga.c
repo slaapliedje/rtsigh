@@ -420,6 +420,7 @@ void platPresent(const Surface *s)
 }
 
 void platVsync(int on) { vsync = on; }
+int platSmooth(int on) { (void)on; return 0; }      /* a screen of the picture's own size: nothing to even out */
 void platFullscreen(int on) { (void)on; }               /* always the whole screen */
 /* The sizes of the 256-colour screen modes, 640 x 480 and up: a graphics card's (the V4's SAGA
  * modes) if there are any, else the chipset's; one of each size. */

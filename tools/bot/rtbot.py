@@ -837,13 +837,23 @@ class Bot:
         r = self.send("click %d %d" % (cx + 304, cy + 190))          # the game menu's fourth line: game options
         if r.get("scr") != "options":
             self.log.issue(self.eng, "big screen", "the game menu's options line gave %s at %dx%d" % (r.get("scr"), w, h))
-        else:                                                        # its second page, ours: size, vsync, smooth fog (not Full Screen: no window here)
+        else:                                                        # our pages: Display (size), then Graphics (smooth fog, even pixels); not Full Screen: no window here
             was = [r.get(k) for k in ("optw", "sfog", "fog")]
             r = self.send("click %d %d" % (cx + 305, cy + 357))      # the word between Accept and Back
             if r.get("more") != "1":
                 self.log.issue(self.eng, "our options", "the word between Accept and Back did not turn the page (%s)" % r.get("more"))
             r = self.send("click %d %d" % (cx + 409, cy + 99))       # the size's right arrow
-            r = self.send("click %d %d" % (cx + (375 if was[1] == "1" else 409), cy + 193))   # Smooth Fog, the other way (third of six rows, 30 apart from 133)
+            r = self.send("click %d %d" % (cx + 305, cy + 357))      # the word again: the Graphics page
+            if r.get("more") != "2":
+                self.log.issue(self.eng, "our options", "the word did not turn to the third page (%s)" % r.get("more"))
+            ev = r.get("even")
+            r = self.send("click %d %d" % (cx + (375 if was[1] == "1" else 409), cy + 99))    # Smooth Fog, the other way (its first row)
+            r = self.send("click %d %d" % (cx + (375 if ev == "1" else 409), cy + 129))       # Even Pixels, the other way (the second, 30 below)
+            if r.get("even") == ev:
+                self.log.issue(self.eng, "our options", "a click on Even Pixels left it %s" % ev)
+            r = self.send("click %d %d" % (cx + 305, cy + 357))      # and the Play page
+            if r.get("more") != "3":
+                self.log.issue(self.eng, "our options", "the word did not turn to the fourth page (%s)" % r.get("more"))
             now = [r.get(k) for k in ("optw", "sfog", "fog")]
             if now[0] == was[0] or now[1] == was[1] or now[2] == was[2]:
                 self.log.issue(self.eng, "our options", "the size's arrow and Smooth Fog gave %s from %s" % (now, was))

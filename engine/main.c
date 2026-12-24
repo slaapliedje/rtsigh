@@ -2614,7 +2614,7 @@ static void botReportGame(Game *g)
 		const OptPanel *p = &g->ui.opt;
 		printf(" art=%s", !g->two ? "one" : g->gmenu ? (g->ui2.boxOk ? "two" : "plain") : p->tiles == &g->ui2.boxKit && p->kit == &g->ui2.optKit && p->font ? "two" : "other");
 	}
-	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d aifix=%d aiown=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style, g->opt.v[OPT_AIFIX], g->opt.v[OPT_AIOWN]);
+	if (g->ui.opt.open) printf(" more=%d optw=%d opth=%d full=%d vsync=%d sfog=%d fog=%d aifix=%d aiown=%d even=%d", g->ui.opt.more, g->opt.v[OPT_WIDTH], g->opt.v[OPT_HEIGHT], g->opt.v[OPT_FULLSCREEN], g->opt.v[OPT_VSYNC], g->opt.v[OPT_SMOOTHFOG], g->fog.style, g->opt.v[OPT_AIFIX], g->opt.v[OPT_AIOWN], g->opt.v[OPT_EVENPIX]);
 	if (g->two && g->mapOn) {                               /* War Wind II's computer players: player:kind:outings or not:on:steps done:outings:slips put right:buildings standing */
 		const Ai2 *a = &g->ai.two; int p, k, nb;
 		printf(" ai2=");
@@ -3031,6 +3031,7 @@ static void ourSettings(Game *g, int vsyncArg, int *noVsync)
 	{ static int br = -1; if (v[OPT_AIBRAWL] != br) { br = v[OPT_AIBRAWL]; simBrawl(br && g->net.role == NET_OFF); } }   /* at once, in a game too */
 	if (v[OPT_VSYNC] != vs) { vs = v[OPT_VSYNC]; if (vsyncArg < 0) { *noVsync = !vs; platVsync(vs); } }
 	if (v[OPT_FULLSCREEN] != fs) { fs = v[OPT_FULLSCREEN]; platFullscreen(fs); }
+	{ static int ev = -1; if (v[OPT_EVENPIX] != ev) { if (ev < 0 && !platSmooth(-1)) optPanelHide(OPT_EVENPIX); ev = v[OPT_EVENPIX]; platSmooth(ev); } }
 	if (v[OPT_SMOOTHFOG] != sf) {
 		sf = v[OPT_SMOOTHFOG];
 		if (!g->fogForced) {
