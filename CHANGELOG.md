@@ -6,7 +6,8 @@ say what was not tried.
 
 ## Not yet released
 
-Nothing yet.
+- War Wind: a Truck or Cruiser takes up two squares by two all the time, not only when it is placed, as in the original (read from the running game). It needs room for all four squares to drive somewhere, so it no longer fits through a gap one square wide, and other units go round the whole of it. Units get in, get out, repair and attack from beside any of its four squares. (reported)
+- War Wind: a vehicle emptied by Unload stays where it is. Shot at, it used to drive off and fight with nobody in it.
 
 ## 0.2.9 (2026-12-23)
 

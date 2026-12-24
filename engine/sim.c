@@ -423,6 +423,47 @@ static void fxEnd2(Sim *s, Unit *v);
 static void stopAll2(Unit *u);
 static int cheb(int ax, int ay, int bx, int by);
 static int canStand(const World *w, const Unit *u, int x, int y);
+
+/* War Wind's Truck and Cruiser hold two squares by two, (sx, sy) the top left one: read from the
+ * running game's grid (0x4f1f28), 2026-12-24, at rest and at every step of a drive, and a truck
+ * sent where its four squares do not fit stops where they last did. The Barge and the Ferry
+ * were not looked at and hold one square. */
+static int big(const Unit *u) { return !rules2 && (u->type == SIM_VEHICLE || u->type == SIM_VEHICLE + 2); }
+int simBig(const Unit *u) { return big(u); }
+
+/* How many squares (x, y) is from the square(s) v holds: 0 on them. */
+static int gapTo(const Unit *v, int x, int y)
+{
+	int e = big(v), dx = x < v->sx ? v->sx - x : x > v->sx + e ? x - v->sx - e : 0, dy = y < v->sy ? v->sy - y : y > v->sy + e ? y - v->sy - e : 0;
+	return dx > dy ? dx : dy;
+}
+
+/* u takes the square(s) it holds when it stands at (x, y); free: only those nobody has. */
+static void hold(Sim *s, const Unit *u, int x, int y, int free)
+{
+	const World *w = s->world;
+	uint16_t me = (uint16_t)(u - s->unit + 1);
+	int e = big(u), i, j;
+	for (j = 0; j <= e; j++)
+		for (i = 0; i <= e; i++)
+			if (x + i < w->gw && y + j < w->gh && (!free || !s->occ[(y + j) * w->gw + x + i])) s->occ[(y + j) * w->gw + x + i] = me;
+}
+
+/* Who else holds a square u would hold standing at (x, y): 1 + the unit, one that stands still
+ * before one that walks; 0 if nobody. */
+static uint16_t otherOn(const Sim *s, const Unit *u, int x, int y)
+{
+	const World *w = s->world;
+	uint16_t me = (uint16_t)(u - s->unit + 1), o, r = 0;
+	int e = big(u), i, j;
+	for (j = 0; j <= e; j++)
+		for (i = 0; i <= e; i++) {
+			if (x + i >= w->gw || y + j >= w->gh || !(o = s->occ[(y + j) * w->gw + x + i]) || o == me) continue;
+			if (!s->unit[o - 1].npath) return o;
+			if (!r) r = o;
+		}
+	return r;
+}
 static void setMover2(const Sim *s, Unit *u);
 static int fly2(Sim *s, Unit *u);
 static int burrow2(Sim *s, Unit *u);
@@ -674,10 +715,10 @@ int simInit(Sim *s, World *w, const char *exe)
 		for (j = 0; j < s->nUnit && simPassengers(v) < SIM_CARGO; j++) {
 			Unit *p = &s->unit[j];
 			int wet = p->type >= 12 && p->type < 72 && (w->ground[p->sy * w->gw + p->sx] & GROUND_WATER);   /* a race unit on the water by it: aboard, whoever's (map 80) */
-			if (j == i || simIsVehicle(p->type) || p->state != UNIT_ALIVE || (p->owner != v->owner && !wet) || abs(p->sx - v->sx) > 1 || abs(p->sy - v->sy) > 1) continue;
+			if (j == i || simIsVehicle(p->type) || p->state != UNIT_ALIVE || (p->owner != v->owner && !wet) || gapTo(v, p->sx, p->sy) > 1) continue;
 			getIn(s, p, i);
 		}
-		if (s->occ[v->sy * w->gw + v->sx] == 0) s->occ[v->sy * w->gw + v->sx] = (uint16_t)(i + 1);
+		hold(s, v, v->sx, v->sy, 1);                       /* the squares of its that nobody stands on */
 	}
 	if (w->carrier)                                     /* War Wind II: the map says who sits in which vehicle or on which mount */
 		for (i = 0; i < s->nUnit; i++) {
@@ -721,7 +762,7 @@ static int wall1(const World *w, const int16_t *box, int x, int y)
 	return 0;                                           /* nothing stands there (yet) */
 }
 
-static int canStand(const World *w, const Unit *u, int x, int y)
+static int canStand1(const World *w, const Unit *u, int x, int y)
 {
 	if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) return 0;
 	if (u->swims) return (w->ground[y * w->gw + x] & GROUND_WATER) != 0;
@@ -732,6 +773,12 @@ static int canStand(const World *w, const Unit *u, int x, int y)
 	if (u->in[2] && x >= u->in[0] && y >= u->in[1] && x < u->in[2] && y < u->in[3]) return !wall1(w, u->in, x, y) || (x == u->sx && y == u->sy);   /* walking in or out of a building, by its door */
 	if (u->out[2] && x >= u->out[0] && y >= u->out[1] && x < u->out[2] && y < u->out[3]) return !wall1(w, u->out, x, y) || (x == u->sx && y == u->sy);   /* or out of the one before */
 	return !w->blocked[y * w->gw + x];
+}
+
+static int canStand(const World *w, const Unit *u, int x, int y)   /* with (x, y) the top left of what it holds */
+{
+	if (big(u)) return canStand1(w, u, x, y) && canStand1(w, u, x + 1, y) && canStand1(w, u, x, y + 1) && canStand1(w, u, x + 1, y + 1);
+	return canStand1(w, u, x, y);
 }
 
 /* Its building is now (x0, y0)-(x1, y1); if it stands in another, that one stays its way out. */
@@ -840,6 +887,10 @@ static uint8_t lookAt(const Sim *s, const Unit *u, int x, int y, int avoid, int 
 	const World *w = s->world;
 	uint16_t o;
 	if (!canStand(w, u, x, y)) return 2;
+	if (big(u)) {
+		o = otherOn(s, u, x, y);
+		return o && ((avoid && !s->unit[o - 1].npath) || (avoid == 2 && abs(x - sx) <= 2 && abs(y - sy) <= 2)) ? 3 : 1;
+	}
 	if (avoid && standing(s, u, x, y)) return 3;
 	o = s->occ[y * w->gw + x];
 	return avoid == 2 && abs(x - sx) <= 2 && abs(y - sy) <= 2 && o && &s->unit[o - 1] != u ? 3 : 1;
@@ -990,7 +1041,7 @@ static int lastPops, lastOut, lastJoin;                /* the last search: the s
 
 static void fieldForget(void) { int i; for (i = 0; i < FIELD_N; i++) fields[i].ok = 0; }
 
-static int fieldPlain(const Unit *u) { return u->owner && !u->swims && !u->amphib; }
+static int fieldPlain(const Unit *u) { return u->owner && !u->swims && !u->amphib && !big(u); }
 
 /* The kept way a search for u to (tx, ty) may end on, or NULL. */
 static Field *fieldFor(const Sim *s, const Unit *u, int tx, int ty, int avoid)
@@ -1291,6 +1342,7 @@ void simOrderMove(Sim *s, int owner, int tx, int ty)
 #define WAIT_STEPS 15                  /* wait this long (0.5 s) for a walking unit to clear a square */
 
 static void letGo(Sim *s, int k, uint16_t me);
+static void letGoBut(Sim *s, const Unit *u, int x, int y, int kx, int ky);
 
 static int inFootprint(const Unit *u, int x, int y);
 static void moveUnit(Sim *s, Unit *u)
@@ -1304,7 +1356,7 @@ static void moveUnit(Sim *s, Unit *u)
 		int32_t gx, gy, ddx, ddy, adx, ady, d;
 		int f;
 		if (u->nx < 0) {                                /* on its square: may it step into the next? */
-			uint16_t o = s->occ[py * w->gw + px];
+			uint16_t o = big(u) ? otherOn(s, u, px, py) : s->occ[py * w->gw + px];
 			if (!canStand(w, u, px, py)) {                  /* something went up on its way since: a new way */
 				int gx0 = u->path[0][0], gy0 = u->path[0][1];
 				s->detours++;
@@ -1314,7 +1366,7 @@ static void moveUnit(Sim *s, Unit *u)
 			if (o && o != me) {
 				const Unit *other = &s->unit[o - 1];
 				if (u->npath == 1 && !other->npath) { u->npath = 0; s->stops++; break; }   /* someone stands on the goal */
-				if (other->npath && other->nx < 0 && other->path[other->npath - 1][0] == u->sx && other->path[other->npath - 1][1] == u->sy) {
+				if (!big(u) && !big(other) && other->npath && other->nx < 0 && other->path[other->npath - 1][0] == u->sx && other->path[other->npath - 1][1] == u->sy) {
 					/* head on, each wanting the other's square: they pass each other. The squares
 					 * change hands at once; each then walks into its new square from where it is */
 					Unit *o2 = &s->unit[o - 1];
@@ -1324,7 +1376,7 @@ static void moveUnit(Sim *s, Unit *u)
 					s->swaps++;
 					continue;
 				}
-				if (!other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job && !other->site && !fixed2(s, other) &&
+				if (!big(u) && !other->npath && other->nx < 0 && other->owner == u->owner && other->state == UNIT_ALIVE && !other->target && !other->job && !other->site && !fixed2(s, other) &&
 				    !other->swing && !other->dormant && !other->aboard && !simIsVehicle(other->type) && u->npath > 1 && canStand(w, other, u->sx, u->sy) && (!w->blocked[u->sy * w->gw + u->sx] || (other->in[2] && inFootprint(other, u->sx, u->sy)))) {   /* also inside a building both are in: one in its door, or waiting in the Inn, in the way of one leaving */
 					/* a unit of its own side standing idle in the way: they change places (ours; a crowd
 					 * would otherwise box a unit in for good) */
@@ -1341,7 +1393,7 @@ static void moveUnit(Sim *s, Unit *u)
 					/* one of its own standing idle where they cannot change places (on a doorstep, with
 					 * this one coming out of the building): the idle one steps aside (ours; a worker
 					 * with its load stood inside its Courthouse for good behind its own leader) */
-					walkOutOf(s, &s->unit[o - 1], px - 1, py - 1, px + 2, py + 2);
+					walkOutOf(s, &s->unit[o - 1], px - 1, py - 1, px + 2 + big(u), py + 2 + big(u));
 					u->wait = 0; s->waits++; break;
 				}
 				if (other->npath && ++u->wait < WAIT_STEPS) { s->waits++; break; }   /* it is walking: wait */
@@ -1355,7 +1407,7 @@ static void moveUnit(Sim *s, Unit *u)
 				break;
 			}
 			u->wait = 0;
-			s->occ[py * w->gw + px] = me;
+			hold(s, u, px, py, 0);
 			u->nx = (int16_t)px; u->ny = (int16_t)py;
 		}
 		gx = (int32_t)px * WORLD_SQ << 8; gy = (int32_t)py * WORLD_SQ << 8;
@@ -1365,7 +1417,7 @@ static void moveUnit(Sim *s, Unit *u)
 		if (f >= 0) u->facing = (uint8_t)f;
 		if (d <= left) {                                /* arrived: let go of the square behind */
 			u->x = gx; u->y = gy; left -= d; u->walked += d; u->npath--;
-			if (u->sx != px || u->sy != py) letGo(s, u->sy * w->gw + u->sx, me);
+			if (u->sx != px || u->sy != py) letGoBut(s, u, u->sx, u->sy, px, py);
 			u->sx = (int16_t)px; u->sy = (int16_t)py; u->nx = u->ny = -1;
 			continue;
 		}
@@ -1431,7 +1483,9 @@ void simOrderStop(Sim *s, int owner)
 
 static int squaresApart(const Unit *a, const Unit *b)   /* Chebyshev distance between held squares */
 {
-	int dx = abs(a->sx - b->sx), dy = abs(a->sy - b->sy);
+	int ea = big(a), eb = big(b);
+	int dx = a->sx + ea < b->sx ? b->sx - a->sx - ea : b->sx + eb < a->sx ? a->sx - b->sx - eb : 0;
+	int dy = a->sy + ea < b->sy ? b->sy - a->sy - ea : b->sy + eb < a->sy ? a->sy - b->sy - eb : 0;
 	return dx > dy ? dx : dy;
 }
 
@@ -1454,12 +1508,24 @@ static void letGo(Sim *s, int k, uint16_t me)
  * Ferry and the monument Truck (the Mondra Harth is a beast and the drones fly: as before). */
 static int wrecks(const Unit *v) { return !rules2 && v->type >= SIM_VEHICLE && v->type < SIM_VEHICLE + 5; }
 
-static void release(Sim *s, Unit *u)
+/* u lets go of what it holds at (x, y), but for what it holds at (kx, ky) (kx < 0: all of it). */
+static void letGoBut(Sim *s, const Unit *u, int x, int y, int kx, int ky)
 {
 	const World *w = s->world;
 	uint16_t me = (uint16_t)(u - s->unit + 1);
-	letGo(s, u->sy * w->gw + u->sx, me);
-	if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] == me) s->occ[u->ny * w->gw + u->nx] = 0;
+	int e = big(u), i, j;
+	for (j = 0; j <= e; j++)
+		for (i = 0; i <= e; i++) {
+			int cx = x + i, cy = y + j;
+			if (cx >= w->gw || cy >= w->gh || (kx >= 0 && cx >= kx && cx <= kx + e && cy >= ky && cy <= ky + e)) continue;
+			letGo(s, cy * w->gw + cx, me);
+		}
+}
+
+static void release(Sim *s, Unit *u)
+{
+	if (u->nx >= 0) letGoBut(s, u, u->nx, u->ny, -1, -1);
+	letGoBut(s, u, u->sx, u->sy, -1, -1);
 }
 
 int simPuffFrame(const Puff *p)
@@ -1650,8 +1716,7 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 	}
 	v->hp = 0; v->dead = 0; v->npath = 0; v->target = 0; v->swing = 0; v->selected = 0;
 	if (wrecks(v)) {                                        /* War Wind (0x45a7f4): a lost vehicle stays where it is, a wreck */
-		uint16_t me = (uint16_t)(v - s->unit + 1);
-		if (v->nx >= 0 && s->occ[v->ny * s->world->gw + v->nx] == me) s->occ[v->ny * s->world->gw + v->nx] = 0;
+		if (v->nx >= 0) letGoBut(s, v, v->nx, v->ny, v->sx, v->sy);
 		v->nx = v->ny = -1; v->x = (v->sx * WORLD_SQ) << 8; v->y = (v->sy * WORLD_SQ) << 8;
 		v->state = UNIT_WRECK; v->job = JOB_NONE; v->route = 0;
 	} else {
@@ -1972,6 +2037,7 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 	if (!clear1(s, u, v)) return 0;                     /* not into, out of or between buildings, but across a door (0x45d39c) */
 	if (!rules2 && ai1Holds(s, u)) return 0;            /* a computer side with an even Stance: its units take no target themselves (0x477261) */
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
+	if (!rules2 && wrecks(u) && !u->ferry && !simPassengers(u)) return 0;   /* War Wind: an empty vehicle does nothing (the help) */
 	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
 	if (rules2 && (v->under || v->dig)) return 0;       /* nor anything the Burrower while it is going under, under or coming up (0x453ae0) */
 	return brawl || !simPersons(s) || simPerson(s, u->owner) || simPerson(s, v->owner) || u->owner == 9 || u->owner == 11;
@@ -1994,6 +2060,7 @@ static void fight(Sim *s, Unit *u)
 	const UnitStats *a = &s->stats[u->type];
 	int range;
 	if (u->cool) u->cool--;
+	if (!rules2 && wrecks(u) && !u->ferry && !simPassengers(u)) { u->target = 0; u->targetB = 0; u->autoT = 0; return; }   /* War Wind: an empty vehicle does nothing, fired on or not (the help: it does not move unless occupied) */
 	if (u->waking) { if (++u->waking > 3 * WAKE_STEP) u->waking = 0; return; }
 	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (s->stats[u->type].group == 11 && !u->target && !u->npath && !wanders(s, u))) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
 		/* creatures go for another side's unit that comes next to them */
@@ -2713,7 +2780,7 @@ static int addUnit(Sim *s, int type, int owner, int sx, int sy)
 	newMage(s, u);
 	u->x = (sx * WORLD_SQ) << 8; u->y = (sy * WORLD_SQ) << 8;
 	u->sx = (int16_t)sx; u->sy = (int16_t)sy; u->nx = u->ny = -1;
-	s->occ[sy * w->gw + sx] = (uint16_t)(s->nUnit + 1);
+	hold(s, u, sx, sy, 0);
 	u->animates = w->thing[k].set && (w->thing[k].set->count >= 44 || (rules2 && simIsVehicle(type) && w->thing[k].set->count >= 21));   /* War Wind II's machines: 22 frames and more */
 	u->facing = 2;
 	if (rules2) setMover2(s, u);                        /* by how its type moves, as the map's own units */
@@ -5147,7 +5214,7 @@ int simCanPlaceVehicle(const Sim *s, int kind, int sx, int sy)
 	int dx, dy, water;
 	if (sx < 0 || sy < 0 || sx >= w->gw || sy >= w->gh || s->occ[sy * w->gw + sx]) return 0;
 	water = (w->ground[sy * w->gw + sx] & GROUND_WATER) != 0;
-	if (kind == 0 || kind == 2) {                                  /* a Truck or Cruiser: two squares by two of free land, this one the top left (WW.EXE 0x43cae4 tests them, 0x43c0ac takes them; ours then holds only this one) */
+	if (kind == 0 || kind == 2) {                                  /* a Truck or Cruiser: two squares by two of free land, this one the top left (WW.EXE 0x43cae4 tests them, 0x43c0ac takes them) */
 		for (dy = 0; dy < 2; dy++)
 			for (dx = 0; dx < 2; dx++) {
 				int x = sx + dx, y = sy + dy;
@@ -5413,7 +5480,7 @@ static void repairVehicle(Sim *s, Unit *u)
 	int race = raceOf(u), full = s->stats[v->type].hp, r = v->swims && !u->swims ? 2 : 1;
 	if (!wrecks(v) || (v->state != UNIT_WRECK && (v->state != UNIT_ALIVE || (v->owner && v->owner != u->owner) || v->hp >= full))) { u->job = JOB_NONE; u->takeT = 0; return; }
 	if (u->nx >= 0) return;
-	if (abs(v->sx - u->sx) > r || abs(v->sy - u->sy) > r) {  /* walk up to it */
+	if (gapTo(v, u->sx, u->sy) > r) {                        /* walk up to it */
 		if (u->npath) return;
 		if (++u->tries > 5) { u->job = JOB_NONE; u->takeT = 0; return; }
 		walkToVehicle(s, u, v);
@@ -9067,9 +9134,9 @@ int simOrderBoard(Sim *s, int owner, int ui, int vi)
 static void walkToVehicle(Sim *s, Unit *u, const Unit *v)
 {
 	const World *w = s->world;
-	int cx, cy, tx = v->sx, ty = v->sy, best = 1 << 30, r = v->swims && !u->swims ? 2 : 1;
-	for (cy = v->sy - r; cy <= v->sy + r; cy++)
-		for (cx = v->sx - r; cx <= v->sx + r; cx++) {
+	int cx, cy, tx = v->sx, ty = v->sy, best = 1 << 30, r = v->swims && !u->swims ? 2 : 1, e = big(v);
+	for (cy = v->sy - r; cy <= v->sy + e + r; cy++)
+		for (cx = v->sx - r; cx <= v->sx + e + r; cx++) {
 			int d, o;
 			if (cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || !canStand(w, u, cx, cy)) continue;
 			o = s->occ[cy * w->gw + cx];
@@ -9090,7 +9157,7 @@ static void board(Sim *s, Unit *u)
 	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner) || needsKeys26(s, u, v) || (rules2 && (v->air || v->lift || v->under || v->dig))) { u->job = JOB_NONE; u->aboard = 0; return; }
 	{
 		int reach = v->swims && !u->swims ? 2 : 1;              /* a boat off the shore: from two squares (assumed) */
-		if (abs(u->sx - v->sx) <= reach && abs(u->sy - v->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }
+		if (gapTo(v, u->sx, u->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }
 	}
 	if (u->nx >= 0 || u->npath) return;                      /* still walking */
 	if (v->ferry && !v->ferryWait) return;                   /* a Ferry under way: wait for it to dock */
@@ -9106,7 +9173,7 @@ int simOrderUnload(Sim *s, int owner, int vi)
 	if (v->owner != owner || v->state != UNIT_ALIVE || !simIsVehicle(v->type) || v->ferry) return -1;   /* the Ferry is offered no Unload (WW.EXE 0x44ce00): it unloads at its docks */
 	{
 		int r = unloadAll(s, v);
-		if (!rules2 && !simPassengers(v)) { v->owner = 0; s->world->thing[v->thing].owner = 0; v->selected = 0; }   /* emptied: nobody's, for whoever gets in next (WW.EXE 0x43d234) */
+		if (!rules2 && !simPassengers(v)) { v->owner = 0; s->world->thing[v->thing].owner = 0; v->selected = 0; v->target = 0; v->targetB = 0; v->autoT = 0; if (v->nx < 0) v->npath = 0; v->route = 0; }   /* emptied: nobody's, for whoever gets in next (WW.EXE 0x43d234), and it does nothing by itself (the help: a vehicle does not move unless occupied; ours let it drive at an enemy as a creature would, found by the truck test) */
 		return r;
 	}
 }
@@ -9120,8 +9187,8 @@ static int unloadAll(Sim *s, Unit *v)                     /* everybody out onto 
 		p = &s->unit[v->cargo[j] - 1];
 		p->state = UNIT_ALIVE; p->swims = 0;                    /* to look for a square it can stand on */
 		for (r = 1; r <= 2 && x < 0; r++)
-			for (cy = v->sy - r; cy <= v->sy + r; cy++)
-				for (cx = v->sx - r; cx <= v->sx + r; cx++) {
+			for (cy = v->sy - r; cy <= v->sy + big(v) + r; cy++)
+				for (cx = v->sx - r; cx <= v->sx + big(v) + r; cx++) {
 					int d;
 					if (cx < 0 || cy < 0 || cx >= w->gw || cy >= w->gh || !canStand(w, p, cx, cy) || s->occ[cy * w->gw + cx]) continue;
 					d = abs(cx - v->sx) + abs(cy - v->sy);

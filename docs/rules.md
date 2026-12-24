@@ -542,7 +542,17 @@ Other unit facts [help]:
   the stroke's points, and strokes go on until it is full. A lost vehicle (0x45a7f4) is not
   taken off the map: state 9, nobody's, 0 hit points, so a worker's Repair makes it whole again
   the same way. The routine that lays a vehicle down marks two squares by two as taken, and the
-  placing cursor is a box of 48 pixels. Ours: one square; the work before a wreck is whole is 12 s
+  placing cursor is a box of 48 pixels (two squares of 24). Read from the running game's grid
+  (0x4f1f28: a word a square, the low 11 bits the object on it), 2026-12-24, on Maze of Ruin and
+  Circle of Four: a Truck holds two squares by two, the square it stands on the top left one, at
+  rest and at every step of a drive (never more than four), and it steps a square at a time,
+  diagonally too. Sent to a square it went there (that square its top left). Sent to a square in
+  the ruins it stopped where the square below the next one west was ruin, though the next one
+  west itself was free: all four are tested. A unit is put aboard by selecting it and
+  left-clicking the vehicle (the help says so; a right-click or Move does not do it). Ours: the
+  Truck and the Cruiser the same, and a Truck sent where it does not fit goes to the nearest
+  place it does, which can be nearer than where the game's stopped (it gave up at 89,102 where
+  ours goes on to 85,99); the Barge and Ferry, not looked at, hold one square. The work before a wreck is whole is 12 s
   for every vehicle (only the truck was timed); a repair stroke is a building's (2 points, the
   race's price a point), not measured on a vehicle; a wreck being repaired after a loss is whole
   at the first stroke without the 12 s. Not seen: what calling the maker away does (ours: the

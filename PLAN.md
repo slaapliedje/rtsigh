@@ -769,9 +769,13 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       nobody's when the maker gets there, whole after its work (12 s seen) with hardly any life,
       the maker mending on; a lost vehicle stays as a wreck that a worker's Repair makes whole.
       docs/rules.md, "Wrecks", says what is ours. simtest "vehicle making".
-- [ ] Vehicles, still open: two squares by two (the original's footprint, 0x43cae4 and 0x43c0ac;
-      ours asks for the four free squares of land when a Truck or Cruiser is placed and draws
-      the box that size, but the vehicle then holds one; the Barge's test, mode -5, not read); the hatch
+- [x] Vehicles, two squares by two: a Truck or Cruiser holds four squares at rest and under way,
+      stands only where all four are free land, and others walk round all of it (sim.c: big,
+      hold, otherOn, letGoBut; canStand tests the four). Measured in the running game's grid
+      first (docs/rules.md, Wrecks). Checked by simtest's truck test on the same map and drive,
+      the audit's occupancy rule, sweeps and bots. Not done: the Barge and Ferry (not looked
+      at); the game's way of giving up early when sent where it does not fit.
+- [ ] Vehicles, still open: the Barge's placing test (mode -5, not read) and its footprint; the hatch
       showing how many are aboard (one whole slice lit a unit, the tester's correction with a
       screenshot, 2026-12-22); how long the work is for a barge and a cruiser, and a repair
       stroke's points and price on a vehicle (not measured); what calling the maker away does.

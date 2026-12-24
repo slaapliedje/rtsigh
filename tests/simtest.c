@@ -1040,6 +1040,68 @@ static int vehicleTest(const char *dir)
 	return 0;
 }
 
+/* A Truck holds two squares by two, at rest and under way, and stands only where its four
+ * squares fit: on Maze of Ruin, player 2's Truck at 81,94 with its Worker aboard, the drive
+ * measured in the running game (2026-12-24). There it reached 93,98, and sent on to 83,101 (ruin)
+ * it stopped at 89,102, where the square below the next one west is ruin. Ours looks further
+ * for the nearest place its four squares fit, so it ends nearer; that is not checked here. */
+static int truckHolds(const Sim *s, const World *w, int t, const char **why)
+{
+	const Unit *v = &s->unit[t]; int i, j;
+	for (j = 0; j < 2; j++)
+		for (i = 0; i < 2; i++) {
+			int k = (v->sy + j) * w->gw + v->sx + i;
+			if (s->occ[k] != t + 1) { *why = "a square of its four is not held"; return 0; }
+			if (w->blocked[k]) { *why = "it stands on a blocked square"; return 0; }
+		}
+	for (i = 0, j = 0; i < w->gw * w->gh; i++) j += s->occ[i] == t + 1;
+	if (j > 8) { *why = "it holds more than two places' squares"; return 0; }
+	if (v->nx < 0 && !v->npath && j != 4) { *why = "at rest it holds more than four squares"; return 0; }
+	return 1;
+}
+
+static int truckTest(const char *dir)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, t = -1, wk = -1, ex, ey; uint32_t n; const char *why = "";
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (worldLoadWW1(&w, dir, "NETWORK/LEVEL54.LVL", err, sizeof err) || simInit(&s, &w, exe)) { printf("truck: no Maze of Ruin, skipped\n"); return 0; }
+	for (i = 0; i < s.nUnit; i++) {
+		if (s.unit[i].type == SIM_VEHICLE && s.unit[i].sx == 81 && s.unit[i].sy == 94) t = i;
+		if (s.unit[i].owner == 2 && s.unit[i].sx == 89 && s.unit[i].sy == 94) wk = i;
+	}
+	if (t < 0 || wk < 0) { printf("truck: the map's Truck or Worker is not where expected\n"); return 1; }
+	if (!truckHolds(&s, &w, t, &why)) { printf("truck: at the start %s\n", why); return 1; }
+	if (simOrderBoard(&s, 2, wk, t)) { printf("truck: the Worker would not board\n"); return 1; }
+	for (n = 0; n < SIM_HZ * 60 && s.unit[wk].state != UNIT_ABOARD; n++) simStep(&s);
+	if (s.unit[wk].state != UNIT_ABOARD) { printf("truck: the Worker did not get in (at %d,%d)\n", s.unit[wk].sx, s.unit[wk].sy); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == t;
+	simOrderMove(&s, 2, 93, 98);
+	for (n = 0; n < SIM_HZ * 120 && (s.unit[t].npath || s.unit[t].nx >= 0 || n < 2); n++) { simStep(&s); if (!truckHolds(&s, &w, t, &why)) { printf("truck: under way at %d,%d %s\n", s.unit[t].sx, s.unit[t].sy, why); return 1; } }
+	if (s.unit[t].sx != 93 || s.unit[t].sy != 98) { printf("truck: sent to 93,98 it stopped at %d,%d\n", s.unit[t].sx, s.unit[t].sy); return 1; }
+	simOrderMove(&s, 2, 83, 101);
+	for (n = 0; n < SIM_HZ * 120 && (s.unit[t].npath || s.unit[t].nx >= 0 || n < 2); n++) { simStep(&s); if (!truckHolds(&s, &w, t, &why)) { printf("truck: under way at %d,%d %s\n", s.unit[t].sx, s.unit[t].sy, why); return 1; } }
+	if (s.unit[t].sx == 83 && s.unit[t].sy == 101) { printf("truck: it stands on the ruin at 83,101\n"); return 1; }
+	ex = s.unit[t].sx; ey = s.unit[t].sy;
+	if (simOrderUnload(&s, 2, t) || s.unit[wk].state != UNIT_ALIVE || s.occ[s.unit[wk].sy * w.gw + s.unit[wk].sx] != wk + 1 || !truckHolds(&s, &w, t, &why)) { printf("truck: the Worker did not get out onto a square of its own\n"); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == wk;   /* one on foot cannot walk onto any of the Truck's squares */
+	simOrderMove(&s, 2, ex + 1, ey + 1);
+	for (n = 0; n < SIM_HZ * 60 && (s.unit[wk].npath || s.unit[wk].nx >= 0 || n < 2); n++) { simStep(&s); if (!truckHolds(&s, &w, t, &why)) { printf("truck: with one walking at it %s\n", why); return 1; } }
+	if (s.unit[wk].sx < ex - 1 || s.unit[wk].sx > ex + 2 || s.unit[wk].sy < ey - 1 || s.unit[wk].sy > ey + 2 || (s.unit[wk].sx >= ex && s.unit[wk].sx <= ex + 1 && s.unit[wk].sy >= ey && s.unit[wk].sy <= ey + 1)) { printf("truck: the Worker sent onto the Truck is at %d,%d, not beside it\n", s.unit[wk].sx, s.unit[wk].sy); return 1; }
+	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == wk;   /* and mends it from beside its far side, two squares from where it stands */
+	simOrderMove(&s, 2, ex + 2, ey + 1);
+	for (n = 0; n < SIM_HZ * 60 && (s.unit[wk].npath || s.unit[wk].nx >= 0 || n < 2); n++) simStep(&s);
+	if (s.unit[wk].sx != ex + 2 || s.unit[wk].sy != ey + 1) { printf("truck: the Worker did not get to its east side (at %d,%d)\n", s.unit[wk].sx, s.unit[wk].sy); return 1; }
+	s.unit[t].hp = 50; s.resources[2] = 1000;
+	if (simOrderRepairVehicle(&s, 2, wk, t)) { printf("truck: no repair ordered\n"); return 1; }
+	for (n = 0; n < SIM_HZ * 20; n++) simStep(&s);
+	if (s.unit[t].hp <= 50 || s.unit[wk].sx != ex + 2 || s.unit[wk].sy != ey + 1) { printf("truck: not mended from its east side (%d hp, the Worker at %d,%d)\n", s.unit[t].hp, s.unit[wk].sx, s.unit[wk].sy); return 1; }
+	if (s.unit[t].sx != ex || s.unit[t].sy != ey || s.unit[t].target || s.unit[t].owner) { printf("truck: emptied, it did not stay nobody's and where it was (at %d,%d, owner %d, target %d)\n", s.unit[t].sx, s.unit[t].sy, s.unit[t].owner, s.unit[t].target); return 1; }
+	printf("truck: Maze of Ruin's Truck holds two squares by two at rest and at every step; sent to 93,98 it got there; sent on to the ruin at 83,101 it stopped at %d,%d (the game: 89,102); its Worker got out beside it, sent onto it stayed beside it, and mended it from its east side; empty, it stayed where it was\n", ex, ey);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Making a truck: refused without the technical facility (Tha'Roon, Obblinox) or a second worker
  * (Eaggra), made once it is there: paid at the order, the worker walks up and works, an empty truck
  * of its side stands at the spot; a worker boards it. Barges only at the shore. */
@@ -2031,7 +2093,7 @@ int main(int argc, char **argv)
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
 	if (wallTest(argv[1], map)) return 1;
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || harmTest(argv[1], map) || saveTest(argv[1], map)) return 1;
-	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || hallTest(argv[1]))) return 1;
+	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || truckTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");
 	return 0;

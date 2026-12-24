@@ -365,6 +365,7 @@ void simFree(Sim *s);
  * (loading a saved game). */
 void simPathsForget(void);
 void simStep(Sim *s);
+int  simBig(const Unit *u);         /* War Wind's Truck and Cruiser: holds two squares by two, (sx, sy) the top left one */
 /* Orders: move the selected units of player `owner` to square (sx, sy). */
 void simOrderMove(Sim *s, int owner, int sx, int sy);
 /* Orders: the selected units of player `owner` attack unit `target` (an index into unit[]). */
