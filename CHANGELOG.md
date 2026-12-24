@@ -6,6 +6,10 @@ say what was not tried.
 
 ## Not yet released
 
+Nothing yet.
+
+## 0.2.9 (2026-12-23)
+
 - War Wind: repair costs half of what it did. The game's help gives a price "per point" (Tha'Roon and Shama'Li 2, Obblinox and Eaggra 1), but in the original that is the price of a stroke of two points: a Shama'Li pays 1 a point, an Obblinox 1 for two. Measured in the running original. This goes for buildings, unfinished buildings and vehicles.
 - War Wind: the original's computer player casts spells. Its mages know every spell their side could learn, as in the original, and cast by race when they have a target: Tha'Roon Mental Blast, Fear or Command Voice; Obblinox Crumbling at buildings and Fiery Bolt at units; Eaggra Regenerative Touch, Nature's Voice or Meteor Storm; Shama'Li Healing and Vision Quest.
 - War Wind: the worker who starts a building finishes it for its price, but work on a building its builder left is repair and is paid as repair, stroke by stroke, as in the original (seen there: a worker's Repair on a building stopped at 34 of 400 cost 366). If the resources run out the work stops. (reported)
