@@ -82,6 +82,7 @@ int  ai1Marches(int p);
 int  ai1Knows(int p, int q);
 int  ai1Casts(int p);                 /* spells its casters have cast, for tests */
 int ai1LastCast(int p);
+int  ai1Machines(int p);              /* war machines it ordered */
 int  ai1Cries(int p);                 /* leader's commands given, times its leader backed off, for tests */
 int  ai1Backs(int p);
 int  ai1Lays(int p, int mine);        /* offensive walls (0) and land mines (1) it had laid */

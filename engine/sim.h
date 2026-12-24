@@ -595,7 +595,7 @@ int  simHousing(const Sim *s, int owner);        /* how many the player's finish
  * commands. simTrainKinds lists the kinds unit u may be offered (the player has the building and
  * its research); simOrderTrain pays at the order and sends it in: 0, SIM_NEED_RESOURCES,
  * SIM_NEED_BUILDING - role, or SIM_NEED_UNIT - rank (for the game's "You need ..." messages). */
-enum { TRAIN_WARRIOR, TRAIN_SCOUT, TRAIN_MAGE, TRAIN_ADVWORKER };
+enum { TRAIN_WARRIOR, TRAIN_SCOUT, TRAIN_MAGE, TRAIN_ADVWORKER, TRAIN_MACHINE };   /* MACHINE: War Wind's war machine, of a unit with all five bio-upgrades */
 enum { SIM_NEED_BUILDING = -100, SIM_NEED_UNIT = -200, SIM_NEED_BUILDER = -300, SIM_NEED_RESEARCH = -400, SIM_FORBIDDEN = -500 };
 int  simTrainKinds(const Sim *s, int u, int kinds[4]);
 void simUnitWalkOut(Sim *s, int unit);                /* a unit standing in a building (a builder done with it) walks out of it, as one does when its building is finished */

@@ -1327,6 +1327,12 @@ static void command(Game *g, int cmd)
 		int kinds[4], n, k, cmds[4];
 		if (!g->ui.bar.open) return;
 		n = simTrainKinds(&g->sim, g->ui.bar.unit, kinds);
+		if (n == 1 && kinds[0] == TRAIN_MACHINE) {       /* War Wind's war machine: the one command does it (WW.EXE 0x44d2ed gives it the same button) */
+			int u = g->ui.bar.unit;
+			g->ui.bar.open = 0; g->pending = -1; g->ui.hint = -1;
+			unitOrder(g, UNIT_TRAIN, u, TRAIN_MACHINE, 0, 0, 0, REP_1);
+			return;
+		}
 		for (k = 0; k < n; k++) cmds[k] = CMD_TRAINWARRIOR + kinds[k];
 		uiSubRow(&g->ui, CMD_TRAIN, cmds, n);
 		return;

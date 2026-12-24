@@ -285,6 +285,56 @@ static int trainTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* War machines: each race's unit with all five bio-upgrades (Assassin, Captain, Artisan, Guru)
+ * is offered the one training once its side has the technical facility, the discovery and the
+ * other building the race asks for; it pays 1000, 1200, 1300 or 1200 and comes out a Jump Troop,
+ * Colossus, Grenadier or Elemental (types 67-70). */
+static int machineTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	static const uint8_t from[4] = { 17, 29, 34, 51 }, bit[4] = { 16, 14, 14, 14 }; static const int price[4] = { 1000, 1200, 1300, 1200 };
+	int i, u = -1, b = -1, race, kinds[4], n, rr; long res;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) { if (u < 0) u = i; else if (b < 0) b = i; }
+	if (u < 0 || b < 0) { printf("machine: no two workers for player 1 on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	race = (s.unit[u].type - 12) / 10;
+	s.resources[1] = 100000; s.discovered[1] = 0x3ffff;
+	s.unit[u].type = from[race]; w.thing[s.unit[u].thing].type = from[race]; s.unit[u].hp = s.stats[from[race]].hp; s.unit[u].bio = 0x0f;
+	for (i = 0; i < 6; i++) {                               /* every building of its race the map has not given it, by a builder made the rank each asks for */
+		int r = simMayBuild(&s, b, race * 6 + i);
+		if (simHasRole(&s, 1, i)) continue;
+		if (r <= SIM_NEED_BUILDER && r > SIM_NEED_RESEARCH) { s.unit[b].type = (uint8_t)(12 + race * 10 + (SIM_NEED_BUILDER - r) - 1); w.thing[s.unit[b].thing].type = s.unit[b].type; }
+		if (i == 5) { simUnitMove(&s, b, s.unit[b].sx + 9, s.unit[b].sy - 6); run_for(&s, 12); }   /* away from the facility's door */
+		buildNear(&s, b, race * 6 + i);
+	}
+	for (i = 0; i < 6; i++) if (!simHasRole(&s, 1, i)) { printf("machine: could not set up player 1's six buildings on %s (role %d), skipped\n", map, i); simFree(&s); worldFree(&w); return 0; }
+	for (rr = 0; rr < 4; rr++) {                            /* its own race first, then the others' units in the same buildings */
+		int r2 = (race + rr) % 4;
+		s.unit[u].type = from[r2]; w.thing[s.unit[u].thing].type = from[r2]; s.unit[u].hp = s.stats[from[r2]].hp; s.unit[u].bio = 0x0f; s.discovered[1] = 0x3ffff;
+		if (simTrainKinds(&s, u, kinds)) { printf("machine: offered with four bio-upgrades\n"); return 1; }
+		s.unit[u].bio = 0x1f; s.discovered[1] &= ~(1u << bit[r2]);
+		if (simTrainKinds(&s, u, kinds)) { printf("machine: offered without the discovery\n"); return 1; }
+		s.discovered[1] |= 1u << bit[r2];
+		n = simTrainKinds(&s, u, kinds);
+		if (n != 1 || kinds[0] != TRAIN_MACHINE) { printf("machine: race %d: not offered (%d kinds)\n", r2, n); return 1; }
+		res = s.resources[1];
+		if (simOrderTrain(&s, 1, u, TRAIN_MACHINE) != 0) { printf("machine: race %d: order refused\n", r2); return 1; }
+		if (s.resources[1] != res - price[r2]) { printf("machine: race %d: paid %ld, not %d\n", r2, res - s.resources[1], price[r2]); return 1; }
+		run_for(&s, 60);
+		if (s.unit[u].type != 67 + r2) { printf("machine: race %d: still type %d after 60 s (job %d, at %d,%d)\n", r2, s.unit[u].type, s.unit[u].job, s.unit[u].sx, s.unit[u].sy); return 1; }
+		if (s.unit[u].in[2] || w.blocked[s.unit[u].sy * w.gw + s.unit[u].sx]) { printf("machine: race %d: it did not come out of the building\n", r2); return 1; }
+		if (s.unit[u].owner != 1 || s.unit[u].state != UNIT_ALIVE) { printf("machine: race %d: lost on the way\n", r2); return 1; }
+		if (simTrainKinds(&s, u, kinds)) { printf("machine: a war machine is offered training\n"); return 1; }
+		simUnitMove(&s, u, s.unit[u].sx + 3, s.unit[u].sy + 3); i = s.unit[u].sx + s.unit[u].sy * 1000; run_for(&s, 6);
+		if (s.unit[u].sx + s.unit[u].sy * 1000 == i) { printf("machine: race %d: it does not walk\n", r2); return 1; }
+	}
+	printf("machine: a unit with all five bio-upgrades of each race became a Jump Troop, Colossus, Grenadier and Elemental (types 67-70) for 1000, 1200, 1300, 1200, stood outside the door and walked\n");
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 /* Spells: a mage learns one its clan has researched (price, time), then casts Healing on a hurt
  * friend, Mental Blast on another side's unit and Fiery Bolt on its square, each made a mage of
  * the race that has the spell; mana is taken and comes back. */
@@ -1571,6 +1621,48 @@ static int ai1Test(const char *dir, const char *map)
 				(void)before;
 			}
 		}
+		{	/* one of its fighters at an enemy with five more of the enemy's round it: it is losing, and the leader calls (or, of an even Stance, it backs off) */
+			int m = -1, e = -1, n = 0, x, y, d, c, before = ai1Cries(q) + ai1Backs(q), eo = 0;
+			for (i = 0; i < s.nUnit && m < 0; i++) {
+				const Unit *u = &s.unit[i];
+				if (u->owner == q && u->state == UNIT_ALIVE && !u->recruit && !u->aboard && !u->cast && u->type >= 12 && u->type < 52 && s.stats[u->type].group >= 5 && s.stats[u->type].group <= 10 && s.stats[u->type].group != 9 && s.stats[u->type].group != 10) m = i;
+			}
+			for (d = 3; m >= 0 && d < 40; d++) {                 /* off by itself: a free square with nobody of its own within eight */
+				int ok = 0;
+				for (y = 4; y < w.gh - 4 && !ok; y += 3)
+					for (x = 4; x < w.gw - 4 && !ok; x += 3) {
+						int near = 0;
+						if (w.blocked[y * w.gw + x] || s.occ[y * w.gw + x]) continue;
+						for (i = 0; i < s.nUnit; i++) if (s.unit[i].state == UNIT_ALIVE && abs(s.unit[i].sx - x) <= 9 && abs(s.unit[i].sy - y) <= 9) near++;
+						if (!near) { for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(m + 1)) s.occ[c] = 0; putAt(&s, &w, m, x, y); ok = 1; }
+					}
+				if (!ok) m = -1;
+				break;
+			}
+			for (i = 0; m >= 0 && i < s.nUnit; i++) {
+				Unit *u = &s.unit[i];
+				if (u->state != UNIT_ALIVE || u->recruit || u->aboard || u->owner == q || u->owner < 1 || u->owner > 8 || s.stats[u->type].group < 5 || s.stats[u->type].group > 8 || !simHostile(&s, &s.unit[m], u)) continue;
+				if (eo && u->owner != eo) continue;
+				for (d = 1; d < 4; d++)
+					for (y = s.unit[m].sy - d; y <= s.unit[m].sy + d; y++)
+						for (x = s.unit[m].sx - d; x <= s.unit[m].sx + d; x++)
+							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) {
+								for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(i + 1)) s.occ[c] = 0;
+								putAt(&s, &w, i, x, y); u->hp = s.stats[u->type].hp; eo = u->owner; if (e < 0) e = i; n++; goto placed;
+							}
+				placed:
+				if (n >= 6) break;
+			}
+			if (m < 0 || n < 6) printf("ai1: the losing verdict not tried (fighter %d, %d enemies to put round it)\n", m, n);
+			else {
+				s.influence[q] = INFLUENCE_MAX; s.cryUntil[q] = 0; s.unit[m].hp = s.stats[s.unit[m].type].hp;
+				simUnitAttack(&s, m, e);
+				for (t = 0; t < SIM_HZ * 5 && ai1Cries(q) + ai1Backs(q) == before; t++) { aiStep(&ai, &s); simStep(&s); if (s.unit[m].state == UNIT_ALIVE && !s.unit[m].target && s.unit[e].state == UNIT_ALIVE) simUnitAttack(&s, m, e); }
+				printf("ai1: one fighter at an enemy with %d of the enemy's round it: %s after %.1f s\n", n, ai1Cries(q) + ai1Backs(q) > before ? "its leader called or it backed off" : "nothing", (double)t / SIM_HZ);
+				for (c = 0, i = 0; i < s.nUnit; i++) if (s.unit[i].owner == q && s.unit[i].state == UNIT_ALIVE && s.stats[s.unit[i].type].group == 1) c = 1;
+				if (ai1Cries(q) + ai1Backs(q) == before && c) { printf("ai1: losing, and neither a call nor a step back\n"); bad = 1; }
+			}
+		}
 		{	/* its state out and back, as a save does */
 			size_t n = ai1StateSize(s.nUnit); void *b = n ? malloc(n) : NULL; int war = ai1War(q), kn = ai1Knows(q, human), sc = ai1Scouts(q);
 			if (!b) { printf("ai1: no state to save\n"); bad = 1; }
@@ -2090,9 +2182,10 @@ int main(int argc, char **argv)
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "ai1")) return ai1Test(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "setup")) return setupTest(argv[1], map);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "machine")) return machineTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
 	if (wallTest(argv[1], map)) return 1;
-	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || harmTest(argv[1], map) || saveTest(argv[1], map)) return 1;
+	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || machineTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]) || cloudTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || harmTest(argv[1], map) || saveTest(argv[1], map)) return 1;
 	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || truckTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");

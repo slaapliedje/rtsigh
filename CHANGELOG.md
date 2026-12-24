@@ -8,6 +8,8 @@ say what was not tried.
 
 - War Wind: a Truck or Cruiser takes up two squares by two all the time, not only when it is placed, as in the original (read from the running game). It needs room for all four squares to drive somewhere, so it no longer fits through a gap one square wide, and other units go round the whole of it. Units get in, get out, repair and attack from beside any of its four squares. (reported)
 - War Wind: a vehicle emptied by Unload stays where it is. Shot at, it used to drive off and fight with nobody in it.
+- War Wind: the war machines can be made. An Assassin, Captain, Artisan or Guru with all five bio-upgrades gets the Train command and becomes a Jump Troop, Colossus, Grenadier or Elemental for 1000, 1200, 1300 or 1200, once its side has researched it and has the buildings the game asks for (the help's page 35). Until now nothing in ours could make them. The new machine stands outside the building's door, as it may not be inside one. The Jump Troop's Jump is not in yet.
+- War Wind: the original's computer player makes war machines too, and weighs a fight as the original does: a fighter facing more than twice its side's strength there has its leader give the Battle Cry at a full meter, or, on a side with an even Stance, steps back three squares.
 
 ## 0.2.9 (2026-12-23)
 

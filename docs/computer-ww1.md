@@ -466,6 +466,11 @@ attack (the order makes it non-idle for `FUN_00493480`).
 campaign, level != 0); command 0x90 turns it into unit type 0x43 + race (group 13), cost
 1000 / 1200 / 1300 / 1200.
 
+In ours (2026-12-24): these are the four war machines (the help's page 35), and a person's unit
+with all five bio-upgrades gets the same change from its Train command (docs/rules.md). `bio()` in
+ai1.c orders it for any idle unit of its side that is offered it. The "losing" verdict of 8.5 is
+`verdicts()` there, with the attack taken as the type's better one and 70 in 100 always.
+
 ## 7. The leader
 
 - At initialisation, for handler kinds >= 2, the leader gets AI order 0xf (`FUN_0047846c` 0x4784b2).

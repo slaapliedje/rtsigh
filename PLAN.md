@@ -775,7 +775,12 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       first (docs/rules.md, Wrecks). Checked by simtest's truck test on the same map and drive,
       the audit's occupancy rule, sweeps and bots. Not done: the Barge and Ferry (not looked
       at); the game's way of giving up early when sent where it does not fit.
-- [ ] Vehicles, still open: the Barge's placing test (mode -5, not read) and its footprint; the hatch
+- [x] War machines (2026-12-24): a unit with all five bio-upgrades becomes its race's Jump Troop,
+      Colossus, Grenadier or Elemental by its Train command (docs/rules.md; simtest `machine`, all
+      four races). Until then nothing in ours made them. Open: the Jump Troop's Jump (command
+      22) and "Worker conversion" (command 20, unknown).
+- [ ] Vehicles, still open: the Barge and Ferry as two squares by two (seen in the grid; the Barge's
+      placing test read: two or three of its four squares land, docs/rules.md); the hatch
       showing how many are aboard (one whole slice lit a unit, the tester's correction with a
       screenshot, 2026-12-22); how long the work is for a barge and a cruiser, and a repair
       stroke's points and price on a vehicle (not measured); what calling the maker away does.
@@ -835,8 +840,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       trainee gave up at a blocked door and lost its price) and several of ai1's own (see the
       list of what is ours in docs/computer-ww1.md). To do:
       Done too: the leader backing off three squares from whoever is at it, its command when
-      cornered (no meter test) and at a full meter against an enemy leader (the
-      "losing" verdict and no command on campaign levels 0-1 are not done). Spells done
+      cornered (no meter test) and at a full meter against an enemy leader. The "losing"
+      verdict done 2026-12-24 (`verdicts()`: the two sides' attacks at 70 in 100 less the other's
+      armour in the unit's box; losing, an even-Stance unit steps back three squares, another's
+      leader calls at a full meter; simtest ai1), and action 37, the war machine. No command on
+      campaign levels 0-1 is not done (it does not play campaigns). Spells done
       2026-12-23 (0x493f48 read again: which spell by race and target, and that its casters
       know all they could learn for nothing): `spells()` in ai1.c, simtest ai1 (one fighter made
       each race's advanced mage in turn and set on an enemy casts within a second what the rule

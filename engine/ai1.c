@@ -3,9 +3,9 @@
  * building passes half its hit points, hiring, the advanced worker it needs for some buildings,
  * gathering, what it knows from its own units' sight, its leader kept in a home, scouting
  * parties, war (each idle fighter walking alone to the person it knows of), training by the
- * original's weights for its Production, research and bio-upgrades. Not yet: the summoned unit
- * (action 37), fences, mines, the leader's command and its backing off, Stance. What it knows is
- * not kept in saves. */
+ * original's weights for its Production, research and bio-upgrades, fences and mines, the
+ * leader's command and its backing off, Stance, spells, the losing verdict. Not yet: the summoned
+ * unit (action 37). */
 #include <stdlib.h>
 #include <string.h>
 #include "ai.h"
@@ -88,6 +88,8 @@ int ai1StateRead(const void *buf, size_t n, int nUnit)
 	return 0;
 }
 int ai1Lays(int p, int mine) { return p >= 1 && p <= 8 ? st[p].lays[mine != 0] : 0; }
+static int machines[9];                 /* war machines it ordered (for the tests; not kept in saves) */
+int ai1Machines(int p) { return p >= 1 && p <= 8 ? machines[p] : 0; }
 int ai1Cries(int p) { return p >= 1 && p <= 8 ? st[p].cries : 0; }
 int ai1Backs(int p) { return p >= 1 && p <= 8 ? st[p].backs : 0; }
 int ai1War(int p) { return p >= 1 && p <= 8 && st[p].war; }
@@ -493,6 +495,11 @@ static void bio(Ai *ai, Sim *s, int p)
 		else if (!u->npath && u->nx < 0 && !u->entering) { ord[i] = 0; out--; }   /* did not get in */
 	}
 	if (fac < 0) return;
+	for (i = 0; i < s->nUnit; i++) {                         /* action 37 (0x474b70): one with all five becomes its race's war machine */
+		const Unit *u = &s->unit[i]; int kinds[4];
+		if (u->owner != p || ord[i] || !idle(u) || u->bio != 0x1f || (s->tick + (uint32_t)i) % (2 * SIM_HZ) >= 2) continue;
+		if (simTrainKinds(s, i, kinds) == 1 && kinds[0] == TRAIN_MACHINE && simOrderTrain(s, p, i, TRAIN_MACHINE) == 0) machines[p]++;
+	}
 	if (s->tick % (120 * SIM_HZ) < 2) for (i = 0; i < s->nUnit; i++) if (s->unit[i].owner == p) bioDone[i] = 0;   /* ours: asks again in two minutes (it may have the money then) */
 	for (i = 0; i < s->nUnit && out < 3 * nfac; i++) {
 		const Unit *u = &s->unit[i];
@@ -685,6 +692,51 @@ static void leaderFight(Sim *s, int p)
 			if (abs(f->sx - u->sx) > 5 || abs(f->sy - u->sy) > 5) continue;
 			simUnitAttack(s, i, t);
 		}
+	}
+}
+
+/* The verdict (0x494830 with 0x492320): a unit of its side that is at an enemy unit weighs the two
+ * sides in a box round itself (as wide as its sight, six at least): each side's attacks, halved,
+ * at 70 in 100, less the other's armour. Losing is the enemy's margin more than twice its own.
+ * A losing unit of a side with an even Stance backs off three squares straight away from its
+ * target; any other fights on, and its side's leader gives the command if the meter is full.
+ * Ours: the attack is the type's better one; the original adds for weapons carried, bio-upgrades
+ * and distance, takes its chance from the campaign's level, and counts some buildings. */
+static long margin(const Sim *s, const Unit *c, int r, int own)
+{
+	long att = 0, arm = 0; int i, n = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i]; const UnitStats *a = &s->stats[v->type];
+		if (v->state != UNIT_ALIVE || v->recruit || !v->owner || abs(v->sx - c->sx) > r || abs(v->sy - c->sy) > r) continue;
+		if ((v->owner == c->owner || simAllied(s, c->owner, v->owner)) == own) { att += (a->melee > a->ranged ? a->melee : a->ranged) / 2; n++; }
+		else arm += a->armour;
+	}
+	return n ? att * 70 / 100 - arm : 0;
+}
+static int losing(const Sim *s, const Unit *u)
+{
+	int r = simSight(s, u); long mine, theirs;
+	if (r < 6) r = 6;
+	mine = margin(s, u, r / 2, 1); theirs = margin(s, u, r / 2, 0);
+	return mine * 2 < theirs;
+}
+static void verdicts(Sim *s, int p)
+{
+	const World *w = s->world; int i, l = leaderOf(s, p);
+	if ((s->tick + (uint32_t)p) % 16 >= 2) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i]; const Unit *e;
+		if (u->owner != p || !fighter(s, u) || !u->target || i == l) continue;
+		e = &s->unit[u->target - 1];
+		if (e->state != UNIT_ALIVE || !e->owner || e->owner == p || !losing(s, u)) continue;
+		if (st[p].even) {
+			int dx = (u->sx > e->sx) - (u->sx < e->sx), dy = (u->sy > e->sy) - (u->sy < e->sy), x = u->sx + 3 * dx, y = u->sy + 3 * dy;
+			if ((dx || dy) && x >= 0 && y >= 0 && x < w->gw && y < w->gh && !w->blocked[y * w->gw + x] && !s->occ[y * w->gw + x]) {
+				simUnitMove(s, i, x, y);
+				if (s->unit[i].npath) { ord[i] = ORD_BACK; st[p].backs++; continue; }
+			}
+		}
+		if (l >= 0 && s->influence[p] >= INFLUENCE_MAX && simBattleCry(s, p, l) == 0) st[p].cries++;
 	}
 }
 
@@ -942,6 +994,7 @@ void ai1Step(Ai *ai, Sim *s, int p)
 	if (s->influence[p] < INFLUENCE_MAX) { s->influence[p] += 3; if (s->influence[p] > INFLUENCE_MAX || s->tick < 4) s->influence[p] = INFLUENCE_MAX; }
 	retaliate(s, p);
 	spells(s, p);
+	verdicts(s, p);
 	leaderFight(s, p);
 	bio(ai, s, p);
 	leaderHome(s, p);                                       /* after the upgrades: those come first (0x499c70) */

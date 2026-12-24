@@ -2971,6 +2971,35 @@ void simHeroMission(Sim *s, const char *exe, int mission)
 	s->heroMission = !ww1ExeHeroMasks(exe, s->heroMask) ? mission : 0;
 }
 
+/* War Wind: a unit of a kind that never stands in a building (a mercenary just hired, a unit
+ * that has just become a war machine) is stood on the free square nearest the building's door. */
+static void standOutside(Sim *s, Unit *u)
+{
+	const World *w = s->world;
+	int k = houseAt(s, u->sx, u->sy), r, x, y, bx = -1, by = -1; long bd = 0;
+	if (k) {
+		const Thing *t = &w->thing[k - 1]; const BuildingStats *b = &s->bstats[t->type];
+		int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x1 = x0 + b->w, y1 = y0 + b->h, cx = x0 + door1[t->type][0];
+		for (r = 1; r <= 8 && bx < 0; r++)
+			for (y = y0 - r; y < y1 + r; y++)
+				for (x = x0 - r; x < x1 + r; x++) {
+					long d;
+					if (x >= x0 - r + 1 && x < x1 + r - 1 && y >= y0 - r + 1 && y < y1 + r - 1) continue;
+					if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || s->occ[y * w->gw + x] || (w->ground[y * w->gw + x] & GROUND_WATER)) continue;
+					d = (long)(x - cx) * (x - cx) + (long)(y - y1) * (y - y1);
+					if (bx < 0 || d < bd) { bx = x; by = y; bd = d; }
+				}
+	}
+	if (bx >= 0) {
+		release(s, u);
+		u->sx = (int16_t)bx; u->sy = (int16_t)by; u->nx = u->ny = -1; u->npath = 0;
+		u->x = (bx * WORLD_SQ) << 8; u->y = (by * WORLD_SQ) << 8;
+		s->world->thing[u->thing].x = bx * WORLD_SQ; s->world->thing[u->thing].y = by * WORLD_SQ;
+		s->occ[by * w->gw + bx] = (uint16_t)(r = (int)(u - s->unit) + 1);
+		u->in[2] = 0; u->out[2] = 0;
+	}
+}
+
 int simHire(Sim *s, int owner, int r)
 {
 	Unit *u;
@@ -2984,29 +3013,7 @@ int simHire(Sim *s, int owner, int r)
 	s->resources[owner] -= price;                           /* at the click (seen) */
 	u->recruit = 0; s->clan[owner]++;
 	if (!rules2 && outdoor1[u->type]) {                     /* a mercenary cannot walk through the inn (0x425568): it stands outside the door, mounted (a player's account) */
-		const World *w = s->world;
-		int k = houseAt(s, u->sx, u->sy), r, x, y, bx = -1, by = -1; long bd = 0;
-		if (k) {
-			const Thing *t = &w->thing[k - 1]; const BuildingStats *b = &s->bstats[t->type];
-			int x0 = t->x / WORLD_SQ, y0 = t->y / WORLD_SQ, x1 = x0 + b->w, y1 = y0 + b->h, cx = x0 + door1[t->type][0];
-			for (r = 1; r <= 8 && bx < 0; r++)
-				for (y = y0 - r; y < y1 + r; y++)
-					for (x = x0 - r; x < x1 + r; x++) {
-						long d;
-						if (x >= x0 - r + 1 && x < x1 + r - 1 && y >= y0 - r + 1 && y < y1 + r - 1) continue;
-						if (x < 0 || y < 0 || x >= w->gw || y >= w->gh || w->blocked[y * w->gw + x] || s->occ[y * w->gw + x] || (w->ground[y * w->gw + x] & GROUND_WATER)) continue;
-						d = (long)(x - cx) * (x - cx) + (long)(y - y1) * (y - y1);
-						if (bx < 0 || d < bd) { bx = x; by = y; bd = d; }
-					}
-		}
-		if (bx >= 0) {
-			release(s, u);
-			u->sx = (int16_t)bx; u->sy = (int16_t)by; u->nx = u->ny = -1; u->npath = 0;
-			u->x = (bx * WORLD_SQ) << 8; u->y = (by * WORLD_SQ) << 8;
-			s->world->thing[u->thing].x = bx * WORLD_SQ; s->world->thing[u->thing].y = by * WORLD_SQ;
-			s->occ[by * w->gw + bx] = (uint16_t)(r = (int)(u - s->unit) + 1);
-			u->in[2] = 0; u->out[2] = 0;
-		}
+		standOutside(s, u);
 		return 0;
 	}
 	walkOut(s, u);                                          /* walks out at once (seen) */
@@ -3969,12 +3976,26 @@ static int countRank(const Sim *s, int owner, int race, int rank)
 }
 
 /* Unit u's race (0-3), or -1 for creatures and others. */
-static int raceOf(const Unit *u) { return !rules2 && u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : -1; }
+static int raceOf(const Unit *u) { return rules2 ? -1 : u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : u->type >= 67 && u->type <= 70 ? u->type - 67 : -1; }   /* the four war machines too (WW.EXE 0x42b3e8) */
+
+/* The war machines (WW.EXE 0x4513bc, 0x42b47c; the help's page 35): an Assassin, Captain, Artisan
+ * or Guru with all five bio-upgrades becomes its race's Jump Troop, Colossus, Grenadier or
+ * Elemental (types 67-70) through the same "advance unit training" command. It needs a technical
+ * facility, the race's discovery (Tha'Roon 16, the others 14) and, Tha'Roon and Obblinox, an
+ * arcanery; Shama'Li a war college. 1000, 1200, 1300, 1200 (the training table's row for group
+ * 13, 0x4b61fc). Ours: it is done in the technical facility (the game: in the building it is in). */
+static const Training machines[4] = {
+	{ 6, TRAIN_MACHINE, 13, 4, 0, 16, 5, 0 }, { 8, TRAIN_MACHINE, 13, 4, 0, 14, 5, 0 },
+	{ 3, TRAIN_MACHINE, 13, 4, 0, 14, NONE, 0 }, { 10, TRAIN_MACHINE, 13, 4, 0, 14, 3, 0 } };
+static const uint16_t machinePrice[4] = { 1000, 1200, 1300, 1200 };
+static int trainedType(int race, int to) { return to == 13 ? 67 + race : 12 + race * 10 + to - 1; }
+static int trainPrice(const Sim *s, int race, int to) { return to == 13 ? machinePrice[race] : s->stats[12 + race * 10 + to - 1].price; }
 
 static const Training *training(const Unit *u, int kind)
 {
 	int race = raceOf(u), k;
 	if (race < 0) return NULL;
+	if (kind == TRAIN_MACHINE) return u->type < 52 && machines[race].from == simRank(u->type) && (u->bio & 0x1f) == 0x1f ? &machines[race] : NULL;
 	for (k = 0; k < 7; k++)
 		if (trainings[race][k].from == simRank(u->type) && trainings[race][k].kind == kind) return &trainings[race][k];
 	return NULL;
@@ -4010,11 +4031,12 @@ int simTrainKinds(const Sim *s, int u, int kinds[4])
 	const Unit *un = &s->unit[u];
 	int k, n = 0;
 	if (un->recruit || un->state != UNIT_ALIVE) return 0;
-	for (k = TRAIN_WARRIOR; k <= TRAIN_ADVWORKER; k++) {
+	for (k = TRAIN_WARRIOR; k <= TRAIN_MACHINE; k++) {
 		const Training *t = training(un, k);
 		if (!t || !hasRole(s, un->owner, t->role)) continue;
 		if (t->research != NONE && !(s->discovered[un->owner] >> t->research & 1)) continue;
-		if (simForbiddenUnit(s, raceOf(un), 12 + raceOf(un) * 10 + t->to - 1)) continue;
+		if (k == TRAIN_MACHINE && t->reqRole != NONE && !hasRole(s, un->owner, t->reqRole)) continue;
+		if (simForbiddenUnit(s, raceOf(un), trainedType(raceOf(un), t->to))) continue;
 		kinds[n++] = k;
 	}
 	return n;
@@ -4100,10 +4122,11 @@ int simOrderTrain(Sim *s, int owner, int ui, int kind)
 	race = raceOf(u);
 	if (!hasRole(s, owner, t->role)) return SIM_NEED_BUILDING - t->role;
 	if (t->reqRole != NONE && !hasRole(s, owner, t->reqRole)) return SIM_NEED_BUILDING - t->reqRole;
-	if (simForbiddenUnit(s, race, 12 + race * 10 + t->to - 1)) return SIM_FORBIDDEN;
+	if (simForbiddenUnit(s, race, trainedType(race, t->to))) return SIM_FORBIDDEN;
+	if (kind == TRAIN_MACHINE && !(s->discovered[owner] >> t->research & 1)) return SIM_NEED_RESEARCH - 4;
 	if (t->reqRank && !countRank(s, owner, race, t->reqRank)) return SIM_NEED_UNIT - t->reqRank;
 	if (t->need && countRank(s, owner, race, t->from) < t->need) return SIM_NEED_UNIT - t->from;
-	price = s->stats[12 + race * 10 + t->to - 1].price;
+	price = trainPrice(s, race, t->to);
 	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
 	s->resources[owner] -= price;                           /* at the click (seen) */
 	k = nearestRole(s, u, t->role);
@@ -4556,9 +4579,10 @@ static void study(Sim *s, Unit *u)
 	if (!idle) return;
 	u->entering = 0;
 	if (++u->jobt < (rules2 ? TRAIN2_STEPS : TRAIN_STEPS) && !s->quickWork) return;
-	becomes(s, u, rules2 ? u->trainTo : 12 + raceOf(u) * 10 + u->trainTo - 1);
+	becomes(s, u, rules2 ? u->trainTo : trainedType(raceOf(u), u->trainTo));
 	u->job = JOB_NONE;
 	event(s, SIM_EV_DONE, u->owner, u->x, u->y);
+	if (!rules2 && outdoor1[u->type]) { standOutside(s, u); return; }   /* a war machine: it cannot cross the room (0x425568) */
 	walkOut(s, u);                                          /* walks out by itself (seen) */
 }
 

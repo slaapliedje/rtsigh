@@ -552,7 +552,7 @@ Other unit facts [help]:
   left-clicking the vehicle (the help says so; a right-click or Move does not do it). Ours: the
   Truck and the Cruiser the same, and a Truck sent where it does not fit goes to the nearest
   place it does, which can be nearer than where the game's stopped (it gave up at 89,102 where
-  ours goes on to 85,99); the Barge and Ferry, not looked at, hold one square. The work before a wreck is whole is 12 s
+  ours goes on to 85,99); the Barge and Ferry hold one square in ours. In the game they hold two by two as well: 0x43c0ac gives every vehicle it makes size 2, and at rest on Circle of Four the vehicle of type 82 held (95,32)-(96,33) and the Ferry (14,90)-(15,91) [seen in the grid]. A Barge is laid where two or three of its four squares are land a unit may stand on (0x43cae4, mode -5), so across the shore. Not done: it changes docking and the Ferry's run. The work before a wreck is whole is 12 s
   for every vehicle (only the truck was timed); a repair stroke is a building's (2 points, the
   race's price a point), not measured on a vehicle; a wreck being repaired after a loss is whole
   at the first stroke without the 12 s. Not seen: what calling the maker away does (ours: the
@@ -855,9 +855,21 @@ resources below nothing, and units with a way that have not moved for 45 seconds
   outside, and is safe from them until they come in or the building falls. Ours: a unit ordered to
   attack one inside walks in by the door after it (the original's order is not read); a target it
   chose itself is let go.
+- War machines (WW.EXE 0x4513bc the test, 0x42b47c the change, 0x44d2ed the bar; the help's page
+  35): a unit of type 17, 29, 34 or 51 (Assassin, Captain, Artisan, Guru) with all five
+  bio-upgrade bits is given the bar's "advance unit training" command (bit 16, the same one as a
+  training) and becomes type 67-70 (Jump Troop, Colossus, Grenadier, Elemental), when its side
+  has a technical facility and: Tha'Roon discovery 16 and an arcanery; Obblinox discovery 14 and
+  an arcanery; Eaggra discovery 14; Shama'Li discovery 14 and a war college. Not in a campaign's
+  first mission. The price is the training table's row for group 13: 1000, 1200, 1300, 1200.
+  Its hit points: the new type's less what it had lost, 1 at least; its bio-upgrades' gains are
+  carried over. Ours: done in the technical facility (the game: in the building it stands in,
+  not confirmed which), hit points kept by share, and it is stood outside the door afterwards,
+  as a hired mercenary is. Commands 20 ("Worker conversion") and 22 ("Jump", the Jump Troop's)
+  exist in the game's text and are not in ours; what the first does is not known.
 - Who never stands in a building (WW.EXE 0x425568, the "may it stand here" test: a square of a
   building is refused to unit groups 4, 11 and 13): mercenaries, creatures and summoned units.
-  War machines are not in that list (a player remembers them kept out too; not found). Ours: a
+  The four war machines are group 13, so they are kept out too (as a player remembers). Ours: a
   hired mercenary is put on the nearest free square outside the door, mounted [the placing is a
   player's account]; ordered into a building or after a target inside, such a unit stays where
   it is.
