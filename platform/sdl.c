@@ -17,6 +17,12 @@ static SDL_Texture *tex;
 static uint32_t pal[256];
 static uint32_t *argb;
 static int W, H, full, resized;
+/* Even pixels at any window size (ours): where the window is not a whole number of times the
+ * picture, plain nearest scaling makes some pixels wider than others. The picture is then first
+ * enlarged a whole number of times with hard edges, and that is fitted to the window smoothly:
+ * pixels stay sharp, with a thin blend only along their edges. At a whole multiple nothing
+ * changes. RTSIGH_HARD=1 in the environment keeps plain nearest scaling. */
+static SDL_Texture *mid; static int midK, hard = -1;
 
 int platInit(int w, int h, int scale, const char *title)
 {
@@ -153,6 +159,7 @@ void platPresent(const Surface *s)
 		if (!t || !a) { if (t) SDL_DestroyTexture(t); SDL_free(a); return; }
 		SDL_DestroyTexture(tex); SDL_free(argb);
 		tex = t; argb = a; W = s->w; H = s->h;
+		if (mid) { SDL_DestroyTexture(mid); mid = NULL; }
 		SDL_RenderSetLogicalSize(ren, W, H);
 		resized = 1;
 		if (ptrOn > 0) pointerMake();
@@ -161,7 +168,33 @@ void platPresent(const Surface *s)
 		for (x = 0; x < W; x++) argb[y * W + x] = pal[s->px[y * s->pitch + x]];
 	SDL_UpdateTexture(tex, NULL, argb, W * 4);
 	SDL_RenderClear(ren);
-	SDL_RenderCopy(ren, tex, NULL, NULL);
+	{
+		int ow = 0, oh = 0, k = 0;
+		if (hard < 0) { const char *e = SDL_getenv("RTSIGH_HARD"); hard = (e && *e && *e != '0') || !SDL_RenderTargetSupported(ren); }
+		if (!hard && SDL_GetRendererOutputSize(ren, &ow, &oh) == 0 && ow > 0 && oh > 0) {
+			int fit = ow * H < oh * W;                      /* the width binds */
+			int num = fit ? ow : oh, den = fit ? W : H;
+			if (num > den && num % den) {                   /* enlarged, and not a whole number of times */
+				SDL_RendererInfo ri;
+				k = num / den + 1;
+				if (SDL_GetRendererInfo(ren, &ri) == 0 && ri.max_texture_width > 0)
+					while (k > 1 && (W * k > ri.max_texture_width || H * k > ri.max_texture_height)) k--;
+				if (k < 2) k = 0;
+			}
+		}
+		if (k && (!mid || midK != k)) {
+			if (mid) SDL_DestroyTexture(mid);
+			mid = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, W * k, H * k);
+			midK = k;
+			if (mid) SDL_SetTextureScaleMode(mid, SDL_ScaleModeLinear);
+		}
+		if (k && mid && SDL_SetRenderTarget(ren, mid) == 0) {
+			SDL_RenderCopy(ren, tex, NULL, NULL);
+			SDL_SetRenderTarget(ren, NULL);
+			SDL_RenderCopy(ren, mid, NULL, NULL);
+		}
+		else SDL_RenderCopy(ren, tex, NULL, NULL);
+	}
 	SDL_RenderPresent(ren);
 }
 

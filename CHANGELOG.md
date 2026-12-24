@@ -6,7 +6,7 @@ say what was not tried.
 
 ## Not yet released
 
-Nothing yet.
+- Linux, Windows, Mac: even pixels at any window size. Where the window is not a whole number of times the game's picture (most full-screen sizes), some pixels used to come out wider than others. The picture is now enlarged a whole number of times with hard edges and then fitted smoothly, so pixels stay sharp and the same size. At a whole multiple nothing changes. `RTSIGH_HARD=1` in the environment gives the old scaling.
 
 ## 0.2.10 (2026-12-24)
 
