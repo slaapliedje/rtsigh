@@ -1455,20 +1455,58 @@ static int ai1Test(const char *dir, const char *map)
 			}
 			if (m < 0 || mt < 0 || e < 0) printf("ai1: spells not tried (fighter %d, mage type %d, enemy %d)\n", m, mt, e);
 			else {
-				int x, y, d, put = 0;
-				s.unit[m].type = (uint8_t)mt; w.thing[s.unit[m].thing].type = (uint8_t)mt;
-				s.unit[m].mana = s.stats[mt].mana; s.discovered[q] = 0x3ffff;
-				if (s.unit[m].hp > 6) s.unit[m].hp -= 5;        /* something for a healer to mend */
+				/* as each race's advanced mage in turn, first hurt (the menders have something to
+				 * mend), then whole with one of its own beside it (the Eaggra's storm, the
+				 * Shama'Li's Vision Quest) */
+				static const char *const want[4][2] = { { "Mental Blast", "Mental Blast" }, { "Fiery Bolt", "Fiery Bolt" }, { "Regenerative Touch", "Meteor Storm" }, { "Healing", "Vision Quest" } };
+				static const int wantSp[4][2] = { { SPELL_MENTAL_BLAST, SPELL_MENTAL_BLAST }, { SPELL_FIERY_BOLT, SPELL_FIERY_BOLT }, { SPELL_REGEN_TOUCH, SPELL_METEOR_STORM }, { SPELL_HEALING, SPELL_VISION_QUEST } };
+				int x, y, d, put = 0, rr, round, own = race, pal = -1;
 				for (d = 1; d < 6 && !put; d++)
 					for (y = s.unit[e].sy - d; y <= s.unit[e].sy + d && !put; y++)
 						for (x = s.unit[e].sx - d; x <= s.unit[e].sx + d && !put; x++)
 							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(m + 1)) s.occ[c] = 0;
 								putAt(&s, &w, m, x, y); put = 1; }
-				simUnitAttack(&s, m, e);
-				for (t = 0; t < SIM_HZ * 30 && ai1Casts(q) == before; t++) { s.cryUntil[q] = 0;   /* (nobody casts under the leader's command, which the test before set off) */ aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
-					if (s.unit[m].state == UNIT_ALIVE && s.unit[e].state == UNIT_ALIVE && !s.unit[m].target && !s.unit[m].cast) simUnitAttack(&s, m, e); }
-				printf("ai1: a race %d advanced mage (mana %d, knows %05lx) set on an enemy: %d spell(s) cast in %.1f s\n", race, s.stats[mt].mana, (unsigned long)simKnownSpells(&s, m), ai1Casts(q) - before, (double)t / SIM_HZ);
-				if (ai1Casts(q) == before && s.unit[m].state == UNIT_ALIVE && s.unit[e].state == UNIT_ALIVE) { printf("ai1: its mage cast nothing\n"); bad = 1; }
+				for (i = 0; i < s.nUnit && pal < 0; i++) {     /* one of its own, put beside it */
+					const Unit *u = &s.unit[i];
+					if (i != m && u->owner == q && u->state == UNIT_ALIVE && !u->recruit && !u->aboard && s.stats[u->type].group >= 2 && s.stats[u->type].group <= 10) pal = i;
+				}
+				for (d = 1, put = 0; pal >= 0 && d < 3 && !put; d++)
+					for (y = s.unit[m].sy - d; y <= s.unit[m].sy + d && !put; y++)
+						for (x = s.unit[m].sx - d; x <= s.unit[m].sx + d && !put; x++)
+							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(pal + 1)) s.occ[c] = 0;
+								putAt(&s, &w, pal, x, y); put = 1; }
+				if (pal >= 0 && !put) pal = -1;
+				for (rr = 0; rr < 4; rr++) for (round = 0; round < 2; round++) {
+					int before2;
+					race = (own + rr) % 4; mt = -1;
+					for (tt = 12 + race * 10; tt < 22 + race * 10; tt++) if (simRank(tt) == 10) mt = tt;
+					if (mt < 0 || s.unit[m].state != UNIT_ALIVE || s.unit[e].state != UNIT_ALIVE) continue;
+					for (t = 0; t < SIM_HZ * 20 && s.unit[m].cast; t++) { aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1; }   /* the cast before, done */
+					if (s.unit[m].state != UNIT_ALIVE || s.unit[e].state != UNIT_ALIVE) continue;
+					s.unit[m].type = (uint8_t)mt; w.thing[s.unit[m].thing].type = (uint8_t)mt; s.unit[m].spells = 0;
+					s.unit[m].mana = s.stats[mt].mana; s.discovered[q] = 0x3ffff;
+					s.unit[m].hp = s.stats[mt].hp; s.unit[e].hp = s.stats[s.unit[e].type].hp;
+					for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == q && s.unit[i].state == UNIT_ALIVE && abs(s.unit[i].sx - s.unit[m].sx) <= 8 && abs(s.unit[i].sy - s.unit[m].sy) <= 8) s.unit[i].hp = s.stats[s.unit[i].type].hp;   /* nobody of its own to mend */
+					if (!round && s.unit[m].hp > 6) s.unit[m].hp -= 5;
+					before2 = ai1Casts(q);
+					simUnitAttack(&s, m, e);
+					for (t = 0; t < SIM_HZ * 30 && ai1Casts(q) == before2; t++) { s.cryUntil[q] = 0;   /* (nobody casts under the leader's command, which the test before set off) */
+						if (round) for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == q && s.unit[i].state == UNIT_ALIVE && abs(s.unit[i].sx - s.unit[m].sx) <= 8 && abs(s.unit[i].sy - s.unit[m].sy) <= 8) s.unit[i].hp = s.stats[s.unit[i].type].hp;   /* kept whole: the storm before still burns */
+						if (round && pal >= 0 && s.unit[pal].state == UNIT_ALIVE && (abs(s.unit[pal].sx - s.unit[m].sx) > 2 || abs(s.unit[pal].sy - s.unit[m].sy) > 2)) {   /* its own one has walked off: back beside it */
+							for (d = 1, put = 0; d < 3 && !put; d++)
+								for (y = s.unit[m].sy - d; y <= s.unit[m].sy + d && !put; y++)
+									for (x = s.unit[m].sx - d; x <= s.unit[m].sx + d && !put; x++)
+										if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(pal + 1)) s.occ[c] = 0;
+											putAt(&s, &w, pal, x, y); put = 1; }
+						}
+						aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
+						if (s.unit[m].state == UNIT_ALIVE && s.unit[e].state == UNIT_ALIVE && !s.unit[m].target && !s.unit[m].cast) simUnitAttack(&s, m, e); }
+					printf("ai1: a race %d advanced mage (%s, mana %d, knows %05lx) set on an enemy: %d spell(s) cast in %.1f s, spell %d\n", race, round ? "whole" : "hurt", s.stats[mt].mana, (unsigned long)simKnownSpells(&s, m), ai1Casts(q) - before2, (double)t / SIM_HZ, ai1Casts(q) > before2 ? ai1LastCast(q) : -1);
+					if (s.unit[m].state != UNIT_ALIVE || s.unit[e].state != UNIT_ALIVE) continue;
+					if (ai1Casts(q) == before2) { if (round && race == 3 && pal < 0) printf("ai1: (nobody of its own to put beside it: no Vision Quest to cast)\n"); else { printf("ai1: its mage cast nothing\n"); bad = 1; } }
+					else if (!(round && pal < 0) && ai1LastCast(q) != wantSp[race][round]) { printf("ai1: it cast spell %d, not %s\n", ai1LastCast(q), want[race][round]); bad = 1; }
+				}
+				(void)before;
 			}
 		}
 		{	/* its state out and back, as a save does */

@@ -701,8 +701,9 @@ static void leaderFight(Sim *s, int p)
  * building's middle (the original looks for where most stands, 0x493c5c); the Shama'Li's cast on
  * itself has a test in the original that was not understood (object +0x1b not 6) and is left out
  * here; Fear acts at the caster in our engine. Twice a second a side. */
-static int casts[9];
+static int casts[9], lastCast[9];
 int ai1Casts(int p) { return p >= 1 && p <= 8 ? casts[p] : 0; }
+int ai1LastCast(int p) { return p >= 1 && p <= 8 ? lastCast[p] : -1; }   /* the spell its last cast was (for the tests) */
 static int hurtFriend(const Sim *s, int p, const Unit *c, int r)
 {
 	int i, best = -1, bd = 0;
@@ -730,7 +731,7 @@ static void spells(Sim *s, int p)
 		t = u->target ? u->target - 1 : -1; tb = u->targetB ? u->targetB - 1 : -1;
 		if (t >= 0 && s->unit[t].state != UNIT_ALIVE) t = -1;
 #define KNOWS(sp) (k >> (sp) & 1)
-#define CAST(sp, on, cx, cy) (KNOWS(sp) && simOrderCast(s, p, i, sp, on, cx, cy) == 0)
+#define CAST(sp, on, cx, cy) (KNOWS(sp) && simOrderCast(s, p, i, sp, on, cx, cy) == 0 && ((lastCast[p] = (sp)), 1))
 		x = t >= 0 ? s->unit[t].sx : u->sx; y = t >= 0 ? s->unit[t].sy : u->sy;
 		switch (race) {
 		case 0:

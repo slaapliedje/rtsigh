@@ -831,9 +831,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       cornered (no meter test) and at a full meter against an enemy leader (the
       "losing" verdict and no command on campaign levels 0-1 are not done). Spells done
       2026-12-23 (0x493f48 read again: which spell by race and target, and that its casters
-      know all they could learn for nothing): `spells()` in ai1.c, simtest ai1 (a Tha'Roon and an
-      Obblinox advanced mage set on an enemy each cast within a second; the Eaggra's and
-      Shama'Li's branches are not exercised by a test). Ours there: the dearest unit as "best", 8 squares for the
+      know all they could learn for nothing): `spells()` in ai1.c, simtest ai1 (one fighter made
+      each race's advanced mage in turn and set on an enemy casts within a second what the rule
+      says: Mental Blast; Fiery Bolt; Regenerative Touch when hurt, Meteor Storm when whole;
+      Healing when hurt, Vision Quest on one of its own beside it when whole. Crumbling and
+      Nature's Voice are not exercised by a test). Ours there: the dearest unit as "best", 8 squares for the
       creature, Crumbling at the building's middle, no Vision Quest on the caster itself. To do:
       Done too: Stance (even: its units take no target themselves and only answer an attack;
       not tried in a fight yet) and its state in saves (a chunk of its own; older saves load).
