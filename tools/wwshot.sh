@@ -159,6 +159,8 @@ test)
 		xdotool mousemove 165 $y click 1; sleep 0.8; xdotool mousemove 125 $((y+17)) click 1; sleep 0.8
 	done
 	xdotool mousemove 165 367 click 1; sleep 0.8; xdotool mousemove 118 412 click 1; sleep 1
+	# TEST_RACE=obblinox: slot 1's race list, so engine units (Biker) stay what the map says
+	[ "$TEST_RACE" = obblinox ] && { xdotool mousemove 258 197 click 1; sleep 0.8; xdotool mousemove 205 228 click 1; sleep 0.8; }
 	xdotool mousemove 424 136 click 1; sleep 25                 # Play
 	xdotool mousemove 358 285 click 1; sleep 15                 # "no leader for player 8": No
 	xdotool mousemove 350 253 click 1; sleep 2                  # the tip of the day
