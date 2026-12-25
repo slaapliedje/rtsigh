@@ -25,6 +25,7 @@ War Wind's creatures, from the same player's report and the original's own code:
 - A map's Mondra Harth starts at 144 of its 400 hit points, as in the original (a quirk of how it stores them), and attacks only who attacks it.
 - Saved games from 0.2.11 and before cannot be loaded (the creatures' state is new in them).
 - The Fledgling's scream and the clouds' turning on and off are heard (the original's sounds).
+- Ruin Smoke and Retch Cloud fly as in the original (filmed): straight to a spot at about four squares a second, over any ground, then rest. Ours crept a square at a time at half that speed and stopped at cliffs.
 
 ## 0.2.11 (2026-12-24)
 

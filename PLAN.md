@@ -842,7 +842,7 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         The scripted test player does worse for it (campaign check: 3 won, 8 lost, 17 open; before
         5, 5, 18): its plans walk into Snipethorns.
       - [ ] Wildlife, left over (the scream's and the clouds' sounds are in, not listened to):
-        the drift speed of a cloud and whether one can be
+        (a cloud's flight is filmed and matched, 2026-12-25) whether a cloud can be
         ordered attacked in the original; what makes a Weed or Fiend lie low again; whether a
         vehicle held by a Brakus can still fire; the Countenance. A look at each in the original
         under Wine would settle most.

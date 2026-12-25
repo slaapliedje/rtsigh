@@ -6604,13 +6604,13 @@ static void brakus(Sim *s)
  * every square of it there); Retch Cloud each unit there. 2-7, Ruin Smoke's roll, off the hit
  * points. Ours: how fast it drifts (the original moves it on most steps, by how much not read),
  * and that it stops, not turns, at ground it cannot enter. */
-#define CLOUD_SQ 16
+#define CLOUD_SQ 8                                      /* ticks a square: the original's goes half a square every two steps, about 3.75 squares a second (filmed, 2026-12-25) */
 static void cloudStep(Sim *s, Unit *u)
 {
 	const World *w = s->world; const UnitStats *a = &s->stats[TYPE_RUIN_SMOKE];
 	int x, y;
 	if (!u->wanderAt) {
-		u->homeX = u->sx; u->homeY = u->sy; u->cloudOff = 1; u->dormant = 0; u->target = 0; u->targetB = 0; u->npath = 0; u->nx = u->ny = -1; u->repath = 0;
+		u->homeX = u->sx; u->homeY = u->sy; u->cloudOff = 1; u->tgx = u->sx; u->tgy = u->sy; u->dormant = 0; u->target = 0; u->targetB = 0; u->npath = 0; u->nx = u->ny = -1; u->repath = 0;
 		u->wanderAt = s->tick + STEPS1(160 * (1 + rnd(s, 10)));
 		letGo(s, u->sy * w->gw + u->sx, (uint16_t)(u - s->unit + 1));
 	}
@@ -6622,7 +6622,7 @@ static void cloudStep(Sim *s, Unit *u)
 		u->x += (u->nx - u->sx) * ((WORLD_SQ << 8) / CLOUD_SQ); u->y += (u->ny - u->sy) * ((WORLD_SQ << 8) / CLOUD_SQ);
 		if (--u->repath) return;
 		u->sx = u->nx; u->sy = u->ny; u->nx = u->ny = -1;
-	} else {
+	} else if (u->sx == u->tgx && u->sy == u->tgy) {      /* still: a new place to go, or harm. On its way it keeps straight on (filmed: runs of ten squares and more, then a pause) */
 		if (!step1(s)) return;
 		if (rnd(s, 100) < 21) {
 			int a3 = (int)rnd(s, 3), b3 = (int)rnd(s, 3);
@@ -6655,7 +6655,6 @@ static void cloudStep(Sim *s, Unit *u)
 	}
 	if (u->sx == u->tgx && u->sy == u->tgy) return;        /* there */
 	x = u->sx + (u->tgx > u->sx) - (u->tgx < u->sx); y = u->sy + (u->tgy > u->sy) - (u->tgy < u->sy);
-	if (w->blocked[y * w->gw + x]) { u->tgx = u->sx; u->tgy = u->sy; return; }
 	u->nx = (int16_t)x; u->ny = (int16_t)y; u->repath = CLOUD_SQ;
 	faceTo(u, x - u->sx, y - u->sy);
 }

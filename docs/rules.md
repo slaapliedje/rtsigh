@@ -494,9 +494,10 @@ Other unit facts [help]:
   or else the vehicle, on each of the 36 squares from 2 before it to 3 after, each way (a
   building once for every one of its squares there, so a big one loses several rolls at a time);
   the Retch Cloud hurts each unit on those squares. 2-7, Ruin Smoke's roll for both, straight off
-  the hit points, whoever's. On 11 of the 28 campaign maps. Ours: the drift's speed (a square in
-  16 of our steps; the original moves it on most steps, by how much not read) and that it stops
-  rather than turns round at ground it cannot enter; whether a person can order an attack on a
+  the hit points, whoever's. On 11 of the 28 campaign maps. Filmed in the original
+  (2026-12-25, a stock map): once it has a spot it flies straight there without stopping, half a
+  square every two steps (about 3.75 squares a second), over any ground, the void included, then
+  rests. Ours does the same (a square in 8 of our steps); whether a person can order an attack on a
   cloud was not found (ours: no).
 - **The creatures' own doings** (WW.EXE 0x477e7c, the handler of player 0, once a game step;
   read 2026-12-25, with a player's account of the original):
