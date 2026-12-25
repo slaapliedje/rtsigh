@@ -516,8 +516,8 @@ Other unit facts [help]:
   - *The Fledgling's scream* (0x45c9f2, 0x438b40, 0x438cb8): a blow at it that does not kill,
     landed or not, makes it stand for 80 steps (5 s) with its attacker as its target; each step
     every idle Bonca within 12 squares each way is sent at that attacker. At the end, or when
-    the Fledgling dies, the Boncas still on their way are called off. Its sound (0x80020089) is
-    not played by ours yet.
+    the Fledgling dies, the Boncas still on their way are called off. Its sound (0x80020089) the
+    original starts again whenever it has ended; ours plays it once a scream.
   - *The Dinge Vermin* (0x47808d, 0x4951e4, 0x477cf0, 0x4775dc, 0x47796c): with nothing to do
     it picks the nearest standing Courthouse (role 0) of a side that is not a computer's,
     anywhere on the map, and remembers the square it stands on. Beside the building it takes

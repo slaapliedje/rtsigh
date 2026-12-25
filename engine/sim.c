@@ -6475,6 +6475,7 @@ static void wanderStep(Sim *s, int i, int mode)
 static void screamStart(Sim *s, Unit *v, const Unit *by)
 {
 	if (v->state != UNIT_ALIVE || by == v) return;
+	if (!v->screamUntil) event(s, SIM_EV_DRONE, 137, v->x, v->y);   /* its scream, WW.EXE 0x80020089 (the original starts it again whenever it has ended; ours once a scream) */
 	v->screamUntil = s->tick + STEPS1(80); v->screamAt = (uint16_t)(by - s->unit + 1);
 	v->npath = 0; v->target = 0; v->targetB = 0; v->autoT = 0;
 }
@@ -6613,7 +6614,10 @@ static void cloudStep(Sim *s, Unit *u)
 		u->wanderAt = s->tick + STEPS1(160 * (1 + rnd(s, 10)));
 		letGo(s, u->sy * w->gw + u->sx, (uint16_t)(u - s->unit + 1));
 	}
-	if (s->tick >= u->wanderAt) { u->cloudOff = !u->cloudOff; u->wanderAt = s->tick + STEPS1(16 + 16 * rnd(s, 10)); }
+	if (s->tick >= u->wanderAt) {
+		u->cloudOff = !u->cloudOff; u->wanderAt = s->tick + STEPS1(16 + 16 * rnd(s, 10));
+		event(s, SIM_EV_DRONE, u->type == TYPE_RUIN_SMOKE ? 142 : 143, u->x, u->y);   /* 0x8002008e, 0x8002008f, at each change (0x45dc20) */
+	}
 	if (u->nx >= 0) {                                    /* drifting */
 		u->x += (u->nx - u->sx) * ((WORLD_SQ << 8) / CLOUD_SQ); u->y += (u->ny - u->sy) * ((WORLD_SQ << 8) / CLOUD_SQ);
 		if (--u->repath) return;

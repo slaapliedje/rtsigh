@@ -24,8 +24,7 @@ War Wind's creatures, from the same player's report and the original's own code:
 - The Snipethorn walks and goes for units it sees, where before it stood rooted. The Bonca, the Dinge Vermin and the Countenance start no fights and only strike back. A Rubble Fiend lying low gets up for a unit three squares away, a Slinck Weed for one beside it.
 - A map's Mondra Harth starts at 144 of its 400 hit points, as in the original (a quirk of how it stores them), and attacks only who attacks it.
 - Saved games from 0.2.11 and before cannot be loaded (the creatures' state is new in them).
-
-Not done: the Fledgling's scream has no sound yet.
+- The Fledgling's scream and the clouds' turning on and off are heard (the original's sounds).
 
 ## 0.2.11 (2026-12-24)
 

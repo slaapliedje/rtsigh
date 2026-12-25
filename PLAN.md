@@ -841,8 +841,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         Bonca's own square and a unit takes it (SIMTEST_ONLY=bag). Test: SIMTEST_ONLY=wild.
         The scripted test player does worse for it (campaign check: 3 won, 8 lost, 17 open; before
         5, 5, 18): its plans walk into Snipethorns.
-      - [ ] Wildlife, left over: the Fledgling's scream sound (0x80020089) and the clouds' on/off
-        sounds (0x8002008e, 0x8002008f); the drift speed of a cloud and whether one can be
+      - [ ] Wildlife, left over (the scream's and the clouds' sounds are in, not listened to):
+        the drift speed of a cloud and whether one can be
         ordered attacked in the original; what makes a Weed or Fiend lie low again; whether a
         vehicle held by a Brakus can still fire; the Countenance. A look at each in the original
         under Wine would settle most.
