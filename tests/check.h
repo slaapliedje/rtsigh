@@ -23,6 +23,7 @@ static int check(const Sim *s, uint32_t tick)
 			continue;
 		}
 		if (!u->hp) { printf("tick %u: unit %d alive with no hit points\n", tick, i); return 1; }
+		if (w->game != 2 && (u->type == 8 || u->type == 9)) continue;   /* War Wind's clouds hold no square */
 		if (s->occ[u->sy * w->gw + u->sx] != me && s->tick > 0) {
 			/* units placed on one square by the map share it until one walks away; a unit stepping
 			 * claims the square it steps into first (below), so one on another's square was put

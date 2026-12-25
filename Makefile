@@ -171,6 +171,9 @@ test: $(B)/simtest $(B)/leveltest
 	$(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:0
 	SIMTEST_ONLY=minebridge $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:1
 	SIMTEST_ONLY=cross $(B)/simtest "$(WW)"
+	SIMTEST_ONLY=wild $(B)/simtest "$(WW)"
+	SIMTEST_ONLY=wild $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:12
+	SIMTEST_ONLY=bag $(B)/simtest "$(WW)"
 	SIMTEST_ONLY=mine $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:21
 	SIMTEST_ONLY=ai1 $(B)/simtest "$(WW)" NETWORK/LEVEL58.LVL
 	SIMTEST_ONLY=ai1 $(B)/simtest "$(WW)" NETWORK/LEVEL50.LVL

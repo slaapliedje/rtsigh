@@ -482,12 +482,69 @@ Other unit facts [help]:
     as the help says. Spells add to this: Blood Boil +10 and +3 armour, Vision Quest +6 and +30 to
     hit (docs/formats.md).
   - **Workers' blows count double against buildings and walls.**
-- **Clouds** (WW.EXE 0x4306d0): Ruin Smoke and Retch Cloud are looked at every fourth frame, and
-  one time in ten each hurts every unit from 2 squares before it to 3 after, each way (Ruin Smoke
-  also vehicles), by Ruin Smoke's roll (2-7), straight off the hit points. A unit left standing
-  next to one dies in well under a minute. On 11 of the 28 campaign maps.
+- **Clouds** (WW.EXE 0x4478be, 0x45dc20, 0x473c08, 0x45d90c, 0x45dd00, 0x430380, 0x4304d4; read
+  2026-12-25, which corrects what stood here: "every fourth frame" and "every unit" were another
+  branch, 0x430a5f, that map clouds never reach). The loader turns a map's Ruin Smoke and Retch
+  Cloud into objects of their own class (8): the target search (0x471f48) takes only buildings,
+  units and vehicles, so nothing goes for a cloud, and they are not on the squares units are
+  looked up by. Each starts off, drawn with the same faint bit as a hidden unit, for 160-1600
+  game steps, then turns on and off every 16-160 steps. Idle, 21 steps in a hundred it sets off
+  for a square up to 9 away each way, kept within 10 of where the map put it. It does no harm
+  while it drifts or is off. On and still, one step in ten: the Ruin Smoke hurts the building,
+  or else the vehicle, on each of the 36 squares from 2 before it to 3 after, each way (a
+  building once for every one of its squares there, so a big one loses several rolls at a time);
+  the Retch Cloud hurts each unit on those squares. 2-7, Ruin Smoke's roll for both, straight off
+  the hit points, whoever's. On 11 of the 28 campaign maps. Ours: the drift's speed (a square in
+  16 of our steps; the original moves it on most steps, by how much not read) and that it stops
+  rather than turns round at ground it cannot enter; whether a person can order an attack on a
+  cloud was not found (ours: no).
+- **The creatures' own doings** (WW.EXE 0x477e7c, the handler of player 0, once a game step;
+  read 2026-12-25, with a player's account of the original):
+  - *Wandering* (0x473f64), a square at a time, with no leash, never onto or off a building's
+    ground. The Bonca, the Foul Fess, the Ionic Brakus and a Snipethorn that is in a group: one
+    step in a hundred, to a random neighbour. The Bonca Fledgling and a Snipethorn alone: 95 steps
+    in a hundred, 85 times in a hundred of those straight on, else a random neighbour. The
+    Countenance, the Slinck Weed and the Rubble Fiend do not wander.
+  - *Looking for a fight*: the Foul Fess, the Ionic Brakus, the Snipethorn, and the Slinck Weed
+    and Rubble Fiend once they are up. The loader gives the Bonca and the Dinge Vermin the flag
+    (unit +0x23 bit 0x100) that turns the search off, and the handler does nothing for the
+    Countenance: these three only strike back. The Fledgling's search refuses units (0x471f48)
+    and takes buildings and vehicles. Our range is the units' (the weapon's + 3; for the
+    Fledgling its sight if that is more), looked at each half second; 0x472690 was not read again.
+  - *Lying low*: the Slinck Weed gets up for a person's unit within 1 square, the Rubble Fiend
+    within 3 (0x4746e4), or when struck. What makes one lie down again was not found.
+  - *The Fledgling's scream* (0x45c9f2, 0x438b40, 0x438cb8): a blow at it that does not kill,
+    landed or not, makes it stand for 80 steps (5 s) with its attacker as its target; each step
+    every idle Bonca within 12 squares each way is sent at that attacker. At the end, or when
+    the Fledgling dies, the Boncas still on their way are called off. Its sound (0x80020089) is
+    not played by ours yet.
+  - *The Dinge Vermin* (0x47808d, 0x4951e4, 0x477cf0, 0x4775dc, 0x47796c): with nothing to do
+    it picks the nearest standing Courthouse (role 0) of a side that is not a computer's,
+    anywhere on the map, and remembers the square it stands on. Beside the building it takes
+    100-199 resources (no more than the side has) as a bag in its hand, walks back and puts the
+    bag down, then goes again from there. The bags do not merge: each lies on the nearest free
+    square. Killed on the way, it drops the bag. The older picker (0x47786c, "Using old dinge
+    vermin code") is not called. Ours: with Computers Fight on, the computers' Courthouses too.
+  - *The Ionic Brakus* (list 0x4b4800, distance 0x43e7bc = the larger of dx and dy, to the
+    nearest one, anybody's): a Rover, Biker, Jump Troop, Colossus or Grenadier (types 15, 25,
+    67-69; a fixed list) within 2 squares has its whole update skipped (0x4394f5): it neither
+    moves nor fights nor answers; at 3-5 squares a field of it is forced to its floor (taken as
+    the speed: ours walks at its slowest). A vehicle of any kind 1 or 2 squares off does not move
+    (0x43e9db; ours: nor fight, as players see it), at 3-5 it moves one step in six; on the
+    Brakus's own square nothing happens to it. The ring (RES.001 273, four frames, one every two
+    steps) is drawn on the Brakus and on each engine it slows or holds. On Tha'Roon 1 the
+    player's Rover starts three squares from one.
+  - *The Mondra Harth*: the loader makes a map's Mondra Harth (unit type 6) the vehicle of that
+    name (class 3 type 5, 0x44732c). A vehicle's hit points are kept in a byte (0x446f81), so its
+    400 start as 144 (36 %; the other vehicles' fit). The target search is not run for vehicles
+    and looks at none, so it starts no fight and nobody starts one with it unbidden; struck, it
+    strikes back (0x45bac8). Ours: nobody can get into one.
+  - *What they leave* (0x45a6de): a Bonca 400-599 resources, an Ionic Brakus 600-999, as a bag on
+    the square it dies on.
+  - Not found: what the search's message (0x48a684, number 1) does beyond sending the creature at
+    its target; where the latch 0x800000 it sets is cleared; the Countenance's behaviour.
 - **Idle units** turn to a random facing now and then (25 in 1000 each fourth frame; the same
-  routine). The Bonca's wandering, seen in the game, is not in this routine; not found yet.
+  routine). The Bonca's wandering is the creatures' handler's (above).
 - **Who picks fights on their own** (WW.EXE 0x471f48, the target search's filter): a unit takes a
   target by itself only when it or the target is on a human side, or it is of side 9 or 11. As a
   game starts each side's flag byte is set from its player type (0x41f4e8): 4 human, 8 computer,
@@ -502,15 +559,12 @@ Other unit facts [help]:
   unbidden). Asked for by a player, 2026-12.
 - **The Bonca wanders** [seen, 2026-12-07, the creature test map]: it moved about within a few
   squares every few seconds, came up beside an idle Initiate, stood there about 40 seconds and went
-  off, leaving it at full health. WW.EXE's idle routine skips the target search for a unit that is
-  walking (state 1). The engine: the Bonca and the Fledgling take a step of up to 3 squares every
-  5-15 s, staying within 6 squares of where they began (guessed), never look for targets, and hit
-  back when hurt. Which other creatures wander is not known; the Slinck Weed stays put [seen].
+  off, leaving it at full health. The code for it is under "The creatures' own doings" above.
 - **The Slinck Weed bites and does not follow** [seen, 2026-12-07, the creature test map with c10]:
   an Initiate ordered to the square beside one died in about 6 s; a Cavalier sent beside it, hurt,
-  then ordered 20 squares away, was not followed. The engine keeps the Snipethorn (a plant) and
-  the Countenance (speed 0) rooted too (assumed), and paths count each square beside a rooted
-  creature as 10 squares of walking (ours).
+  then ordered 20 squares away, was not followed. The engine keeps the Countenance (speed 0)
+  rooted too (assumed), and paths count each square beside a rooted creature as 10 squares of
+  walking (ours). The Snipethorn walks (the handler above).
 - **Offensive walls and paths** (ours, not looked for in WW.EXE): a path counts each square of
   another side's offensive wall as 20 squares of walking, so units go round a line of them when
   there is a way.

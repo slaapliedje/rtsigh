@@ -831,17 +831,21 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         often they turn is ours. Not looked at on screen yet.
       - [x] Single maps: the list snapped back to the pick each frame, so its arrows could not
         scroll past a picked map. Fixed in both games' lists; the wheel scrolls them too.
-      - [ ] Wildlife, each as the player describes the original: Dinge Vermin (stealthed; goes
-        for a Courthouse, takes 125 on touching it, carries it to where it came from and stacks
-        the bags there), Bonca (drops a bag of resources where it dies, 412 once; ours lands
-        far off and cannot be picked up), Bonca Fledgling (wanders always, never attacks units,
-        screams when attacked and the Boncas near come for the attacker; attacks buildings in
-        sight), Ionic Brakus (blue ring: engines near it slow, close by stop and cannot attack;
-        attacks on sight; dropped 689), Rubble Fiend (right already), Snipethorn (wanders and
-        attacks on sight), Ruin Smoke and Retch Cloud (wander, cannot be attacked or targeted,
-        drift "off" and turn "on" at random; on, the Smoke hurts buildings and vehicles under
-        it, the Cloud units), Slinck Weed (not seen by the player yet), Mondra Harth (does not
-        attack by itself; starts at about a third of its hit points).
+      - [x] Wildlife, from the player's account and a reading of WW.EXE's creature code
+        (0x477e7c and what it calls; docs/rules.md, "The creatures' own doings" and "Clouds"):
+        the wander step's two modes, who looks for a fight and who only strikes back, the Dinge
+        Vermin's thefts and hoard, the Fledgling's scream, the Ionic Brakus's hold on engines and
+        its ring, the clouds as things that cannot be targeted and are on and off, the Slinck
+        Weed's and Rubble Fiend's waking distances, the Mondra Harth as a vehicle at 144 of 400.
+        The Bonca's bag "far off, cannot be picked up" was not reproduced: it drops on the
+        Bonca's own square and a unit takes it (SIMTEST_ONLY=bag). Test: SIMTEST_ONLY=wild.
+        The scripted test player does worse for it (campaign check: 3 won, 8 lost, 17 open; before
+        5, 5, 18): its plans walk into Snipethorns.
+      - [ ] Wildlife, left over: the Fledgling's scream sound (0x80020089) and the clouds' on/off
+        sounds (0x8002008e, 0x8002008f); the drift speed of a cloud and whether one can be
+        ordered attacked in the original; what makes a Weed or Fiend lie low again; whether a
+        vehicle held by a Brakus can still fire; the Countenance. A look at each in the original
+        under Wine would settle most.
 - [ ] War Wind's computer player as the original has it (ours is our own design): never builds
       past the first whole picture, hides its leader in a house, one inn, many workers, 2-3
       mercenaries sent roaming to find the enemy, then most workers trained at once, upgrades

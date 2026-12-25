@@ -14,6 +14,19 @@ From a player's report (2026-12-25), War Wind:
 - Units being trained, researching or given a bio-upgrade walk on the spot inside the building, turning now and then, where before they stood still.
 - Single maps: with a map picked, the list's arrows would not scroll past it, so a map far down could only be reached with the keys. The arrows scroll freely now, and so does the mouse wheel (both games' lists).
 
+War Wind's creatures, from the same player's report and the original's own code:
+
+- Wandering is the original's: the Bonca Fledgling and a lone Snipethorn are always on the move, the Bonca, the Foul Fess and the Ionic Brakus take a step now and then, and none is tied to where it began.
+- The Dinge Vermin steals. It goes for your nearest Courthouse from anywhere on the map, takes 100-199 resources when it gets beside it, carries the bag back to where it came from, puts it down and comes again. Kill it or walk to its hoard to get the bags back. With Computers Fight on it robs the computer players too.
+- A Bonca Fledgling that is struck stands and screams for five seconds, and every idle Bonca within 12 squares comes for whoever struck it. A Fledgling never fights units itself; it goes for buildings and vehicles.
+- The Ionic Brakus has its blue ring. A Rover, Biker, Jump Troop, Colossus or Grenadier within two squares of one can do nothing at all, and at three to five squares is at its slowest; vehicles stop or crawl the same way. The ring is drawn on everything it has hold of.
+- Ruin Smoke and Retch Cloud cannot be attacked or hurt. They drift about where the map put them, faint while they are off, and only do harm while they are on and still: Ruin Smoke to buildings and vehicles under it, Retch Cloud to units. Before, both hurt every unit near them all the time and could be killed.
+- The Snipethorn walks and goes for units it sees, where before it stood rooted. The Bonca, the Dinge Vermin and the Countenance start no fights and only strike back. A Rubble Fiend lying low gets up for a unit three squares away, a Slinck Weed for one beside it.
+- A map's Mondra Harth starts at 144 of its 400 hit points, as in the original (a quirk of how it stores them), and attacks only who attacks it.
+- Saved games from 0.2.11 and before cannot be loaded (the creatures' state is new in them).
+
+Not done: the Fledgling's scream has no sound yet.
+
 ## 0.2.11 (2026-12-24)
 
 - Linux, Windows, Mac: even pixels at any window size. Where the window is not a whole number of times the game's picture (most full-screen sizes), some pixels used to come out wider than others. The picture is now enlarged a whole number of times with hard edges and then fitted smoothly, so pixels stay sharp and the same size. At a whole multiple nothing changes. It is the Even Pixels switch on the new Graphics page (on at first).

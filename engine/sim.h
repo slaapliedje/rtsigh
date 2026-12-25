@@ -206,6 +206,12 @@ typedef struct {
 	uint32_t fx2Until[FX2_TIMED];      /* the step each timed one wears off (FX2T_) */
 	uint8_t ferry;                     /* War Wind's Ferry: 1 + the way it sails (0 north, 2 east, 4 south, 6 west), 0 not a ferry */
 	uint16_t ferryWait;                /* steps it still lies at a dock, 0 under way */
+	uint8_t thief;                     /* War Wind's Dinge Vermin: 1 on its way to a Courthouse, 2 on its way home with what it took, 0 neither */
+	uint16_t thiefB;                   /* 1 + the building it is after */
+	uint32_t screamUntil;              /* War Wind's Bonca Fledgling: screaming until this step, 0 not */
+	uint16_t screamAt;                 /* 1 + who made it scream */
+	uint8_t cloudOff;                  /* War Wind's Ruin Smoke and Retch Cloud: 1 faint and harmless, 0 at work */
+	uint8_t ring;                      /* War Wind, near an Ionic Brakus: 1 slowed, 2 held, 0 neither */
 } Unit;
 enum { EFF_NONE, EFF_SHIELD, EFF_BOIL, EFF_LANDVISION, EFF_GROUNDFRIEND, EFF_REGEN, EFF_QUEST };   /* WW.EXE's object +0x1b */
 
@@ -789,6 +795,7 @@ int  simUnitLaunch(Sim *s, int unit, int sx, int sy);   /* a drone on the ground
  * and set going: which sides it runs, unit flags, squads and triggers. 0 done, -1 none. */
 int  simScriptStart(Sim *s, const char *exePath, int mission);
 void simUnitAttack(Sim *s, int unit, int target);
+int simFaint(const Sim *s, const Unit *u);      /* War Wind: a cloud that is off, drawn see-through */
 /* Attacking buildings (WW.EXE: hit points 1000 Courthouse, 750 Inn, 400 Home, 550 the others):
  * the selected units, or one unit, attack building `thing` of another player. A building that
  * falls is gone: its squares open, recruits waiting in it leave, its owner loses 5 x its hit points

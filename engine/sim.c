@@ -403,6 +403,7 @@ int simSpeedPerTick(const Sim *s, const Unit *u)
 	if (rules2 && !(u->fx2 & FX2_PATH)) level -= starved2(s, u);                 /* WARWIND2.EXE 0x432a70 takes 2 off its walking step for each; one level here (assumed) */   /* 32-41: Eaggra */
 	if (level > cap) level = cap;
 	if (level < 4) level = 4;
+	if (!rules2 && u->ring == 1 && !simIsVehicle(u->type)) level = 4;   /* three to five squares from an Ionic Brakus: its slowest (WW.EXE 0x4394f5 forces a field of the unit to its floor; that it is the speed is taken from what players see) */
 	return (level - 3) * 105;                           /* 12.3 px/s * 256 / 30 steps */
 }
 
@@ -645,6 +646,7 @@ int simInit(Sim *s, World *w, const char *exe)
 	for (i = 0; i < w->nThing; i++) {
 		Thing *th = &w->thing[i];
 		Unit *u;
+		if (!rules2 && th->kind == THING_UNIT && th->type == 6 && th->owner < 90) { th->kind = THING_VEHICLE; th->type = 5; }   /* a map's Mondra Harth becomes the vehicle of that name (WW.EXE 0x44732c) */
 		if (th->kind == THING_VEHICLE && th->type < 6) {     /* a vehicle: a unit with the vehicle table's stats and sprite */
 			const D3gr *set = worldSet(w, 0, s->vehicleSprite[th->type]);
 			if (set) { th->set = set; th->frame = 0; }
@@ -664,6 +666,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u = &s->unit[s->nUnit++];
 		u->thing = i; u->type = th->type; u->owner = th->owner;
 		u->hp = s->stats[u->type].hp;
+		if (!rules2 && simIsVehicle(u->type)) u->hp &= 0xff;   /* the original keeps a vehicle's hit points in a byte (0x446f81): the Mondra Harth's 400 start as 144, the others fit */
 		if (w->game == 2) { u->stance = th->stance & 3; u->must = th->must; u->note = th->note; u->sells = th->sells; }
 		newMage(s, u);
 		u->x = th->x << 8; u->y = th->y << 8;
@@ -1443,9 +1446,17 @@ int simAllied(const Sim *s, int a, int b)
 	return s->ally[a] >> (b - 1) & 1;
 }
 
+/* War Wind's Ruin Smoke (type 8) and Retch Cloud (type 9): not units in the original (the loader
+ * makes them class 8, 0x4478be), so nothing targets or hurts them and they hold no square. */
+static int isCloud(const Sim *s, const Unit *u) { return s->world->game != 2 && (u->type == 8 || u->type == 9); }
+static int fledgling(const Sim *s, const Unit *u) { return s->world->game != 2 && u->type == 1 && !u->owner; }
+int simFaint(const Sim *s, const Unit *u) { return isCloud(s, u) && u->cloudOff; }
+static void screamStart(Sim *s, Unit *v, const Unit *by);
+static void screamEnd(Sim *s, Unit *v);
+
 int simHostile(const Sim *s, const Unit *a, const Unit *b)
 {
-	return a != b && !simAllied(s, a->owner, b->owner) && b->owner <= 8 && b->state == UNIT_ALIVE;   /* sides 9-12 are never targets (WW.EXE 0x45d39c) */
+	return a != b && !isCloud(s, b) && !simAllied(s, a->owner, b->owner) && b->owner <= 8 && b->state == UNIT_ALIVE;   /* sides 9-12 are never targets (WW.EXE 0x45d39c) */
 }
 
 void simOrderAttack(Sim *s, int owner, int target)
@@ -1500,7 +1511,7 @@ static void letGo(Sim *s, int k, uint16_t me)
 	if (!s->stacked) return;
 	for (j = 0; j < s->nUnit; j++) {
 		const Unit *v = &s->unit[j];
-		if (j + 1 != me && v->state == UNIT_ALIVE && v->sy * w->gw + v->sx == k) { s->occ[k] = (uint16_t)(j + 1); return; }
+		if (j + 1 != me && v->state == UNIT_ALIVE && v->sy * w->gw + v->sx == k && !isCloud(s, v)) { s->occ[k] = (uint16_t)(j + 1); return; }
 	}
 }
 
@@ -1639,6 +1650,7 @@ static void strike(Sim *s, Unit *u, Unit *v, int ranged)
 		v->dormant = 0; v->waking = 1;
 		v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0;
 	}
+	if (fledgling(s, v)) screamStart(s, v, u);           /* a blow at a Bonca Fledgling, landed or not (WW.EXE 0x45c9f2) */
 	if ((int)rnd(s, 100) >= chance || !max || u->illusion) { s->misses++; return; }   /* an illusion's blows do nothing (WW.EXE) */
 	dmg = lo + 1 + (max > lo ? (int)rnd(s, (uint32_t)(max - lo)) : 0) + add + (u->bio & SIM_BIO_STRENGTH ? 3 : 0) - d->armour - !!(v->bio & SIM_BIO_RESILIENCE);   /* help: Strength +3 damage, Resilience +1 armour */
 	dmg += (u->effect == EFF_BOIL ? 10 : u->effect == EFF_QUEST ? 6 : 0) - (v->effect == EFF_BOIL ? 3 : 0);   /* Blood Boil +10 and +3 armour, Vision Quest +6 (WW.EXE) */
@@ -1657,6 +1669,7 @@ static void fired2(Sim *s, Unit *u, Unit *v);
 static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 {
 	if (v->state != UNIT_ALIVE) return;                /* a drone in the air is never hurt (WW.EXE 0x45abbd) */
+	if (isCloud(s, v)) return;                          /* nor a cloud */
 	if (rules2 && v->berserk) return;                   /* War Wind II: nothing hurts a Raging Spirit gone berserk (0x44fb30) */
 	if (rules2 && (v->fx2 & FX2_EARTH)) earthEnd2(s, v);  /* attacked: back from the tree (help) */
 	if (v->dormant) {                                   /* anything that hurts it wakes it */
@@ -1669,10 +1682,12 @@ static void hurt(Sim *s, Unit *u, Unit *v, int dmg)
 		v->hp = (uint16_t)(v->hp - dmg);
 		event(s, SIM_EV_HURT, (int)(v - s->unit), v->x, v->y);
 		if (rules2 && u && v->type >= 12) { fired2(s, u, v); return; }   /* War Wind II: by its stance */
-		if (u && !v->target && (!v->npath || wanders(s, v)) && (s->stats[v->type].melee || s->stats[v->type].ranged))
+		if (u && !v->target && (!v->npath || wanders(s, v)) && (s->stats[v->type].melee || s->stats[v->type].ranged) && !fledgling(s, v))   /* a Fledgling screams instead (0x45c9f2) */
 			{ v->target = (uint16_t)(u - s->unit + 1); v->tgx = v->tgy = -1; v->repath = 0; }   /* hits back */
 		return;
 	}
+	if (v->screamUntil) screamEnd(s, v);                 /* a Fledgling that dies screaming calls its Boncas off (0x45a256) */
+	v->thief = 0; v->ring = 0;
 	dropAll(s, v);
 	if (v->bio && !simIsVehicle(v->type)) {                  /* Bio-Slag worth its upgrades (WW.EXE 0x45a1f4) */
 		int b, n = 0;
@@ -2037,6 +2052,7 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 	if (!clear1(s, u, v)) return 0;                     /* not into, out of or between buildings, but across a door (0x45d39c) */
 	if (!rules2 && ai1Holds(s, u)) return 0;            /* a computer side with an even Stance: its units take no target themselves (0x477261) */
 	if (!v->owner) return 0;                            /* nobody takes a creature on by itself (and an Initiate beside a Bonca didn't, seen) */
+	if (!rules2 && v->type == SIM_VEHICLE + 5) return 0;   /* nor a Mondra Harth, whoever's: a vehicle in the original, and its target search looks at none (0x472690's callers) */
 	if (!rules2 && wrecks(u) && !u->ferry && !simPassengers(u)) return 0;   /* War Wind: an empty vehicle does nothing (the help) */
 	if (rules2 && v->air && s->stats[u->type].kind > 7) return 0;   /* War Wind II: its kind of attack does not reach what is in the air (0x42e0f0) */
 	if (rules2 && (v->under || v->dig)) return 0;       /* nor anything the Burrower while it is going under, under or coming up (0x453ae0) */
@@ -2050,9 +2066,9 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 /* The Slinck Weed bites what comes beside it and does not follow [seen, 2026-12-07: an Initiate
  * beside one died in about 6 s; a Cavalier that rode off 20 squares was not followed]. The
  * Snipethorn (a plant too) and the Countenance (speed 0 in the table) are taken to be the same. */
-static int rooted(const Sim *s, const Unit *u) { return rules2 ? u->type < 12 && (s->stats[u->type].flags & 0x80000) != 0 : s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10 || u->type == 11); }   /* War Wind II: its three plant creatures (5, 7, 11; assumed). The flag alone is every plant: the Eaggra carry it too, and they walk */
+static int rooted(const Sim *s, const Unit *u) { return rules2 ? u->type < 12 && (s->stats[u->type].flags & 0x80000) != 0 : s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10); }   /* War Wind II: its three plant creatures (5, 7, 11; assumed). The flag alone is every plant: the Eaggra carry it too, and they walk */
 
-static int wanders(const Sim *s, const Unit *u) { return !rules2 && s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1); }
+static int wanders(const Sim *s, const Unit *u) { return !rules2 && s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1 || u->type == 4 || u->type == 5 || u->type == 11); }   /* the Bonca, its Fledgling, the Foul Fess, the Ionic Brakus and the Snipethorn (WW.EXE 0x477e7c) */
 
 static void fight(Sim *s, Unit *u)
 {
@@ -2062,12 +2078,14 @@ static void fight(Sim *s, Unit *u)
 	if (u->cool) u->cool--;
 	if (!rules2 && wrecks(u) && !u->ferry && !simPassengers(u)) { u->target = 0; u->targetB = 0; u->autoT = 0; return; }   /* War Wind: an empty vehicle does nothing, fired on or not (the help: it does not move unless occupied) */
 	if (u->waking) { if (++u->waking > 3 * WAKE_STEP) u->waking = 0; return; }
-	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (s->stats[u->type].group == 11 && !u->target && !u->npath && !wanders(s, u))) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
-		/* creatures go for another side's unit that comes next to them */
-		int j;
+	if ((s->stats[u->type].melee || s->stats[u->type].ranged) && (u->dormant || (rules2 && s->stats[u->type].group == 11 && !u->target && !u->npath)) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)(u - s->unit)) % GUARD_EVERY == 0) {
+		/* creatures go for another side's unit that comes next to them. War Wind: only those lying low,
+		 * the Slinck Weed for one within a square and the Rubble Fiend within three (WW.EXE 0x4746e4);
+		 * the others look around in wildlife() */
+		int j, near = !rules2 && u->type == 7 ? 3 : 1;
 		for (j = 0; j < s->nUnit; j++) {
 			Unit *o = &s->unit[j];
-			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || !selfTarget(s, u, o) || squaresApart(u, o) > 1 || simStealth(s, o) == 4) continue;   /* not the Invisible */
+			if (o->state != UNIT_ALIVE || s->stats[o->type].group == 11 || !simHostile(s, u, o) || !selfTarget(s, u, o) || squaresApart(u, o) > near || simStealth(s, o) == 4) continue;   /* not the Invisible */
 			if (rules2 && (u->stance == STANCE2_EVASIVE || (u->type < 12 && skill2(s, o, 0) >= 1))) continue;   /* War Wind II: the pacified pick nobody; a creature leaves alone who has Animal handling (0x450ed0) */
 			u->target = (uint16_t)(j + 1); u->tgx = u->tgy = -1; u->repath = 0;
 			break;
@@ -6395,6 +6413,7 @@ static void scriptUnits(Sim *s)
 		if ((s->tick + (uint32_t)i) % (SIM_HZ / 2) || !u->owner || u->owner > 12) continue;
 		if ((!s->scripted[u->owner] || u->owner == s->human) && rules2) continue;
 		if (!simAlive(u) || u->recruit || u->dormant || busy(u) || !(s->stats[u->type].melee || s->stats[u->type].ranged)) continue;
+		if (!rules2 && u->type == SIM_VEHICLE + 5) continue;   /* a Mondra Harth only strikes back (the original's target search is not run for vehicles) */
 		if (u->afraidUntil > s->tick || u->stunUntil > s->tick) continue;   /* afraid: runs; stunned: stands */
 		e = -1;
 		if (!(u->sflags & SF_PASSIVE) && (rules2 || u->owner <= 8)) e = idleFoe(s, u, (rules2 ? simSight(s, u) : s->stats[u->type].range) + 3);   /* War Wind: the weapon's range + 3 (0x472690 reads unit table +13, against a unit byte that is small but for spells; not the sight: its workers let Eaggra 1's Obblinox 6 squares off be) */
@@ -6410,23 +6429,253 @@ static void scriptUnits(Sim *s)
 	}
 }
 
-static void wander(Sim *s)                             /* every 5-15 s a step of up to 3 squares, staying within 6 of where it began (guessed) */
+/* ---- War Wind's creatures (WW.EXE 0x477e7c, the handler of player 0, which runs once a game step of
+ * 62 ms; the wander step 0x473f64; the Dinge Vermin 0x47808d, 0x4951e4, 0x477cf0, 0x4775dc, 0x47796c;
+ * the Fledgling's scream 0x45c9f2, 0x438b40, 0x438cb8; the Ionic Brakus 0x43e7bc, 0x4394f5, 0x43e9db;
+ * the clouds 0x45dc20, 0x473c08, 0x45d90c, 0x45dd00) ----
+ * - Wandering, one square at a time, no leash. The Bonca, the Foul Fess, the Ionic Brakus and a
+ *   Snipethorn in a group: one step in a hundred, to a random neighbour. The Bonca Fledgling and a
+ *   Snipethorn alone: 95 steps in a hundred; 85 times in a hundred of those straight on, else a
+ *   random neighbour. Never onto or off a building's ground.
+ * - Looking for a fight: the Foul Fess, the Ionic Brakus, the Snipethorn, and the Slinck Weed and
+ *   Rubble Fiend once up. The Bonca and the Dinge Vermin never do (the loader's flag 0x100), nor
+ *   the Countenance; they strike back. A Fledgling takes buildings and vehicles, never a unit
+ *   (0x471f48). The range is the units' (the weapon's + 3; 0x472690 not read again).
+ * - A blow at a Fledgling (landed or not) makes it stand and scream for 80 steps; each step every
+ *   idle Bonca within 12 squares is sent at who struck. At the end, or when it dies, the Boncas
+ *   still on their way are called off.
+ * - A Dinge Vermin picks the nearest standing Courthouse of a side that is not the computer's,
+ *   anywhere on the map, and remembers where it stood. Beside the building it takes 100-199 (no
+ *   more than there is) as a bag in hand, walks back and puts the bag down, then goes again.
+ * - Within two squares of an Ionic Brakus a Rover, Biker, Jump Troop, Colossus or Grenadier does
+ *   nothing at all; at three to five it is at its slowest. A vehicle one or two squares off does
+ *   not move (ours: nor fight, as players see it), at three to five it moves one step in six.
+ * Ours: how far the look reaches for buildings (sight, if more), the half second between looks. */
+#define STEPS1(n) ((uint32_t)(n) * SIM_HZ / 16)        /* the original's steps in ours */
+static int step1(const Sim *s) { return s->tick * 8 / 15 != (s->tick + 1) * 8 / 15; }   /* one of the original's steps falls in this one of ours */
+static int idle1(const Unit *u) { return !u->target && !u->targetB && !u->npath && u->nx < 0 && !u->dormant && !u->waking && !u->swing; }
+
+static void wanderStep(Sim *s, int i, int mode)
+{
+	static const int8_t fx[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, fy[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+	const World *w = s->world; Unit *u = &s->unit[i];
+	int x = u->sx, y = u->sy, r = 0;
+	if (mode == 0) { if (rnd(s, 100) != 5) return; }
+	else { if (rnd(s, 100) < 5) return; r = (int)rnd(s, 100); }
+	if (r < 15) { int a = (int)rnd(s, 3), b = (int)rnd(s, 3); x += a == 1 ? -1 : a == 2; y += b == 1 ? -1 : b == 2; }
+	else { x += fx[u->facing & 7]; y += fy[u->facing & 7]; }
+	if (x < 1) x = 1;
+	if (y < 1) y = 1;
+	if (x > w->gw - 2) x = w->gw - 2;
+	if (y > w->gh - 2) y = w->gh - 2;
+	if ((x == u->sx && y == u->sy) || !canStand(w, u, x, y) || s->occ[y * w->gw + x] || houseAt(s, x, y) != houseAt(s, u->sx, u->sy)) return;
+	moveOne(s, i, x, y);
+}
+
+static void screamStart(Sim *s, Unit *v, const Unit *by)
+{
+	if (v->state != UNIT_ALIVE || by == v) return;
+	v->screamUntil = s->tick + STEPS1(80); v->screamAt = (uint16_t)(by - s->unit + 1);
+	v->npath = 0; v->target = 0; v->targetB = 0; v->autoT = 0;
+}
+
+static void screamEnd(Sim *s, Unit *v)
 {
 	int i;
+	for (i = 0; i < s->nUnit && v->screamAt; i++) {
+		Unit *b = &s->unit[i];
+		if (b->type != 0 || s->stats[0].group != 11 || b->state != UNIT_ALIVE || b->target != v->screamAt || b->swing) continue;
+		if (squaresApart(b, &s->unit[b->target - 1]) <= reach(b, &s->stats[0])) continue;   /* at it already: it fights on */
+		b->target = 0; b->npath = 0;
+	}
+	v->screamUntil = 0; v->screamAt = 0;
+}
+
+static void screamCall(Sim *s, const Unit *v)
+{
+	const Unit *t = &s->unit[v->screamAt - 1];
+	int i;
+	if (t->state != UNIT_ALIVE) return;
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *b = &s->unit[i];
+		if (b->type != 0 || s->stats[0].group != 11 || b->state != UNIT_ALIVE || !idle1(b) || b->owner == t->owner) continue;
+		if (abs(b->sx - v->sx) > 12 || abs(b->sy - v->sy) > 12) continue;
+		b->target = v->screamAt; b->tgx = b->tgy = -1; b->repath = 0; b->autoT = 0;
+	}
+}
+
+static int theirs(const Sim *s, int owner) { return owner >= 1 && owner <= 8 && (brawl || !simPersons(s) || simPerson(s, owner)); }   /* a side the creatures bother: a person's (all, with Computers Fight) */
+
+static void fledglingLook(Sim *s, Unit *u)               /* a vehicle or a building, never a unit */
+{
+	const UnitStats *a = &s->stats[u->type];
+	int r = a->range + 3, i, best = -1, bd = 0, d;
+	if (simSight(s, u) > r) r = simSight(s, u);
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i];
+		if (!simIsVehicle(v->type) || !simHostile(s, u, v) || !selfTarget(s, u, v) || (d = cheb(u->sx, u->sy, v->sx, v->sy)) > r) continue;
+		if (best < 0 || d < bd) { best = i; bd = d; }
+	}
+	if (best >= 0) { u->target = (uint16_t)(best + 1); u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 1; return; }
+	EACH_BUILDING(s->world, i) {
+		if (!theirs(s, s->world->thing[i].owner) || !simHostileBuilding(s, u, i) || (d = buildingDist(s, u, i, NULL, NULL)) > r) continue;
+		if (best < 0 || d < bd) { best = i; bd = d; }
+	}
+	if (best >= 0) { u->targetB = (uint16_t)(best + 1); u->npath = 0; u->tgx = u->tgy = -1; u->repath = 0; }
+}
+
+static void verminDrop(Sim *s, Unit *u)
+{
+	if (u->item[0]) { putDown(s, u->item[0] - 1, u->sx, u->sy, u->facing); u->item[0] = 0; }
+	u->thief = 0; u->thiefB = 0; u->npath = 0;
+}
+
+static void vermin(Sim *s, int i)
+{
+	World *w = s->world; Unit *u = &s->unit[i];
+	int k, cx, cy;
+	if (u->target || u->swing || u->nx >= 0) return;      /* striking back, or in mid-step */
+	if (!u->thief) {
+		long bd = 0;
+		int best = -1;
+		if ((s->tick + (uint32_t)i) % (SIM_HZ / 2) || s->tick < u->wanderAt) return;
+		EACH_BUILDING(w, k) {
+			const Thing *t = &w->thing[k];
+			long dx, dy, d;
+			if (!theirs(s, t->owner) || ROLE(t->type) != 0 || !finished(s, k)) continue;
+			dx = t->x / WORLD_SQ - u->sx; dy = t->y / WORLD_SQ - u->sy; d = dx * dx + dy * dy;
+			if (best < 0 || d < bd) { best = k; bd = d; }
+		}
+		if (best < 0) return;
+		u->thief = 1; u->thiefB = (uint16_t)(best + 1); u->homeX = u->sx; u->homeY = u->sy; u->repath = 0; u->npath = 0;
+	}
+	if (u->thief == 1) {
+		k = u->thiefB - 1;
+		if (!finished(s, k) || ROLE(w->thing[k].type) != 0) { u->thief = 0; u->npath = 0; return; }
+		if (buildingDist(s, u, k, &cx, &cy) <= 1) {       /* beside it: it takes what it can carry */
+			int owner = w->thing[k].owner, t;
+			long amt = 100 + (long)rnd(s, 100);
+			if (amt > s->resources[owner]) amt = s->resources[owner];
+			u->npath = 0;
+			if (amt > 0 && !u->item[0] && (t = worldAddThing(w, u->sx, u->sy, THING_GONE, 0, 0, worldSet(w, 1, 207), 0)) >= 0) {
+				s->resources[owner] -= amt;
+				s->item[t] = ITEM_RESOURCES; s->itemAmt[t] = (uint16_t)amt; w->thing[t].hidden = 1;
+				u->item[0] = (uint16_t)(t + 1);
+			}
+			u->thief = 2; u->repath = 0;
+			return;
+		}
+		if (u->repath) { u->repath--; return; }
+		if (u->npath) return;
+		findPath(s, u, u->sx, u->sy, cx, cy, 1);
+		u->repath = SIM_HZ / 2;
+		if (!u->npath) { u->thief = 0; u->wanderAt = s->tick + 10 * SIM_HZ; }   /* no way there: it looks again later (ours) */
+		return;
+	}
+	if (u->sx == u->homeX && u->sy == u->homeY) { verminDrop(s, u); return; }
+	if (u->repath) { u->repath--; return; }
+	if (u->npath) return;
+	findPath(s, u, u->sx, u->sy, u->homeX, u->homeY, 1);
+	u->repath = SIM_HZ / 2;
+	if (!u->npath) verminDrop(s, u);                     /* as near as it gets (the original drops when either of x and y is home's) */
+}
+
+static void brakus(Sim *s)
+{
+	int list[32], n = 0, i, j;
+	for (i = 0; i < s->nUnit && n < 32; i++)
+		if (s->unit[i].type == 5 && s->unit[i].state == UNIT_ALIVE && s->stats[5].group == 11) list[n++] = i;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
-		int x, y, k;
-		if (!wanders(s, u) || !simAlive(u) || u->target || u->npath || u->nx >= 0 || u->dormant) continue;
-		if (!u->wanderAt) { u->homeX = (int16_t)u->sx; u->homeY = (int16_t)u->sy; u->wanderAt = s->tick + (uint32_t)SIM_HZ * (5 + rnd(s, 11)); continue; }
-		if (s->tick < u->wanderAt) continue;
-		u->wanderAt = s->tick + (uint32_t)SIM_HZ * (5 + rnd(s, 11));
-		for (k = 0; k < 8; k++) {
-			x = u->sx + (int)rnd(s, 7) - 3; y = u->sy + (int)rnd(s, 7) - 3;
-			if (x < 0 || y < 0 || x >= s->world->gw || y >= s->world->gh || cheb(x, y, u->homeX, u->homeY) > 6) continue;
-			if (s->world->blocked[y * s->world->gw + x] || s->occ[y * s->world->gw + x]) continue;
-			moveOne(s, i, x, y);
-			break;
+		int d = 10, veh = simIsVehicle(u->type);
+		u->ring = 0;
+		if (!n || u->state != UNIT_ALIVE || (!veh && u->type != 15 && u->type != 25 && (u->type < 67 || u->type > 69))) continue;
+		for (j = 0; j < n; j++) { int c = cheb(u->sx, u->sy, s->unit[list[j]].sx, s->unit[list[j]].sy); if (c < d) d = c; }
+		if (veh) u->ring = d >= 1 && d <= 2 ? 2 : d >= 3 && d <= 5 ? 1 : 0;
+		else u->ring = d < 3 ? 2 : d < 6 ? 1 : 0;
+	}
+}
+
+/* A cloud. Off at first (drawn faint) for 160-1600 steps, then on and off every 16-160. Idle, one
+ * step in five it sets off for a square up to 9 away each way, within 10 of where the map put
+ * it. Only while it is on and not drifting, one step in ten: Ruin Smoke hurts the building, or
+ * else the vehicle, on each of the 36 squares from 2 before it to 3 after (a building once for
+ * every square of it there); Retch Cloud each unit there. 2-7, Ruin Smoke's roll, off the hit
+ * points. Ours: how fast it drifts (the original moves it on most steps, by how much not read),
+ * and that it stops, not turns, at ground it cannot enter. */
+#define CLOUD_SQ 16
+static void cloudStep(Sim *s, Unit *u)
+{
+	const World *w = s->world; const UnitStats *a = &s->stats[TYPE_RUIN_SMOKE];
+	int x, y;
+	if (!u->wanderAt) {
+		u->homeX = u->sx; u->homeY = u->sy; u->cloudOff = 1; u->dormant = 0; u->target = 0; u->targetB = 0; u->npath = 0; u->nx = u->ny = -1; u->repath = 0;
+		u->wanderAt = s->tick + STEPS1(160 * (1 + rnd(s, 10)));
+		letGo(s, u->sy * w->gw + u->sx, (uint16_t)(u - s->unit + 1));
+	}
+	if (s->tick >= u->wanderAt) { u->cloudOff = !u->cloudOff; u->wanderAt = s->tick + STEPS1(16 + 16 * rnd(s, 10)); }
+	if (u->nx >= 0) {                                    /* drifting */
+		u->x += (u->nx - u->sx) * ((WORLD_SQ << 8) / CLOUD_SQ); u->y += (u->ny - u->sy) * ((WORLD_SQ << 8) / CLOUD_SQ);
+		if (--u->repath) return;
+		u->sx = u->nx; u->sy = u->ny; u->nx = u->ny = -1;
+	} else {
+		if (!step1(s)) return;
+		if (rnd(s, 100) < 21) {
+			int a3 = (int)rnd(s, 3), b3 = (int)rnd(s, 3);
+			x = u->sx + (a3 == 1 ? -(int)rnd(s, 10) : a3 == 2 ? (int)rnd(s, 10) : 0);
+			y = u->sy + (b3 == 1 ? -(int)rnd(s, 10) : b3 == 2 ? (int)rnd(s, 10) : 0);
+			if (x < u->homeX - 10) x = u->homeX - 10;
+			if (x > u->homeX + 10) x = u->homeX + 10;
+			if (y < u->homeY - 10) y = u->homeY - 10;
+			if (y > u->homeY + 10) y = u->homeY + 10;
+			if (x < 1) x = 1;
+			if (y < 1) y = 1;
+			if (x > w->gw - 2) x = w->gw - 2;
+			if (y > w->gh - 2) y = w->gh - 2;
+			u->tgx = (int16_t)x; u->tgy = (int16_t)y;
+		} else {
+			if (u->cloudOff || rnd(s, 100) >= 10) return;
+			for (y = u->sy - 2; y <= u->sy + 3; y++)
+				for (x = u->sx - 2; x <= u->sx + 3; x++) {
+					int dmg = a->meleeMin + 1 + (a->melee > a->meleeMin ? (int)rnd(s, (uint32_t)(a->melee - a->meleeMin)) : 0) + a->meleeAdd, k, o;
+					Unit *v;
+					if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) continue;
+					if (u->type == TYPE_RUIN_SMOKE && (k = houseAt(s, x, y)) != 0) { hurtBuilding(s, NULL, k - 1, dmg); continue; }
+					if (!(o = s->occ[y * w->gw + x])) continue;
+					v = &s->unit[o - 1];
+					if (v->state != UNIT_ALIVE || v->recruit || isCloud(s, v) || (u->type == TYPE_RUIN_SMOKE) != (simIsVehicle(v->type) != 0)) continue;
+					hurt(s, NULL, v, dmg);
+				}
+			return;
 		}
+	}
+	if (u->sx == u->tgx && u->sy == u->tgy) return;        /* there */
+	x = u->sx + (u->tgx > u->sx) - (u->tgx < u->sx); y = u->sy + (u->tgy > u->sy) - (u->tgy < u->sy);
+	if (w->blocked[y * w->gw + x]) { u->tgx = u->sx; u->tgy = u->sy; return; }
+	u->nx = (int16_t)x; u->ny = (int16_t)y; u->repath = CLOUD_SQ;
+	faceTo(u, x - u->sx, y - u->sy);
+}
+
+static void wildlife(Sim *s)
+{
+	int i, st = step1(s);
+	brakus(s);
+	for (i = 0; i < s->nUnit; i++) {
+		Unit *u = &s->unit[i];
+		const UnitStats *a;
+		if (u->owner || u->type >= 12 || u->state != UNIT_ALIVE || isCloud(s, u)) continue;
+		a = &s->stats[u->type];
+		if (a->group != 11) continue;
+		if (u->screamUntil) { if (s->tick >= u->screamUntil) screamEnd(s, u); else if (st) screamCall(s, u); continue; }
+		if (u->type == 3) { vermin(s, i); continue; }
+		if (!u->target && !u->targetB && !u->dormant && !u->waking && !u->swing && (a->melee || a->ranged) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)i) % (SIM_HZ / 2) == 0) {
+			if (u->type == 1) fledglingLook(s, u);
+			else if (u->type == 4 || u->type == 5 || u->type == 7 || u->type == 10 || u->type == 11) {
+				int e = idleFoe(s, u, rooted(s, u) ? reach(u, a) : a->range + 3);
+				if (e >= 0) { u->target = (uint16_t)(e + 1); u->tgx = u->tgy = -1; u->repath = 0; u->autoT = 1; }
+			}
+		}
+		if (st && idle1(u) && wanders(s, u)) wanderStep(s, i, u->type == 1 || (u->type == 11 && !u->squad && !u->trigs));
 	}
 }
 
@@ -6694,8 +6943,7 @@ void simStep(Sim *s)
 		for (i = 0; i < s->world->nThing; i++)
 			if (s->item[i] == ITEM2_SUPPLIES + 1 && s->world->thing[i].kind == THING_FEATURE) { s->item[i] = 0; s->world->thing[i].kind = THING_GONE; }
 	if (s->nTrig) runTriggers(s);
-	clouds(s);
-	wander(s);
+	if (rules2) clouds(s); else wildlife(s);
 	scriptUnits(s);
 	if (rules2) stances2(s);
 	if (rules2 && s->mission2 == 23 && !s->phase2) turn23(s);
@@ -6714,6 +6962,8 @@ void simStep(Sim *s)
 			setFrame(s, u);
 			continue;
 		}
+		if (!rules2 && isCloud(s, u)) { cloudStep(s, u); t->x = u->x >> 8; t->y = u->y >> 8; setFrame(s, u); continue; }
+		if (!rules2 && (u->screamUntil || u->ring == 2)) { setFrame(s, u); continue; }   /* a screaming Fledgling stands (0x439cd9); an engine within two squares of an Ionic Brakus does nothing at all (0x4394f5: its whole update is skipped) */
 		if (rules2 && fly2(s, u)) { setFrame(s, u); continue; }   /* taking off or landing: nothing else meanwhile */
 		if (rules2 && burrow2(s, u)) { setFrame(s, u); continue; }   /* going under or coming up: the same */
 		if (rules2 && (u->fx2 & FX2_EARTH) && u->nx < 0) stopAll2(u);   /* a tree does nothing, whatever it was told (0x40b420 skips it) */
@@ -6725,7 +6975,7 @@ void simStep(Sim *s)
 		if (u->wayN && u->state == UNIT_ALIVE && (s->tick & 7) == 0) wayStep(s, u);
 		if (!u->dormant && !u->waking && u->state == UNIT_ALIVE) {
 			int ox = u->sx, oy = u->sy;
-			moveUnit(s, u);
+			if (!(u->ring == 1 && simIsVehicle(u->type) && s->tick % 6)) moveUnit(s, u);   /* a vehicle three to five squares from an Ionic Brakus moves one step in six (0x43e9db) */
 			if (u->sx != ox || u->sy != oy) { mineCheck(s, u); if (u->state == UNIT_ALIVE) pickUp(s, u); }   /* stepped onto a new square */
 		}
 		if (rules2 ? s->tick % SIM_HZ == 0 && s->stats[u->type].cls == 1 && u->mana < s->stats[u->type].mana   /* 0x489ee0: one a second, beings only */
@@ -9189,6 +9439,7 @@ int simOrderBoard(Sim *s, int owner, int ui, int vi)
 	u = &s->unit[ui]; v = &s->unit[vi];
 	if (u->owner != owner || (v->owner != owner && v->owner != 0) || u->state != UNIT_ALIVE || v->state != UNIT_ALIVE || u->recruit
 	    || simIsVehicle(u->type) || !simIsVehicle(v->type) || s->stats[u->type].group == 11 || simPassengers(v) >= SIM_CARGO) return -1;
+	if (!rules2 && v->type == SIM_VEHICLE + 5) return -1;   /* nobody rides a Mondra Harth (ours: not looked for in the original) */
 	if (needsKeys26(s, u, v)) return -1;
 	if (rules2 && (v->air || v->lift || v->under || v->dig)) return -1;   /* War Wind II: nobody gets into what is in the air or in the ground (assumed) */
 	if (simPassengers(u)) return -1;                       /* what carries someone (a mounted Cavalier: the Bonca with its rider) does not get in itself (assumed; found by the bots) */

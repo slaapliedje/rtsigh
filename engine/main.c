@@ -1580,7 +1580,7 @@ static void applySight(Game *g)
 		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD) { t->hidden = 1; gh->seen = 0; u->selected = 0; continue; }
 		t->faint = 0;
 		if (u->owner == PLAYER || (fogSees(&g->fog, u->sx, u->sy) && simSeenAs(&g->sim, PLAYER, u) < 4)) {
-			t->faint = simSeenAs(&g->sim, PLAYER, u) == 3;     /* Hidden: see-through (help) */
+			t->faint = simSeenAs(&g->sim, PLAYER, u) == 3 || simFaint(&g->sim, u);     /* Hidden: see-through (help); a cloud that is off (WW.EXE 0x4207c1) */
 			gh->seen = 1; gh->x = t->x; gh->y = t->y; gh->frame = t->frame; gh->mirror = t->mirror;
 			t->hidden = 0;
 		} else {
@@ -2411,6 +2411,15 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 					const D3grFrame *f = &set->frame[race];
 					viewBlit(&g->view, s, f, g->view.screen.x0 - g->view.x + t->x + t->ox + f->x - WORLD_ANCHOR_X, g->view.screen.y0 - g->view.y + t->y + t->oy + f->y - WORLD_ANCHOR_Y, 0, 0);
 				}
+			}
+		}
+		if (!g->two && u->state == UNIT_ALIVE && !g->world.thing[u->thing].hidden && (u->ring || (u->type == 5 && g->sim.stats[5].group == 11))) {
+			/* the Ionic Brakus's ring, on it and on each engine it slows or holds (WW.EXE 0x420a7b, 0x420cd4: RES.001 273, a frame every two game steps) */
+			const Thing *t = &g->world.thing[u->thing];
+			const D3gr *set = worldSet(&g->world, 0, 273);
+			if (set && set->count) {
+				const D3grFrame *f = &set->frame[(g->sim.tick * 8 / 15 % 8 / 2) % (unsigned)set->count];
+				viewBlit(&g->view, s, f, g->view.screen.x0 - g->view.x + t->x + t->ox + f->x - WORLD_ANCHOR_X, g->view.screen.y0 - g->view.y + t->y + t->oy + f->y - WORLD_ANCHOR_Y, 0, 0);
 			}
 		}
 		if ((!u->selected && !bars) || g->world.thing[u->thing].hidden) continue;

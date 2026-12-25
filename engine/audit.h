@@ -73,6 +73,7 @@ static const char *auditStep(Audit *a, const Sim *s)
 		if (!u->hp) AUDIT_FAIL("unit %d (type %d) is alive with no hit points", i, u->type);
 		if (u->sx < 0 || u->sy < 0 || u->sx >= w->gw || u->sy >= w->gh) AUDIT_FAIL("unit %d (type %d) stands off the map at %d,%d", i, u->type, u->sx, u->sy);
 		if (u->nx >= 0 && (u->nx >= w->gw || u->ny < 0 || u->ny >= w->gh)) AUDIT_FAIL("unit %d (type %d) steps off the map to %d,%d", i, u->type, u->nx, u->ny);
+		if (w->game != 2 && (u->type == 8 || u->type == 9)) continue;   /* War Wind's clouds hold no square, and drift a square at a time over anything */
 		if (s->occ[u->sy * w->gw + u->sx] != me && s->tick > 0) {
 			/* units placed on one square by the map share it until one walks away: the holder alive and
 			 * on it too (a unit stepping claims the square first, below; tests/check.h has the same) */

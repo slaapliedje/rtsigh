@@ -52,7 +52,7 @@ static uint32_t run(const char *dir, const char *map, int report)
 	}
 	for (i = 0; i < s.nUnit; i++) s.unit[i].target = 0;          /* cease fire, then everyone settles */
 	for (t = 0; t < SIM_HZ * 120; t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
-	for (moving = 0, i = 0; i < s.nUnit; i++) if (s.unit[i].npath && s.unit[i].state == UNIT_ALIVE && !(s.unit[i].owner == 0 && s.unit[i].type <= 1) && !s.unit[i].ferry) moving++;   /* Boncas wander; a Ferry goes to and fro */
+	for (moving = 0, i = 0; i < s.nUnit; i++) if (s.unit[i].npath && s.unit[i].state == UNIT_ALIVE && !(s.unit[i].owner == 0 && s.unit[i].type < 12) && !s.unit[i].ferry) moving++;   /* creatures wander, the Dinge Vermin goes to and from a Courthouse; a Ferry goes to and fro */
 	for (i = 0; i < s.nUnit; i++) {
 		const Unit *u = &s.unit[i];
 		uint32_t v[4] = { (uint32_t)u->x, (uint32_t)u->y, u->hp, u->state };
@@ -137,6 +137,150 @@ static int buildTest(const char *dir, const char *map)
 	}
 	printf("build: building %d (%dx%d, %d) went up after %.1f s and stood %.1f s of work later (its builder called away halfway)\n", type, s.bstats[type].w, s.bstats[type].h,
 	       s.bstats[type].price, start / (double)SIM_HZ, (done - start) / (double)SIM_HZ);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
+/* A Bonca killed leaves its bag of resources where it stood, and a person's unit sent for it
+ * walks up, takes it, and carries it (a player found the bag far off and not to be had). */
+static int bagTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, b = -1, k = -1, u, x, y, bx, by;
+	uint32_t t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	s.human = 1;
+	for (i = 0; i < s.nUnit && b < 0; i++) if (s.unit[i].owner == 0 && s.unit[i].type == 0 && s.unit[i].state == UNIT_ALIVE) b = i;
+	if (b < 0) { printf("bag: no Bonca on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	bx = s.unit[b].sx; by = s.unit[b].sy;
+	u = -1;
+	for (y = by - 4; y <= by + 4 && u < 0; y++) for (x = bx - 4; x <= bx + 4 && u < 0; x++) if (abs(x - bx) > 2 || abs(y - by) > 2) u = simAddUnit(&s, 15, 1, x, y);
+	if (u < 0) { printf("bag: no room for a unit by the Bonca at %d,%d\n", bx, by); return 1; }
+	simHurtUnit(&s, b, 1000);
+	for (t = 0; t < SIM_HZ * 5; t++) simStep(&s);
+	for (y = by - 6; y <= by + 6 && k < 0; y++) for (x = bx - 6; x <= bx + 6 && k < 0; x++) if (x >= 0 && y >= 0 && x < w.gw && y < w.gh) k = simItemAt(&s, x, y);
+	if (k < 0) { printf("bag: the Bonca at %d,%d left nothing within 6 squares\n", bx, by); return 1; }
+	x = w.thing[k].x / WORLD_SQ; y = w.thing[k].y / WORLD_SQ;
+	printf("bag: Bonca died at %d,%d (it stood at %d,%d), its bag of %d lies at %d,%d; ", s.unit[b].sx, s.unit[b].sy, bx, by, (int)s.itemAmt[k], x, y);
+	if (abs(x - s.unit[b].sx) > 1 || abs(y - s.unit[b].sy) > 1) { printf("too far\n"); return 1; }
+	if (simOrderTake(&s, 1, u, k)) { printf("the order to take it was refused\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 60 && !s.unit[u].item[0]; t++) simStep(&s);
+	if (s.unit[u].item[0] != k + 1) { printf("not taken after a minute (the unit is at %d,%d, job %d)\n", s.unit[u].sx, s.unit[u].sy, s.unit[u].job); return 1; }
+	printf("taken after %.1f s\n", t / (double)SIM_HZ);
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
+/* War Wind's creatures (SIMTEST_ONLY=wild): the Dinge Vermin's theft and its way home, the Bonca
+ * Fledgling's scream, the Ionic Brakus holding an engine, the clouds, the Snipethorn's look, and a
+ * map's Mondra Harth. Creatures are put beside player 1's Courthouse. */
+static int cheb2(int ax, int ay, int bx, int by) { int dx = abs(ax - bx), dy = abs(ay - by); return dx > dy ? dx : dy; }
+static int wildPut(Sim *s, int type, int owner, int cx, int cy, int dmin, int dmax)
+{
+	int x, y, d, u;
+	for (d = dmin; d <= dmax; d++)
+		for (y = cy - d; y <= cy + d; y++) for (x = cx - d; x <= cx + d; x++) {
+			if ((abs(x - cx) != d && abs(y - cy) != d) || x < 2 || y < 2 || x >= s->world->gw - 2 || y >= s->world->gh - 2) continue;
+			if ((u = simAddUnit(s, type, owner, x, y)) >= 0) return u;
+		}
+	return -1;
+}
+
+static int wildTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, court = -1, cx, cy, v, f, b, a, br, rv, c8, c9, sn, k, n = 0, x, y;
+	long res, took; uint32_t t; int hp;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	s.human = 1;
+	for (i = 0; i < s.nUnit; i++) {
+		const Unit *u = &s.unit[i];
+		if (u->type == 6) { printf("wild: unit %d is still a Mondra Harth of the unit kind\n", i); return 1; }
+		if (u->type != SIM_VEHICLE + 5) continue;
+		n++;
+		if (u->hp != 144 || s.stats[u->type].hp != 400) { printf("wild: the Mondra Harth %d has %d of %d hit points, not 144 of 400\n", i, u->hp, s.stats[u->type].hp); return 1; }
+	}
+	printf("wild: %d Mondra Harth on %s, each a vehicle at 144 of 400\n", n, map);
+	for (i = 0; i < w.nThing && court < 0; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 1 && w.thing[i].type < 24 && w.thing[i].type % 6 == 0) court = i;
+	if (court < 0) { printf("wild: player 1 has no Courthouse on %s, the rest skipped\n", map); simFree(&s); worldFree(&w); return 0; }
+	cx = w.thing[court].x / WORLD_SQ + 2; cy = w.thing[court].y / WORLD_SQ + 2;
+
+	/* the Dinge Vermin */
+	if ((v = wildPut(&s, 3, 0, cx, cy, 7, 12)) < 0) { printf("wild: no room for a Vermin\n"); return 1; }
+	s.resources[1] = 5000;
+	x = s.unit[v].sx; y = s.unit[v].sy; res = s.resources[1];
+	for (t = 0; t < SIM_HZ * 120 && s.resources[1] == res; t++) simStep(&s);
+	took = res - s.resources[1];
+	if (took < 100 || took > 199) { printf("wild: the Vermin put at %d,%d took %ld in two minutes (it is at %d,%d, thief %d)\n", x, y, took, s.unit[v].sx, s.unit[v].sy, s.unit[v].thief); return 1; }
+	if (!s.unit[v].item[0] || s.itemAmt[s.unit[v].item[0] - 1] != took) { printf("wild: the Vermin took %ld but does not hold a bag of it\n", took); return 1; }
+	printf("wild: the Vermin from %d,%d took %ld after %.1f s; ", x, y, took, t / (double)SIM_HZ);
+	for (t = 0; t < SIM_HZ * 120 && s.unit[v].item[0]; t++) simStep(&s);
+	k = -1;
+	for (i = 0; i < w.nThing && k < 0; i++) if (s.item[i] && w.thing[i].kind == THING_FEATURE && s.itemAmt[i] == took && abs(w.thing[i].x / WORLD_SQ - x) <= 1 && abs(w.thing[i].y / WORLD_SQ - y) <= 1) k = i;
+	if (k < 0) { printf("no bag of it at its home after two more minutes (it is at %d,%d, thief %d)\n", s.unit[v].sx, s.unit[v].sy, s.unit[v].thief); return 1; }
+	printf("the bag lay at %d,%d %.1f s later; ", w.thing[k].x / WORLD_SQ, w.thing[k].y / WORLD_SQ, t / (double)SIM_HZ);
+	res = s.resources[1];
+	for (t = 0; t < SIM_HZ * 120 && s.resources[1] == res; t++) simStep(&s);
+	if (s.resources[1] == res) { printf("it did not come again\n"); return 1; }
+	printf("it came again\n");
+	simHurtUnit(&s, v, 1000);
+
+	/* the Fledgling's scream */
+	if ((f = wildPut(&s, 1, 0, cx, cy, 8, 14)) < 0) { printf("wild: no room for the Fledgling\n"); return 1; }
+	x = s.unit[f].sx; y = s.unit[f].sy;
+	for (t = 0; t < SIM_HZ * 20; t++) simStep(&s);
+	if (cheb2(x, y, s.unit[f].sx, s.unit[f].sy) < 3 && s.unit[f].state == UNIT_ALIVE && !s.unit[f].targetB) { printf("wild: the Fledgling went only from %d,%d to %d,%d in 20 s\n", x, y, s.unit[f].sx, s.unit[f].sy); return 1; }
+	if (s.unit[f].target) { printf("wild: the Fledgling took a unit as its target\n"); return 1; }
+	printf("wild: the Fledgling went from %d,%d to %d,%d in 20 s; ", x, y, s.unit[f].sx, s.unit[f].sy);
+	if ((b = wildPut(&s, 0, 0, s.unit[f].sx, s.unit[f].sy, 5, 8)) < 0 || (a = wildPut(&s, 13, 1, s.unit[f].sx, s.unit[f].sy, 2, 3)) < 0) { printf("no room for the scream\n"); return 1; }
+	simUnitAttack(&s, a, f);
+	for (t = 0; t < SIM_HZ * 60 && !s.unit[f].screamUntil && s.unit[f].state == UNIT_ALIVE; t++) simStep(&s);
+	if (!s.unit[f].screamUntil) { printf("struck, it did not scream (it is %s)\n", s.unit[f].state == UNIT_ALIVE ? "alive" : "dead"); return 1; }
+	for (i = 0; i < 4; i++) simStep(&s);
+	if (cheb2(s.unit[b].sx, s.unit[b].sy, s.unit[f].sx, s.unit[f].sy) > 12) { printf("the Bonca is too far for the test\n"); return 1; }
+	if (s.unit[b].target != a + 1) { printf("it screamed, and the Bonca %d squares off did not come\n", cheb2(s.unit[b].sx, s.unit[b].sy, s.unit[f].sx, s.unit[f].sy)); return 1; }
+	if (s.unit[f].target) { printf("it screamed and struck back\n"); return 1; }
+	printf("struck, it screamed and the Bonca %d squares off came for who did it\n", cheb2(s.unit[b].sx, s.unit[b].sy, s.unit[f].sx, s.unit[f].sy));
+	simHurtUnit(&s, f, 1000); simHurtUnit(&s, b, 1000); simHurtUnit(&s, a, 1000);
+
+	/* the Ionic Brakus and a Rover */
+	if ((br = wildPut(&s, 5, 0, cx, cy, 8, 14)) < 0 || (rv = wildPut(&s, 15, 1, s.unit[br].sx, s.unit[br].sy, 2, 2)) < 0) { printf("wild: no room for the Brakus\n"); return 1; }
+	x = s.unit[rv].sx; y = s.unit[rv].sy;
+	simStep(&s);
+	if (s.unit[rv].ring != 2) { printf("wild: a Rover two squares from an Ionic Brakus has ring %d, not 2\n", s.unit[rv].ring); return 1; }
+	simUnitMove(&s, rv, x + (x < s.unit[br].sx ? -6 : 6), y);
+	for (t = 0; t < SIM_HZ * 3 && s.unit[rv].ring == 2; t++) simStep(&s);
+	if (s.unit[rv].ring == 2 && (s.unit[rv].sx != x || s.unit[rv].sy != y)) { printf("wild: the held Rover moved\n"); return 1; }
+	printf("wild: a Rover two squares from an Ionic Brakus was held for %.1f s\n", t / (double)SIM_HZ);
+	simHurtUnit(&s, br, 1000); simHurtUnit(&s, rv, 1000);
+
+	/* the clouds */
+	if ((c8 = wildPut(&s, 8, 0, cx, cy, 3, 4)) < 0 || (a = wildPut(&s, 13, 1, cx, cy, 5, 9)) < 0 || (c9 = wildPut(&s, 9, 0, s.unit[a].sx, s.unit[a].sy, 1, 2)) < 0) { printf("wild: no room for the clouds\n"); return 1; }
+	simStep(&s);
+	if (!simFaint(&s, &s.unit[c8])) { printf("wild: a new Ruin Smoke is not off\n"); return 1; }
+	simUnitAttack(&s, a, c8);
+	if (s.unit[a].target) { printf("wild: a unit could be sent at a cloud\n"); return 1; }
+	simHurtUnit(&s, c8, 50);
+	if (s.unit[c8].hp != s.stats[8].hp) { printf("wild: a cloud was hurt\n"); return 1; }
+	hp = s.bhp[court]; k = s.unit[a].hp;
+	for (t = 0; t < SIM_HZ * 5; t++) { s.unit[c8].wanderAt = s.unit[c9].wanderAt = s.tick + 1000; simStep(&s); }
+	if (s.bhp[court] != hp || s.unit[a].hp != k) { printf("wild: clouds that are off did harm\n"); return 1; }
+	s.unit[c8].cloudOff = s.unit[c9].cloudOff = 0;
+	for (t = 0; t < SIM_HZ * 900 && (s.bhp[court] == hp || s.unit[a].hp == k); t++) { s.unit[c8].wanderAt = s.unit[c9].wanderAt = s.tick + 1000; simStep(&s); }
+	if (s.bhp[court] == hp || s.unit[a].hp == k) { printf("wild: in 15 minutes the Ruin Smoke took %d off the Courthouse and the Retch Cloud %d off the unit\n", hp - s.bhp[court], k - s.unit[a].hp); return 1; }
+	printf("wild: off, the clouds did nothing in 5 s; on, the Ruin Smoke took %d off the Courthouse and the Retch Cloud %d off a unit within %.1f s\n", hp - s.bhp[court], k - s.unit[a].hp, t / (double)SIM_HZ);
+	s.unit[c8].cloudOff = s.unit[c9].cloudOff = 1;
+
+	/* the Snipethorn looks for a fight; the Bonca does not */
+	if ((sn = wildPut(&s, 11, 0, s.unit[a].sx, s.unit[a].sy, 3, 3)) < 0 || (b = wildPut(&s, 0, 0, s.unit[a].sx, s.unit[a].sy, 2, 3)) < 0) { printf("wild: no room for the Snipethorn\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 3; t++) { s.unit[c8].wanderAt = s.unit[c9].wanderAt = s.tick + 1000; simStep(&s); }
+	if (!s.unit[sn].target || s.unit[s.unit[sn].target - 1].owner != 1) { printf("wild: a Snipethorn three squares from player 1's unit went for nobody of that side (target %d)\n", s.unit[sn].target); return 1; }
+	if (s.unit[b].target) { printf("wild: a Bonca went for a unit by itself\n"); return 1; }
+	printf("wild: the Snipethorn went for a unit of player 1 near it, the Bonca beside it for nobody\n");
 	simFree(&s); worldFree(&w);
 	return 0;
 }
@@ -1282,6 +1426,7 @@ static int bioTest(const char *dir, const char *map)
 /* The events the sounds come from: a unit of player 2 attacks one of player 1 until it falls.
  * Each blow raises an attack, each hit short of the last a "hurt", the last a death and nothing
  * else for the victim. */
+static int engine1(int type) { return type == 15 || type == 25 || (type >= 67 && type <= 69); }   /* those an Ionic Brakus on the way holds: not the attacker here */
 static int soundEventsTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -1293,7 +1438,7 @@ static int soundEventsTest(const char *dir, const char *map)
 		int j, best = 1 << 30;
 		for (i = 0; i < s.nUnit; i++) {
 			const Unit *v = &s.unit[i];
-			if (v->state != UNIT_ALIVE || simIsVehicle(v->type) || v->owner < 1 || v->owner > 8 || !s.stats[v->type].melee || s.stats[v->type].group > 10) continue;
+			if (v->state != UNIT_ALIVE || simIsVehicle(v->type) || v->owner < 1 || v->owner > 8 || !s.stats[v->type].melee || s.stats[v->type].group > 10 || engine1(v->type)) continue;
 			for (j = 0; j < s.nUnit; j++) {
 				const Unit *x = &s.unit[j];
 				int d = abs(x->sx - v->sx) + abs(x->sy - v->sy);
@@ -1309,7 +1454,7 @@ static int soundEventsTest(const char *dir, const char *map)
 		simStep(&s);
 		for (i = 0; i < s.nev; i++) {
 			if (s.ev[i].kind == SIM_EV_ATTACK && s.ev[i].a == b) attacks++;
-			if (s.ev[i].kind == SIM_EV_HURT && s.ev[i].a == a) hurts++;
+			if (s.ev[i].kind == SIM_EV_HURT && s.ev[i].a == a && s.unit[a].hitBy == b + 1) hurts++;   /* its attacker's: a creature nearby may join in */
 			if (s.ev[i].kind == SIM_EV_DEATH && s.ev[i].a == a) deaths++;
 		}
 		s.nev = 0;
@@ -1332,7 +1477,7 @@ static int harmHits(const char *dir, const char *map, int harm)
 	if (simInit(&s, &w, exe)) exit(2);
 	for (i = 0; i < s.nUnit; i++) {
 		const Unit *v = &s.unit[i];
-		if (v->state != UNIT_ALIVE || simIsVehicle(v->type) || v->owner < 1 || v->owner > 8 || !s.stats[v->type].melee || s.stats[v->type].group > 10) continue;
+		if (v->state != UNIT_ALIVE || simIsVehicle(v->type) || v->owner < 1 || v->owner > 8 || !s.stats[v->type].melee || s.stats[v->type].group > 10 || engine1(v->type)) continue;
 		for (j = 0; j < s.nUnit; j++) {
 			const Unit *x = &s.unit[j];
 			int d = abs(x->sx - v->sx) + abs(x->sy - v->sy);
@@ -1595,6 +1740,7 @@ static int ai1Test(const char *dir, const char *map)
 							if (x > 0 && y > 0 && x < w.gw && y < w.gh && !w.blocked[y * w.gw + x] && !s.occ[y * w.gw + x]) { int c; for (c = 0; c < w.gw * w.gh; c++) if (s.occ[c] == (uint16_t)(pal + 1)) s.occ[c] = 0;
 								putAt(&s, &w, pal, x, y); put = 1; }
 				if (pal >= 0 && !put) pal = -1;
+				for (i = 0; i < s.nUnit; i++) if (!s.unit[i].owner && s.unit[i].type < 12 && s.unit[i].state == UNIT_ALIVE) simHurtUnit(&s, i, 10000);   /* no creatures here: with nobody a person they go for every side, and another mage of this side fighting one would cast first */
 				for (rr = 0; rr < 4; rr++) for (round = 0; round < 2; round++) {
 					int before2;
 					race = (own + rr) % 4; mt = -1;
@@ -1609,7 +1755,9 @@ static int ai1Test(const char *dir, const char *map)
 					if (!round && s.unit[m].hp > 6) s.unit[m].hp -= 5;
 					before2 = ai1Casts(q);
 					simUnitAttack(&s, m, e);
-					for (t = 0; t < SIM_HZ * 30 && ai1Casts(q) == before2; t++) { s.cryUntil[q] = 0;   /* (nobody casts under the leader's command, which the test before set off) */
+					for (t = 0; t < SIM_HZ * 30 && ai1Casts(q) == before2; t++) { s.cryUntil[q] = 0;
+						for (i = 0; i < s.nUnit; i++) if (i != m && s.unit[i].owner == q && simRank(s.unit[i].type) == 10) s.unit[i].target = s.unit[i].targetB = 0;   /* its other mages cast nothing meanwhile (one may be fighting a creature) */
+						if (!round && s.unit[m].hp > s.stats[mt].hp - 5 && s.stats[mt].hp > 6) s.unit[m].hp = (uint16_t)(s.stats[mt].hp - 5);   /* kept hurt: its leader's Battle Cry, sounded at a creature, would mend it */   /* (nobody casts under the leader's command, which the test before set off) */
 						if (round) for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == q && s.unit[i].state == UNIT_ALIVE && abs(s.unit[i].sx - s.unit[m].sx) <= 8 && abs(s.unit[i].sy - s.unit[m].sy) <= 8) s.unit[i].hp = s.stats[s.unit[i].type].hp;   /* kept whole: the storm before still burns */
 						if (round && pal >= 0 && s.unit[pal].state == UNIT_ALIVE && (abs(s.unit[pal].sx - s.unit[m].sx) > 2 || abs(s.unit[pal].sy - s.unit[m].sy) > 2)) {   /* its own one has walked off: back beside it */
 							for (d = 1, put = 0; d < 3 && !put; d++)
@@ -2182,9 +2330,11 @@ int main(int argc, char **argv)
 	if (argc < 2) { fprintf(stderr, "usage: simtest WARWIND_DIR [MAP]\n"); return 2; }
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "mine")) return mineTest(argv[1], map);   /* just this, before the two-games check (which some campaign maps do not pass: an older fault) */
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "wild")) return wildTest(argv[1], map);
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "bag")) return bagTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "walls")) return wallTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "ai1")) return ai1Test(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "orders")) return ordersTest(argv[1], map);
