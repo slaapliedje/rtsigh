@@ -170,6 +170,12 @@ map editor, [docs/network.md](docs/network.md) network play.
 - `tools/`    data tools, the bots and the V4 test rig
 - `docs/`     format notes and game rules in our own words
 
+## Thanks
+
+To Mosquitoslayer, whose long and careful reports from the original game (prices, the creatures,
+the buildings, the computer player, what the screen should show, with screenshots) are behind
+most of the War Wind fixes since 0.2.1. The changelog's "reported" entries are theirs.
+
 ## Licence
 
 RTSigh is free software under the GNU General Public License, version 3 or later; see
