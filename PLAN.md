@@ -816,6 +816,32 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         227 + race, frames 1-5 in the order of the unit's bits (Strength, Stealth, Vision,
         Resilience, Speed). Compared with the player's sheet for all four races, all seven
         columns.
+- [ ] The same player's report of 2026-12-25 (after 0.2.11):
+      - [x] The leader's Raise Influence: command 9, offered last on the leader's bar with 1000
+        resources and Influence under 5000 (WW.EXE 0x44d57e), +1000 for 1000 (order 0x6e's
+        code). Pressed in a bot game: 1500/2500 became 500/3500 and the icon went.
+      - [x] Stumps and rubble: WW.EXE 0x4306d0 gives a worked-out square type 2 (tree) or 8
+        (crystal); the map load (0x41f64c) folds types 3-5 and 9-11 onto 0-2 and 6-8 and the
+        drawing (0x419870) shows 3-5 as frame 2 and 9-11 as frame 8. In the original a square
+        out of sight keeps its tree's picture until seen (types 2, 3, 8, 9 turn 4, 5, 10, 11
+        in sight); ours shows the stump at once. Seen in ours: Scrubs cutting Eaggra 1's wood.
+      - [x] A person's builder gone from a rising building ends the job; Repair goes on from
+        there, paid. Checked in simtest's build test. Not watched in the original by us.
+      - [x] Trainees, researchers and units being upgraded walk on the spot and turn. How
+        often they turn is ours. Not looked at on screen yet.
+      - [x] Single maps: the list snapped back to the pick each frame, so its arrows could not
+        scroll past a picked map. Fixed in both games' lists; the wheel scrolls them too.
+      - [ ] Wildlife, each as the player describes the original: Dinge Vermin (stealthed; goes
+        for a Courthouse, takes 125 on touching it, carries it to where it came from and stacks
+        the bags there), Bonca (drops a bag of resources where it dies, 412 once; ours lands
+        far off and cannot be picked up), Bonca Fledgling (wanders always, never attacks units,
+        screams when attacked and the Boncas near come for the attacker; attacks buildings in
+        sight), Ionic Brakus (blue ring: engines near it slow, close by stop and cannot attack;
+        attacks on sight; dropped 689), Rubble Fiend (right already), Snipethorn (wanders and
+        attacks on sight), Ruin Smoke and Retch Cloud (wander, cannot be attacked or targeted,
+        drift "off" and turn "on" at random; on, the Smoke hurts buildings and vehicles under
+        it, the Cloud units), Slinck Weed (not seen by the player yet), Mondra Harth (does not
+        attack by itself; starts at about a third of its hit points).
 - [ ] War Wind's computer player as the original has it (ours is our own design): never builds
       past the first whole picture, hides its leader in a house, one inn, many workers, 2-3
       mercenaries sent roaming to find the enemy, then most workers trained at once, upgrades

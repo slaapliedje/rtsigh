@@ -78,6 +78,7 @@ enum {                                 /* ORD_UNIT: what unit a1 does (a2... its
 	UNIT_BUY2,                         /* a1: the trader, a2: the kind */
 	UNIT_BUILD, UNIT_LAY, UNIT_VEHICLE,   /* a1: the builder, a2: the type, piece or vehicle, a3 a4: the square */
 	UNIT_BATTLECRY,                    /* a1: the leader */
+	UNIT_INFLUENCE,                    /* a1: the leader */
 	UNIT_KINDS
 };
 

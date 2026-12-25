@@ -86,6 +86,7 @@ static int buildTest(const char *dir, const char *map)
 			for (x = s.unit[worker].sx - r; x <= s.unit[worker].sx + r && site < 0; x++)
 				if (simOrderBuild(&s, 1, worker, type, x, y) == 0) site = 0;
 	if (site < 0) { printf("build: no room for building %d\n", type); return 1; }
+	s.human = 1;                                            /* a person's: the job ends when its builder leaves */
 	{ int away = 0;
 	uint32_t paused = 0;
 	if (s.resources[1] != 10000) { printf("build: price paid at the order\n"); return 1; }   /* War Wind: when the builder gets there (seen) */
@@ -105,21 +106,27 @@ static int buildTest(const char *dir, const char *map)
 			if ((s.site[0].work == SIM_HZ) == (now == own)) { printf("build: the site's picture after %u steps of work is %s\n", (unsigned)s.site[0].work, now == own ? "the building's, not rubble" : "still rubble"); return 1; }
 		}
 		if (s.site[0].state == SITE_RISING && s.site[0].work == s.bstats[type].need / 2 && !away++) {
-			/* halfway: called away, the site waits; sent back, it carries on */
-			uint32_t work = s.site[0].work, k;
-			int i;
+			/* halfway: a person's builder called away ends the job; what stands is a building at the
+			 * hit points it has, which only Repair raises, at its price */
+			uint32_t k;
+			int i, th = s.site[0].thing, hp = s.bhp[th];
 			for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == worker;
 			simOrderMove(&s, 1, s.site[0].sx + s.bstats[type].w / 2, s.site[0].sy + s.bstats[type].h + 4);
 			for (k = 0; k < SIM_HZ * 8; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
-			if (s.site[0].work != work || s.unit[worker].site) { printf("build: the site went on without its builder\n"); return 1; }
+			if (s.site[0].state != SITE_DONE || s.unit[worker].site) { printf("build: the job was not over when its builder left (state %d)\n", s.site[0].state); return 1; }
+			if (s.bhp[th] != hp || hp >= s.bstats[type].hp) { printf("build: left at %d hit points, now %d of %d\n", hp, s.bhp[th], s.bstats[type].hp); return 1; }
 			if (s.resources[1] != 10000 - s.bstats[type].price) { printf("build: the first builder's work was charged\n"); return 1; }
-			if (simSiteAt(&s, 1, s.site[0].sx, s.site[0].sy) != 0 || simOrderResume(&s, 1, worker, 0)) { printf("build: could not send the builder back\n"); return 1; }
-			paused += SIM_HZ * 8;                           /* the time away doesn't count */
+			if (simSiteAt(&s, 1, s.site[0].sx, s.site[0].sy) >= 0 || simOrderResume(&s, 1, worker, 0) == 0) { printf("build: the builder could carry on a job it left\n"); return 1; }
+			if (!simFinished(&s, th)) { printf("build: the building left half built does not serve\n"); return 1; }
+			if (simOrderRepair(&s, 1, worker, th)) { printf("build: Repair refused on the building left half built\n"); return 1; }
+			for (k = 0; k < SIM_HZ * 600 && s.bhp[th] < s.bstats[type].hp; k++) { simStep(&s); if (check(&s, s.tick)) return 1; }
+			if (s.bhp[th] < s.bstats[type].hp) { printf("build: Repair did not bring it to its full %d (%d)\n", s.bstats[type].hp, s.bhp[th]); return 1; }
+			paused += SIM_HZ * 8 + k;                       /* the time away and repairing doesn't count */
 		}
 	}
 	if (s.site[0].state != SITE_DONE) { printf("build: not done after 10 min\n"); return 1; }
 	if (s.resources[1] >= 10000 - s.bstats[type].price) { printf("build: the work after the builder left was not charged as repair\n"); return 1; }
-	printf("build: %ld more paid as repair after the builder was called away; ", 10000 - s.bstats[type].price - s.resources[1]);
+	printf("build: %ld paid for Repair after the builder was called away halfway; ", 10000 - s.bstats[type].price - s.resources[1]);
 	if (w.thing[s.site[0].thing].set != worldSet(&w, 0, s.bstats[type].sprite)) { printf("build: the finished building is not drawn as itself\n"); return 1; }
 	done = s.tick - paused;
 	}
@@ -128,7 +135,7 @@ static int buildTest(const char *dir, const char *map)
 		const Unit *u = &s.unit[worker]; const Site *st = &s.site[0];
 		if (u->sx >= st->sx && u->sy >= st->sy && u->sx < st->sx + s.bstats[type].w && u->sy < st->sy + s.bstats[type].h) { printf("build: the worker is still inside\n"); return 1; }
 	}
-	printf("build: building %d (%dx%d, %d) went up after %.1f s and was done %.1f s later (called away halfway and sent back)\n", type, s.bstats[type].w, s.bstats[type].h,
+	printf("build: building %d (%dx%d, %d) went up after %.1f s and stood %.1f s of work later (its builder called away halfway)\n", type, s.bstats[type].w, s.bstats[type].h,
 	       s.bstats[type].price, start / (double)SIM_HZ, (done - start) / (double)SIM_HZ);
 	simFree(&s); worldFree(&w);
 	return 0;

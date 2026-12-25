@@ -253,17 +253,21 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 			uint8_t *b = &w->blocked[y * w->gw + x];
 			WarmapObject o; int blockedType = 0;
 			if (t < WARMAP_PLANTS) {
-				/* plant set frames: 0-5 plants (forest), 6-11 blue pods and debris (rock crystals:
-				 * a worker mined them in the game), 12-26 stumps and rocks */
+				/* Plant set frames: 0 and 1 trees, 2 what a cut tree leaves; 6 and 7 rock crystals, 8
+				 * what a mined one leaves; 12-26 red stumps and rocks. A map's 3-5 and 9-11 are 0-2
+				 * and 6-8 again: the game folds them at the load (WW.EXE 0x41f64c), and draws its
+				 * types 3-5 as frame 2 and 9-11 as frame 8 (0x419870). Only the trees and the
+				 * crystals are worked; the remains are open ground one may build on. */
+				if ((t >= 3 && t <= 5) || (t >= 9 && t <= 11)) t -= 3;
 				addThing(w, x, y, THING_PLANT, t, 0, worldSet(w, 0, PLANTSET), t);
-				if (t < 6) w->ground[y * w->gw + x] |= GROUND_FOREST;
-				else if (t < 12) w->ground[y * w->gw + x] |= GROUND_CRYSTAL;
+				if (t < 2) w->ground[y * w->gw + x] |= GROUND_FOREST;
+				else if (t == 6 || t == 7) w->ground[y * w->gw + x] |= GROUND_CRYSTAL;
 			}
 			if (t == WARMAP_WATER) { *b = 1; w->ground[y * w->gw + x] |= GROUND_WATER; }
 			/* What a walker may not stand on (WW.EXE 0x425568, the stand test): the crystals of
-			 * frames 6 and 7, the stumps and rocks 12-26, and types 27 and 28 (28: the ridges);
-			 * the plants 0-5 and the debris 8-11 are walked over. A crystal mined out leaves bare
-			 * ground (sim.c). Players walked through the crystals before this (reported 2026-12). */
+			 * frames 6 and 7 (a map's 9 and 10 too, folded above), the stumps and rocks 12-26, and
+			 * types 27 and 28 (28: the ridges); the trees and what is left of a tree or a crystal
+			 * are walked over. Players walked through the crystals before this (reported 2026-12). */
 			if (t == 6 || t == 7 || (t >= 12 && t <= 28)) *b = 1;
 			blockedType = *b && t != WARMAP_WATER;
 			if (on && warmapObject(&m, on, &o)) {

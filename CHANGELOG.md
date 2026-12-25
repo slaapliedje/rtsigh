@@ -6,7 +6,13 @@ say what was not tried.
 
 ## Not yet released
 
-Nothing yet.
+From a player's report (2026-12-25), War Wind:
+
+- The leader's Raise Influence command is there: 1000 resources for 1000 Influence, up to the full 5000. As in the original it shows on the leader's bar (the star, last) only while you have 1000 resources and Influence is not full.
+- A tree cut down leaves its stump and a mined crystal its rubble, as in the original, where before the ground was left bare. Both can be walked and built over, and the Eaggra's Tree Growth grows the stumps back. Found with it: maps hold each plant in two forms, and ours took one form of the crystals for rubble (walked through, worth a load) and the stumps for trees; they are read as the original reads them now.
+- A builder called away from a building ends the job for good, as in the original: the building stands and serves at the hit points it has, and only the Repair command (which is paid for) raises them. Before, a worker sent back in carried on building. The computer players' workers still hand their sites on.
+- Units being trained, researching or given a bio-upgrade walk on the spot inside the building, turning now and then, where before they stood still.
+- Single maps: with a map picked, the list's arrows would not scroll past it, so a map far down could only be reached with the keys. The arrows scroll freely now, and so does the mouse wheel (both games' lists).
 
 ## 0.2.11 (2026-12-24)
 

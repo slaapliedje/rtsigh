@@ -16,7 +16,7 @@
 
 /* Commands, numbered as their hint strings in RES.000 (2 + 75 * race + command). */
 enum { CMD_MOVE = 0, CMD_ATTACK = 1, CMD_STOP = 2, CMD_BUILD = 3, CMD_DROP = 4, CMD_UNLOAD = 5, CMD_GROUP = 6,
-       CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_TAKERES = 12, CMD_RETURN = 13,
+       CMD_SPELL = 7, CMD_BATTLECRY = 8, CMD_INFLUENCE = 9, CMD_WORKLAND = 10, CMD_REPAIR = 11, CMD_TAKERES = 12, CMD_RETURN = 13,
        CMD_RESEARCH = 14, CMD_BIO = 15, CMD_TRAIN = 16, CMD_SENDAWAY = 17, CMD_HIRE = 18, CMD_TREAT = 19, CMD_OPTIONS = 21, CMD_RECRUIT = 23, CMD_LEARN = 24,
        CMD_BUILDING = 25,              /* + the race's building 0-5: Courthouse ... Arcanery */
        CMD_MINE = 31, CMD_SOLIDWALL = 32, CMD_OFFWALL = 33, CMD_ROCKROAD = 34, CMD_PAVEDROAD = 35, CMD_BRIDGE = 39,

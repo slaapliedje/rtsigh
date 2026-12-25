@@ -2205,7 +2205,8 @@ int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 		 * with no second test): the footprint and one row above and one below it, none at the sides.
 		 * Each square must be one the builder may stand on, hold no other unit and no building, and
 		 * be bare ground, plants 4 and 5 or crystal debris 10 and 11 (the map word's type 31, 4, 5,
-		 * 10, 11: any other plant refuses, the walked-over 2, 3, 8 and 9 too). The computer's own
+		 * 10, 11: any other plant refuses. The game's 2, 3, 8 and 9 are a stump or rubble not yet
+		 * seen, which turn 4, 5, 10 and 11 in sight; ours are frames 2 and 8 at once). The computer's own
 		 * test (0x4796e8) differs: two rows, and trees and crystals are cleared first. */
 		if (sy < 1 || sy + b->h > w->gh - 1) return 0;       /* the game keeps the outline a row inside the map */
 		for (y = sy - 1; y <= sy + b->h; y++)
@@ -2213,7 +2214,7 @@ int simCanPlace(const Sim *s, int type, int sx, int sy, int builder)
 				int k = y * w->gw + x, o = s->occ[k], pl = w->plant ? w->plant[k] : -1;
 				int t = pl >= 0 && w->thing[pl].kind == THING_PLANT && !w->thing[pl].hidden ? w->thing[pl].frame : 31;   /* a tree cut down is bare ground to us */
 				if (w->blocked[k] || (w->ground[k] & GROUND_WATER) || (o && o - 1 != builder)) return 0;
-				if (t != 31 && t != 4 && t != 5 && t != 10 && t != 11) return 0;
+				if (t != 31 && t != 2 && t != 8) return 0;
 			}
 	}
 	for (y = sy; y < sy + b->h; y++)
@@ -2363,6 +2364,15 @@ static void buildSites(Sim *s)
 			 * stays (WW.EXE 0x42ea08 pays nothing); anyone's work on it afterwards is the repair
 			 * stroke, which pays before each (0x42edd0, through 0x421844). A player's account too. */
 			if (!rules2 && t->state == SITE_RISING) t->left = 1;
+			if (!rules2 && t->state == SITE_RISING && !t->builder && simPerson(s, t->owner)) {
+				/* A person's builder gone from it: the job is over for good. What stands is a building
+				 * like any other, at the hit points it got to, and only the Repair command raises
+				 * them (a player's account, 2026-12-25, and WW.EXE has no "going up" state to come
+				 * back to). The computer players' workers still hand a site on (ai.c, ai1.c). */
+				w->thing[t->thing].set = worldSet(w, 0, b->sprite);
+				t->state = SITE_DONE; s->built[t->owner]++;
+				continue;
+			}
 			if (!t->builder && t->state == SITE_WAITING) {
 				/* Nothing stands yet and nobody is coming (ours; a player reported the price gone and no
 				 * building, 2026-12): after two seconds without a builder the plan is dropped and its
@@ -2612,10 +2622,11 @@ static void takeLoad(Sim *s, Unit *u)
 		u->carried = (uint16_t)(u->carried + worth[rnd(s, 8)]);
 	} else u->carried = (uint16_t)(u->carried + FOREST_WORTH);
 	u->loads++;
-	if (!--s->left[k]) {                                  /* used up: bare ground (assumed) */
+	if (!--s->left[k]) {                                  /* used up: the tree leaves its stump (frame 2), the crystal its rubble (8): WW.EXE 0x4306d0 gives the square type 2 or 8 */
+		int crystal = w->ground[k] & GROUND_CRYSTAL;
 		w->ground[k] &= (uint8_t)~(GROUND_CRYSTAL | GROUND_FOREST);
 		w->blocked[k] = 0; pathsStale();
-		if (w->plant[k] >= 0) w->thing[w->plant[k]].hidden = 1;
+		if (w->plant[k] >= 0) w->thing[w->plant[k]].frame = crystal ? 8 : 2;
 	}
 }
 
@@ -4531,11 +4542,23 @@ int simSeenAs(const Sim *s, int p, const Unit *u)
 	return l;
 }
 
+/* War Wind: a unit being trained, researching or given an upgrade walks on the spot, turning
+ * now and then (a player's account of the original, 2026-12-25; how often it turns is ours).
+ * The turns come from the step count and the unit's number, not the game's dice. */
+static void paceInside(const Sim *s, Unit *u)
+{
+	uint32_t h = (s->tick / (SIM_HZ * 3 / 4) + (uint32_t)(u - s->unit) * 7u) * 2654435761u;
+	if (rules2 || u->swing) return;
+	u->facing = (uint8_t)(h >> 29);
+	u->walked += WALK_STEP / 3;
+}
+
 static void bioWork(Sim *s, Unit *u)
 {
 	static const uint8_t bit[5] = { SIM_BIO_STRENGTH, SIM_BIO_STEALTH, SIM_BIO_VISION, SIM_BIO_SPEED, SIM_BIO_RESILIENCE };
 	if (!techInside(s, u)) { u->job = JOB_NONE; return; }   /* it left: an upgrade paid for is lost (ours) */
 	if (u->job == JOB_UPGRADE) {
+		paceInside(s, u);
 		if (++u->jobt >= s->upgradeSteps) { u->bio |= bit[u->upKind]; u->job = JOB_NONE; event(s, SIM_EV_DONE, u->owner, u->x, u->y); }
 		return;
 	}
@@ -4550,6 +4573,7 @@ static void study(Sim *s, Unit *u)
 {
 	int idle = !u->npath && u->nx < 0;
 	if (u->job == JOB_RESEARCH) {
+		paceInside(s, u);
 		if (++u->jobt >= RESEARCH_STEPS || s->quickWork) { u->job = JOB_NONE; discover(s, u); event(s, SIM_EV_DONE, u->owner, u->x, u->y); }
 		return;
 	}
@@ -4578,6 +4602,7 @@ static void study(Sim *s, Unit *u)
 	}
 	if (!idle) return;
 	u->entering = 0;
+	paceInside(s, u);
 	if (++u->jobt < (rules2 ? TRAIN2_STEPS : TRAIN_STEPS) && !s->quickWork) return;
 	becomes(s, u, rules2 ? u->trainTo : trainedType(raceOf(u), u->trainTo));
 	u->job = JOB_NONE;
@@ -6945,6 +6970,25 @@ int simBattleCryLeader(Sim *s, int owner, int unit)
 	if (owner < 1 || owner > 8 || s->cryUntil[owner] > s->tick) return -1;
 	cryFree = 1; r = simBattleCry(s, owner, unit); cryFree = 0;
 	return r;
+}
+
+int simCanBuyInfluence(const Sim *s, int unit)
+{
+	const Unit *u;
+	if (rules2 || unit < 0 || unit >= s->nUnit) return SIM_CANNOT;
+	u = &s->unit[unit];
+	if (u->state != UNIT_ALIVE || u->owner < 1 || u->owner > 8 || simRank(u->type) != 1 || s->influence[u->owner] >= INFLUENCE_MAX) return SIM_CANNOT;
+	return s->resources[u->owner] < INFLUENCE_PRICE ? SIM_NEED_RESOURCES : 0;
+}
+
+int simOrderInfluence(Sim *s, int owner, int unit)
+{
+	int r = simCanBuyInfluence(s, unit);
+	if (r) return r;
+	if (s->unit[unit].owner != owner) return SIM_CANNOT;
+	s->influence[owner] = s->influence[owner] + 1000 > INFLUENCE_MAX ? INFLUENCE_MAX : s->influence[owner] + 1000;
+	s->resources[owner] -= INFLUENCE_PRICE;
+	return 0;
 }
 
 int simBattleCry(Sim *s, int owner, int unit)

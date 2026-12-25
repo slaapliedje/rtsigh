@@ -266,8 +266,8 @@ $(B):
 $(B)/reslist: tools/reslist.c src/res.c src/res.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/reslist.c src/res.c
 
-$(B)/wwicon: tools/wwicon.c src/peicon.c src/amigaicon.c engine/icons.c engine/findgame.c src/res.c src/d3gr.c src/peicon.h src/amigaicon.h engine/icons.h | $(B)
-	$(CC) $(CFLAGS) -o $@ tools/wwicon.c src/peicon.c src/amigaicon.c engine/icons.c engine/findgame.c src/res.c src/d3gr.c
+$(B)/wwicon: tools/wwicon.c src/peicon.c src/amigaicon.c engine/icons.c engine/findgame.c src/res.c src/d3gr.c tools/png.c src/peicon.h src/amigaicon.h engine/icons.h | $(B)
+	$(CC) $(CFLAGS) -o $@ tools/wwicon.c src/peicon.c src/amigaicon.c engine/icons.c engine/findgame.c src/res.c src/d3gr.c tools/png.c -lz
 $(B)/d3grdump: tools/d3grdump.c tools/png.c src/d3gr.c src/res.c src/d3gr.h src/res.h tools/png.h | $(B)
 	$(CC) $(CFLAGS) -o $@ tools/d3grdump.c tools/png.c src/d3gr.c src/res.c -lz
 

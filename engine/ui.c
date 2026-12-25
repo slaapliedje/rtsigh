@@ -339,6 +339,7 @@ static int icon(int cmd)
 	case CMD_GROUP: return 12;
 	case CMD_SPELL: return 14;
 	case CMD_BATTLECRY: return 16;
+	case CMD_INFLUENCE: return 18;                           /* 2 x the command, as all the others */
 	case CMD_OPTIONS: return 42;
 	case CMD_RECRUIT: return 46;                             /* 2 x the command (assumed), and its row's four */
 	case CMD_RECRUITS: case CMD_RECRUITS + 1: case CMD_RECRUITS + 2: case CMD_RECRUITS + 3: return 2 * cmd;
@@ -409,6 +410,7 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 		cmd[n++] = CMD_GROUP; cmd[n++] = CMD_BATTLECRY;
 		if (simHasRole(s, u->owner, 1)) cmd[n++] = CMD_RECRUIT;   /* WW.EXE's command 23; shown once there is an Inn (assumed: not on the bar seen without one) */
 		cmd[n++] = CMD_OPTIONS;
+		if (simCanBuyInfluence(s, (int)(u - s->unit)) == 0) cmd[n++] = CMD_INFLUENCE;   /* WW.EXE 0x44d57e: last, with 1000 resources and less than full Influence */
 	}
 	if (simWorkGroup(s, u) == 2 || simWorkGroup(s, u) == 3) {   /* workers; advanced workers too (assumed: they build); the Primemaker (WW.EXE 0x44ce00) */
 		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN;

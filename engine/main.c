@@ -1386,6 +1386,10 @@ static void command(Game *g, int cmd)
 		else if (r == 0) uiMessageText(&g->ui, "Battle Cry!");        /* ours */
 		g->pending = -1; g->ui.hint = -1; return;
 	}
+	if (cmd == CMD_INFLUENCE) {                          /* the leader's Raise Influence: at once */
+		unitOrder(g, UNIT_INFLUENCE, g->ui.bar.unit, 0, 0, 0, 0, REP_NONE);
+		g->pending = -1; g->ui.hint = -1; return;
+	}
 	if (cmd == CMD_GROUP) g->caster = g->ui.bar.unit;                     /* the unit whose bar it was is the anchor */
 	g->pending = cmd == CMD_MOVE || cmd == CMD_ATTACK || cmd == CMD_GROUP || cmd == CMD_WORKLAND || cmd == CMD_REPAIR ? cmd : -1;
 	g->ui.hint = g->pending;

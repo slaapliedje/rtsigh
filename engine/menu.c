@@ -801,11 +801,18 @@ static int list2Step(Menu *m, Input *in, int here)
 	int r = MENU_STAY, rows = list2Rows(m), most = m->nscen > rows ? m->nscen - rows : 0;
 	if (in->hit[KEY_ESCAPE]) { in->hit[KEY_ESCAPE] = 0; m->screen = m->screen == MENU_SETUP ? MENU_SCENARIOS : MENU_MAIN; m->palChanged = 1; return r; }
 	if (m->screen == MENU_SCENARIOS) {
+		int was = m->scenPick;
 		if (in->hit[KEY_UP] && m->scenPick > 0) m->scenPick--;
 		if (in->hit[KEY_DOWN] && m->scenPick < m->nscen - 1) m->scenPick++;
-		if (m->scenPick >= 0 && m->scenPick < m->scenTop) m->scenTop = m->scenPick;
-		if (m->scenPick >= m->scenTop + rows) m->scenTop = m->scenPick - rows + 1;
+		if (m->scenPick != was) {                           /* the keys keep the pick in sight; the buttons and the wheel may leave it behind */
+			if (m->scenPick < m->scenTop) m->scenTop = m->scenPick;
+			if (m->scenPick >= m->scenTop + rows) m->scenTop = m->scenPick - rows + 1;
+		}
+		m->scenTop -= in->wheel;
+		if (m->scenTop > most) m->scenTop = most;
+		if (m->scenTop < 0) m->scenTop = 0;
 	}
+	in->wheel = 0;
 	in->hit[KEY_UP] = in->hit[KEY_DOWN] = 0;
 	if (in->pressed & 1) { m->pressed = here; if (here >= 0) m->sfx = MENU_SFX_ROW; }
 	if ((in->released & 1) && m->pressed >= 0 && m->pressed == here) {
@@ -1041,12 +1048,19 @@ int menuStep(Menu *m, Input *in)
 		return MENU_STAY;
 	}
 	if (m->screen == MENU_SCENARIOS) {
+		int was = m->scenPick, most = m->nscen > LIST_LINES ? m->nscen - LIST_LINES : 0;
 		if (in->hit[KEY_UP] && m->scenPick > 0) m->scenPick--;
 		if (in->hit[KEY_DOWN] && m->scenPick < m->nscen - 1) m->scenPick++;
 		in->hit[KEY_UP] = in->hit[KEY_DOWN] = 0;
-		if (m->scenPick >= 0 && m->scenPick < m->scenTop) m->scenTop = m->scenPick;
-		if (m->scenPick >= m->scenTop + LIST_LINES) m->scenTop = m->scenPick - LIST_LINES + 1;
+		if (m->scenPick != was) {                           /* the keys keep the pick in sight; the arrows and the wheel may leave it behind */
+			if (m->scenPick < m->scenTop) m->scenTop = m->scenPick;
+			if (m->scenPick >= m->scenTop + LIST_LINES) m->scenTop = m->scenPick - LIST_LINES + 1;
+		}
+		m->scenTop -= in->wheel;
+		if (m->scenTop > most) m->scenTop = most;
+		if (m->scenTop < 0) m->scenTop = 0;
 	}
+	in->wheel = 0;
 	if (in->pressed & 1) {
 		m->pressed = here;
 		if (here >= 0)                                  /* ours for the list and setup, by the kind of button */
