@@ -85,6 +85,8 @@ def main():
     if creature is not None:                   # the nearest computer unit becomes a creature
         beast = min(computer, key=dist2)
         keepset.add(beast)
+        # the computer's buildings and leader stay: a computer left with nothing crashes the game after a while
+        keepset |= {i for i in others if i != beast and rec(i)[24] == 12 and (rec(i)[1] == 1 or rec(i)[0] in (12, 22, 32, 42))}
         drop = {i for i in others if i not in keepset}
         o = b4 + 32 * beast
         if unit is None:

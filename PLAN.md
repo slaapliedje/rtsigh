@@ -842,8 +842,15 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         Vermin's thefts and hoard, the Fledgling's scream, the Ionic Brakus's hold on engines and
         its ring, the clouds as things that cannot be targeted and are on and off, the Slinck
         Weed's and Rubble Fiend's waking distances, the Mondra Harth as a vehicle at 144 of 400.
-        The Bonca's bag "far off, cannot be picked up" was not reproduced: it drops on the
-        Bonca's own square and a unit takes it (SIMTEST_ONLY=bag). Test: SIMTEST_ONLY=wild.
+        The Bonca's bag "far off, cannot be picked up": found 2026-12-25. Every item on the
+        ground was drawn 147 pixels left of and 88 above its square (its pictures are placed
+        from their own corner, not from the anchor a unit's are), so it showed six squares
+        from where it lay. Fixed: drawn in the middle of its square (the middle is ours; the
+        original's place in the square is not looked at), from the game's own RES.001 226
+        (before: the editor's copy, so an install without the editor showed no items). Seen
+        on screen with a test bag.
+        (The rules were right all along: it drops on the Bonca's own square and a unit takes
+        it, SIMTEST_ONLY=bag; only the picture was off.) Test: SIMTEST_ONLY=wild.
         The scripted test player does worse for it (campaign check: 3 won, 8 lost, 17 open; before
         5, 5, 18): its plans walk into Snipethorns.
       - [ ] Wildlife, left over (the scream's and the clouds' sounds are in, not listened to):

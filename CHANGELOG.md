@@ -14,6 +14,7 @@ From a player's report (2026-12-25), War Wind:
 - Units being trained, researching or given a bio-upgrade walk on the spot inside the building, turning now and then, where before they stood still.
 - Single maps: with a map picked, the list's arrows would not scroll past it, so a map far down could only be reached with the keys. The arrows scroll freely now, and so does the mouse wheel (both games' lists).
 - A vehicle with someone aboard lights its hatch in its owner's colour, as in the original (seen there: purple for player 2), where ours lit it red for everyone.
+- Items lying on the ground (a Bonca's bag of resources, Bio-Slag, scrolls, things put down) were drawn about six squares up and left of where they really lay, so they looked far off and could not be picked up where they showed. They are drawn on their own square now. They also show on a copy of the game that has no editor folder, where before none did.
 
 War Wind's creatures, from the same player's report and the original's own code:
 

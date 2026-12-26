@@ -140,6 +140,7 @@ int worldRaceSwap(World *w, const char *exe, const int race[9]);
 void worldDropPlayer(World *w, const char *exe, int player);
 void worldHatch(World *w, const D3gr *set, int frame, const uint16_t *off, int n);   /* these pixels of the picture are its hatch */
 const D3grFrame *worldOwnFrame(const World *w, const Thing *t, int frame);            /* the picture to draw for this thing: its owner's, where it has a hatch */
+const D3gr *worldItemSet(World *w);   /* War Wind: the pictures of items lying on the ground */
 void worldSortDepth(World *w);         /* re-sorts order after things moved; cheap when few did */
 /* A thing made during play (a building going up): its index, or -1 when there is no room. x, y in
  * squares. */

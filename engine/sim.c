@@ -6564,7 +6564,7 @@ static void vermin(Sim *s, int i)
 			long amt = 100 + (long)rnd(s, 100);
 			if (amt > s->resources[owner]) amt = s->resources[owner];
 			u->npath = 0;
-			if (amt > 0 && !u->item[0] && (t = worldAddThing(w, u->sx, u->sy, THING_GONE, 0, 0, worldSet(w, 1, 207), 0)) >= 0) {
+			if (amt > 0 && !u->item[0] && (t = worldAddThing(w, u->sx, u->sy, THING_GONE, 0, 0, worldItemSet(w), 0)) >= 0) {
 				s->resources[owner] -= amt;
 				s->item[t] = ITEM_RESOURCES; s->itemAmt[t] = (uint16_t)amt; w->thing[t].hidden = 1;
 				u->item[0] = (uint16_t)(t + 1);
@@ -7451,7 +7451,7 @@ int simOrderDrop(Sim *s, int owner, int ui)
 static void newItem(Sim *s, int x, int y, int kind, int amt)
 {
 	World *w = s->world;
-	int t = worldAddThing(w, x, y, THING_GONE, (unsigned)(kind - 3), 0, worldSet(w, 1, 207), kind >= 3 ? (unsigned)(kind - 3) : 0);   /* as the map draws items */
+	int t = worldAddThing(w, x, y, THING_GONE, (unsigned)(kind - 3), 0, worldItemSet(w), kind >= 3 ? (unsigned)(kind - 3) : 0);   /* as the map draws items */
 	if (t < 0) return;
 	s->item[t] = (uint8_t)kind; s->itemAmt[t] = (uint16_t)amt;
 	if (!putDown(s, t, x, y, 0)) s->item[t] = 0;
@@ -7527,7 +7527,7 @@ int simOrderSteal(Sim *s, int owner, int ui)
 	k = inCourthouse(s, u); victim = s->world->thing[k].owner;
 	amt = 100 + (long)rnd(s, 900);
 	if (amt > s->resources[victim]) amt = s->resources[victim];
-	t = worldAddThing(s->world, u->sx, u->sy, THING_GONE, 0, 0, worldSet(s->world, 1, 207), 0);
+	t = worldAddThing(s->world, u->sx, u->sy, THING_GONE, 0, 0, worldItemSet(s->world), 0);
 	if (t < 0) return SIM_CANNOT;
 	s->resources[victim] -= amt;
 	s->item[t] = ITEM_RESOURCES; s->itemAmt[t] = (uint16_t)amt; s->world->thing[t].hidden = 1;
@@ -9601,7 +9601,7 @@ int simPlaceHeroes(Sim *s, int owner, const SimHero *h, const uint8_t *slot, int
 		if (u->hall <= 8) { memcpy(s->heroName[u->hall - 1], h[k].name, SIM_NAME); s->heroName[u->hall - 1][SIM_NAME - 1] = 0; }
 		for (j = 0; j < 2; j++)
 			if (h[k].item[j]) {
-				int t = worldAddThing(w, x, y, THING_GONE, h[k].item[j] - 3, 0, worldSet(w, 1, 207), h[k].item[j] >= 3 ? h[k].item[j] - 3 : 0);   /* as the map draws items */
+				int t = worldAddThing(w, x, y, THING_GONE, h[k].item[j] - 3, 0, worldItemSet(w), h[k].item[j] >= 3 ? h[k].item[j] - 3 : 0);   /* as the map draws items */
 				if (t < 0) continue;
 				w->thing[t].hidden = 1;
 				s->item[t] = h[k].item[j]; s->itemAmt[t] = h[k].amt[j];

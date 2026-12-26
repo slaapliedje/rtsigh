@@ -84,6 +84,14 @@ static int sortThings(Thing *t, int n)
 	return 0;
 }
 
+/* War Wind's items as they lie on the ground: nine 16-pixel pictures, RES.001 226 (the editor's
+ * RES.005 207 is the same and was used before, so a copy without the editor showed none). */
+const D3gr *worldItemSet(World *w)
+{
+	const D3gr *g = worldSet(w, 0, 226);
+	return g && g->count >= 9 ? g : worldSet(w, 1, 207);
+}
+
 static void addThing(World *w, int x, int y, int kind, unsigned type, unsigned owner, const D3gr *set, unsigned frame)
 {
 	Thing *t;
@@ -92,6 +100,10 @@ static void addThing(World *w, int x, int y, int kind, unsigned type, unsigned o
 	t->x = x * WORLD_SQ; t->y = y * WORLD_SQ;
 	t->set = set; t->frame = (uint16_t)(frame < set->count ? frame : 0);
 	t->kind = (uint8_t)kind; t->type = (uint8_t)type; t->owner = (uint8_t)owner;
+	/* an item's pictures are placed from their own corner, not from the anchor a unit's are: without
+	 * this it was drawn 147 pixels left of and 88 above its square (a player's report: the Bonca's
+	 * bag "farther away" and not to be picked up where it showed). In the middle of the square: ours. */
+	if (w->game == 1 && set == worldItemSet(w)) { t->ox = WORLD_ANCHOR_X + (WORLD_SQ - 16) / 2; t->oy = WORLD_ANCHOR_Y + (WORLD_SQ - 16) / 2; }
 }
 
 static int fail(char *err, int n, const char *msg, const char *arg)
@@ -236,7 +248,7 @@ int worldLoadWW1(World *w, const char *dir, const char *map, char *err, int errl
 			if (o.type == 3 || o.type == 4) addThing(w, o.x, o.y, THING_WALL, o.type, o.player, worldSet(w, 0, 261u + o.type), o.frame);
 			else addThing(w, o.x, o.y, THING_WALL, o.type, o.player, worldSet(w, 1, 208 + o.type), o.frame);
 			break;
-		case 6: addThing(w, o.x, o.y, THING_FEATURE, o.type, o.player, worldSet(w, 1, 207), o.frame); break;
+		case 6: addThing(w, o.x, o.y, THING_FEATURE, o.type, o.player, worldItemSet(w), o.frame); break;
 		default: break;                                           /* class 0: invisible markers */
 		}
 	}
