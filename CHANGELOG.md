@@ -4,7 +4,7 @@ What changed in each release of RTSigh, newest first. The downloads are on the
 [releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
 say what was not tried.
 
-## Not yet released
+## 0.2.12 (2026-12-25)
 
 From a player's report (2026-12-25), War Wind:
 
@@ -25,6 +25,8 @@ War Wind's creatures, from the same player's report and the original's own code:
 - Ruin Smoke and Retch Cloud cannot be attacked or hurt. They drift about where the map put them, faint while they are off, and only do harm while they are on and still: Ruin Smoke to buildings and vehicles under it, Retch Cloud to units. Before, both hurt every unit near them all the time and could be killed.
 - The Snipethorn walks and goes for units it sees, where before it stood rooted. The Bonca, the Dinge Vermin and the Countenance start no fights and only strike back. A Rubble Fiend lying low gets up for a unit three squares away, a Slinck Weed for one beside it.
 - A map's Mondra Harth starts at 144 of its 400 hit points, as in the original (a quirk of how it stores them), and attacks only who attacks it.
+- A Slinck Weed or Rubble Fiend that got up lies down again after ten quiet seconds with nobody near enough to wake it. This is our own rule: what the original does was not found.
+- The Countenance shows its face while anyone's unit is within four squares and sinks back afterwards, where before it stayed a small blob. Its pictures are the game's; when it shows them is our guess.
 - Saved games from 0.2.11 and before cannot be loaded (the creatures' state is new in them).
 - The Fledgling's scream and the clouds' turning on and off are heard (the original's sounds).
 - Ruin Smoke and Retch Cloud fly as in the original (filmed): straight to a spot at about four squares a second, over any ground, then rest. Ours crept a square at a time at half that speed and stopped at cliffs.

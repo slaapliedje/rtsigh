@@ -513,7 +513,8 @@ Other unit facts [help]:
     and takes buildings and vehicles. Our range is the units' (the weapon's + 3; for the
     Fledgling its sight if that is more), looked at each half second; 0x472690 was not read again.
   - *Lying low*: the Slinck Weed gets up for a person's unit within 1 square, the Rubble Fiend
-    within 3 (0x4746e4), or when struck. What makes one lie down again was not found.
+    within 3 (0x4746e4), or when struck. What makes one lie down again was not found; ours:
+    after 10 s up with no target, standing still, and no unit of players 1-8 within that range.
   - *The Fledgling's scream* (0x45c9f2, 0x438b40, 0x438cb8): a blow at it that does not kill,
     landed or not, makes it stand for 80 steps (5 s) with its attacker as its target; each step
     every idle Bonca within 12 squares each way is sent at that attacker. At the end, or when
@@ -543,7 +544,9 @@ Other unit facts [help]:
   - *What they leave* (0x45a6de): a Bonca 400-599 resources, an Ionic Brakus 600-999, as a bag on
     the square it dies on.
   - Not found: what the search's message (0x48a684, number 1) does beyond sending the creature at
-    its target; where the latch 0x800000 it sets is cleared; the Countenance's behaviour.
+    its target; where the latch 0x800000 it sets is cleared; the Countenance's behaviour (its set,
+    RES.001 30, is eight pictures of a face coming out of a yellow growth; ours plays them forward
+    while a unit of players 1-8 is within 4 squares and back afterwards, a guess).
 - **Idle units** turn to a random facing now and then (25 in 1000 each fourth frame; the same
   routine). The Bonca's wandering is the creatures' handler's (above).
 - **Who picks fights on their own** (WW.EXE 0x471f48, the target search's filter): a unit takes a

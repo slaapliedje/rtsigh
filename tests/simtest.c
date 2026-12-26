@@ -188,6 +188,30 @@ static int wildPut(Sim *s, int type, int owner, int cx, int cy, int dmin, int dm
 	return -1;
 }
 
+/* SIMTEST_ONLY=rest, on a map with Slinck Weeds or Rubble Fiends (NETWORK/LEVEL92.LVL): one that
+ * is up with nothing to do and nobody near lies down again within 12 s, and stays down. */
+static int restTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, n = 0, down = 0, t;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	s.human = 1;
+	for (i = 0; i < s.nUnit; i++) {
+		Unit *u = &s.unit[i];
+		if (u->owner || (u->type != 7 && u->type != 10) || !u->dormant) continue;
+		u->dormant = 0; n++;
+	}
+	if (!n) { printf("rest: no Slinck Weed or Rubble Fiend lying low on this map\n"); return 1; }
+	for (t = 0; t < 12 * SIM_HZ; t++) simStep(&s);
+	for (i = 0; i < s.nUnit; i++) down += !s.unit[i].owner && (s.unit[i].type == 7 || s.unit[i].type == 10) && s.unit[i].dormant;
+	printf("rest: %d of %d creatures got up lay down again within 12 s\n", down, n);
+	if (down < n) { printf("FAIL: a Weed or Fiend with nothing to do stayed up\n"); return 1; }
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int wildTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -2307,6 +2331,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "mine")) return mineTest(argv[1], map);   /* just this, before the two-games check (which some campaign maps do not pass: an older fault) */
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "wild")) return wildTest(argv[1], map);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "rest")) return restTest(argv[1], map);
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
