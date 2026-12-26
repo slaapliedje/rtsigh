@@ -354,8 +354,67 @@ void worldSortDepth(World *w)
 	}
 }
 
+void worldHatch(World *w, const D3gr *set, int frame, const uint16_t *off, int n)
+{
+	int k;
+	for (k = 0; k < w->nHatch && w->hatch[k].set != set; k++) ;
+	if (k == w->nHatch) {
+		if (k == 5) return;
+		w->hatch[k].hole = calloc((size_t)set->count, sizeof *w->hatch[k].hole);
+		w->hatch[k].own = calloc((size_t)set->count, sizeof *w->hatch[k].own);
+		if (!w->hatch[k].hole || !w->hatch[k].own) { free(w->hatch[k].hole); free(w->hatch[k].own); return; }
+		w->hatch[k].set = set; w->nHatch++;
+	}
+	if (frame < 0 || frame >= set->count || n <= 0 || w->hatch[k].hole[frame]) return;
+	if (!(w->hatch[k].hole[frame] = malloc((size_t)(n + 1) * sizeof(uint16_t)))) return;
+	w->hatch[k].hole[frame][0] = (uint16_t)n;
+	memcpy(w->hatch[k].hole[frame] + 1, off, (size_t)n * sizeof(uint16_t));
+	if (!w->ownerCol[1]) {                              /* the players' colours: the first colour of each of RES.001 173's eight pictures */
+		const D3gr *c = worldSet(w, 0, 173);
+		int i, j;
+		for (i = 0; c && c->count >= 8 && i < 8; i++)
+			for (j = 0; c->frame[i].pixels && j < c->frame[i].w * c->frame[i].h; j++)
+				if (c->frame[i].pixels[j]) { w->ownerCol[i + 1] = c->frame[i].pixels[j]; break; }
+	}
+}
+
+const D3grFrame *worldOwnFrame(const World *w, const Thing *t, int frame)
+{
+	const D3grFrame *f = &t->set->frame[frame];
+	int k, c;
+	if (t->owner < 2 || t->owner > 8 || !(c = w->ownerCol[t->owner])) return f;
+	for (k = 0; k < w->nHatch; k++) {
+		const uint16_t *h; D3grFrame *o; int i;
+		if (w->hatch[k].set != t->set) continue;
+		if (!(h = w->hatch[k].hole[frame])) return f;
+		if (!w->hatch[k].own[frame] && !(w->hatch[k].own[frame] = calloc(7, sizeof(D3grFrame)))) return f;
+		o = &w->hatch[k].own[frame][t->owner - 2];
+		if (!o->pixels) {
+			uint8_t *p = malloc((size_t)f->w * f->h);
+			if (!p) return f;
+			memcpy(p, f->pixels, (size_t)f->w * f->h);
+			for (i = 1; i <= h[0]; i++) p[h[i]] = (uint8_t)c;
+			*o = *f; o->pixels = p; o->runs = NULL;
+		}
+		return o;
+	}
+	return f;
+}
+
 void worldFree(World *w)
 {
+	{
+		int k, f, o;
+		for (k = 0; k < w->nHatch; k++) {
+			for (f = 0; f < w->hatch[k].set->count; f++) {
+				free(w->hatch[k].hole[f]);
+				if (w->hatch[k].own[f]) for (o = 0; o < 7; o++) { free((void *)w->hatch[k].own[f][o].pixels); free(w->hatch[k].own[f][o].runs); }
+				free(w->hatch[k].own[f]);
+			}
+			free(w->hatch[k].hole); free(w->hatch[k].own);
+		}
+		w->nHatch = 0;
+	}
 	int a; uint32_t i;
 	for (a = 0; a < 2; a++) {
 		if (w->set[a]) for (i = 0; i < w->res[a].count; i++) if (w->parsed[a][i] == 1) d3grFree(&w->set[a][i]);

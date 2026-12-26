@@ -779,12 +779,15 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       Colossus, Grenadier or Elemental by its Train command (docs/rules.md; simtest `machine`, all
       four races). Until then nothing in ours made them. Open: the Jump Troop's Jump (command
       22) and "Worker conversion" (command 20, unknown).
+- [x] The hatch in its owner's colour (seen in the original 2026-12-25, GOG copy: player 2's
+      truck lit all eight slices purple, #804C90, with one rider and the same with two, so it
+      does not count riders as a tester's screenshot suggested). Ours: the eight colours are
+      RES.001 173's (red, purple, blue, green, yellow, cyan, pink, light green; the second is
+      that purple), painted into a copy of the picture for owners 2-8 when first drawn. Seen
+      on screen for all eight with a test switch; only player 2's is checked against the
+      original.
 - [ ] Vehicles, still open: the Barge and Ferry as two squares by two (seen in the grid; the Barge's
-      placing test read: two or three of its four squares land, docs/rules.md); the hatch
-      in its owner's colour (seen in the original 2026-12-25, GOG copy: player 2's truck lit all
-      eight slices purple, #804C90, with one rider and the same with two, so it does not count
-      riders as a tester's screenshot suggested; the eight colours are probably RES.001 173/174;
-      ours is red for everyone, which is right for player 1 only); how long the work is for a barge and a cruiser, and a repair
+      placing test read: two or three of its four squares land, docs/rules.md); how long the work is for a barge and a cruiser, and a repair
       stroke's points and price on a vehicle (not measured); what calling the maker away does.
 - [x] Hiring a mercenary costs 1200, 1300, 1400, 1000 (Tha'Roon, Obblinox, Eaggra, Shama'Li),
       not the unit record's 850/800: the Inn's own table (WW.EXE 0x4ba4b8, read by 0x4577e8), which

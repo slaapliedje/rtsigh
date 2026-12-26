@@ -13,6 +13,7 @@ From a player's report (2026-12-25), War Wind:
 - A builder called away from a building ends the job for good, as in the original: the building stands and serves at the hit points it has, and only the Repair command (which is paid for) raises them. Before, a worker sent back in carried on building. The computer players' workers still hand their sites on.
 - Units being trained, researching or given a bio-upgrade walk on the spot inside the building, turning now and then, where before they stood still.
 - Single maps: with a map picked, the list's arrows would not scroll past it, so a map far down could only be reached with the keys. The arrows scroll freely now, and so does the mouse wheel (both games' lists).
+- A vehicle with someone aboard lights its hatch in its owner's colour, as in the original (seen there: purple for player 2), where ours lit it red for everyone.
 
 War Wind's creatures, from the same player's report and the original's own code:
 

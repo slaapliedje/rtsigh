@@ -507,10 +507,12 @@ static void walkToVehicle(Sim *s, Unit *u, const Unit *v);
  * (colour 0 inside the picture), and the game shows them bright red (seen in the original with
  * one rider, Tha'Roon 4's truck, 2026-12-22, and in a player's screenshot: #F80000, all eight).
  * Ours: holes of 3-12 pixels closed in by the picture, four or more close together, are made
- * that red in the set itself, once (the pictures with nobody aboard have none). The colour is the owner's: player 2's truck showed
- * them purple (#804C90) with one rider and the same with two (seen in the original, Maze of Ruin,
- * 2026-12-25), so the count aboard is not shown. Ours is red for everyone yet. */
-static void lightHatches(const World *w, const D3gr *set)
+ * that red in the set itself, once (the pictures with nobody aboard have none). The colour is
+ * the owner's: player 2's truck showed them purple (#804C90) with one rider and the same with
+ * two (seen in the original, Maze of Ruin, 2026-12-25), so the count aboard is not shown. The
+ * pixels are noted in the world, which hands the drawing a copy in the owner's colour (RES.001
+ * 173's eight: red, purple, blue, green, yellow, cyan, pink, light green). */
+static void lightHatches(World *w, const D3gr *set)
 {
 	int f, i, red = 1; long bd = -1;
 	if (!set) return;
@@ -538,7 +540,8 @@ static void lightHatches(const World *w, const D3gr *set)
 			}
 		}
 		{                                                  /* each closed-in hole of 3-12 pixels; a hatch is at least four of them close together */
-			int hx[64], hy[64], hk[64], nh = 0, a, b2;
+			int hx[64], hy[64], hk[64], nh = 0, a, b2, nOff = 0;
+			uint16_t off[768];
 			for (k = 0; k < n && nh < 64; k++) {
 				int c, d, sx2 = 0, sy2 = 0;
 				if (px[k] || mark[k]) continue;
@@ -559,17 +562,19 @@ static void lightHatches(const World *w, const D3gr *set)
 				for (b2 = 0; b2 < nh; b2++) near += b2 != a && abs(hx[b2] - hx[a]) <= 9 && abs(hy[b2] - hy[a]) <= 9;
 				if (near < 3) continue;
 				head = tail = 0; px[hk[a]] = (uint8_t)red; q[tail++] = hk[a];   /* fill it */
+				if (n <= 65535 && nOff < 768) off[nOff++] = (uint16_t)hk[a];
 				while (head < tail) {
 					int x, y;
 					static const int dx[4] = { 1, -1, 0, 0 }, dy[4] = { 0, 0, 1, -1 };
 					c = q[head++]; x = c % fw; y = c / fw;
 					for (d = 0; d < 4; d++) {
 						int X = x + dx[d], Y = y + dy[d], j = Y * fw + X;
-						if (X >= 0 && Y >= 0 && X < fw && Y < fh && !px[j] && mark[j] == 2) { px[j] = (uint8_t)red; q[tail++] = j; }
+						if (X >= 0 && Y >= 0 && X < fw && Y < fh && !px[j] && mark[j] == 2) { px[j] = (uint8_t)red; q[tail++] = j; if (n <= 65535 && nOff < 768) off[nOff++] = (uint16_t)j; }
 					}
 				}
 				free(fr->runs); fr->runs = NULL;
 			}
+			if (nOff) worldHatch(w, set, f, off, nOff);
 		}
 		free(q); free(mark);
 	}

@@ -80,6 +80,11 @@ typedef struct {
 	int markX, markY;                  /* the mission's designated location (block 8; War Wind II: the end marker), squares; -1 none */
 	int startX, startY;                /* War Wind II: the start marker, where a mission's leader stands; -1 none */
 	int bring2;                        /* War Wind II: how many kept units the map takes on its hero places, 0-8 */
+	/* War Wind: a vehicle's hatch is lit in its owner's colour. For each vehicle set, the hatch's
+	 * pixels in each picture (hole[frame]: a count, then that many offsets; NULL none) and the
+	 * pictures repainted for owners 2-8, made when first drawn (own[frame][owner - 2]). */
+	struct { const D3gr *set; uint16_t **hole; D3grFrame **own; } hatch[5]; int nHatch;
+	uint8_t ownerCol[9];               /* War Wind: player 1-8's colour in the palette (RES.001 173's eight pictures), 0 not known */
 	const D3gr *baseOf[8];             /* War Wind: the map's eight base terrain sets (block 0), NULL where it names none (the editor's pictures) */
 } World;
 
@@ -133,6 +138,8 @@ int worldRaceSwap(World *w, const char *exe, const int race[9]);
 /* A closed slot: the player's units, buildings and vehicles are not on the map (WW.EXE, seen).
  * Before simInit. */
 void worldDropPlayer(World *w, const char *exe, int player);
+void worldHatch(World *w, const D3gr *set, int frame, const uint16_t *off, int n);   /* these pixels of the picture are its hatch */
+const D3grFrame *worldOwnFrame(const World *w, const Thing *t, int frame);            /* the picture to draw for this thing: its owner's, where it has a hatch */
 void worldSortDepth(World *w);         /* re-sorts order after things moved; cheap when few did */
 /* A thing made during play (a building going up): its index, or -1 when there is no room. x, y in
  * squares. */

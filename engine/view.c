@@ -273,7 +273,7 @@ void viewDraw(const View *v, const World *w, Surface *s)
 			f = &t->set->frame[fr - 1];
 			viewBlit(v, s, f, ox + t->x + t->ox + f->x - WORLD_ANCHOR_X, oy + t->y + t->oy + f->y - WORLD_ANCHOR_Y, 0, t->faint);
 		}
-		f = &t->set->frame[fr];
+		f = w->nHatch ? worldOwnFrame(w, t, fr) : &t->set->frame[fr];
 		viewBlit(v, s, f, t->mirror ? ox + t->x + WORLD_MIRROR_X - (f->x - WORLD_ANCHOR_X + f->w) : ox + t->x + t->ox + f->x - WORLD_ANCHOR_X, oy + t->y + t->oy + f->y - WORLD_ANCHOR_Y, t->mirror, t->faint);
 	}
 }
