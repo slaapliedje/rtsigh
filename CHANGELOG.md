@@ -4,6 +4,14 @@ What changed in each release of RTSigh, newest first. The downloads are on the
 [releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
 say what was not tried.
 
+## Not yet released
+
+- War Wind: another side's fence, wall or road piece laid out of sight no longer shows in the
+  dark on explored ground; like its buildings, it appears once it has been in sight. (Seen at a
+  computer player's door.)
+- War Wind: after loading a game, other sides' buildings on explored ground are shown again.
+  Before, each stayed hidden until it came into sight once more.
+
 ## 0.2.13 (2026-12-25)
 
 War Wind, from a look at the original (The Thieves Corridor, 2026-12-25):

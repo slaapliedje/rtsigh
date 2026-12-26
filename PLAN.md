@@ -801,8 +801,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       one's own selected show the race's group portrait (222). The group one seen on screen;
       the other not yet. The name and bars under a group are still the first unit's.
 - [x] Fog: another side's building put up after its ground was explored showed at once; it is
-      now not drawn or clickable until it has been in sight (not saved with a game; not tried
-      on screen). Still live in the fog once met: its damage and its fall.
+      now not drawn or clickable until it has been in sight. Seen on screen 2026-12-26 (a computer
+      side's three new buildings stayed dark for ten minutes, showed with the fog lifted and
+      stayed once met); its walls and fences now follow the same rule (one showed at its door),
+      and after a load whatever stands on explored ground counts as met (which was met is not
+      saved). Still live in the fog once met: its damage and its fall.
 - [ ] The same player's next report (2026-12-23, for after the update; three screenshots kept
       outside the repository):
       - [x] Specialists (the advanced worker, scout, warrior and mage: groups 3, 6, 8, 10) carry
@@ -833,7 +836,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       - [x] A person's builder gone from a rising building ends the job; Repair goes on from
         there, paid. Checked in simtest's build test. Not watched in the original by us.
       - [x] Trainees, researchers and units being upgraded walk on the spot and turn. How
-        often they turn is ours. Not looked at on screen yet.
+        often they turn is ours. Seen on screen 2026-12-26 (a Tha'Roon worker in training,
+        mission 5: steps and turns inside the building).
       - [x] Single maps: the list snapped back to the pick each frame, so its arrows could not
         scroll past a picked map. Fixed in both games' lists; the wheel scrolls them too.
       - [x] Wildlife, from the player's account and a reading of WW.EXE's creature code

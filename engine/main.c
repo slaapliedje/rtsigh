@@ -136,6 +136,7 @@ typedef struct {
 	int setup, who[9], srace[9];       /* the setup screen's choices (MENU_WHO_*, race 0-3 or 4 the map's); setup 0: the scenario's own */
 	int crace, ck;                     /* a campaign map's race and place: 0-6 the missions, 7-9 the built-in scenarios (WW.EXE's table) */
 	int builtIn;                       /* WW.EXE's "Built In Scenarios" value: which of the three comes next (0 or 7, 1, 3) */
+	int metOld;                        /* a game was just loaded: what stands on explored ground counts as met (which was met is not saved) */
 	int fogWas, wonAll;                /* cheats: the fog style before the map was shown; the campaign won outright */
 	int paused;                        /* the tactical pause (ours): the game waits, orders are still taken */
 	Net net;                           /* network play (net.h): the lobby, then the game every machine runs */
@@ -1595,13 +1596,21 @@ static void applySight(Game *g)
 	 * building hides what goes on inside from an enemy; not read from WW.EXE.) */
 	for (i = 0; i < g->world.nThing && !g->two; i++) {
 		Thing *t = &g->world.thing[i];
-		int x0, y0, x1, y1, k, open = 0, lit = 0, x, y;
+		int x0, y0, x1, y1, k, open = 0, lit = 0, old = 0, x, y;
+		if (t->kind == THING_WALL && t->type != PIECE_MINE) {   /* another side's wall, fence or road piece likewise (ours; seen: a computer's fence at its door showing in the dark) */
+			x = t->x / WORLD_SQ; y = t->y / WORLD_SQ;
+			if (x < 0 || y < 0 || x >= g->fog.gw || y >= g->fog.gh || fogSees(&g->fog, x, y) || (g->metOld && g->fog.explored[y * g->fog.gw + x])
+			    || t->owner == PLAYER || !t->owner || simAllied(&g->sim, PLAYER, t->owner) || g->sim.tick < 2) t->met = 1;
+			t->unseen = !t->met;
+			continue;
+		}
 		if (t->kind != THING_BUILDING || t->type >= 24) continue;
 		t->roofed = 0;
 		x0 = t->x / WORLD_SQ; y0 = t->y / WORLD_SQ; x1 = x0 + g->sim.bstats[t->type].w; y1 = y0 + g->sim.bstats[t->type].h;
 		for (y = y0; y < y1 && !lit; y++) for (x = x0; x < x1 && !lit; x++) lit = fogSees(&g->fog, x, y);
 		/* another side's building is not drawn until it has been in sight once (ours: the fog keeps what was seen; one put up since on explored ground showed at once, a player's report) */
-		if (lit || t->owner == PLAYER || !t->owner || simAllied(&g->sim, PLAYER, t->owner) || g->sim.tick < 2) t->met = 1;
+		for (y = y0; y < y1 && !old && g->metOld; y++) for (x = x0; x < x1 && !old; x++) old = x < g->fog.gw && y < g->fog.gh && g->fog.explored[y * g->fog.gw + x];
+		if (lit || old || t->owner == PLAYER || !t->owner || simAllied(&g->sim, PLAYER, t->owner) || g->sim.tick < 2) t->met = 1;
 		t->unseen = !t->met;
 		if (!simFinished(&g->sim, i)) continue;
 		for (k = 0; k < g->sim.nUnit && lit && !open; k++) {
@@ -1737,7 +1746,7 @@ static int loadGame(Game *g, const char *path, char *err, int errlen)
 	}
 	g->briefing = 0; g->askUnits = 0; g->hallState = -1; g->heroesIn = info.heroesIn; g->carry2 = info.carry2; g->carryUp = 0; g->brief2 = 0; g->newPalette = 1;
 	g->view.x = info.viewX; g->view.y = info.viewY; viewScroll(&g->view, &g->world, 0, 0);
-	fogUpdate(&g->fog, &g->sim); applySight(g);
+	fogUpdate(&g->fog, &g->sim); g->metOld = 1; applySight(g); g->metOld = 0;
 	snprintf(g->ui.msg, sizeof g->ui.msg, "Game loaded."); g->ui.msgTicks = UI_MSG_TICKS;
 	return 0;
 }
