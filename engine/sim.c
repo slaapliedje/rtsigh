@@ -6683,18 +6683,12 @@ static void wildlife(Sim *s)
 		if (a->group != 11) continue;
 		if (u->screamUntil) { if (s->tick >= u->screamUntil) screamEnd(s, u); else if (st) screamCall(s, u); continue; }
 		if (u->type == 3) { vermin(s, i); continue; }
-		if (u->type == 2) {                                /* the Countenance: its eight pictures are a figure coming out of a ring. Ours (the original's
-		                                                    * not seen): it shows itself while anyone's unit is within 4 squares and goes again after */
+		if (u->type == 2) {                                /* the Countenance: its eight pictures are a growth swelling into a face. At rest the
+		                                                    * original shows the face (seen 2026-12-26 on Maze of Ruin: one picture for 75 s, units
+		                                                    * 7 to 13 squares off). What the growing pictures are for is not seen; ours had it
+		                                                    * hidden at rest and coming out for a unit within 4 squares, a guess, now dropped */
 			Thing *t = &s->world->thing[u->thing];
-			if ((s->tick + (uint32_t)i) % 4 == 0 && t->set && t->set->count == 8) {
-				int j, near = 0;
-				for (j = 0; j < s->nUnit && !near; j++) {
-					const Unit *o = &s->unit[j];
-					near = o->owner >= 1 && o->owner <= 8 && o->state == UNIT_ALIVE && !o->aboard && squaresApart(u, o) <= 4;
-				}
-				if (near && t->frame < 7) t->frame++;
-				else if (!near && t->frame > 0) t->frame--;
-			}
+			if (t->set && t->set->count == 8) t->frame = 7;
 			continue;
 		}
 		if (!u->target && !u->targetB && !u->dormant && !u->waking && !u->swing && (a->melee || a->ranged) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)i) % (SIM_HZ / 2) == 0) {

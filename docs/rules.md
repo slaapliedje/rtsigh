@@ -548,8 +548,10 @@ Other unit facts [help]:
     the square it dies on.
   - Not found: what the search's message (0x48a684, number 1) does beyond sending the creature at
     its target; where the latch 0x800000 it sets is cleared; the Countenance's behaviour (its set,
-    RES.001 30, is eight pictures of a face coming out of a yellow growth; ours plays them forward
-    while a unit of players 1-8 is within 4 squares and back afterwards, a guess).
+    RES.001 30, is eight pictures of a face coming out of a yellow growth; seen in the
+    running game 2026-12-26, Maze of Ruin: the full face, one unchanging picture, with units 7
+    to 13 squares away; nearer was not reached, the maze stopped the walk. Ours shows the face
+    always).
 - **Idle units** turn to a random facing now and then (25 in 1000 each fourth frame; the same
   routine). The Bonca's wandering is the creatures' handler's (above).
 - **Who picks fights on their own** (WW.EXE 0x471f48, the target search's filter): a unit takes a
