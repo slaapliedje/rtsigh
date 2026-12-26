@@ -760,8 +760,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
 - [x] The hatch: the pictures with someone aboard have the hatch's eight slices as holes (colour
       0), which the original shows bright red (#F80000), all eight with one rider (seen: Tha'Roon
       4's truck boarded by a Rogue, 2026-12-22; a player's screenshot). Ours fills them in the
-      set as the game starts. It does not count riders. Open: whether the red is the owner's
-      colour (both sightings player 1), and how the original fills them. In the original a
+      set as the game starts. It does not count riders. The colour is the owner's
+      (see "Vehicles, still open"); how the original fills them is not read. In the original a
       click on the minimap with a unit selected sends the unit there, and a left click on a
       vehicle boards it.
 - [x] Vehicles made and lost as the original (tester's list; WW.EXE 0x436568, 0x45a7f4, 0x42edd0,
@@ -781,8 +781,10 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       22) and "Worker conversion" (command 20, unknown).
 - [ ] Vehicles, still open: the Barge and Ferry as two squares by two (seen in the grid; the Barge's
       placing test read: two or three of its four squares land, docs/rules.md); the hatch
-      showing how many are aboard (one whole slice lit a unit, the tester's correction with a
-      screenshot, 2026-12-22); how long the work is for a barge and a cruiser, and a repair
+      in its owner's colour (seen in the original 2026-12-25, GOG copy: player 2's truck lit all
+      eight slices purple, #804C90, with one rider and the same with two, so it does not count
+      riders as a tester's screenshot suggested; the eight colours are probably RES.001 173/174;
+      ours is red for everyone, which is right for player 1 only); how long the work is for a barge and a cruiser, and a repair
       stroke's points and price on a vehicle (not measured); what calling the maker away does.
 - [x] Hiring a mercenary costs 1200, 1300, 1400, 1000 (Tha'Roon, Obblinox, Eaggra, Shama'Li),
       not the unit record's 850/800: the Inn's own table (WW.EXE 0x4ba4b8, read by 0x4577e8), which

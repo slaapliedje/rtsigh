@@ -507,8 +507,9 @@ static void walkToVehicle(Sim *s, Unit *u, const Unit *v);
  * (colour 0 inside the picture), and the game shows them bright red (seen in the original with
  * one rider, Tha'Roon 4's truck, 2026-12-22, and in a player's screenshot: #F80000, all eight).
  * Ours: holes of 3-12 pixels closed in by the picture, four or more close together, are made
- * that red in the set itself, once (the pictures with nobody aboard have none). Whether the red is the owner's colour is
- * open: both sightings were player 1's. */
+ * that red in the set itself, once (the pictures with nobody aboard have none). The colour is the owner's: player 2's truck showed
+ * them purple (#804C90) with one rider and the same with two (seen in the original, Maze of Ruin,
+ * 2026-12-25), so the count aboard is not shown. Ours is red for everyone yet. */
 static void lightHatches(const World *w, const D3gr *set)
 {
 	int f, i, red = 1; long bd = -1;
