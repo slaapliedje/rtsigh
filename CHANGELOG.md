@@ -4,7 +4,7 @@ What changed in each release of RTSigh, newest first. The downloads are on the
 [releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
 say what was not tried.
 
-## Not yet released
+## 0.2.13 (2026-12-25)
 
 War Wind, from a look at the original (The Thieves Corridor, 2026-12-25):
 
