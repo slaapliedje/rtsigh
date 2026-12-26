@@ -11,6 +11,9 @@ say what was not tried.
   computer player's door.)
 - War Wind: Attack clicked on a Ruin Smoke or Retch Cloud sends the unit to that spot, as the
   original does (a cloud is no target). Before, the click did nothing.
+- War Wind: a vehicle within two squares of an Ionic Brakus still cannot move, but it can now
+  fight what is in reach, as the original's code has it. Before, it did nothing at all. (The
+  Rover, Biker, Jump Troop, Colossus and Grenadier are still held completely.)
 - War Wind: after loading a game, other sides' buildings on explored ground are shown again.
   Before, each stayed hidden until it came into sight once more.
 

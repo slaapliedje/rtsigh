@@ -861,8 +861,7 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         (a cloud's flight is filmed and matched, 2026-12-25) a cloud cannot be
         ordered attacked (seen in the original 2026-12-26: Attack clicked on a Ruin Smoke that
         was on sent the leader to the spot, where it stood while the cloud drifted off; ours
-        now does the same, before the click did nothing); what makes a Weed or Fiend lie low again; whether a
-        vehicle held by a Brakus can still fire; the Countenance. A look at each in the original
+        now does the same, before the click did nothing); what makes a Weed or Fiend lie low again; a vehicle held by a Brakus still fights by WW.EXE's code (0x43f0ef; ours now too, not seen in the original); the Countenance. A look at each in the original
         under Wine would settle most.
 - [ ] War Wind's computer player as the original has it (ours is our own design): never builds
       past the first whole picture, hides its leader in a house, one inn, many workers, 2-3

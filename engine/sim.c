@@ -6992,7 +6992,7 @@ void simStep(Sim *s)
 			continue;
 		}
 		if (!rules2 && isCloud(s, u)) { cloudStep(s, u); t->x = u->x >> 8; t->y = u->y >> 8; setFrame(s, u); continue; }
-		if (!rules2 && (u->screamUntil || u->ring == 2)) { setFrame(s, u); continue; }   /* a screaming Fledgling stands (0x439cd9); an engine within two squares of an Ionic Brakus does nothing at all (0x4394f5: its whole update is skipped) */
+		if (!rules2 && (u->screamUntil || (u->ring == 2 && !simIsVehicle(u->type)))) { setFrame(s, u); continue; }   /* a screaming Fledgling stands (0x439cd9); an engine within two squares of an Ionic Brakus does nothing at all (0x4394f5: its whole update is skipped) */
 		if (rules2 && fly2(s, u)) { setFrame(s, u); continue; }   /* taking off or landing: nothing else meanwhile */
 		if (rules2 && burrow2(s, u)) { setFrame(s, u); continue; }   /* going under or coming up: the same */
 		if (rules2 && (u->fx2 & FX2_EARTH) && u->nx < 0) stopAll2(u);   /* a tree does nothing, whatever it was told (0x40b420 skips it) */
@@ -7004,7 +7004,7 @@ void simStep(Sim *s)
 		if (u->wayN && u->state == UNIT_ALIVE && (s->tick & 7) == 0) wayStep(s, u);
 		if (!u->dormant && !u->waking && u->state == UNIT_ALIVE) {
 			int ox = u->sx, oy = u->sy;
-			if (!(u->ring == 1 && simIsVehicle(u->type) && s->tick % 6)) moveUnit(s, u);   /* a vehicle three to five squares from an Ionic Brakus moves one step in six (0x43e9db) */
+			if (!(u->ring && simIsVehicle(u->type) && (u->ring == 2 || s->tick % 6))) moveUnit(s, u);   /* within two it does not move at all, but its step's end, where it fights, still runs (0x43f0ef) */   /* a vehicle three to five squares from an Ionic Brakus moves one step in six (0x43e9db) */
 			if (u->sx != ox || u->sy != oy) { mineCheck(s, u); if (u->state == UNIT_ALIVE) pickUp(s, u); }   /* stepped onto a new square */
 		}
 		if (rules2 ? s->tick % SIM_HZ == 0 && s->stats[u->type].cls == 1 && u->mana < s->stats[u->type].mana   /* 0x489ee0: one a second, beings only */

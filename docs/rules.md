@@ -535,7 +535,7 @@ Other unit facts [help]:
     67-69; a fixed list) within 2 squares has its whole update skipped (0x4394f5): it neither
     moves nor fights nor answers; at 3-5 squares a field of it is forced to its floor (taken as
     the speed: ours walks at its slowest). A vehicle of any kind 1 or 2 squares off does not move
-    (0x43e9db; ours: nor fight, as players see it), at 3-5 it moves one step in six; on the
+    (0x43e9db), but the end of its step, where a vehicle with a target looks for it in range and strikes (0x43f0ef, 0x43df30), still runs: held, it can fight what is in reach (read 2026-12-26, not seen in the running game; ours had it do nothing until then), at 3-5 it moves one step in six; on the
     Brakus's own square nothing happens to it. The ring (RES.001 273, four frames, one every two
     steps) is drawn on the Brakus and on each engine it slows or holds. On Tha'Roon 1 the
     player's Rover starts three squares from one.
