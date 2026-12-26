@@ -34,7 +34,7 @@ The GOG and Steam copies hold the same game files, byte for byte, and both are t
 | Network play | yes | yes |
 | Map editor | yes | yes |
 | Linux | yes | yes |
-| Windows (64-bit) | yes, tried on Windows 10 | builds; not tried on Windows yet |
+| Windows (64-bit) | yes, tried on Windows 10 and 11 | builds; not tried on Windows yet |
 | macOS (Apple silicon, Intel) | builds and plays (tried headless on Apple silicon) | builds; not tried yet |
 | Vampire V4 | runs on its own screen: menus, films, play, about 40 pictures a second | not tried on the machine yet |
 
@@ -134,12 +134,13 @@ In play: left click or drag selects, and the selection's commands show in the st
 (an option; right click on a unit opens them beside it as in the original); right click orders.
 F1 is the game's help, Tab or Pause a tactical pause, F5 quick save, F8 quick load, Escape the
 game menu. Options, both the original's and ours, are kept in `options.cfg` next to the saves.
-**Screen size and display:** Escape, then **Change Display Options** (War Wind; in War Wind II
-and on the main menu: Game Options, then the word **Display**, or Tab): the screen's size, full
-screen, vsync, the smooth fog and our other settings. A new size counts as soon as the panel is
-accepted; on an Amiga the sizes offered are its 256-colour screen modes, and one chosen counts
-from the next start.
-**Computers Fight** (on the same page, off at first): in the original a unit starts a fight by
+**Our options:** Escape, then **Change Display Options** (War Wind; in War Wind II and on the
+main menu: Game Options, then the word **Display**, or Tab). They are three pages, turned by the
+word between Accept and Back: Display (the screen's size, full screen, vsync), Graphics (Smooth
+Fog, Even Pixels) and Play (the computer player's option, Command Strip, Computers Fight). A new
+size counts as soon as the panel is accepted; on an Amiga the sizes offered are its 256-colour
+screen modes, and one chosen counts from the next start.
+**Computers Fight** (on the Play page, off at first): in the original a unit starts a fight by
 itself only when a person's units are involved, so computer players leave each other alone and
 creatures bother only you. With this on, computer players' units and creatures go for each other
 too when they meet (allies excepted). Not in network games.
