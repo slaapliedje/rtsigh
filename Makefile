@@ -173,7 +173,7 @@ test: $(B)/simtest $(B)/leveltest
 	SIMTEST_ONLY=cross $(B)/simtest "$(WW)"
 	SIMTEST_ONLY=wild $(B)/simtest "$(WW)"
 	SIMTEST_ONLY=wild $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:12
-	SIMTEST_ONLY=rest $(B)/simtest "$(WW)" NETWORK/LEVEL92.LVL
+	SIMTEST_ONLY=weed $(B)/simtest "$(WW)" NETWORK/LEVEL92.LVL
 	SIMTEST_ONLY=bag $(B)/simtest "$(WW)"
 	SIMTEST_ONLY=mine $(B)/simtest "$(WW)" SCENARIO/LEVELS.DAT:21
 	SIMTEST_ONLY=ai1 $(B)/simtest "$(WW)" NETWORK/LEVEL58.LVL

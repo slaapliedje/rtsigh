@@ -513,8 +513,11 @@ Other unit facts [help]:
     and takes buildings and vehicles. Our range is the units' (the weapon's + 3; for the
     Fledgling its sight if that is more), looked at each half second; 0x472690 was not read again.
   - *Lying low*: the Slinck Weed gets up for a person's unit within 1 square, the Rubble Fiend
-    within 3 (0x4746e4), or when struck. What makes one lie down again was not found; ours:
-    after 10 s up with no target, standing still, and no unit of players 1-8 within that range.
+    within 3 (0x4746e4), or when struck. Once up a Weed walks to its victims and stays up
+    [seen, 2026-12-25, The Thieves Corridor: a Biker beside it killed in about 7 s, then some
+    five squares walked to the next Biker and that killed; then five minutes standing and
+    turning with units two squares off in a building]. Whether it ever lies down again with
+    nobody near was not seen; ours stays up.
   - *The Fledgling's scream* (0x45c9f2, 0x438b40, 0x438cb8): a blow at it that does not kill,
     landed or not, makes it stand for 80 steps (5 s) with its attacker as its target; each step
     every idle Bonca within 12 squares each way is sent at that attacker. At the end, or when

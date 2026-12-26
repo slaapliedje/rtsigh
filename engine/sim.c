@@ -869,7 +869,7 @@ static int standing(const Sim *s, const Unit *u, int x, int y)
 }
 
 static int pieceAt(const World *w, int x, int y);
-static int rooted(const Sim *s, const Unit *u);
+static int bites(const Sim *s, const Unit *u);
 /* Adds d to S.bite on and round every square a biting plant other than u holds: where it stands
  * and, if it is ever stepping, where it steps to (the squares the occupancy grid can name it on). */
 static void biteMark(const Sim *s, const Unit *u, int d, uint8_t *bite)
@@ -879,7 +879,7 @@ static void biteMark(const Sim *s, const Unit *u, int d, uint8_t *bite)
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *c = &s->unit[i];
 		int at[2];
-		if (c->owner || c->state != UNIT_ALIVE || c == u || !rooted(s, c)) continue;
+		if (c->owner || c->state != UNIT_ALIVE || c == u || !bites(s, c)) continue;
 		at[0] = c->sy * w->gw + c->sx; at[1] = c->nx >= 0 ? c->ny * w->gw + c->nx : -1;
 		if (at[1] == at[0]) at[1] = -1;
 		for (q = 0; q < 2; q++) {
@@ -2072,7 +2072,12 @@ static int selfTarget(const Sim *s, const Unit *u, const Unit *v)
 /* The Slinck Weed bites what comes beside it and does not follow [seen, 2026-12-07: an Initiate
  * beside one died in about 6 s; a Cavalier that rode off 20 squares was not followed]. The
  * Snipethorn (a plant too) and the Countenance (speed 0 in the table) are taken to be the same. */
-static int rooted(const Sim *s, const Unit *u) { return rules2 ? u->type < 12 && (s->stats[u->type].flags & 0x80000) != 0 : s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10); }   /* War Wind II: its three plant creatures (5, 7, 11; assumed). The flag alone is every plant: the Eaggra carry it too, and they walk */
+/* The Slinck Weed once it is up is not rooted [seen in the original, 2026-12-25, The Thieves
+ * Corridor: it killed a Biker that came beside it, then walked some five squares to the next and
+ * killed that; it then stood, turning, for the five minutes watched, units two squares off in a
+ * building it could not reach: it did not lie down again]. */
+static int rooted(const Sim *s, const Unit *u) { return rules2 ? u->type < 12 && (s->stats[u->type].flags & 0x80000) != 0 : s->stats[u->type].group == 11 && u->type == 2; }
+static int bites(const Sim *s, const Unit *u) { return rules2 ? rooted(s, u) : s->stats[u->type].group == 11 && (u->type == 2 || u->type == 10); }   /* the plants the computer's units keep clear of */   /* War Wind II: its three plant creatures (5, 7, 11; assumed). The flag alone is every plant: the Eaggra carry it too, and they walk */
 
 static int wanders(const Sim *s, const Unit *u) { return !rules2 && s->stats[u->type].group == 11 && u->owner == 0 && (u->type == 0 || u->type == 1 || u->type == 4 || u->type == 5 || u->type == 11); }   /* the Bonca, its Fledgling, the Foul Fess, the Ionic Brakus and the Snipethorn (WW.EXE 0x477e7c) */
 
@@ -6690,20 +6695,6 @@ static void wildlife(Sim *s)
 				else if (!near && t->frame > 0) t->frame--;
 			}
 			continue;
-		}
-		if ((u->type == 7 || u->type == 10) && u->animates && !u->dormant) {
-			/* the Rubble Fiend and the Slinck Weed lie down again. Ours (what the original does was not
-			 * found): after 10 s up with no target, not walking, and nobody a person could wake it with near */
-			if (u->target || u->targetB || u->waking || u->swing || u->npath || u->nx >= 0) u->restT = 0;
-			else if (++u->restT >= 10 * SIM_HZ) {
-				int j, near = 0, reach2 = u->type == 7 ? 3 : 1;
-				for (j = 0; j < s->nUnit && !near; j++) {
-					const Unit *o = &s->unit[j];
-					near = o->owner >= 1 && o->owner <= 8 && o->state == UNIT_ALIVE && !o->aboard && squaresApart(u, o) <= reach2;
-				}
-				u->restT = 0;
-				if (!near) { u->dormant = 1; setFrame(s, u); }
-			}
 		}
 		if (!u->target && !u->targetB && !u->dormant && !u->waking && !u->swing && (a->melee || a->ranged) && !(u->sflags & SF_PASSIVE) && (s->tick + (uint32_t)i) % (SIM_HZ / 2) == 0) {
 			if (u->type == 1) fledglingLook(s, u);

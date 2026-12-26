@@ -129,7 +129,6 @@ typedef struct {
 	uint16_t dead;                     /* steps since it fell */
 	uint8_t dormant;                   /* 1: a creature lying low (weed bud, rock pile) until woken */
 	uint8_t waking;                    /* steps into getting up, 0 = not */
-	uint16_t restT;                    /* War Wind's Slinck Weed and Rubble Fiend: steps it has been up with nothing to do (it lies down again) */
 	uint16_t site;                     /* 1 + the site it is ordered to build, 0 = none */
 	int16_t in[4];                     /* inside a building: its footprint x0, y0, x1, y1 (exclusive), which it may cross; in[2] = 0: not inside */
 	uint8_t entering;                  /* walking into the building in[] names */

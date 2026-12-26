@@ -188,26 +188,27 @@ static int wildPut(Sim *s, int type, int owner, int cx, int cy, int dmin, int dm
 	return -1;
 }
 
-/* SIMTEST_ONLY=rest, on a map with Slinck Weeds or Rubble Fiends (NETWORK/LEVEL92.LVL): one that
- * is up with nothing to do and nobody near lies down again within 12 s, and stays down. */
-static int restTest(const char *dir, const char *map)
+/* SIMTEST_ONLY=weed, on NETWORK/LEVEL92.LVL: a Slinck Weed that is up walks to a target it has
+ * (seen in the original: once up it went some five squares to its next victim). */
+static int weedTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
-	int i, n = 0, down = 0, t;
+	int i, wd = -1, foe = -1, t, x0, y0, best = 1 << 30;
 	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
 	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
 	if (simInit(&s, &w, exe)) exit(2);
-	s.human = 1;
-	for (i = 0; i < s.nUnit; i++) {
-		Unit *u = &s.unit[i];
-		if (u->owner || (u->type != 7 && u->type != 10) || !u->dormant) continue;
-		u->dormant = 0; n++;
+	s.human = 2;
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 2 && s.unit[i].type >= 12 && s.unit[i].state == UNIT_ALIVE) { foe = i; break; }
+	for (i = 0; foe >= 0 && i < s.nUnit; i++) {
+		int d = abs(s.unit[i].sx - s.unit[foe].sx) + abs(s.unit[i].sy - s.unit[foe].sy);
+		if (!s.unit[i].owner && s.unit[i].type == 10 && d < best) { best = d; wd = i; }
 	}
-	if (!n) { printf("rest: no Slinck Weed or Rubble Fiend lying low on this map\n"); return 1; }
-	for (t = 0; t < 12 * SIM_HZ; t++) simStep(&s);
-	for (i = 0; i < s.nUnit; i++) down += !s.unit[i].owner && (s.unit[i].type == 7 || s.unit[i].type == 10) && s.unit[i].dormant;
-	printf("rest: %d of %d creatures got up lay down again within 12 s\n", down, n);
-	if (down < n) { printf("FAIL: a Weed or Fiend with nothing to do stayed up\n"); return 1; }
+	if (wd < 0) { printf("weed: no Slinck Weed and unit of player 2 on this map\n"); return 1; }
+	x0 = s.unit[wd].sx; y0 = s.unit[wd].sy;
+	s.unit[wd].dormant = 0; s.unit[wd].target = (uint16_t)(foe + 1);
+	for (t = 0; t < 20 * SIM_HZ; t++) simStep(&s);
+	printf("weed: from %d,%d (its target %d squares off) to %d,%d in 20 s\n", x0, y0, best, s.unit[wd].sx, s.unit[wd].sy);
+	if (s.unit[wd].sx == x0 && s.unit[wd].sy == y0) { printf("FAIL: a Slinck Weed that is up did not walk toward its target\n"); return 1; }
 	simFree(&s); worldFree(&w);
 	return 0;
 }
@@ -2331,7 +2332,7 @@ int main(int argc, char **argv)
 	map = argc > 2 ? argv[2] : "NETWORK/LEVEL50.LVL";
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "mine")) return mineTest(argv[1], map);   /* just this, before the two-games check (which some campaign maps do not pass: an older fault) */
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "wild")) return wildTest(argv[1], map);
-	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "rest")) return restTest(argv[1], map);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "weed")) return weedTest(argv[1], map);
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);

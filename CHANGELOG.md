@@ -4,6 +4,14 @@ What changed in each release of RTSigh, newest first. The downloads are on the
 [releases page](https://github.com/slaapliedje/rtsigh/releases); each release's notes there also
 say what was not tried.
 
+## Not yet released
+
+War Wind, from a look at the original (The Thieves Corridor, 2026-12-25):
+
+- A Slinck Weed that has got up walks after its victims, as in the original, where ours stayed rooted to its square. Seen there: it killed a Biker beside it, then walked some five squares to the next one.
+- A Slinck Weed or Rubble Fiend that is up stays up. 0.2.12's rule that it lies down again after ten quiet seconds is taken out: in the original a Weed stood for the five minutes watched.
+- The Steam and GOG copies of War Wind are the same, byte for byte (WW.EXE, the data, the maps), so what is seen in one holds for the other.
+
 ## 0.2.12 (2026-12-25)
 
 From a player's report (2026-12-25), War Wind:
