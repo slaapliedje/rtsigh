@@ -1483,6 +1483,7 @@ static void pendingAt(Game *g, int x, int y)
 		Unit *v = t >= 0 && !g->world.thing[t].hidden ? unitOfThing(g, t) : NULL;
 		int sx = mx / WORLD_SQ, sy = my / WORLD_SQ, vi = v ? (int)(v - g->sim.unit) : -1;
 		Order o;
+		if (g->pending == CMD_ATTACK && v && simIsCloud(&g->sim, v)) { v = NULL; vi = -1; }   /* a cloud is no target: the click counts as one on the ground under it (seen in the original: the leader walked to the spot and stood) */
 		if (g->pending == CMD_ATTACK && v && v->owner != PLAYER) { orderStart(g, &o, ORD_ATTACK, -1); o.a[0] = vi; give(g, &o, REP_NONE); goto done; }
 		if (g->pending == CMD_ATTACK && !v && (t = enemyBuildingAt(g, mx, my, 1)) >= 0) { orderStart(g, &o, ORD_ATTACK_BUILDING, -1); o.a[0] = t; give(g, &o, REP_NONE); goto done; }
 		if (g->pending >= CMD_SPELLS && g->pending < CMD_SPELLS + SIM_SPELLS) {

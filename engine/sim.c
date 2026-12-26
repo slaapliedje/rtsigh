@@ -1457,6 +1457,7 @@ int simAllied(const Sim *s, int a, int b)
 static int isCloud(const Sim *s, const Unit *u) { return s->world->game != 2 && (u->type == 8 || u->type == 9); }
 static int fledgling(const Sim *s, const Unit *u) { return s->world->game != 2 && u->type == 1 && !u->owner; }
 int simFaint(const Sim *s, const Unit *u) { return isCloud(s, u) && u->cloudOff; }
+int simIsCloud(const Sim *s, const Unit *u) { return isCloud(s, u); }
 static void screamStart(Sim *s, Unit *v, const Unit *by);
 static void screamEnd(Sim *s, Unit *v);
 

@@ -796,6 +796,7 @@ int  simUnitLaunch(Sim *s, int unit, int sx, int sy);   /* a drone on the ground
 int  simScriptStart(Sim *s, const char *exePath, int mission);
 void simUnitAttack(Sim *s, int unit, int target);
 int simFaint(const Sim *s, const Unit *u);      /* War Wind: a cloud that is off, drawn see-through */
+int simIsCloud(const Sim *s, const Unit *u);         /* War Wind's Ruin Smoke or Retch Cloud */
 /* Attacking buildings (WW.EXE: hit points 1000 Courthouse, 750 Inn, 400 Home, 550 the others):
  * the selected units, or one unit, attack building `thing` of another player. A building that
  * falls is gone: its squares open, recruits waiting in it leave, its owner loses 5 x its hit points

@@ -9,6 +9,8 @@ say what was not tried.
 - War Wind: another side's fence, wall or road piece laid out of sight no longer shows in the
   dark on explored ground; like its buildings, it appears once it has been in sight. (Seen at a
   computer player's door.)
+- War Wind: Attack clicked on a Ruin Smoke or Retch Cloud sends the unit to that spot, as the
+  original does (a cloud is no target). Before, the click did nothing.
 - War Wind: after loading a game, other sides' buildings on explored ground are shown again.
   Before, each stayed hidden until it came into sight once more.
 
