@@ -786,8 +786,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       that purple), painted into a copy of the picture for owners 2-8 when first drawn. Seen
       on screen for all eight with a test switch; only player 2's is checked against the
       original.
-- [ ] Vehicles, still open: the Barge and Ferry as two squares by two (seen in the grid; the Barge's
-      placing test read: two or three of its four squares land, docs/rules.md); what calling the maker away does. Done 2026-12-27, from WW.EXE: the
+- [ ] Vehicles, still open: the Ferry as two squares by two (seen in the grid; the Barge done
+      2026-12-27: at least two of its four squares water, laid where two or three are, docs/rules.md); what calling the maker away does. Done 2026-12-27, from WW.EXE: the
       work before a wreck is whole (12 s a Truck, 9.6 a Barge, 16.8 a Cruiser) and a repair stroke
       on a vehicle (2 points at the race's price, its own pause after each); not timed in the game.
 - [x] Hiring a mercenary costs 1200, 1300, 1400, 1000 (Tha'Roon, Obblinox, Eaggra, Shama'Li),

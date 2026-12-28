@@ -36,6 +36,11 @@ static int check(const Sim *s, uint32_t tick)
 		if (u->nx >= 0 && s->occ[u->ny * w->gw + u->nx] != me) { printf("tick %u: unit %d steps into %d,%d held by %d\n", tick, i, u->nx, u->ny, s->occ[u->ny * w->gw + u->nx]); return 1; }
 		int inside = u->in[2] && u->sx >= u->in[0] && u->sy >= u->in[1] && u->sx < u->in[2] && u->sy < u->in[3];
 		inside |= u->out[2] && u->sx >= u->out[0] && u->sy >= u->out[1] && u->sx < u->out[2] && u->sy < u->out[3];
+		if (simBig(u) && u->swims) {                        /* War Wind's Barge: two squares by two, at least two of them water and the others free ground */
+			int q, water = 0, bad = u->sx + 1 >= w->gw || u->sy + 1 >= w->gh;
+			for (q = 0; q < 4 && !bad; q++) { int k = (u->sy + (q >> 1)) * w->gw + u->sx + (q & 1); if (w->ground[k] & GROUND_WATER) water++; else if (w->blocked[k]) bad = 1; }
+			if (bad || water < 2) { printf("tick %u: unit %d (a barge) at %d,%d does not lie on two squares of water and free ground\n", tick, i, u->sx, u->sy); return 1; }
+		} else
 		if (!inside && (u->swims ? !(w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) : w->blocked[u->sy * w->gw + u->sx] && u->amphib != 2 && !(u->amphib && (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER)))) { printf("tick %u: unit %d (type %d owner %d) stands on a blocked square %d,%d (in %d,%d-%d,%d entering %d job %d site %d npath %d nx %d)\n", tick, i, u->type, u->owner, u->sx, u->sy, u->in[0], u->in[1], u->in[2], u->in[3], u->entering, u->job, u->site, u->npath, u->nx); return 1; }
 	}
 	return 0;

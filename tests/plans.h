@@ -568,10 +568,12 @@ static int mpEaggra2(Sim *s, MPlan *m, const Victory *v, int p)
 	m->noEconomy = 1; m->allIn = 0;
 	for (i = 0; i < s->nUnit; i++) {
 		const Unit *u = &s->unit[i];
+		if (!u->owner && u->type == SIM_VEHICLE + 1 && u->state == UNIT_ALIVE && nb < 2) { barge[nb++] = i; continue; }   /* emptied by Unload, a barge is nobody's */
 		if (u->owner != p || !simAlive(u)) continue;
 		if (u->type == 55) jy = i;
 		if (simIsVehicle(u->type) && nb < 2) barge[nb++] = i;
 	}
+	if (!nb && m->step >= 3) return 0;
 	switch (m->step) {
 	case 0:                                             /* both barges, everyone aboard, to the landing */
 		for (i = 0; i < nb; i++) if (!e2Busy(&s->unit[barge[i]]) && planDist(s->unit[barge[i]].sx, s->unit[barge[i]].sy, BX, BY + 2 * i) > 1) simUnitMove(s, barge[i], BX, BY + 2 * i);

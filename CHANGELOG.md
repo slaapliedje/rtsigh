@@ -19,6 +19,7 @@ say what was not tried.
 - War Wind: after loading a game, other sides' buildings on explored ground are shown again.
   Before, each stayed hidden until it came into sight once more.
 - War Wind: each vehicle takes its own time to make. Before, every one took a Truck's 12 seconds; now a Barge is whole after about 10 and a Cruiser after about 17, as in the original's tables. Mending a vehicle goes at each vehicle's own pace too.
+- War Wind: a Barge is two squares by two, as in the original, and lies across the shore: at least two of its squares on water, the others on free ground. It is laid down with the same box as a Truck.
 
 ## 0.2.13 (2026-12-25)
 

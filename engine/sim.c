@@ -437,9 +437,9 @@ static int canStand(const World *w, const Unit *u, int x, int y);
 
 /* War Wind's Truck and Cruiser hold two squares by two, (sx, sy) the top left one: read from the
  * running game's grid (0x4f1f28), 2026-12-24, at rest and at every step of a drive, and a truck
- * sent where its four squares do not fit stops where they last did. The Barge and the Ferry
- * were not looked at and hold one square. */
-static int big(const Unit *u) { return !rules2 && (u->type == SIM_VEHICLE || u->type == SIM_VEHICLE + 2); }
+ * sent where its four squares do not fit stops where they last did. The Barge too (its own
+ * stand rule, canStand); the Ferry still holds one square. */
+static int big(const Unit *u) { return !rules2 && u->type >= SIM_VEHICLE && u->type <= SIM_VEHICLE + 2; }
 int simBig(const Unit *u) { return big(u); }
 
 /* How many squares (x, y) is from the square(s) v holds: 0 on them. */
@@ -690,6 +690,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		if (s->occ[u->sy * w->gw + u->sx]) s->stacked = 1;
 		s->occ[u->sy * w->gw + u->sx] = (uint16_t)(s->nUnit);       /* 1 + index */
 		u->swims = (w->ground[u->sy * w->gw + u->sx] & GROUND_WATER) != 0;
+		if (w->game != 2 && u->type == SIM_VEHICLE + 1) u->swims = 1;   /* a Barge across the shore, its top left square on land */
 		if (w->game == 2) {                               /* War Wind II: by how the type moves; hovercraft cross land and water alike, flyers anything (they still hold a square: no two levels yet) */
 			u->air = th->air && simFlies2(s, u->type);
 			setMover2(s, u);
@@ -796,6 +797,16 @@ static int canStand1(const World *w, const Unit *u, int x, int y)
 
 static int canStand(const World *w, const Unit *u, int x, int y)   /* with (x, y) the top left of what it holds */
 {
+	if (!rules2 && u->type == SIM_VEHICLE + 1) {        /* the Barge (WW.EXE 0x43cae4): at least two of its four squares water, the others ground with nothing on it, so it lies across a shore */
+		int i, water = 0;
+		if (x < 0 || y < 0 || x + 1 >= w->gw || y + 1 >= w->gh) return 0;
+		for (i = 0; i < 4; i++) {
+			int k = (y + (i >> 1)) * w->gw + x + (i & 1);
+			if (w->ground[k] & GROUND_WATER) water++;
+			else if (w->blocked[k]) return 0;
+		}
+		return water >= 2;
+	}
 	if (big(u)) return canStand1(w, u, x, y) && canStand1(w, u, x + 1, y) && canStand1(w, u, x, y + 1) && canStand1(w, u, x + 1, y + 1);
 	return canStand1(w, u, x, y);
 }
@@ -5312,13 +5323,15 @@ int simCanPlaceVehicle(const Sim *s, int kind, int sx, int sy)
 		return 1;
 	}
 	if (kind != 1) return !water && !w->blocked[sy * w->gw + sx];
-	if (!water) return 0;
-	for (dy = -1; dy <= 1; dy++)                                   /* a barge: at the water's edge (help) */
-		for (dx = -1; dx <= 1; dx++) {
+	water = 0;                                                     /* a barge: two or three of its four squares water, so at the water's edge (0x43cae4, mode -5; the help) */
+	for (dy = 0; dy < 2; dy++)
+		for (dx = 0; dx < 2; dx++) {
 			int x = sx + dx, y = sy + dy;
-			if (x >= 0 && y >= 0 && x < w->gw && y < w->gh && !(w->ground[y * w->gw + x] & GROUND_WATER) && !w->blocked[y * w->gw + x]) return 1;
+			if (x >= w->gw || y >= w->gh || s->occ[y * w->gw + x]) return 0;
+			if (w->ground[y * w->gw + x] & GROUND_WATER) water++;
+			else if (w->blocked[y * w->gw + x]) return 0;
 		}
-	return 0;
+	return water == 2 || water == 3;
 }
 
 /* The worker goes to a free square it can stand on within two of the spot (WW.EXE makes it from
