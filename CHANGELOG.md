@@ -18,6 +18,7 @@ say what was not tried.
   small yellow growth until a unit came within four squares.
 - War Wind: after loading a game, other sides' buildings on explored ground are shown again.
   Before, each stayed hidden until it came into sight once more.
+- War Wind: each vehicle takes its own time to make. Before, every one took a Truck's 12 seconds; now a Barge is whole after about 10 and a Cruiser after about 17, as in the original's tables. Mending a vehicle goes at each vehicle's own pace too.
 
 ## 0.2.13 (2026-12-25)
 

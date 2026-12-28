@@ -787,8 +787,9 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       on screen for all eight with a test switch; only player 2's is checked against the
       original.
 - [ ] Vehicles, still open: the Barge and Ferry as two squares by two (seen in the grid; the Barge's
-      placing test read: two or three of its four squares land, docs/rules.md); how long the work is for a barge and a cruiser, and a repair
-      stroke's points and price on a vehicle (not measured); what calling the maker away does.
+      placing test read: two or three of its four squares land, docs/rules.md); what calling the maker away does. Done 2026-12-27, from WW.EXE: the
+      work before a wreck is whole (12 s a Truck, 9.6 a Barge, 16.8 a Cruiser) and a repair stroke
+      on a vehicle (2 points at the race's price, its own pause after each); not timed in the game.
 - [x] Hiring a mercenary costs 1200, 1300, 1400, 1000 (Tha'Roon, Obblinox, Eaggra, Shama'Li),
       not the unit record's 850/800: the Inn's own table (WW.EXE 0x4ba4b8, read by 0x4577e8), which
       also holds the workers' 1000, 950, 900, 900 (those matched). Reported by the tester from

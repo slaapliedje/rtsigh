@@ -203,6 +203,16 @@ static int loadStats(Sim *s, const char *exe)
 				s->vehicleSprite[k] = (uint16_t)(e[4] | e[5] << 8);
 				for (q = 0; q < 4; q++) s->vehiclePrice[k][q] = (uint16_t)(e[8 + 2 * q] | e[9 + 2 * q] << 8);
 				st->price = s->vehiclePrice[k][0];
+				{	/* the record's byte 16 is an entry of the work times (WW.EXE 0x436846, 0x42e9c8): time / 2
+					 * ticks before the laid-down vehicle is whole, then a stroke every swing plus
+					 * max(1, time / 2 / hit points) ticks. A tick is a fiftieth of a second: the Truck's
+					 * 600 were seen as 11-13 s. */
+					uint32_t tm = e[16] < WW1_TIMES ? times[e[16]] : 1200, d = st->hp ? tm / 2u / st->hp : 1;
+					if (d < 1) d = 1;
+					s->vehicleWork[k] = (uint16_t)(tm / 2u * SIM_HZ / 50u);
+					d = (d * SIM_HZ + 25u) / 50u;
+					s->vehicleStroke[k] = (uint16_t)(WORK_SWING + (d < 1 ? 1 : d));
+				}
 			}
 			for (k = 0; k < 2; k++) {                      /* the drones (WW.EXE): 80 hit points, sight 5 and 15 */
 				UnitStats *st = &s->stats[SIM_DRONE + k];
@@ -5346,11 +5356,11 @@ int simOrderVehicle(Sim *s, int owner, int wi, int kind, int sx, int sy)
 /* A vehicle (WW.EXE 0x436568): within two squares of the spot the maker pays and lays it down, a
  * wreck of nobody's with no life (seen: Eaggra 1, a Scrub's truck; 850 gone as the wreck
  * appeared). After its work the wreck is whole, with hardly any life (seen 11-13 s later, the
- * panel's bar a sliver), and the maker goes on mending it as a repair does (0x42edd0). How long
- * the work is for the other vehicles was not seen: the same here. Called away, the maker leaves
+ * panel's bar a sliver), and the maker goes on mending it as a repair does (0x42edd0). The work
+ * is half the vehicle's time entry in ticks (0x436846): 12 s a Truck, 9.6 a Barge, 16.8 a
+ * Cruiser. Called away, the maker leaves
  * the wreck, which any worker's Repair makes whole.
  * A drone: a swing for every 2 hit points as for a building (assumed), then it is there. */
-#define VEHICLE_STEPS (12 * SIM_HZ)
 static void wholeVehicle(Sim *s, Unit *v)
 {
 	v->state = UNIT_ALIVE; v->hp = 2; v->facing = 0;
@@ -5366,7 +5376,7 @@ static void makeVehicle(Sim *s, Unit *u)
 		Unit *v = &s->unit[u->making - 1];
 		if (v->state != UNIT_WRECK || v->type != type) { u->job = JOB_NONE; u->making = 0; return; }   /* somebody else made it whole */
 		if (!u->swing && u->jobt % (WORK_SWING + 1) == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }
-		if (++u->jobt < VEHICLE_STEPS) return;
+		if (++u->jobt < (s->vehicleWork[kind] ? s->vehicleWork[kind] : 12 * SIM_HZ)) return;
 		wholeVehicle(s, v);
 		u->job = JOB_REPAIR; u->repairB = 0; u->takeT = u->making; u->making = 0; u->jobt = 0; u->tries = 0;
 		return;
@@ -5551,8 +5561,9 @@ int simOrderRepairVehicle(Sim *s, int owner, int wi, int vi)
 }
 
 /* A vehicle mended (WW.EXE 0x42edd0, 0x43f964): next to it, a stroke adds to its life, the first
- * on a wreck making it whole (state 2), until it is full. Paid a stroke; the points and price of a
- * stroke are a building's here (not measured). */
+ * on a wreck making it whole (state 2), until it is full. A stroke is 2 points for the race's
+ * repair price, as on a building (0x42eeb0, 0x42f0fd), and the next comes after the swing and
+ * max(1, time / 2 / hit points) ticks (0x42e9c8): 4 a Truck, 2 a Barge, 8 a Cruiser, 5 a Ferry. */
 static void repairVehicle(Sim *s, Unit *u)
 {
 	Unit *v = &s->unit[u->takeT - 1];
@@ -5568,7 +5579,8 @@ static void repairVehicle(Sim *s, Unit *u)
 	u->npath = 0;
 	faceTo(u, v->sx - u->sx, v->sy - u->sy);
 	if (!u->swing && u->jobt == 0) { u->swing = 1; u->walked = 0; event(s, SIM_EV_WORK, (int)(u - s->unit), u->x, u->y); }
-	if (++u->jobt < WORK_SWING + 1) return;
+	{ int k = v->type - SIM_VEHICLE, st = k >= 0 && k < 8 && s->vehicleStroke[k] ? s->vehicleStroke[k] : WORK_SWING + 1;
+	  if (++u->jobt < st) return; }
 	u->jobt = 0;
 	if (s->resources[u->owner] < repairPrice[race]) { u->job = JOB_NONE; u->takeT = 0; return; }
 	s->resources[u->owner] -= repairPrice[race];

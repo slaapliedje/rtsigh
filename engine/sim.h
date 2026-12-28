@@ -290,6 +290,7 @@ typedef struct {
 	uint16_t *btimer;                  /* per World.thing: a building's timer (an Inn's next arrival) */
 	uint16_t *bhp;                     /* per World.thing: a building's hit points */
 	uint8_t *item;                     /* per World.thing: an item's kind (ITEM_*), 0 not an item; carried items are THING_GONE */
+	uint16_t vehicleWork[8], vehicleStroke[8];       /* War Wind: steps before a laid-down vehicle is whole, and steps a repair stroke on it */
 	uint16_t vehicleSprite[8], vehiclePrice[8][4];   /* from WW.EXE; 6 and 7 the drones */
 	int16_t heroX[SIM_HERO_PLACES], heroY[SIM_HERO_PLACES];   /* the map's hero places, -1 none */
 	char heroName[8][SIM_NAME];        /* the names typed in the Hall, by slot (a unit's hall - 1); empty: none */

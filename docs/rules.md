@@ -615,9 +615,14 @@ Other unit facts [help]:
   left-clicking the vehicle (the help says so; a right-click or Move does not do it). Ours: the
   Truck and the Cruiser the same, and a Truck sent where it does not fit goes to the nearest
   place it does, which can be nearer than where the game's stopped (it gave up at 89,102 where
-  ours goes on to 85,99); the Barge and Ferry hold one square in ours. In the game they hold two by two as well: 0x43c0ac gives every vehicle it makes size 2, and at rest on Circle of Four the vehicle of type 82 held (95,32)-(96,33) and the Ferry (14,90)-(15,91) [seen in the grid]. A Barge is laid where two or three of its four squares are land a unit may stand on (0x43cae4, mode -5), so across the shore. Not done: it changes docking and the Ferry's run. The work before a wreck is whole is 12 s
-  for every vehicle (only the truck was timed); a repair stroke is a building's (2 points, the
-  race's price a point), not measured on a vehicle; a wreck being repaired after a loss is whole
+  ours goes on to 85,99); the Barge and Ferry hold one square in ours. In the game they hold two by two as well: 0x43c0ac gives every vehicle it makes size 2, and at rest on Circle of Four the vehicle of type 82 held (95,32)-(96,33) and the Ferry (14,90)-(15,91) [seen in the grid]. A Barge is laid where two or three of its four squares are land a unit may stand on (0x43cae4, mode -5), so across the shore. Not done: it changes docking and the Ferry's run. The work before a wreck is whole is half
+  the vehicle's time entry in ticks [code: 0x436846; the record's byte 16, read so far as a
+  speed, is an entry of the work times at 0x4b269e]: Truck 600, Barge 480, Cruiser 840. The
+  Truck's was seen as 11-13 s, so a tick is a fiftieth of a second: 12 s, 9.6 s, 16.8 s (the
+  Barge and Cruiser not timed). A repair stroke on a vehicle is a building's: the race's price
+  (2, 1, 1, 2 at 0x4b6292, paid before the points, 0x42eeb0) for 2 points (0x42f0fd), and the
+  next stroke after the swing and max(1, time / 2 / hit points) ticks (0x42e9c8): 4 a Truck, 2 a
+  Barge, 8 a Cruiser, 5 a Ferry [code, not timed]. A wreck being repaired after a loss is whole
   at the first stroke without the 12 s. Not seen: what calling the maker away does (ours: the
   wreck stays for any worker's Repair).
 - Vehicles move only with at least one unit aboard; each holds up to 4 units, all of one race;
