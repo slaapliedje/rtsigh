@@ -245,6 +245,16 @@ static void planStep(Sim *s, const Victory *v, int p)
 	const Goals *g = &v->goals;
 	int i, j, leader = -1, nf = 0, lx = -1, ly = -1, cx, cy, hunt = 0, k, threat, others = 0;
 	if (s->tick % (2 * SIM_HZ)) return;
+	for (i = 0; i < s->nUnit; i++) {                    /* a creature that goes for one of ours or for a building of ours: the idle fighters near it are sent at it,
+	                                                       as a person would; nobody takes on a creature unbidden (Tha'Roon 5: one at the Courthouse's door kept the workers out) */
+		const Unit *c = &s->unit[i];
+		if (c->owner || c->state != UNIT_ALIVE || s->stats[c->type].group != 11) continue;
+		if (!(c->target && s->unit[c->target - 1].owner == p) && !(c->targetB && s->world->thing[c->targetB - 1].owner == p)) continue;
+		for (j = 0; j < s->nUnit; j++) {
+			const Unit *u = &s->unit[j];
+			if (u->owner == p && u->state == UNIT_ALIVE && planFighter(s, u) && planIdle(u) && planDist(u->sx, u->sy, c->sx, c->sy) <= 15) simUnitAttack(s, j, i);
+		}
+	}
 	if (getenv("PLAN_ITEMS") && s->tick % (60 * SIM_HZ) == 0 && g->gatherKind >= 0) {   /* where the wanted things are, each minute */
 		printf("  %u s: want %d of kind %d type %d at %d,%d (r %d)\n", s->tick / SIM_HZ, g->gatherCount, g->gatherKind, g->gatherType, v->markX, v->markY, g->radius);
 		for (j = 0; j < s->world->nThing; j++) {
