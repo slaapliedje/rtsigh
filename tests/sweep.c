@@ -348,6 +348,16 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		}
 		if (getenv("SWEEP_RECRUITS") && s.tick % (60 * SIM_HZ) == 0) { int j; printf("  recruits %u s:", s.tick / SIM_HZ); for (j = 0; j < s.nUnit; j++) if (s.unit[j].recruit && simAlive(&s.unit[j])) printf(" %d(type %d owner %d)", j, s.unit[j].type, s.unit[j].owner); printf("\n"); }
 		if (getenv("SWEEP_WATCH") && s.tick % ((getenv("SWEEP_WATCH_EVERY") ? atoi(getenv("SWEEP_WATCH_EVERY")) : 15 * SIM_HZ)) == 0) { const Unit *u = &s.unit[atoi(getenv("SWEEP_WATCH"))]; printf("  watch %u s: at %d,%d job %d site %d target %d path %d goal %d,%d owner %d state %d hp %d spells %x recruit %d\n", s.tick / SIM_HZ, u->sx, u->sy, u->job, u->site, u->target, u->npath, u->npath ? u->path[0][0] : -1, u->npath ? u->path[0][1] : -1, u->owner, u->state, u->hp, u->spells, u->recruit); if (u->site) { const Site *st = &s.site[u->site - 1]; printf("        site %d: state %d type %d at %d,%d owner %d\n", u->site - 1, st->state, st->type, st->sx, st->sy, st->owner); } }
+		if (getenv("SWEEP_CENSUS") && s.tick % (60 * SIM_HZ) == 0) {   /* player 1 each minute: resources, units by type, buildings by type */
+			int n[96] = { 0 }, b[32] = { 0 }, k;
+			for (k = 0; k < s.nUnit; k++) if (s.unit[k].owner == 1 && simAlive(&s.unit[k]) && s.unit[k].type < 96) n[s.unit[k].type]++;
+			for (k = 0; k < w.nThing; k++) if (w.thing[k].kind == THING_BUILDING && w.thing[k].owner == 1 && !w.thing[k].hidden && w.thing[k].type < 32) b[w.thing[k].type]++;
+			printf("  census %u s: res %ld units", t / SIM_HZ, (long)s.resources[1]);
+			for (k = 0; k < 96; k++) if (n[k]) printf(" %d:%d", k, n[k]);
+			printf(" | buildings");
+			for (k = 0; k < 32; k++) if (b[k]) printf(" %d:%d", k, b[k]);
+			printf("\n");
+		}
 		if (check(&s, s.tick)) { printf("%-26s broken after %u s (above)\n", map, t / SIM_HZ); return 1; }
 		if (campaign && s.tick % SIM_HZ == 0 && victoryStep(&v, &s, 1) != GAME_ON) break;
 		for (p = 1; p <= 8; p++) if (s.resources[p] < 0) { printf("%-26s player %d has %ld resources after %u s\n", map, p, (long)s.resources[p], t / SIM_HZ); return 1; }
