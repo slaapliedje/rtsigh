@@ -1268,7 +1268,10 @@ static void gameStep(Game *g)
 static void command(Game *g, int cmd)
 {
 	if (cmd == CMD_BUILD) {                             /* the Build row opens under the bar */
-		if (g->ui.bar.open) uiBuildRow(&g->ui, &g->sim);
+		if (g->ui.bar.open) {
+			uiBuildRow(&g->ui, &g->sim);
+			if (!g->ui.bar.sub) uiMessageString(&g->ui, UI_STR_BUILD_RESOURCES);   /* ours: the row is empty (the original shows only what can be built and paid for now, 0x44d714), so say why nothing opened */
+		}
 		return;
 	}
 	if (cmd >= CMD_BUILDING && cmd < CMD_BUILDING + 6 && g->ui.bar.open) {   /* then the outline */

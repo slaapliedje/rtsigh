@@ -3969,7 +3969,13 @@ static int orderTrain2(Sim *s, Unit *u, int to)
  * game: an Initiate in the Temple was offered "train Mage" alone; it cost 100 (the Shaman's
  * price in the unit table) at the click, and the Shaman walked out by itself, within 3 s; a
  * Temple's research cost 1000 and kept the unit busy 44-54 s. Assumed: every training takes
- * 3 s, every research 1000 and 50 s; a unit sent to train from outside walks in first. */
+ * 3 s, every research 1000 and 50 s; a unit sent to train from outside walks in first.
+ * Checked against WW.EXE's own table (unit record +0x19 a count, +0x1a discoveries, +0x1c a mask of
+ * building roles and unit ranks; read by 0x42b958): the rows agree, with two things the chart does
+ * not say. The Destroyer and the Assassin need a Laboratory. And a count is per unit of the new
+ * rank: with n of them already, n + 1 times the count are needed (5 Servants for the first
+ * Architect, 10 for the second), a unit on its way to its training counted as what it will be
+ * (0x4514c8). The command is offered only when all of it holds (0x4514c8, 0x44df9c). */
 #define TRAIN_STEPS    (3 * SIM_HZ)
 #define RESEARCH_STEPS (50 * SIM_HZ)
 #define NONE 255
@@ -3980,8 +3986,8 @@ static const Training trainings[4][7] = {
 		{ 2, TRAIN_SCOUT, 5, 3, 0, NONE, NONE, 0 },    /* Rogue */
 		{ 2, TRAIN_MAGE, 9, 5, 0, NONE, NONE, 0 },     /* Psychic at the University */
 		{ 2, TRAIN_ADVWORKER, 3, 4, 5, NONE, NONE, 0 },/* Architect: 5 Servants, Laboratory */
-		{ 7, TRAIN_WARRIOR, 8, 3, 3, 1, NONE, 0 },     /* Destroyer: 3 Executioners, discovery 1 */
-		{ 5, TRAIN_SCOUT, 6, 3, 4, 0, NONE, 0 },       /* Assassin: 4 Rogues, discovery 0 */
+		{ 7, TRAIN_WARRIOR, 8, 3, 3, 1, 4, 0 },        /* Destroyer: 3 Executioners, a Laboratory, discovery 1 */
+		{ 5, TRAIN_SCOUT, 6, 3, 4, 0, 4, 0 },          /* Assassin: 4 Rogues, a Laboratory, discovery 0 */
 		{ 9, TRAIN_MAGE, 10, 5, 4, 2, NONE, 0 },       /* Psionic: 4 Psychics, discovery 2 */
 	}, {	/* Obblinox */
 		{ 2, TRAIN_WARRIOR, 7, 3, 0, NONE, NONE, 0 },  /* Veteran at the Military Base */
@@ -4063,6 +4069,32 @@ static const Training *training(const Unit *u, int kind)
 	return NULL;
 }
 
+/* As WW.EXE 0x4514c8 counts a rank: a unit on its way to be trained is what it will be. */
+static int countAs(const Sim *s, int owner, int race, int rank)
+{
+	int i, n = 0;
+	for (i = 0; i < s->nUnit; i++) {
+		const Unit *v = &s->unit[i]; int r;
+		if (v->owner != owner || v->state != UNIT_ALIVE || v->recruit || raceOf(v) != race) continue;
+		r = v->job == JOB_TRAIN && v->trainTo ? v->trainTo : v->type < 52 ? simRank(v->type) : 13;
+		n += r == rank;
+	}
+	return n;
+}
+
+/* What unit u lacks for training t: 0 nothing, or simOrderTrain's codes. The price is not part of it. */
+static int trainMissing(const Sim *s, const Unit *u, const Training *t, int kind)
+{
+	int owner = u->owner, race = raceOf(u);
+	if (!hasRole(s, owner, t->role)) return SIM_NEED_BUILDING - t->role;
+	if (t->reqRole != NONE && !hasRole(s, owner, t->reqRole)) return SIM_NEED_BUILDING - t->reqRole;
+	if (simForbiddenUnit(s, race, trainedType(race, t->to))) return SIM_FORBIDDEN;
+	if (t->reqRank && !countAs(s, owner, race, t->reqRank)) return SIM_NEED_UNIT - t->reqRank;
+	if (t->need && countAs(s, owner, race, t->from) < t->need * (countAs(s, owner, race, t->to) + 1)) return SIM_NEED_UNIT - t->from;
+	if (t->research != NONE && !(s->discovered[owner] >> t->research & 1)) return SIM_NEED_RESEARCH - (kind == TRAIN_MACHINE ? 4 : t->role);
+	return 0;
+}
+
 void simUnitWalkOut(Sim *s, int unit) { if (unit >= 0 && unit < s->nUnit && s->unit[unit].state == UNIT_ALIVE) walkOut(s, &s->unit[unit]); }
 
 int simDoorSquare(const Sim *s, int thing, int *x, int *y)
@@ -4095,10 +4127,7 @@ int simTrainKinds(const Sim *s, int u, int kinds[4])
 	if (un->recruit || un->state != UNIT_ALIVE) return 0;
 	for (k = TRAIN_WARRIOR; k <= TRAIN_MACHINE; k++) {
 		const Training *t = training(un, k);
-		if (!t || !hasRole(s, un->owner, t->role)) continue;
-		if (t->research != NONE && !(s->discovered[un->owner] >> t->research & 1)) continue;
-		if (k == TRAIN_MACHINE && t->reqRole != NONE && !hasRole(s, un->owner, t->reqRole)) continue;
-		if (simForbiddenUnit(s, raceOf(un), trainedType(raceOf(un), t->to))) continue;
+		if (!t || trainMissing(s, un, t, k)) continue;
 		kinds[n++] = k;
 	}
 	return n;
@@ -4182,12 +4211,8 @@ int simOrderTrain(Sim *s, int owner, int ui, int kind)
 	if (rules2) return u->owner == owner && u->state == UNIT_ALIVE ? orderTrain2(s, u, kind) : -1;
 	if (u->owner != owner || u->state != UNIT_ALIVE || u->recruit || !(t = training(u, kind))) return -1;
 	race = raceOf(u);
-	if (!hasRole(s, owner, t->role)) return SIM_NEED_BUILDING - t->role;
-	if (t->reqRole != NONE && !hasRole(s, owner, t->reqRole)) return SIM_NEED_BUILDING - t->reqRole;
-	if (simForbiddenUnit(s, race, trainedType(race, t->to))) return SIM_FORBIDDEN;
-	if (kind == TRAIN_MACHINE && !(s->discovered[owner] >> t->research & 1)) return SIM_NEED_RESEARCH - 4;
-	if (t->reqRank && !countRank(s, owner, race, t->reqRank)) return SIM_NEED_UNIT - t->reqRank;
-	if (t->need && countRank(s, owner, race, t->from) < t->need) return SIM_NEED_UNIT - t->from;
+	if (u->job == JOB_TRAIN) return -1;                     /* already on its way to one */
+	if ((k = trainMissing(s, u, t, kind))) return k;
 	price = trainPrice(s, race, t->to);
 	if (s->resources[owner] < price) return SIM_NEED_RESOURCES;
 	s->resources[owner] -= price;                           /* at the click (seen) */
@@ -4396,7 +4421,7 @@ int simUpgrades(const Sim *s, int ui)
 	const Unit *u; int race, rank, base, k, m = 0; uint32_t d;
 	if (ui < 0 || ui >= s->nUnit) return 0;
 	u = &s->unit[ui]; race = raceOf(u); rank = simRank(u->type);
-	if (race < 0 || u->state != UNIT_ALIVE || u->recruit || rank == 4 || u->job == JOB_UPGRADE || !techInside(s, u)) return 0;
+	if (race < 0 || u->state != UNIT_ALIVE || u->recruit || rank == 4 || u->job == JOB_UPGRADE || !hasRole(s, u->owner, 4)) return 0;   /* wherever it stands, while the clan has a technical facility (0x450ea4: player +0x40) */
 	d = s->discovered[u->owner]; base = race == 0 ? 11 : 9;
 	for (k = 0; k < 5; k++) {
 		int ok = (d >> (base + at[k])) & 1;
@@ -4424,7 +4449,12 @@ int simOrderUpgrade(Sim *s, int owner, int ui, int kind)
 	s->resources[owner] -= price;                           /* at the order (as the code: the price comes off first) */
 	u = &s->unit[ui];
 	u->target = 0; u->site = 0; u->npath = 0;
-	u->job = JOB_UPGRADE; u->upKind = (uint8_t)kind; u->jobt = 0;
+	u->job = JOB_UPGRADE; u->upKind = (uint8_t)kind; u->jobt = 0; u->tries = 0;
+	if (!techInside(s, u)) {                                /* from outside it walks into the nearest one first (a player's account of the original) */
+		int k = nearestRole(s, u, 4);
+		u->cast = 0; u->wayN = 0; unroam(u); u->close = 0; u->targetB = 0;
+		if (k >= 0) enter(s, u, k);
+	}
 	return 0;
 }
 
@@ -4607,8 +4637,17 @@ static void paceInside(const Sim *s, Unit *u)
 static void bioWork(Sim *s, Unit *u)
 {
 	static const uint8_t bit[5] = { SIM_BIO_STRENGTH, SIM_BIO_STEALTH, SIM_BIO_VISION, SIM_BIO_SPEED, SIM_BIO_RESILIENCE };
-	if (!techInside(s, u)) { u->job = JOB_NONE; return; }   /* it left: an upgrade paid for is lost (ours) */
+	if (!techInside(s, u)) {
+		if (u->job == JOB_UPGRADE && !u->jobt) {            /* on its way in; standing still outside, it tries again a few times */
+			int k;
+			if (u->npath || u->nx >= 0) return;
+			if (++u->tries % 10) return;
+			if (u->tries <= 40 && (k = nearestRole(s, u, 4)) >= 0) { enter(s, u, k); return; }
+		}
+		u->job = JOB_NONE; return;                          /* it left, or cannot get in: an upgrade paid for is lost (ours) */
+	}
 	if (u->job == JOB_UPGRADE) {
+		u->entering = 0;
 		paceInside(s, u);
 		if (++u->jobt >= s->upgradeSteps) { u->bio |= bit[u->upKind]; u->job = JOB_NONE; event(s, SIM_EV_DONE, u->owner, u->x, u->y); }
 		return;
@@ -5079,8 +5118,9 @@ static void reshape(World *w, int x, int y)               /* a piece and its nei
 	}
 }
 
-/* Who may lay what (WW.EXE 0x4508dc): walls and rock roads any worker; a paved road an advanced
- * worker but for the Eaggra; a land mine the Tha'Roon Architect with an Academy and discovery 3,
+/* Who may lay what (WW.EXE 0x4508dc): solid walls and rock roads any worker; an offensive wall
+ * the Tha'Roon and Obblinox advanced worker, any Eaggra or Shama'Li worker; a paved road the
+ * Tha'Roon and Shama'Li advanced worker, any Obblinox or Eaggra worker; a land mine the Tha'Roon Architect with an Academy and discovery 3,
  * the Obblinox advanced worker with a war college, the Eaggra advanced worker or Tywald, the
  * Shama'Li Designer with discovery 3; a bridge any worker, with a technical facility (the
  * Shama'Li: discovery 6). The war college is building role 3, the technical facility 4. */
@@ -5093,7 +5133,8 @@ int simMayLay(const Sim *s, int wi, int kind)
 	u = &s->unit[wi]; race = raceOf(u); g = simWorkGroup(s, u); owner = u->owner; disc = s->discovered[owner];
 	if (race < 0 || (g != 2 && g != 3) || u->state != UNIT_ALIVE) return SIM_CANNOT;
 	switch (kind) {
-	case PIECE_PAVEDROAD: if (race != 2 && g != 3) return SIM_NEED_BUILDER - 3; break;
+	case PIECE_PAVEDROAD: if ((race == 0 || race == 3) && g != 3) return SIM_NEED_BUILDER - 3; break;
+	case PIECE_OFFWALL: if ((race == 0 || race == 1) && g != 3) return SIM_NEED_BUILDER - 3; break;
 	case PIECE_MINE:
 		if (race == 2 && u->type != 34 && u->type != 57) return SIM_NEED_BUILDER - 3;
 		if (race != 2 && g != 3) return SIM_NEED_BUILDER - 3;
@@ -5787,13 +5828,17 @@ int simMayBuild(const Sim *s, int bi, int type)
 {
 	const Unit *u = &s->unit[bi];
 	const BuildRule *r;
-	int race = raceOf(u), role;
+	int race = !rules2 && u->type == 57 ? 2 : raceOf(u), role;   /* the hero of type 57 is asked as an Eaggra Artisan (WW.EXE 0x44d714) */
 	if (rules2) return mayBuild2(s, u, type);
 	if (type < 0 || type >= RACE_BUILDINGS || race < 0) return -1;
 	role = type % 6;
 	if (simForbiddenRole(s, type / 6, role)) return SIM_FORBIDDEN;
 	r = &buildRules[type / 6][role];
-	if ((u->type == 32 ? 2 : simRank(u->type)) != r->builder) return SIM_NEED_BUILDER - r->builder;   /* the Primemaker builds as a Scrub does (simWorkGroup; which buildings is assumed) */
+	{	/* WW.EXE 0x44aacc: what a worker builds its advanced worker builds too; the Primemaker (32) is asked
+		 * as itself and so builds what needs no Artisan; the hero of type 57 is asked as an Artisan (0x44d714) */
+		int b = u->type == 57 ? 3 : u->type == 32 ? 2 : simRank(u->type);
+		if (b != r->builder && !(r->builder == 2 && b == 3)) return SIM_NEED_BUILDER - r->builder;
+	}
 	for (role = 0; role < 6; role++)
 		if ((r->roles >> role & 1) && !hasRole(s, u->owner, role)) return SIM_NEED_BUILDING - role;
 	if (r->rank && !countRank(s, u->owner, race, r->rank)) return SIM_NEED_UNIT - r->rank;

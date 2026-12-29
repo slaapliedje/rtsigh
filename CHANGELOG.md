@@ -6,6 +6,23 @@ say what was not tried.
 
 ## Not yet released
 
+- War Wind: the tech tree was checked line by line against the original's own code, after a
+  player's list of what each race is offered. What changed:
+  - An advanced worker builds everything a worker builds. Before, it was refused with "This can
+    only be constructed by a ...".
+  - Promotions count per promoted unit, as in the original: 5 Servants for the first Architect,
+    10 for the second, and so on for every race and rank.
+  - The Tha'Roon Destroyer and Assassin also need a Laboratory.
+  - Offensive walls need the Architect (Tha'Roon) or Engineer (Obblinox); Obblinox Workers may
+    lay paved roads.
+- War Wind: commands that cannot be used now are no longer shown, as in the original. The Build
+  row lists only what the unit may build and the clan can pay for; Train appears only when a
+  training is open; Research only with the influence and resources it costs; Drop and Return
+  only while the unit carries something. (If the Build row
+  would be empty, a line says more resources are needed.)
+- War Wind: bio-upgrades can be ordered wherever the unit stands, once you have a technical
+  facility. The unit walks into the nearest one and gets its upgrade there, as in the original.
+  Before, the command showed only inside the building.
 - War Wind: another side's fence, wall or road piece laid out of sight no longer shows in the
   dark on explored ground; like its buildings, it appears once it has been in sight. (Seen at a
   computer player's door.)

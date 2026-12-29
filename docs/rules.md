@@ -290,6 +290,34 @@ research prices are not printed in the hints: open, to be read off the resource 
 trained in that kind of building has done research there (see Research). A count such as
 "5 Servants" means that many must be in play.
 
+Checked against WW.EXE's own checks on 2026-12-29 (buildings 0x44aacc, units 0x42b958 with the
+unit table's +0x19/+0x1a/+0x1c, pieces and vehicles 0x4508dc), after a player's list of what the
+running game offers each race. The tables below agree with the code but for these, which the
+engine now follows:
+- **What a worker builds, its advanced worker builds too.** The building check asks for "a worker
+  or an advanced worker" (types 13/14, 23/24, 43/44) where the chart says worker, and asks for no
+  builder at all for the Courthouse, Inn and home of every race, the Eaggra Plant and the Shama'Li
+  Temple. Only the advanced worker's own buildings are closed to the worker. (Ours had refused an
+  advanced worker every building of a worker's, with "This can only be constructed by a ...".)
+- **A count is per unit of the new rank.** With n of the advanced rank already, (n + 1) times the
+  count of the lower rank are needed: 5 Servants for the first Architect, 10 for the second. A
+  unit on its way to its training is counted as what it will be (0x4514c8).
+- **The Destroyer and the Assassin need a Laboratory** as well (unit table: role 4).
+- **Offensive walls**: the Tha'Roon Architect and the Obblinox Engineer; any Eaggra or Shama'Li
+  worker. **Paved roads**: the Tha'Roon Architect and the Shama'Li Designer; any Obblinox or
+  Eaggra worker.
+- **The hero of type 57** is asked as an Eaggra Artisan (0x44d714).
+- **Nothing that cannot be had now is shown.** The Build row (0x44d714) lists a building, piece or
+  vehicle only when its check returns nothing missing, the price included; Train is on the bar
+  only when a training is open (0x4514c8), Research only with 2500 influence, something to find
+  and its price (0x44ce00), Drop and Return only while something is carried. Seen in the
+  original: an Obblinox Worker with empty hands and 5000 has Move, Attack, Build, Work land,
+  Repair, and its Build row has the Courthouse, Inn, home, solid wall, rock road and paved road.
+- **Bio-upgrades are offered wherever the unit stands** once the clan has a technical facility
+  (0x450ea4 looks at the clan, not at where the unit is; the bar at 0x44ce00 asks nothing more);
+  a player's account: the unit walks into the nearest one by itself. Treatment and Research are
+  offered only inside (0x44ce00 takes the building the unit stands in).
+
 ### Tha'Roon
 | to get | needs |
 |---|---|
@@ -297,9 +325,9 @@ trained in that kind of building has done research there (see Research). A count
 | Architect | 5 Servants, Laboratory; train a Servant there. At most 1 Architect per 5 Servants |
 | Rover (mercenary) | Grande Parlour |
 | Executioner | Servant trained at an Academy |
-| Destroyer | 3 Executioners, research at the Academy; train one |
+| Destroyer | 3 Executioners, Laboratory, research at the Academy; train one |
 | Rogue | Servant trained at an Academy |
-| Assassin | 4 Rogues, research at the Academy, train one at the Academy (help page 31 says Laboratory) |
+| Assassin | 4 Rogues, Laboratory, research at the Academy; train one at the Academy |
 | Psychic | Servant trained at a University |
 | Psionic | 4 Psychics, research at the University; train one |
 | Jump Troop | Assassin with all five bio-upgrades and the cruiser's requirements |
@@ -332,6 +360,7 @@ trained in that kind of building has done research there (see Research). A count
 | Military Base | Worker, Mead Hall, Stronghold |
 | Cathedral | Engineer, Stronghold, research at the Garage |
 | Offensive walls | Engineer |
+| Paved roads | Worker |
 | Bridge, truck | Worker, Garage |
 | Land mines | Engineer, Military Base |
 | Barge | Engineer, research at the Garage |

@@ -412,17 +412,19 @@ static int commands(const Sim *s, const Unit *u, int *cmd)
 		cmd[n++] = CMD_OPTIONS;
 		if (simCanBuyInfluence(s, (int)(u - s->unit)) == 0) cmd[n++] = CMD_INFLUENCE;   /* WW.EXE 0x44d57e: last, with 1000 resources and less than full Influence */
 	}
-	if (simWorkGroup(s, u) == 2 || simWorkGroup(s, u) == 3) {   /* workers; advanced workers too (assumed: they build); the Primemaker (WW.EXE 0x44ce00) */
-		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_DROP; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR; cmd[n++] = CMD_RETURN;
+	if (simWorkGroup(s, u) == 2 || simWorkGroup(s, u) == 3) {   /* workers and advanced workers; the Primemaker (WW.EXE 0x44ce00) */
+		cmd[n++] = CMD_BUILD; cmd[n++] = CMD_WORKLAND; cmd[n++] = CMD_REPAIR;   /* seen on an Obblinox Worker with empty hands: Move, Attack, Build, Work land, Repair and no more */
 	}
-	if (simWorkGroup(s, u) != 2 && simWorkGroup(s, u) != 3 && (u->item[0] || u->item[1])) cmd[n++] = CMD_DROP;   /* others carrying something (assumed) */
-	if (simWorkGroup(s, u) != 2 && simWorkGroup(s, u) != 3 && simCashable(s, u)) cmd[n++] = CMD_RETURN;   /* WW.EXE: anyone carrying resources */
+	if (u->item[0] || u->item[1]) cmd[n++] = CMD_DROP;       /* WW.EXE 0x44ce00: only while it carries a thing */
+	if (u->loads || simCashable(s, u)) cmd[n++] = CMD_RETURN;   /* and Return only while it carries resources, whoever it is */
 	if (simCanSteal(s, (int)(u - s->unit))) cmd[n++] = CMD_TAKERES;                /* WW.EXE 0x44ce00 */
 	if (group == 9 || group == 10) { cmd[n++] = CMD_SPELL; cmd[n++] = CMD_LEARN; }
 	{
 		int kinds[4];
 		if (simTrainKinds(s, (int)(u - s->unit), kinds)) cmd[n++] = CMD_TRAIN;   /* seen last on the Initiate's bar */
-		if (simResearchOpen(s, (int)(u - s->unit))) cmd[n++] = CMD_RESEARCH;    /* only while something is left to find (the icon went away in the original) */
+		if (simResearchOpen(s, (int)(u - s->unit)) && s->influence[u->owner] >= RESEARCH_INFLUENCE
+		    && s->resources[u->owner] >= simResearchPrice(u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : -1, simResearchRole(s, (int)(u - s->unit))))
+			cmd[n++] = CMD_RESEARCH;                        /* WW.EXE 0x44ce00: with something left to find, 2500 influence and the price */
 		if (simUpgrades(s, (int)(u - s->unit))) cmd[n++] = CMD_BIO;            /* WW.EXE: offered while one is left */
 		if (simCanTreat(s, (int)(u - s->unit))) cmd[n++] = CMD_TREAT;
 	}
@@ -449,21 +451,25 @@ void uiSubRow(Ui *ui, int from, const int *cmds, int n)
 }
 
 /* The Build row (seen on an Initiate): the six buildings, then Solid wall, Offensive wall, Rock
- * road, Courthouse nearest the unit; then the vehicles this worker may make (ours: those WW.EXE's
- * check allows but for their price). */
+ * road, Courthouse nearest the unit; then the vehicles. As WW.EXE 0x44d714 fills it: a building is
+ * in the row only when its check (0x44aacc) finds nothing missing, its price included, and a piece
+ * or vehicle only when its own (0x4508dc) does; what the worker may not have, or the clan cannot
+ * pay, is not shown at all. */
 void uiBuildRow(Ui *ui, const Sim *s)
 {
-	int cmds[16], i, n = 0;
-	if (simForbiddenRole(s, ui->race, 0) && simForbiddenRole(s, ui->race, 2)) return;   /* no building at all */
-	for (i = 0; i < 6; i++) if (!simForbiddenRole(s, ui->race, i)) cmds[n++] = CMD_BUILDING + i;
-	{ int r = simMayLay(s, ui->bar.unit, PIECE_MINE); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_MINE; }   /* ours: shown when WW.EXE's check allows but for the price */
-	cmds[n++] = CMD_SOLIDWALL; cmds[n++] = CMD_OFFWALL; cmds[n++] = CMD_ROCKROAD;
-	{ int r = simMayLay(s, ui->bar.unit, PIECE_PAVEDROAD); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_PAVEDROAD; }
-	{ int r = simMayLay(s, ui->bar.unit, PIECE_BRIDGE); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_BRIDGE; }
-	for (i = 0; i < 3; i++) { int r = simVehicleCheck(s, ui->bar.unit, i); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_TRUCK + i; }
-	{ int r = simVehicleCheck(s, ui->bar.unit, 7); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_SCOUTDRONE; }
-	{ int r = simVehicleCheck(s, ui->bar.unit, 6); if (r == 0 || r == SIM_NEED_RESOURCES) cmds[n++] = CMD_ATTACKDRONE; }
-	uiSubRow(ui, CMD_BUILD, cmds, n);
+	static const struct { uint8_t piece, cmd; } lay[] = {
+		{ PIECE_MINE, CMD_MINE }, { PIECE_SOLIDWALL, CMD_SOLIDWALL }, { PIECE_OFFWALL, CMD_OFFWALL },
+		{ PIECE_ROCKROAD, CMD_ROCKROAD }, { PIECE_PAVEDROAD, CMD_PAVEDROAD }, { PIECE_BRIDGE, CMD_BRIDGE } };
+	int cmds[18], i, n = 0, unit = ui->bar.unit;
+	const Unit *u = &s->unit[unit];
+	int race = u->type >= 12 && u->type < 52 ? (u->type - 12) / 10 : ui->race;
+	for (i = 0; i < 6; i++) if (simMayBuild(s, unit, ui->race * 6 + i) == 0) cmds[n++] = CMD_BUILDING + i;
+	for (i = 0; i < 6; i++)
+		if (simMayLay(s, unit, lay[i].piece) == 0 && s->resources[u->owner] >= simPiecePrice(s, lay[i].piece, race)) cmds[n++] = lay[i].cmd;
+	for (i = 0; i < 3; i++) if (simVehicleCheck(s, unit, i) == 0) cmds[n++] = CMD_TRUCK + i;
+	if (simVehicleCheck(s, unit, 7) == 0) cmds[n++] = CMD_SCOUTDRONE;
+	if (simVehicleCheck(s, unit, 6) == 0) cmds[n++] = CMD_ATTACKDRONE;
+	if (n) uiSubRow(ui, CMD_BUILD, cmds, n); else ui->bar.sub = 0;
 }
 
 void uiBarOpen(Ui *ui, const Sim *s, int u, int sqx, int sqy, Rect view)

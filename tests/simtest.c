@@ -427,6 +427,8 @@ static int trainTest(const char *dir, const char *map)
 		if (builder < 0) { printf("train: no second worker, skipped\n"); simFree(&s); worldFree(&w); return 0; }
 		if (race != 3 && (r2 = simMayBuild(&s, builder, race * 6 + 5)) != SIM_NEED_BUILDER - 3) { printf("train: a worker may build the arcanery (%d)\n", r2); return 1; }
 		s.unit[builder].type = (uint8_t)(s.unit[builder].type + 1); w.thing[s.unit[builder].thing].type = s.unit[builder].type;
+		for (i = 0; i < 3; i++)                             /* WW.EXE 0x44aacc: what a worker builds, its advanced worker builds too */
+			if ((r2 = simMayBuild(&s, builder, race * 6 + i)) <= SIM_NEED_BUILDER && r2 > SIM_NEED_BUILDER - 11) { printf("train: an advanced worker may not build building %d (%d)\n", i, r2); return 1; }
 		s.discovered[1] = 0x3ffff;
 		if (buildNear(&s, builder, race * 6 + 0) < 0 && race == 2) { printf("train: could not build the courthouse\n"); return 1; }
 		if (buildNear(&s, builder, race * 6 + 5) < 0) { printf("train: could not build the arcanery (%d)\n", simMayBuild(&s, builder, race * 6 + 5)); return 1; }
@@ -1187,7 +1189,7 @@ static int crossTest(const char *dir)
 		for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && s.stats[s.unit[i].type].group == 2) wk = i;
 		if (wk < 0) { printf("no worker on Shama'Li 2, skipped\n"); return 0; }
 		s.unit[wk].type = 14; w.thing[s.unit[wk].thing].type = 14;   /* a Tha'Roon Architect: a barge needs only the discovery */
-		s.discovered[1] |= 1u << 4; s.resources[1] = 20000;
+		s.discovered[1] |= 1u << 4; s.resources[1] = s.vehiclePrice[1][0];   /* the barge's price and no more: with the price of a building the computer would have its only worker build first, as an advanced worker may too */
 		for (k = 0; k < SIM_HZ * 600 && !made; k++) {
 			aiStep(&ai, &s); simStep(&s); if (check(&s, s.tick)) return 1;
 			for (i = 0; i < s.nUnit; i++) made |= (s.unit[i].owner == 1 || s.unit[i].madeBy == 1) && s.unit[i].state == UNIT_ALIVE && s.unit[i].type == SIM_VEHICLE + 1;   /* whole: nobody's until someone gets in */
@@ -1415,20 +1417,20 @@ static int bioTest(const char *dir, const char *map)
 	if (worker < 0 || warrior < 0) { printf("bio-upgrades: no worker and fighter on %s, skipped\n", map); simFree(&s); worldFree(&w); return 0; }
 	race = (s.unit[worker].type - 12) / 10;
 	s.resources[1] = 100000; s.discovered[1] = 0x3ffff;
-	if (simUpgrades(&s, warrior)) { printf("bio-upgrades: offered outside a technical facility\n"); return 1; }
+	if (simUpgrades(&s, warrior)) { printf("bio-upgrades: offered without a technical facility\n"); return 1; }
 	for (r = 1; r < 4 && simMayBuild(&s, worker, race * 6 + 4) <= SIM_NEED_BUILDING && simMayBuild(&s, worker, race * 6 + 4) > SIM_NEED_BUILDING - 6; r++)
 		buildNear(&s, worker, race * 6 + (SIM_NEED_BUILDING - simMayBuild(&s, worker, race * 6 + 4)));
 	if (race == 3) buildNear(&s, worker, race * 6 + 3);
 	if ((site = buildNear(&s, worker, race * 6 + 4)) < 0) { printf("bio-upgrades: could not build the technical facility\n"); return 1; }
-	for (i = 0; i < s.nUnit; i++) s.unit[i].selected = i == warrior;
-	if (!simOrderEnter(&s, 1, s.site[site].sx + 1, s.site[site].sy + 1)) { printf("bio-upgrades: the fighter would not go in\n"); return 1; }
-	for (t = 0; t < SIM_HZ * 60 && !simUpgrades(&s, warrior); t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
-	if (!(simUpgrades(&s, warrior) & 1)) { printf("bio-upgrades: no Strength inside (mask %d)\n", simUpgrades(&s, warrior)); return 1; }
+	(void)site;
+	/* WW.EXE 0x450ea4, 0x44ce00: offered wherever the unit stands once the clan has the facility; it walks in by itself */
+	if (!(simUpgrades(&s, warrior) & 1)) { printf("bio-upgrades: no Strength with a technical facility (mask %d)\n", simUpgrades(&s, warrior)); return 1; }
+	if (s.unit[warrior].in[2]) { printf("bio-upgrades: the fighter is in a building before its order\n"); return 1; }
 	if (s.stats[s.unit[warrior].type].group > 3 && simFreeSlots(&s, &s.unit[warrior]) != 1) { printf("bio-upgrades: a fighter carries %d, not 1\n", simFreeSlots(&s, &s.unit[warrior])); return 1; }
 	before = s.resources[1];
 	if ((r = simOrderUpgrade(&s, 1, warrior, 0))) { printf("bio-upgrades: Strength refused (%d)\n", r); return 1; }
 	if (before - s.resources[1] != s.bioPrice[0][race]) { printf("bio-upgrades: paid %ld, not %d\n", before - s.resources[1], s.bioPrice[0][race]); return 1; }
-	for (t = 0; t < SIM_HZ * 60 && !(s.unit[warrior].bio & SIM_BIO_STRENGTH); t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+	for (t = 0; t < SIM_HZ * 120 && !(s.unit[warrior].bio & SIM_BIO_STRENGTH); t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
 	if (!(s.unit[warrior].bio & SIM_BIO_STRENGTH)) { printf("bio-upgrades: Strength never came\n"); return 1; }
 	if (simUpgrades(&s, warrior) & 1) { printf("bio-upgrades: Strength offered twice\n"); return 1; }
 	if (simFreeSlots(&s, &s.unit[warrior]) != 2) { printf("bio-upgrades: with Strength it carries %d, not 2\n", simFreeSlots(&s, &s.unit[warrior])); return 1; }
@@ -1438,7 +1440,7 @@ static int bioTest(const char *dir, const char *map)
 	if ((r = simOrderTreat(&s, 1, warrior))) { printf("bio-upgrades: treatment refused (%d)\n", r); return 1; }
 	for (t = 0; t < SIM_HZ * 30 && s.unit[warrior].job == JOB_TREAT; t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
 	if (s.unit[warrior].hp != s.stats[s.unit[warrior].type].hp || before - s.resources[1] != 10 * s.treatPrice[race]) { printf("bio-upgrades: treatment healed to %d of %d for %ld\n", s.unit[warrior].hp, s.stats[s.unit[warrior].type].hp, before - s.resources[1]); return 1; }
-	printf("bio-upgrades on %s: none outside; Strength for %d in %.0f s, then carries 2; 10 points of treatment for %ld in %.1f s\n", map, s.bioPrice[0][race], (double)k / SIM_HZ, before - s.resources[1], (double)t / SIM_HZ);
+	printf("bio-upgrades on %s: none without the facility; ordered from outside, Strength for %d in %.0f s, then carries 2; 10 points of treatment for %ld in %.1f s\n", map, s.bioPrice[0][race], (double)k / SIM_HZ, before - s.resources[1], (double)t / SIM_HZ);
 	simFree(&s); worldFree(&w);
 	return 0;
 }
@@ -2133,6 +2135,12 @@ static int layTest(const char *dir, const char *map)
 		printf("a wall piece broken in %.0f s; ", (double)t / SIM_HZ);
 		/* an offensive wall of nobody's hurts the worker walking over it */
 		s.resources[1] = 10000;
+		{	/* WW.EXE 0x4508dc: the Tha'Roon and Obblinox worker may not lay one, their advanced worker may */
+			int race = (s.unit[worker].type - 12) / 10, r = simMayLay(&s, worker, PIECE_OFFWALL);
+			if ((race == 0 || race == 1) != (r == SIM_NEED_BUILDER - 3)) { printf("offensive wall: a worker of race %d gets %d\n", race, r); return 1; }
+			if (r) { s.unit[worker].type = (uint8_t)(s.unit[worker].type + 1); w.thing[s.unit[worker].thing].type = s.unit[worker].type; }
+			if (simMayLay(&s, worker, PIECE_OFFWALL)) { printf("offensive wall: the advanced worker may not (%d)\n", simMayLay(&s, worker, PIECE_OFFWALL)); return 1; }
+		}
 		for (j = 0; j < 4; j++) {
 			int ox = s.unit[worker].sx + (j == 0) - (j == 1), oy = s.unit[worker].sy + (j == 2) - (j == 3), hp0;
 			if (simOrderLay(&s, 1, worker, PIECE_OFFWALL, ox, oy)) continue;

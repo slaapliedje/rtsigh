@@ -2928,8 +2928,9 @@ Bio-upgrades and treatment (WW.EXE: which ones at 0x450ea4 and 0x450f48, buying 
 Prices at 0x4b61ca, five words a kind (four races, then the time-table entry, 3 for all): Strength
 75/125/150/150, Stealth 100/150/200/75, Vision 75/150/150/125, Speed 100/200/200/200, Resilience
 75/100/175/125. Treatment a point at 0x4b6288: 2/4/3/5. A unit's upgrades are a byte of bits: 1
-Strength, 2 Stealth, 4 Vision, 8 Resilience, 16 Speed. Offered in the clan's technical facility
-to race units of rank below 11 but not 4 (mercenaries), each once: Tha'Roon by discoveries 11-15,
+Strength, 2 Stealth, 4 Vision, 8 Resilience, 16 Speed. Offered, wherever the unit stands, once
+the clan has a technical facility (0x450ea4 reads player +0x40; the engine has the unit walk into
+the nearest one, as a player saw the original do) to race units of rank below 11 but not 4 (mercenaries), each once: Tha'Roon by discoveries 11-15,
 Obblinox Vision/Strength/Speed by discoveries 11-13 with Resilience free and Stealth once it has an
 Engineer, Eaggra Resilience/Stealth/Vision by discoveries 9-11 with Strength and Speed free,
 Shama'Li by discoveries 9-13 and only with an Outpost. Stealth is not offered to a unit already at
