@@ -437,9 +437,9 @@ static int canStand(const World *w, const Unit *u, int x, int y);
 
 /* War Wind's Truck and Cruiser hold two squares by two, (sx, sy) the top left one: read from the
  * running game's grid (0x4f1f28), 2026-12-24, at rest and at every step of a drive, and a truck
- * sent where its four squares do not fit stops where they last did. The Barge too (its own
- * stand rule, canStand); the Ferry still holds one square. */
-static int big(const Unit *u) { return !rules2 && u->type >= SIM_VEHICLE && u->type <= SIM_VEHICLE + 2; }
+ * sent where its four squares do not fit stops where they last did. The Barge and the Ferry too
+ * (their own stand rules, canStand): 0x43c0ac gives every vehicle size 2. */
+static int big(const Unit *u) { return !rules2 && u->type >= SIM_VEHICLE && u->type <= SIM_VEHICLE + 3; }
 int simBig(const Unit *u) { return big(u); }
 
 /* How many squares (x, y) is from the square(s) v holds: 0 on them. */
@@ -706,6 +706,7 @@ int simInit(Sim *s, World *w, const char *exe)
 		u->facing = 2; u->walked = 0;                       /* standing: frame 8 + 2 */
 		if (simIsVehicle(u->type)) u->facing = 0;           /* vehicles: the map's frame, 0 or 1 on every campaign map: facing north */
 		if (!rules2 && u->type == SIM_VEHICLE + 3) u->ferry = (uint8_t)(1 + (th->frame == 1 ? 2 : 0));   /* the Ferry (WW.EXE 0x43c590): frame 1 sails east first, else north; under way from the start */
+		if (u->ferry && u->owner) { u->owner = 0; w->thing[u->thing].owner = 0; }   /* ours: a Ferry a map gives to a side (one on Confluence) is nobody's like the rest, or only that side could ever ride it; the game empties one of its owner when its riders leave (0x43bebc) */
 		if (rules2 && th->face) u->facing = (uint8_t)(th->face - 1);   /* War Wind II's maps say which way (the game's frame routines go by it) */
 		setFrame(s, u);
 		if (u->owner >= 1 && u->owner <= 8 && s->stats[u->type].group != 11) s->clan[u->owner]++;   /* creatures aside */
@@ -806,6 +807,15 @@ static int canStand(const World *w, const Unit *u, int x, int y)   /* with (x, y
 			else if (w->blocked[k]) return 0;
 		}
 		return water >= 2;
+	}
+	if (!rules2 && u->type == SIM_VEHICLE + 3) {        /* the Ferry (0x43cae4, mode -1): all four squares, water or ground with nothing on it (its test does not ask for water) */
+		int i;
+		if (x < 0 || y < 0 || x + 1 >= w->gw || y + 1 >= w->gh) return 0;
+		for (i = 0; i < 4; i++) {
+			int k = (y + (i >> 1)) * w->gw + x + (i & 1);
+			if (!(w->ground[k] & GROUND_WATER) && w->blocked[k]) return 0;
+		}
+		return 1;
 	}
 	if (big(u)) return canStand1(w, u, x, y) && canStand1(w, u, x + 1, y) && canStand1(w, u, x, y + 1) && canStand1(w, u, x + 1, y + 1);
 	return canStand1(w, u, x, y);
@@ -1387,6 +1397,7 @@ static void moveUnit(Sim *s, Unit *u)
 		int f;
 		if (u->nx < 0) {                                /* on its square: may it step into the next? */
 			uint16_t o = big(u) ? otherOn(s, u, px, py) : s->occ[py * w->gw + px];
+			if (u->ferry && (!canStand(w, u, px, py) || (o && o != me))) { u->npath = 0; break; }   /* the Ferry never leaves its line: it stops, and turns round (ferries) */
 			if (!canStand(w, u, px, py)) {                  /* something went up on its way since: a new way */
 				int gx0 = u->path[0][0], gy0 = u->path[0][1];
 				s->detours++;
@@ -6963,11 +6974,12 @@ static void droneStep(Sim *s, Unit *u)
 }
 
 /* War Wind's Ferry (WW.EXE 0x43e314, each step; it takes no orders, 0x429028 and 0x44ce00): it
- * sails straight its own way, riders or not, to the next dock (a piece of class 5 type 5 on its
- * line), lies there 0x70 steps with its way turned round (0x426ef8), and sails back. Its riders
- * get out at the dock (the help); a Ferry nobody is left in belongs to nobody again (0x43bebc).
- * One that finds no dock ahead or cannot get on turns round and waits the same. Our Ferry stops
- * on the water square nearest the dock (the game's stops a square or two short of it). */
+ * sails straight its own way, riders or not, until the square just ahead of the four it holds,
+ * on its top left square's line, has a dock on it (a piece of class 5 type 5): two squares on
+ * sailing east or south, one sailing north or west. There it lies 0x70 steps with its way turned
+ * round (0x426ef8), and sails back. Its riders get out at the dock (the help); a Ferry nobody is
+ * left in belongs to nobody again (0x43bebc). One that finds no dock ahead or cannot get on
+ * (the ground, or somebody on one of the four squares ahead) turns round and waits the same. */
 static int ferryDock(const World *w, int x, int y)
 {
 	int i;
@@ -6996,7 +7008,7 @@ static void ferries(Sim *s)
 	if (rules2) return;
 	for (i = 0; i < s->nUnit; i++) {
 		Unit *u = &s->unit[i];
-		int d, dx, dy, k, tx = -1, ty = -1;
+		int d, dx, dy, k, off, tx = -1, ty = -1;
 		if (!u->ferry || u->state != UNIT_ALIVE) continue;
 		if (u->ferryWait) { u->ferryWait--; continue; }
 		if (u->nx >= 0 || u->npath) continue;               /* under way */
@@ -7005,13 +7017,14 @@ static void ferries(Sim *s)
 			d = ferryAhead(w, u, (d + 2) & 7) ? (d + 2) & 7 : (d + 6) & 7;   /* no dock along its way but across it: the docks say which way it runs (its map frame did not, on Shama'Li 3) */
 		u->ferry = (uint8_t)(d + 1);
 		dx = d == 2 ? 1 : d == 6 ? -1 : 0; dy = d == 0 ? -1 : d == 4 ? 1 : 0;
-		for (k = 1; k < w->gw && tx < 0; k++) {               /* the next dock ahead, and the last water square before it */
+		off = d == 2 || d == 4 ? 2 : 1;                      /* how far ahead of its top left square the square past its four is */
+		for (k = 1; k < w->gw && tx < 0; k++) {               /* the next dock ahead, and the last place before it where it fits */
 			int x = u->sx + dx * k, y = u->sy + dy * k, j;
 			if (x < 0 || y < 0 || x >= w->gw || y >= w->gh) break;
 			if (!ferryDock(w, x, y)) continue;
-			for (j = k - 1; j >= 0 && tx < 0; j--) if (j == 0 || canStand(w, u, u->sx + dx * j, u->sy + dy * j)) { tx = u->sx + dx * j; ty = u->sy + dy * j; }
+			for (j = k >= off ? k - off : 0; j >= 0 && tx < 0; j--) if (j == 0 || canStand(w, u, u->sx + dx * j, u->sy + dy * j)) { tx = u->sx + dx * j; ty = u->sy + dy * j; }
 		}
-		if (tx >= 0 && (tx != u->sx || ty != u->sy)) {
+		if (tx >= 0 && (tx != u->sx || ty != u->sy) && canStand(w, u, u->sx + dx, u->sy + dy) && !otherOn(s, u, u->sx + dx, u->sy + dy)) {   /* the way ahead free (0x43cae4 before each step) */
 			findPath(s, u, u->sx, u->sy, tx, ty, 0);
 			if (u->npath) continue;
 		}
@@ -9567,12 +9580,12 @@ static void board(Sim *s, Unit *u)
 {
 	Unit *v = u->aboard ? &s->unit[u->aboard - 1] : NULL;
 	if (!v || v->state != UNIT_ALIVE || simPassengers(v) >= SIM_CARGO || (v->owner && v->owner != u->owner) || needsKeys26(s, u, v) || (rules2 && (v->air || v->lift || v->under || v->dig))) { u->job = JOB_NONE; u->aboard = 0; return; }
-	{
+	if (!(v->ferry && !v->ferryWait)) {                      /* a Ferry under way: wait for it to dock (one who got in as it came in was put out again at that dock) */
 		int reach = v->swims && !u->swims ? 2 : 1;              /* a boat off the shore: from two squares (assumed) */
 		if (gapTo(v, u->sx, u->sy) <= reach) { getIn(s, u, (int)(v - s->unit)); return; }
 	}
 	if (u->nx >= 0 || u->npath) return;                      /* still walking */
-	if (v->ferry && !v->ferryWait) return;                   /* a Ferry under way: wait for it to dock */
+	if (v->ferry && !v->ferryWait) return;
 	if (++u->tries > 6) { u->job = JOB_NONE; u->aboard = 0; return; }
 	walkToVehicle(s, u, v);                                  /* it may have moved, or we stopped short */
 }

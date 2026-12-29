@@ -644,7 +644,7 @@ Other unit facts [help]:
   left-clicking the vehicle (the help says so; a right-click or Move does not do it). Ours: the
   Truck and the Cruiser the same, and a Truck sent where it does not fit goes to the nearest
   place it does, which can be nearer than where the game's stopped (it gave up at 89,102 where
-  ours goes on to 85,99); the Ferry holds one square in ours (the Barge two by two since 2026-12-27). In the game they hold two by two as well: 0x43c0ac gives every vehicle it makes size 2, and at rest on Circle of Four the vehicle of type 82 held (95,32)-(96,33) and the Ferry (14,90)-(15,91) [seen in the grid]. A Barge is laid where two or three of its four squares are water (0x43cae4, mode -5: the stand test 0x425568 takes that mode as a boat's, a square of type 30), so across the shore; read earlier as "land". Under way it fits where at least two of the four are water, and the others hold no unit, building, crystal, rock or ridge; no other vehicle on any of them [code]. A Ferry needs all four, and its stand test does not ask for water. Ours: the Barge so; the Ferry not done (it changes its run and docking). The work before a wreck is whole is half
+  ours goes on to 85,99). The Barge and the Ferry hold two by two as well (ours since 2026-12-27 and 2026-12-29): 0x43c0ac gives every vehicle it makes size 2, and at rest on Circle of Four the vehicle of type 82 held (95,32)-(96,33) and the Ferry (14,90)-(15,91) [seen in the grid]. A Barge is laid where two or three of its four squares are water (0x43cae4, mode -5: the stand test 0x425568 takes that mode as a boat's, a square of type 30), so across the shore; read earlier as "land". Under way it fits where at least two of the four are water, and the others hold no unit, building, crystal, rock or ridge; no other vehicle on any of them [code]. A Ferry needs all four, and its stand test does not ask for water: on Confluence one docks with three of its squares on the shore. Ours: both so. The work before a wreck is whole is half
   the vehicle's time entry in ticks [code: 0x436846; the record's byte 16, read so far as a
   speed, is an entry of the work times at 0x4b269e]: Truck 600, Barge 480, Cruiser 840. The
   Truck's was seen as 11-13 s, so a tick is a fiftieth of a second: 12 s, 9.6 s, 16.8 s (the
@@ -659,8 +659,16 @@ Other unit facts [help]:
   units leave a ferry by themselves when it docks. The Ferry sails between its two docks all game,
   lying 0x70 steps at each, and takes no orders [code: docs/formats.md, Vehicles]. Assumed: the
   100 is paid on boarding (a unit whose side has less does not get in); a unit sent to a Ferry
-  under way waits for it to dock; our Ferry stops on the water square nearest the dock; when its
-  map frame gives a way with no dock on it, the docks decide (Shama'Li 3).
+  under way waits for it to dock, and gets in only while it lies there (one who got in as it
+  came in was put out again at the same dock); when its map frame gives a way with no dock on
+  it, the docks decide (Shama'Li 3). It docks when the square just ahead of its four, on its
+  top left square's line, holds the dock: one square short of it sailing north or west, two
+  sailing south or east [code: 0x43e314]. When it does not fit ahead, or somebody stands on
+  one of the four squares ahead, it turns round and lies its 0x70 steps where it is [code;
+  not seen], so units standing on the shore squares it docks on keep it out. Ours the same; a
+  Ferry a map gives to a side (one on Confluence, player 2's) is nobody's in ours like the rest.
+  Not settled: Circle of Four's first Ferry starts at 14,89 in ours and was seen holding
+  (14,90)-(15,91) in the game, at a moment not noted.
 - Bridges and other contested structures are held by the strongest force nearby.
 
 ## Economy [help]

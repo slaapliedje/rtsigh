@@ -773,8 +773,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       stands only where all four are free land, and others walk round all of it (sim.c: big,
       hold, otherOn, letGoBut; canStand tests the four). Measured in the running game's grid
       first (docs/rules.md, Wrecks). Checked by simtest's truck test on the same map and drive,
-      the audit's occupancy rule, sweeps and bots. Not done: the Barge and Ferry (not looked
-      at); the game's way of giving up early when sent where it does not fit.
+      the audit's occupancy rule, sweeps and bots. The Barge and the Ferry followed (2026-12-27,
+      2026-12-29). Not done: the game's way of giving up early when sent where it does not fit.
 - [x] War machines (2026-12-24): a unit with all five bio-upgrades becomes its race's Jump Troop,
       Colossus, Grenadier or Elemental by its Train command (docs/rules.md; simtest `machine`, all
       four races). Until then nothing in ours made them. Open: the Jump Troop's Jump (command
@@ -786,8 +786,11 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       that purple), painted into a copy of the picture for owners 2-8 when first drawn. Seen
       on screen for all eight with a test switch; only player 2's is checked against the
       original.
-- [ ] Vehicles, still open: the Ferry as two squares by two (seen in the grid; the Barge done
-      2026-12-27: at least two of its four squares water, laid where two or three are, docs/rules.md); what calling the maker away does. Done 2026-12-27, from WW.EXE: the
+- [ ] Vehicles, still open: what calling the maker away does. The Ferry is two squares by two
+      since 2026-12-29 (docks as 0x43e314 has it, turns round when blocked, boarded only while it
+      lies at a dock; simtest's ferry test rides it over on Tha'Roon 2, and all 43 ferries of
+      the 11 maps that have one were watched to lie only at their docks; not seen on screen), the Barge since
+      2026-12-27 (at least two of its four squares water, laid where two or three are, docs/rules.md). Done 2026-12-27, from WW.EXE: the
       work before a wreck is whole (12 s a Truck, 9.6 a Barge, 16.8 a Cruiser) and a repair stroke
       on a vehicle (2 points at the race's price, its own pause after each); not timed in the game.
 - [x] Hiring a mercenary costs 1200, 1300, 1400, 1000 (Tha'Roon, Obblinox, Eaggra, Shama'Li),

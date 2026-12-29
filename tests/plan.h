@@ -164,8 +164,8 @@ static int planFerry(Sim *s, int p, int i, int x, int y)
 		if (best < 0 || L[near] < best) { best = L[near]; bf = f; bx = dk[near][0]; by = dk[near][1]; }
 	}
 	if (bf < 0 || s->resources[p] < FERRY_FARE) return 0;
-	if (planDist(u->sx, u->sy, bx, by) > 1) { if (planIdle(u) || u->npath) simUnitMove(s, i, bx, by); }
-	else simOrderBoard(s, p, i, bf);                     /* at the dock: on board as it comes in */
+	if (planDist(u->sx, u->sy, bx, by) > 2) { if (planIdle(u) || u->npath) simUnitMove(s, i, bx, by); }
+	else simOrderBoard(s, p, i, bf);                     /* by the dock: on board as it comes in (from two squares: one that only stood there, on the ground the Ferry lies on, kept it from docking) */
 	return 1;
 }
 

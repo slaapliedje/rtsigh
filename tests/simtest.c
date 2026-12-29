@@ -1273,6 +1273,45 @@ static int vehicleTest(const char *dir)
  * measured in the running game (2026-12-24). There it reached 93,98, and sent on to 83,101 (ruin)
  * it stopped at 89,102, where the square below the next one west is ruin. Ours looks further
  * for the nearest place its four squares fit, so it ends nearer; that is not checked here. */
+/* War Wind's Ferry (Tha'Roon 2's, on the row 39 between the docks at 46 and 63): it holds two
+ * squares by two, lies one square east of its west dock and two west of its east one (WW.EXE
+ * 0x43e314), and takes a unit over for 100. */
+static int ferryTest(const char *dir)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, f = -1, u, x, y, lay[2] = { 0, 0 }, rode = 0, out = 0;
+	uint32_t t; long had;
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (worldLoadWW1(&w, dir, "SCENARIO/LEVELS.DAT:1", err, sizeof err) || simInit(&s, &w, exe)) { printf("ferry: no Tha'Roon 2, skipped\n"); return 0; }
+	for (i = 0; i < s.nUnit; i++) if (s.unit[i].ferry && f < 0) f = i;
+	if (f < 0 || s.unit[f].sx != 57 || s.unit[f].sy != 39) { printf("ferry: no Ferry at 57,39\n"); return 1; }
+	for (u = -1, x = 45; x >= 40 && u < 0; x--) for (y = 37; y <= 42 && u < 0; y++) if (!w.blocked[y * w.gw + x]) u = simAddUnit(&s, 13, 1, x, y);
+	if (u < 0) { printf("ferry: no room for a unit by the west dock\n"); return 1; }
+	s.resources[1] = 500; had = s.resources[1];
+	if (simOrderBoard(&s, 1, u, f)) { printf("ferry: the unit may not board\n"); return 1; }
+	for (t = 0; t < SIM_HZ * 240 && !out; t++) {
+		const Unit *v = &s.unit[f];
+		simStep(&s);
+		for (i = 0; i < 4; i++) {
+			int k = (v->sy + (i >> 1)) * w.gw + v->sx + (i & 1);
+			if (s.occ[k] != f + 1 && !(v->nx >= 0)) { printf("ferry: at %d,%d it does not hold its four squares (%u s)\n", v->sx, v->sy, (unsigned)(t / SIM_HZ)); return 1; }
+		}
+		if (v->sy != 39) { printf("ferry: it left its row (at %d,%d)\n", v->sx, v->sy); return 1; }
+		if (v->ferryWait) {
+			if (v->sx == 47) lay[0] = 1; else if (v->sx == 61) lay[1] = 1;
+			else { printf("ferry: it lies at %d,39, not at 47 or 61\n", v->sx); return 1; }
+		}
+		if (s.unit[u].state == UNIT_ABOARD) rode = 1;
+		else if (rode) out = 1;
+	}
+	if (!rode) { printf("ferry: the unit was not taken aboard in 4 minutes (at %d,%d)\n", s.unit[u].sx, s.unit[u].sy); return 1; }
+	if (!out || s.unit[u].sx < 60) { printf("ferry: the unit did not get out at the east dock (state %d at %d,%d)\n", s.unit[u].state, s.unit[u].sx, s.unit[u].sy); return 1; }
+	if (s.resources[1] != had - FERRY_FARE) { printf("ferry: the ride cost %ld, not %d\n", had - (long)s.resources[1], FERRY_FARE); return 1; }
+	if (s.unit[f].owner) { printf("ferry: emptied, it still belongs to player %d\n", s.unit[f].owner); return 1; }
+	printf("ferry: two squares by two, lay at 47 and 61 (%d %d), took a unit over to %d,%d for %d in %u s\n", lay[0], lay[1], s.unit[u].sx, s.unit[u].sy, FERRY_FARE, (unsigned)(t / SIM_HZ));
+	return 0;
+}
+
 static int truckHolds(const Sim *s, const World *w, int t, const char **why)
 {
 	const Unit *v = &s->unit[t]; int i, j;
@@ -2353,7 +2392,7 @@ int main(int argc, char **argv)
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "minebridge")) return mineBridgeTest(argv[1], map);   /* one test on any map */
 	if (wallTest(argv[1], map)) return 1;
 	if (buildTest(argv[1], map) || mineTest(argv[1], map) || hireTest(argv[1], map) || trainTest(argv[1], map) || machineTest(argv[1], map) || spellTest(argv[1], map) || moreSpellsTest(argv[1], map) || itemRulesTest(argv[1], map) || mineBridgeTest(argv[1], map) || droneTest(argv[1], map) || razeTest(argv[1], map) || layTest(argv[1], map) || ordersTest(argv[1], map) || makeTest(argv[1], map) || bioTest(argv[1], map) || stealthTest(argv[1], map) || allyTest(argv[1], map) || (strcmp(map, "SCENARIO/LEVELS.DAT:0") == 0 && (winOverTest(argv[1]) || scriptTest(argv[1]))) || aiRepairTest(argv[1], map) || victoryTest(argv[1], map) || setupTest(argv[1], map) || soundEventsTest(argv[1], map) || harmTest(argv[1], map) || saveTest(argv[1], map)) return 1;
-	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || truckTest(argv[1]) || hallTest(argv[1]))) return 1;
+	if (!strcmp(map, "SCENARIO/LEVELS.DAT:0") && (campaignTest(argv[1]) || itemTest(argv[1]) || vehicleTest(argv[1]) || ferryTest(argv[1]) || truckTest(argv[1]) || hallTest(argv[1]))) return 1;
 	if (aiRun(argv[1], map, 1) != aiRun(argv[1], map, 0)) { printf("ai: the same game went differently the second time\n"); return 1; }
 	printf("ai: same game twice: yes\n");
 	return 0;

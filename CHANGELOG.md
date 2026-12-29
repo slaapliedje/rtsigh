@@ -37,6 +37,7 @@ say what was not tried.
   Before, each stayed hidden until it came into sight once more.
 - War Wind: each vehicle takes its own time to make. Before, every one took a Truck's 12 seconds; now a Barge is whole after about 10 and a Cruiser after about 17, as in the original's tables. Mending a vehicle goes at each vehicle's own pace too.
 - War Wind: a Barge is two squares by two, as in the original, and lies across the shore: at least two of its squares on water, the others on free ground. It is laid down with the same box as a Truck.
+- War Wind: a Ferry is two squares by two as well, and docks where the original's does: right beside its dock. It keeps strictly to its line: when something is in its way it turns round and waits instead of steering round. A unit sent aboard gets in once the Ferry lies at the dock (one that got in as it came in was put straight back out). A Ferry that a map gave to one side can be ridden by everybody.
 
 ## 0.2.13 (2026-12-25)
 
