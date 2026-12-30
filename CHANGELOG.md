@@ -6,6 +6,9 @@ say what was not tried.
 
 ## Not yet released
 
+- A long hint (the Build row's "Citadel (Courthouse) 3000R. Typically the first building
+  built...") was cut off at the screen's edge when the Command Strip is on. It is now wrapped at
+  word gaps, with the last line in the bottom bar and the others above it. Reported by a player.
 - War Wind: the tech tree was checked line by line against the original's own code, after a
   player's list of what each race is offered. What changed:
   - An advanced worker builds everything a worker builds. Before, it was refused with "This can

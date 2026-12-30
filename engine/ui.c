@@ -548,7 +548,31 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 		int hx = ui->bar.open && ui->bar.strip ? ui->bar.x + ui->bar.n * ICON + 8 : 30;   /* the commands in the bottom bar: the hint after them */
 		const char *t = i == CMD_HIRE ? ui->hire : i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf) ? buf : NULL;
 		ui->lineEnd = 0;
-		if (t) { text(worldSet(w, 0, FONT + 4 * ui->race), out, hx, 460 + ui->oy, t); ui->lineEnd = hx + textWidth(worldSet(w, 0, FONT + 4 * ui->race), t); }
+		if (t) {
+			const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race);
+			if (!f || hx + textWidth(f, t) <= out->w - 4) { text(f, out, hx, 460 + ui->oy, t); ui->lineEnd = hx + textWidth(f, t); }
+			else {                                          /* ours: too long for the line (the original cuts it off at the screen's edge): wrapped at word gaps, the last line in the bar and the others above it, clear of an open row and of the panel */
+				char line[8][200]; int n = 0, k, x = hx, right = ui->bar.open && ui->bar.viewRight > hx ? ui->bar.viewRight - 4 : out->w - 4;
+				const char *p = t;
+				if (ui->bar.open && ui->bar.sub && ui->bar.subx + ui->bar.nsub * ICON + 8 > x) x = ui->bar.subx + ui->bar.nsub * ICON + 8;
+				while (*p && n < 8) {
+					int brk = 0, len;
+					for (len = 0; p[len] && len < 198; len++) {
+						memcpy(line[n], p, (size_t)len + 1); line[n][len + 1] = 0;
+						if (x + textWidth(f, line[n]) > right && brk) break;
+						if (p[len] == ' ') brk = len;
+					}
+					if (p[len] && brk) len = brk;
+					memcpy(line[n], p, (size_t)len); line[n][len] = 0;
+					p += len; while (*p == ' ') p++;
+					n++;
+				}
+				for (k = 0; k < n; k++) {
+					text(f, out, x, 460 + ui->oy - 16 * (n - 1 - k), line[k]);
+					if (k == n - 1) ui->lineEnd = x + textWidth(f, line[k]);
+				}
+			}
+		}
 	}
 	if (ui->msgTicks) {                                 /* wrapped at word gaps to the view's width */
 		const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race);
