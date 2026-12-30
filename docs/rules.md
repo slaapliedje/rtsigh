@@ -652,8 +652,10 @@ Other unit facts [help]:
   (2, 1, 1, 2 at 0x4b6292, paid before the points, 0x42eeb0) for 2 points (0x42f0fd), and the
   next stroke after the swing and max(1, time / 2 / hit points) ticks (0x42e9c8): 4 a Truck, 2 a
   Barge, 8 a Cruiser, 5 a Ferry [code, not timed]. A wreck being repaired after a loss is whole
-  at the first stroke without the 12 s. Not seen: what calling the maker away does (ours: the
-  wreck stays for any worker's Repair).
+  at the first stroke without the 12 s. The maker called away: the half-made vehicle stays as it was laid (state 0x14, no life,
+  nobody's), and any worker's Repair stroke makes it whole, since the stroke (0x42edd0) sets
+  state 2 on a vehicle without life whatever its state was [code; not seen in the running
+  game]. Ours the same (simtest).
 - Vehicles move only with at least one unit aboard; each holds up to 4 units, all of one race;
   any race may use any race's vehicle. Ferries are pre-placed and cost 100 resources per trip;
   units leave a ferry by themselves when it docks. The Ferry sails between its two docks all game,

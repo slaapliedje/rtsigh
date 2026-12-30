@@ -786,7 +786,8 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
       that purple), painted into a copy of the picture for owners 2-8 when first drawn. Seen
       on screen for all eight with a test switch; only player 2's is checked against the
       original.
-- [ ] Vehicles, still open: what calling the maker away does. The Ferry is two squares by two
+- [x] Vehicles: calling the maker away leaves the wreck for any worker's Repair (WW.EXE
+      0x42edd0, read 2026-12-30; ours already did, now in simtest; not seen in the running game). The Ferry is two squares by two
       since 2026-12-29 (docks as 0x43e314 has it, turns round when blocked, boarded only while it
       lies at a dock; simtest's ferry test rides it over on Tha'Roon 2, and all 43 ferries of
       the 11 maps that have one were watched to lie only at their docks; not seen on screen), the Barge since

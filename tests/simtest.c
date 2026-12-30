@@ -1426,12 +1426,32 @@ static int makeTest(const char *dir, const char *map)
 		for (i = 0; i < SIM_HZ * 40 && s.unit[truck].state == UNIT_WRECK; i++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
 		if (s.unit[truck].state != UNIT_ALIVE) { printf("vehicle making: Repair did not make the wreck whole\n"); return 1; }
 	}
+	{	/* the maker called away from a half-made one: the wreck stays, nobody's, and a Repair stroke makes it
+		 * whole (WW.EXE 0x42edd0: a stroke on a vehicle without life sets state 2, whatever its state was) */
+		int x2 = -1, y2 = -1, second = -1, made = s.vehiclesMade[1];
+		simUnitMove(&s, worker, s.unit[worker].sx, s.unit[worker].sy);
+		for (r = 3; r < 20 && x2 < 0; r++)
+			for (y = s.unit[worker].sy - r; y <= s.unit[worker].sy + r && x2 < 0; y++)
+				for (x = s.unit[worker].sx - r; x <= s.unit[worker].sx + r && x2 < 0; x++)
+					if (simCanPlaceVehicle(&s, 0, x, y)) { x2 = x; y2 = y; }
+		if (x2 < 0 || simOrderVehicle(&s, 1, worker, 0, x2, y2)) { printf("vehicle making: no second truck ordered\n"); return 1; }
+		for (i = 0; i < SIM_HZ * 120 && s.vehiclesMade[1] == made; i++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+		for (i = 0; i < s.nUnit; i++) if (s.unit[i].type == SIM_VEHICLE && s.unit[i].sx == x2 && s.unit[i].sy == y2) second = i;
+		if (second < 0 || s.unit[second].state != UNIT_WRECK) { printf("vehicle making: no second wreck laid down\n"); return 1; }
+		for (i = 0; i < SIM_HZ * 2; i++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+		simUnitMove(&s, worker, s.unit[worker].sx, s.unit[worker].sy);
+		for (i = 0; i < SIM_HZ * 60; i++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+		if (s.unit[second].state != UNIT_WRECK || s.unit[second].hp || s.unit[second].owner) { printf("vehicle making: the maker called away, the half-made truck did not stay a wreck (state %d, life %d)\n", s.unit[second].state, s.unit[second].hp); return 1; }
+		if (simOrderRepairVehicle(&s, 1, worker, second)) { printf("vehicle making: Repair on the half-made truck was refused\n"); return 1; }
+		for (i = 0; i < SIM_HZ * 40 && s.unit[second].state == UNIT_WRECK; i++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
+		if (s.unit[second].state != UNIT_ALIVE || i > SIM_HZ * 6) { printf("vehicle making: Repair made the half-made truck whole after %.1f s (state %d): a stroke should\n", (double)i / SIM_HZ, s.unit[second].state); return 1; }
+	}
 	for (i = 0; i < 10; i++) simStep(&s);
 	if (simOrderBoard(&s, 1, worker, truck)) { printf("vehicle making: the worker would not board\n"); return 1; }
 	for (t = 0; t < SIM_HZ * 30 && s.unit[worker].state != UNIT_ABOARD; t++) { simStep(&s); if (check(&s, s.tick)) exit(1); }
 	if (s.unit[worker].state != UNIT_ABOARD) { printf("vehicle making: the worker did not get in\n"); return 1; }
 	if (s.unit[truck].owner != 1) { printf("vehicle making: the truck is not its rider's\n"); return 1; }
-	printf("vehicle making on %s: refused without the technical facility, then a wreck for %d after %.0f s, whole %.0f s later, mended, lost and made whole again; the worker got in\n", map, s.vehiclePrice[0][race], (double)laid / SIM_HZ, (double)worked / SIM_HZ);
+	printf("vehicle making on %s: refused without the technical facility, then a wreck for %d after %.0f s, whole %.0f s later, mended, lost and made whole again; a second left half made stayed a wreck and Repair made it whole; the worker got in\n", map, s.vehiclePrice[0][race], (double)laid / SIM_HZ, (double)worked / SIM_HZ);
 	simFree(&s); worldFree(&w);
 	return 0;
 }
