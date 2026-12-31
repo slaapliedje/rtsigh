@@ -545,8 +545,10 @@ Other unit facts [help]:
     within 3 (0x4746e4), or when struck. Once up a Weed walks to its victims and stays up
     [seen, 2026-12-25, The Thieves Corridor: a Biker beside it killed in about 7 s, then some
     five squares walked to the next Biker and that killed; then five minutes standing and
-    turning with units two squares off in a building]. Whether it ever lies down again with
-    nobody near was not seen; ours stays up.
+    turning with units two squares off in a building]. It never lies down again: lying low is a flag on the
+    object (+0x23 bit 0x10000) that only the map loader sets (0x447058, for types 7 and 10);
+    every other place that touches it clears it [code, the whole program searched, 2026-12-31].
+    Ours stays up too.
   - *The Fledgling's scream* (0x45c9f2, 0x438b40, 0x438cb8): a blow at it that does not kill,
     landed or not, makes it stand for 80 steps (5 s) with its attacker as its target; each step
     every idle Bonca within 12 squares each way is sent at that attacker. At the end, or when
