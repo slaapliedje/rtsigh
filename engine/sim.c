@@ -269,6 +269,7 @@ static int loadStats(Sim *s, const char *exe)
  * through 45-47, about 8 steps each, when another side's unit comes next to them (seen). */
 #define DORMANT_FRAME 44
 #define WAKE_STEP     8
+#define FACE_STEP     8                /* steps per picture of a dying Countenance (seen: about a quarter second) */
 #define GUARD_EVERY   6                /* steps between creatures looking around */
 /* Ranged attacks, measured on the Shaman: the bolt appears 1.5 squares out from the shooter and
  * flies about 460 px a second (36 px every 0.08 s), leaving sparks that fade in about 0.3 s. The
@@ -6769,8 +6770,8 @@ static void wildlife(Sim *s)
 		if (u->type == 3) { vermin(s, i); continue; }
 		if (u->type == 2) {                                /* the Countenance: its eight pictures are a growth swelling into a face. At rest the
 		                                                    * original shows the face (seen 2026-12-26 on Maze of Ruin: one picture for 75 s, units
-		                                                    * 7 to 13 squares off). What the growing pictures are for is not seen; ours had it
-		                                                    * hidden at rest and coming out for a unit within 4 squares, a guess, now dropped */
+		                                                    * 7 to 13 squares off). The growing pictures are its death, backwards (the
+		                                                    * step loop) */
 			Thing *t = &s->world->thing[u->thing];
 			if (t->set && t->set->count == 8) t->frame = 7;
 			continue;
@@ -7067,6 +7068,11 @@ void simStep(Sim *s)
 		if (u->state == UNIT_DEAD || u->state == UNIT_ABOARD || u->state == UNIT_WRECK) continue;
 		if (u->state == UNIT_FLYING) { droneStep(s, u); continue; }
 		if (u->state == UNIT_DYING) {
+			if (!rules2 && u->type == 2 && t->set && t->set->count == 8) {   /* the Countenance sinks back into its growth: its pictures backwards from the face, then gone (seen in the original 2026-12-31, Lowland Peaks, shot dead by a Rogue: seven pictures in about 1.8 s) */
+				if (++u->dead > 7 * FACE_STEP) { u->state = UNIT_DEAD; t->hidden = 1; }
+				else t->frame = (uint16_t)(6 - (u->dead - 1) / FACE_STEP);
+				continue;
+			}
 			if (!u->animates || ++u->dead >= BODY_STEPS) { u->state = UNIT_DEAD; t->hidden = 1; continue; }
 			setFrame(s, u);
 			continue;

@@ -9,6 +9,7 @@ say what was not tried.
 - War Wind: the Countenance holds two squares by two, as the original's code has it. Before, it
   held one, so units could walk past it where the original blocks the way (Maze of Ruin's
   corridors).
+- War Wind: a Countenance that is killed sinks back into its yellow growth and is gone, as in the original. Before it vanished at once.
 - A long hint (the Build row's "Citadel (Courthouse) 3000R. Typically the first building
   built...") was cut off at the screen's edge when the Command Strip is on. It is now wrapped at
   word gaps, with the last line in the bottom bar and the others above it. Reported by a player.

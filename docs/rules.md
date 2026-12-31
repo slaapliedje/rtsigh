@@ -578,11 +578,15 @@ Other unit facts [help]:
   - *What they leave* (0x45a6de): a Bonca 400-599 resources, an Ionic Brakus 600-999, as a bag on
     the square it dies on.
   - Not found: what the search's message (0x48a684, number 1) does beyond sending the creature at
-    its target; where the latch 0x800000 it sets is cleared; the Countenance's behaviour (its set,
-    RES.001 30, is eight pictures of a face coming out of a yellow growth; seen in the
-    running game 2026-12-26, Maze of Ruin: the full face, one unchanging picture, with units 7
-    to 13 squares away; nearer was not reached, the maze stopped the walk. Ours shows the face
-    always).
+    its target; where the latch 0x800000 it sets is cleared.
+  - *The Countenance's pictures* (its set, RES.001 30: eight, a yellow growth swelling into a
+    face) [seen]: alive it shows the full face, one unchanging picture (2026-12-26, Maze of
+    Ruin, units 7 to 13 squares away; 2026-12-31, Lowland Peaks, while a Rogue shot it from
+    about 8 squares for half a minute). Killed, it sinks back into the growth: the other seven
+    pictures from the face down to the smallest, about a quarter second each (seven in 1.8 s,
+    recorded at 5 pictures a second), and then nothing is left on the ground. Ours the same
+    since 2026-12-31 (8 steps a picture). Not seen: whether it strikes back at a unit beside
+    it (the Rogue out of its reach lost nothing).
 - **Idle units** turn to a random facing now and then (25 in 1000 each fourth frame; the same
   routine). The Bonca's wandering is the creatures' handler's (above).
 - **Who picks fights on their own** (WW.EXE 0x471f48, the target search's filter): a unit takes a

@@ -213,6 +213,34 @@ static int weedTest(const char *dir, const char *map)
 	return 0;
 }
 
+/* SIMTEST_ONLY=face, on NETWORK/LEVEL62.LVL: a Countenance that is killed sinks back into its
+ * growth, its eight pictures backwards, and is gone (seen in the original). */
+static int faceTest(const char *dir, const char *map)
+{
+	static World w; static Sim s; char err[256], exe[1024];
+	int i, c = -1, t, last = 7, seen = 0, gone = -1;
+	if (worldLoadWW1(&w, dir, map, err, sizeof err)) { fprintf(stderr, "%s\n", err); exit(2); }
+	snprintf(exe, sizeof exe, "%s/WW.EXE", dir);
+	if (simInit(&s, &w, exe)) exit(2);
+	for (i = 0; i < s.nUnit; i++) if (!s.unit[i].owner && s.unit[i].type == 2 && s.unit[i].state == UNIT_ALIVE) { c = i; break; }
+	if (c < 0) { printf("face: no Countenance on this map\n"); return 1; }
+	simStep(&s);
+	if (w.thing[s.unit[c].thing].frame != 7) { printf("FAIL: a Countenance at rest shows picture %d, not the face (7)\n", w.thing[s.unit[c].thing].frame); return 1; }
+	simHurtUnit(&s, c, 30000);
+	if (s.unit[c].state != UNIT_DYING) { printf("FAIL: the Countenance did not die of 30000 harm\n"); return 1; }
+	for (t = 1; t <= 5 * SIM_HZ && gone < 0; t++) {
+		const Thing *th = &w.thing[s.unit[c].thing];
+		simStep(&s);
+		if (s.unit[c].state == UNIT_DEAD) { gone = t; break; }
+		if (th->frame > last) { printf("FAIL: a dying Countenance went from picture %d to %d\n", last, th->frame); return 1; }
+		if (th->frame < last) { if (th->frame != last - 1) { printf("FAIL: a dying Countenance skipped from picture %d to %d\n", last, th->frame); return 1; } last = th->frame; seen++; }
+	}
+	printf("face: a Countenance on %s died through %d pictures down to %d and was gone after %d steps\n", map, seen, last, gone);
+	if (seen != 7 || last != 0 || gone < SIM_HZ || gone > 3 * SIM_HZ || !w.thing[s.unit[c].thing].hidden) { printf("FAIL: a dying Countenance should show its seven other pictures in one to three seconds and be gone\n"); return 1; }
+	simFree(&s); worldFree(&w);
+	return 0;
+}
+
 static int wildTest(const char *dir, const char *map)
 {
 	static World w; static Sim s; char err[256], exe[1024];
@@ -2400,6 +2428,7 @@ int main(int argc, char **argv)
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "mine")) return mineTest(argv[1], map);   /* just this, before the two-games check (which some campaign maps do not pass: an older fault) */
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "wild")) return wildTest(argv[1], map);
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "weed")) return weedTest(argv[1], map);
+	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "face")) return faceTest(argv[1], map);
 	if (run(argv[1], map, 1) != run(argv[1], map, 0)) { printf("the same orders gave a different game the second time\n"); return 1; }
 	printf("same orders, same game: yes\n");
 	if (getenv("SIMTEST_ONLY") && !strcmp(getenv("SIMTEST_ONLY"), "cross")) return crossTest(argv[1]);
