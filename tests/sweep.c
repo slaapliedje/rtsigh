@@ -380,6 +380,7 @@ static int sweepMap(const char *dir, const char *map, int minutes)
 		printf("%-26s ok: %d min, %d units up, %d fallen, %d buildings, %d hits\n", map, minutes, units, fallen, buildings, (int)s.hits);
 		if (getenv("SWEEP_END_DUMP")) {                    /* what player 1 has at the end, and what its workers may train */
 			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BRIDGE) printf("  end: bridge %d at %d,%d frame %d owner %d\n", i, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, w.thing[i].frame, w.thing[i].owner);
+			for (i = 0; i < s.nUnit; i++) if (simIsVehicle(s.unit[i].type) && s.unit[i].state != UNIT_DEAD) printf("  end: vehicle %d type %d owner %d at %d,%d facing %d\n", i, s.unit[i].type, s.unit[i].owner, s.unit[i].sx, s.unit[i].sy, s.unit[i].facing);
 			for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner > 1 && s.unit[i].owner < 9 && simAlive(&s.unit[i])) printf("  end: foe %d owner %d type %d hp %d at %d,%d target %d\n", i, s.unit[i].owner, s.unit[i].type, s.unit[i].hp, s.unit[i].sx, s.unit[i].sy, s.unit[i].target);
 			for (i = 0; i < w.nThing; i++) if (w.thing[i].kind == THING_BUILDING && w.thing[i].owner == 1) printf("  end: building type %d at %d,%d finished %d\n", w.thing[i].type, w.thing[i].x / WORLD_SQ, w.thing[i].y / WORLD_SQ, simComplete(&s, i));
 			for (i = 0; i < s.nUnit; i++) if (s.unit[i].owner == 1 && simAlive(&s.unit[i])) {

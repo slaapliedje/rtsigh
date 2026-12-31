@@ -679,8 +679,9 @@ Other unit facts [help]:
   one of the four squares ahead, it turns round and lies its 0x70 steps where it is [code;
   not seen], so units standing on the shore squares it docks on keep it out. Ours the same; a
   Ferry a map gives to a side (one on Confluence, player 2's) is nobody's in ours like the rest.
-  Not settled: Circle of Four's first Ferry starts at 14,89 in ours and was seen holding
-  (14,90)-(15,91) in the game, at a moment not noted.
+  Circle of Four's first Ferry starts at 14,89 by the map's record and was seen holding
+  (14,90)-(15,91) in the game at a moment not noted: no difference, it sails north and south
+  along x 14 (in ours between about 14,82 and 14,99) and passes that square.
 - Bridges and other contested structures are held by the strongest force nearby.
 
 ## Economy [help]

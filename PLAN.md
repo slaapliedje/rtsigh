@@ -862,7 +862,7 @@ From memory of 25 years' play; each to be confirmed in the code or the running o
         it, SIMTEST_ONLY=bag; only the picture was off.) Test: SIMTEST_ONLY=wild.
         The scripted test player does worse for it (campaign check: 3 won, 8 lost, 17 open; before
         5, 5, 18): its plans walk into Snipethorns.
-      - [ ] Wildlife, left over (the scream's and the clouds' sounds are in, not listened to):
+      - [x] Wildlife, left over (the scream's and the clouds' sounds are in, not listened to):
         (a cloud's flight is filmed and matched, 2026-12-25) a cloud cannot be
         ordered attacked (seen in the original 2026-12-26: Attack clicked on a Ruin Smoke that
         was on sent the leader to the spot, where it stood while the cloud drifted off; ours
