@@ -2711,6 +2711,14 @@ Tha'Roon, with and without a unit selected.
   17 Send away, 18 Hire, 19 Treatment, 20 Worker conversion, 21 Option screen, 22 Jump, 31-41
   mines, walls, roads, vehicles, bridge, drones, 42-61 spells, 62-66 upgrades, 67-70 training).
   The letter in angle brackets is the key. Checked pixel for pixel against the game.
+- A selected building's line [seen, 2026-12-31, Confluence]: a left click on a building with
+  nothing selected selects it (red corners, its name and picture in the panel) and the hint line
+  shows that building's Build-row string ("Citadel (Courthouse) 3000R. Typically the first
+  building built. Resources kept here.") for as long as it stays selected: with the pointer
+  anywhere, after ten seconds, after a left click on open ground. Selecting a unit or a right
+  click clears it. Pointing at a building shows nothing; a selected unit shows nothing. Ours the
+  same since 2026-12-31, with the string of the building's own race (an enemy's building was not
+  tried in the original).
 - Command bar: icons from set 202 (150 frames of 24x24 at offset 310,230, in pairs: even gold,
   odd green = highlighted, which the hint line then names). Seen: Move 0, Attack 2, Group move
   12, battle cry 16, Option screen 42. The bar is one row of icons on the unit's square row,

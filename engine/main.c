@@ -2488,6 +2488,12 @@ static Surface *draw(Game *g, Surface *page, const Input *in)
 		}
 		ui2DrawBar(&g->ui2, &g->world, s, g->view.screen, in ? in->mx : -1, in ? in->my : -1);
 	} else {
+	/* A selected building's own line stays in the bottom bar while it is selected (seen in the original
+	 * 2026-12-31, Confluence: a click on the Citadel showed "Citadel (Courthouse) 3000R. Typically the
+	 * first building built. Resources kept here." until a unit was selected or a right click let go;
+	 * pointing at a building shows nothing). The line is the Build row's, of the building's own race. */
+	g->ui.selLine = g->selB >= 0 && g->world.thing[g->selB].kind == THING_BUILDING && g->world.thing[g->selB].type < 24
+		? 2 + 75 * (g->world.thing[g->selB].type / 6) + CMD_BUILDING + g->world.thing[g->selB].type % 6 : -1;
 	uiDrawBar(&g->ui, &g->world, s, in ? in->mx : -1, in ? in->my : -1);
 	if (g->opt.v[OPT_AUTOBAR] && !g->saying) {         /* ours, with the command strip: the units that need room and the room the homes give */
 		char h[32];

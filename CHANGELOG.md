@@ -10,6 +10,7 @@ say what was not tried.
   held one, so units could walk past it where the original blocks the way (Maze of Ruin's
   corridors).
 - War Wind: a Countenance that is killed sinks back into its yellow growth and is gone, as in the original. Before it vanished at once.
+- War Wind: a selected building's own line ("Citadel (Courthouse) 3000R. Typically the first building built. Resources kept here.") stays in the bottom bar while it is selected, as in the original. Reported by a player.
 - A long hint (the Build row's "Citadel (Courthouse) 3000R. Typically the first building
   built...") was cut off at the screen's edge when the Command Strip is on. It is now wrapped at
   word gaps, with the last line in the bottom bar and the others above it. Reported by a player.

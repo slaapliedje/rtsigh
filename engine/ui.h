@@ -56,6 +56,7 @@ typedef struct {
 	uint8_t health, mana;              /* colours of the health and mana bars */
 	UiBar bar;
 	int hint;                          /* command whose name the hint line shows, -1 none */
+	int selLine;                       /* RES.000 string the hint line shows when no command's is due: the selected building's own line; -1 none */
 	char hire[64];                     /* the Hire hint of the open bar's recruit: "Hire NAME (nR)" */
 	char msg[256]; int msgTicks;        /* a message at the top left of the view, and steps left */
 	/* the help (F1): the page shown (a RES.000 string), the pages come from, its lines and links */

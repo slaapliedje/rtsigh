@@ -76,7 +76,7 @@ int uiInit(Ui *ui, const char *dir, World *w, const Sim *s, int player)
 	ui->labelsOk = !ww1ExeMapLabels(path, ui->labelX, ui->labelY);
 	ui->health = nearest(w->palette, 0, 128, 248);
 	ui->mana = nearest(w->palette, 232, 248, 0);
-	ui->hint = -1;
+	ui->hint = -1; ui->selLine = -1;
 	return 0;
 }
 
@@ -547,6 +547,7 @@ void uiDrawBar(Ui *ui, World *w, Surface *out, int mx, int my)
 	{
 		int hx = ui->bar.open && ui->bar.strip ? ui->bar.x + ui->bar.n * ICON + 8 : 30;   /* the commands in the bottom bar: the hint after them */
 		const char *t = i == CMD_HIRE ? ui->hire : i >= 0 && string(ui, HINTS + 75 * ui->race + i, buf, sizeof buf) ? buf : NULL;
+		if (!t && i < 0 && ui->selLine >= 0 && string(ui, (unsigned)ui->selLine, buf, sizeof buf)) t = buf;
 		ui->lineEnd = 0;
 		if (t) {
 			const D3gr *f = worldSet(w, 0, FONT + 4 * ui->race);
