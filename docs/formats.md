@@ -2935,7 +2935,10 @@ Obblinox Vision/Strength/Speed by discoveries 11-13 with Resilience free and Ste
 Engineer, Eaggra Resilience/Stealth/Vision by discoveries 9-11 with Strength and Speed free,
 Shama'Li by discoveries 9-13 and only with an Outpost. Stealth is not offered to a unit already at
 stealth level 4. Paid at the order; done after time-table entry 3 (240; the engine takes it as
-steps, 8 s, assumed). Effects from the help: Strength +3 damage and two items carried (others
+steps, 8 s, assumed). The order (0x48b29b) pays (0x421844), starts the unit's wait of that
+time and sets its task to 0x14 + the kind; nothing keeps the price, and no code reading the
+price table (0x4b61c8) gives it back, so an upgrade broken off by another order has cost its
+price [code, read 2026-12-30; not seen in the running game]. Ours the same. Effects from the help: Strength +3 damage and two items carried (others
 carry one), Vision +1 sight, Speed +1, Resilience +1 armour, -1 speed and heals a point every 20
 steps; Stealth adds a stealth level. Treatment in the engine: a point
 every 10 steps (assumed), paid a point at a time, not for mercenaries. Heroes keep their
