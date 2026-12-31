@@ -6,6 +6,8 @@ say what was not tried.
 
 ## Not yet released
 
+## 0.2.14 (2026-12-31)
+
 - War Wind: the Countenance holds two squares by two, as the original's code has it. Before, it
   held one, so units could walk past it where the original blocks the way (Maze of Ruin's
   corridors).
