@@ -352,6 +352,12 @@ and the price are paid back. Nothing is kept from one campaign mission to the ne
 mission's start (0x41ff67, which takes the map from the table at 0x4b2774 by race and mission)
 calls 0x41f64c, which zeroes every player's discoveries (+0x90 of the records at 0x5440f8 +
 0x101 x player) with the rest of the record. A unit from the Hall keeps the spells it knows.
+A player's own lists of who researches what and where (Steam, 2026-12) were compared line by
+line with this routine on 2026-12-31: Tha'Roon, Obblinox and Eaggra agree. Shama'Li differ in
+two lines, and ours follows the code: the player has the worker researching warriors at the war
+college, the code gives the Defender (discovery 1) to ranks 2 and 3 at the building of role 5;
+the player says Shama'Li cannot research mines, the code gives the Mine (discovery 3) to an
+advanced worker at the building of role 3. Neither was tried in the running game.
 
 Spells (tables at 0x4b6310 and 0x4b63e8, code at 0x455674, 0x455a1c, 0x451768 and the
 handlers each spell record points at): spells are numbered 0-19 in the order of their commands
