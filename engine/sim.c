@@ -439,7 +439,10 @@ static int canStand(const World *w, const Unit *u, int x, int y);
  * running game's grid (0x4f1f28), 2026-12-24, at rest and at every step of a drive, and a truck
  * sent where its four squares do not fit stops where they last did. The Barge and the Ferry too
  * (their own stand rules, canStand): 0x43c0ac gives every vehicle size 2. */
-static int big(const Unit *u) { return !rules2 && u->type >= SIM_VEHICLE && u->type <= SIM_VEHICLE + 3; }
+/* War Wind: two squares by two, the square it stands on the top left one: the vehicles (0x43c0ac), and of the
+ * beings the Countenance, type 2 (0x424fa8 clears a square of whatever holds it: a being of type 2 holds
+ * x..x+1, y..y+1 as a vehicle does; the loader, 0x447058, lays it down by the vehicles' routine 0x43b77c). */
+static int big(const Unit *u) { return !rules2 && ((u->type >= SIM_VEHICLE && u->type <= SIM_VEHICLE + 3) || u->type == 2); }
 int simBig(const Unit *u) { return big(u); }
 
 /* How many squares (x, y) is from the square(s) v holds: 0 on them. */

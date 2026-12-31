@@ -6,6 +6,9 @@ say what was not tried.
 
 ## Not yet released
 
+- War Wind: the Countenance holds two squares by two, as the original's code has it. Before, it
+  held one, so units could walk past it where the original blocks the way (Maze of Ruin's
+  corridors).
 - A long hint (the Build row's "Citadel (Courthouse) 3000R. Typically the first building
   built...") was cut off at the screen's edge when the Command Strip is on. It is now wrapped at
   word gaps, with the last line in the bottom bar and the others above it. Reported by a player.

@@ -603,7 +603,11 @@ Other unit facts [help]:
 - **The Slinck Weed bites and does not follow** [seen, 2026-12-07, the creature test map with c10]:
   an Initiate ordered to the square beside one died in about 6 s; a Cavalier sent beside it, hurt,
   then ordered 20 squares away, was not followed. The engine keeps the Countenance (speed 0)
-  rooted too (assumed), and paths count each square beside a rooted creature as 10 squares of
+  rooted too (assumed). The Countenance holds two squares by two, the square it stands on the
+  top left one, as a vehicle does [code: 0x424fa8, 0x447058 lays it by 0x43b77c, 0x42bfb4
+  frees its three other squares; ours since 2026-12-31. On Maze of Ruin each of the two looked
+  at has those squares free, and one fills a corridor two squares wide, which is what stopped
+  the walk on 2026-12-26], and paths count each square beside a rooted creature as 10 squares of
   walking (ours). The Snipethorn walks (the handler above).
 - **Offensive walls and paths** (ours, not looked for in WW.EXE): a path counts each square of
   another side's offensive wall as 20 squares of walking, so units go round a line of them when
