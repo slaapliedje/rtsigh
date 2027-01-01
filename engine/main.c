@@ -3820,8 +3820,8 @@ int main(int argc, char **argv)
 	if (bot && botPlayFrames && getenv("RTSIGH_TIME"))      /* what a frame of play costs here (game step and picture, nothing shown) */
 	{
 		int k;
-		fprintf(stderr, "rtsigh: %lu frames of play in %lu ms\n", botPlayFrames, (unsigned long)(platMillis() - botPlayStart));
-		for (k = 0; k < LAPS; k++) fprintf(stderr, "rtsigh:   %s %lu ms\n", lapName[k], (unsigned long)lapMs[k]);
+		printf("rtsigh: %lu frames of play in %lu ms\n", botPlayFrames, (unsigned long)(platMillis() - botPlayStart));   /* with the bot's reports: AROS's shell does not redirect the error stream */
+		for (k = 0; k < LAPS; k++) printf("rtsigh:   %s %lu ms\n", lapName[k], (unsigned long)lapMs[k]);
 	}
 	if (!bot) platQuit();
 	if (fromMenu) menuFree(&menu);

@@ -6,6 +6,8 @@ say what was not tried.
 
 ## Not yet released
 
+- Faster on the Vampire: the order things are drawn in is worked out without a division per thing every frame. A frame of play on Confluence took 28 ms on a V4 and takes 22 now.
+
 ## 0.2.14 (2026-12-31)
 
 - War Wind: the Countenance holds two squares by two, as the original's code has it. Before, it

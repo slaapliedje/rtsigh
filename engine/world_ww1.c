@@ -337,19 +337,20 @@ int worldAddThing(World *w, int x, int y, int kind, unsigned type, unsigned owne
 
 /* Roads and bridges lie on the ground: drawn before everything that stands, whatever their depth
  * (by depth alone a road square lower on the screen was drawn over the unit walking on it). */
-static int flat(const World *w, const Thing *t)
+static inline int flat(const World *w, const Thing *t)
 {
-	if (t->kind == THING_BRIDGE) return 1;
-	if (t->kind != THING_WALL) return 0;
+	if (t->kind != THING_WALL) return t->kind == THING_BRIDGE;
 	return w->game == 2 ? t->type == WW2_ROAD_HUMAN || t->type == WW2_ROAD_YAVAUN : t->type == 3 || t->type == 4;
 }
 
-static int before(const World *w, const Thing *p, const Thing *q)
+static inline int before(const World *w, const Thing *p, const Thing *q)
 {
 	int a = flat(w, p), b = flat(w, q);
 	if (a != b) return a;
-	if (w->game == 1 && p->y / WORLD_SQ == q->y / WORLD_SQ && (p->kind == THING_PLANT) != (q->kind == THING_PLANT)
-	    && (p->kind == THING_UNIT || q->kind == THING_UNIT || p->kind == THING_VEHICLE || q->kind == THING_VEHICLE))
+	/* the cheap tests first: this runs for every thing every frame, and the divisions are real ones on a 68080 */
+	if (w->game == 1 && (p->kind == THING_PLANT) != (q->kind == THING_PLANT)
+	    && (p->kind == THING_UNIT || q->kind == THING_UNIT || p->kind == THING_VEHICLE || q->kind == THING_VEHICLE)
+	    && p->y / WORLD_SQ == q->y / WORLD_SQ)
 		return p->kind == THING_PLANT;                    /* War Wind: a tree of the unit's own row is under it; the row below is over it (a player's account, and seen in the running game) */
 	return p->y != q->y ? p->y < q->y : p->x < q->x;
 }
