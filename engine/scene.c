@@ -7,7 +7,7 @@
 typedef struct { const D3grFrame *f; int x, y; uint8_t mirror, faint; } Pic;
 
 static struct {
-	uint8_t *px; int vw, vh;           /* the kept picture, the view's size */
+	Kept k; int vw, vh;                /* the kept picture, the view's size */
 	uint32_t *sig, *was;               /* two sums a map square: this frame's list, and the kept picture's */
 	uint8_t *flag;                     /* a byte a map square: VIEW_SQ_DARK, VIEW_SQ_KEEP (the view's `dark` while drawing) */
 	int gw, gh;
@@ -18,7 +18,7 @@ static struct {
 
 void sceneFree(void)
 {
-	free(sc.px); free(sc.sig); free(sc.was); free(sc.flag); free(sc.pic);
+	free(sc.k.mem); free(sc.sig); free(sc.was); free(sc.flag); free(sc.pic);
 	memset(&sc, 0, sizeof sc);
 }
 
@@ -27,10 +27,10 @@ int sceneBegin(View *v, const World *w, Fog *f, const Surface *s)
 	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0;
 	int sx0 = v->x / WORLD_SQ, sy0 = v->y / WORLD_SQ, sx1 = (v->x + vw - 1) / WORLD_SQ, sy1 = (v->y + vh - 1) / WORLD_SQ, qx, qy;
 	if (vw <= 0 || vh <= 0 || v->screen.x0 < 0 || v->screen.y0 < 0 || v->screen.x1 > s->w || v->screen.y1 > s->h) return 0;
-	if (!sc.px || sc.vw != vw || sc.vh != vh) {
-		uint8_t *px = realloc(sc.px, (size_t)vw * (size_t)vh);
-		if (!px) return 0;
-		sc.px = px; sc.vw = vw; sc.vh = vh; sc.valid = 0;
+	if (!sc.k.px || sc.vw != vw || sc.vh != vh) {
+		sc.valid = 0;
+		if (!keptSize(&sc.k, vw, vh)) return 0;
+		sc.vw = vw; sc.vh = vh;
 	}
 	if (!sc.sig || sc.gw != w->gw || sc.gh != w->gh) {
 		size_t n = (size_t)w->gw * (size_t)w->gh;
@@ -120,11 +120,11 @@ void sceneEnd(View *v, const World *w, Fog *f, Surface *s)
 	Surface kept;
 	/* the kept picture seen as a surface laid out like s, so that everything is drawn at its
 	 * screen position (the classic fog's and the faint pictures' every-other-pixel go by that) */
-	kept.w = s->w; kept.h = s->h; kept.pitch = vw; kept.px = sc.px - ((size_t)v->screen.y0 * vw + v->screen.x0);
+	kept.w = s->w; kept.h = s->h; kept.pitch = vw;
 	if (sc.valid && (sc.x != v->x || sc.y != v->y)) {       /* the view moved: the picture with it, the strips that came in drawn */
 		int dx = v->x - sc.x, dy = v->y - sc.y;
 		if (dx > -vw && dx < vw && dy > -vh && dy < vh && (f->style != FOG_CLASSIC || !((dx + dy) & 1))) {
-			viewShift(sc.px, vw, vh, dx, dy);
+			viewShift(&sc.k, vw, vh, dx, dy);
 			n = viewStrips(vw, vh, dx, dy, strip);
 		} else sc.valid = 0;
 	}
@@ -137,11 +137,12 @@ void sceneEnd(View *v, const World *w, Fog *f, Surface *s)
 			if (keep) sc.flag[q] |= VIEW_SQ_KEEP;
 			sc.was[2 * q] = sc.sig[2 * q]; sc.was[2 * q + 1] = sc.sig[2 * q + 1];
 		}
+	kept.px = sc.k.px - ((size_t)v->screen.y0 * vw + v->screen.x0);
 	v->dark = sc.flag; v->darkW = sc.gw; v->darkH = sc.gh;  /* the dark ground and the shade stay as fogPrepare set them */
 	viewDrawGround(v, w, &kept);
 	for (i = 0; i < sc.npic; i++) viewBlit(v, &kept, sc.pic[i].f, sc.pic[i].x, sc.pic[i].y, sc.pic[i].mirror, sc.pic[i].faint);
 	fogDraw(f, v, &kept);
 	v->dark = v->darkGround = v->shade = NULL;
 	sc.valid = !sc.lost; sc.x = v->x; sc.y = v->y; sc.sx = v->screen.x0; sc.sy = v->screen.y0; sc.made = w->made; sc.cell = w->cell; sc.style = f->style;
-	for (i = 0; i < vh; i++) memcpy(s->px + (size_t)(v->screen.y0 + i) * s->pitch + v->screen.x0, sc.px + (size_t)i * vw, (size_t)vw);
+	for (i = 0; i < vh; i++) memcpy(s->px + (size_t)(v->screen.y0 + i) * s->pitch + v->screen.x0, sc.k.px + (size_t)i * vw, (size_t)vw);
 }

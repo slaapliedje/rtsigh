@@ -44,7 +44,7 @@ static void drawGround(const View *v, const World *w, Surface *s, Rect in)
  * cells is most of a picture's work on a slow machine: it is kept, and copied row by row. When
  * the view moves by less than its size the kept ground moves with it, and only the strips that
  * came into view are put together. */
-static struct { uint8_t *px; int w, h, x, y; unsigned made, change; const void *cell; int moved, dx, dy; } ground;
+static struct { Kept k; int w, h, x, y; unsigned made, change; const void *cell; int moved, dx, dy; } ground;
 
 int viewGroundMoved(int *dx, int *dy)
 {
@@ -54,11 +54,27 @@ int viewGroundMoved(int *dx, int *dy)
 
 /* A kept picture of w x h pixels moved by (dx, dy), as the view over it moved: what was at
  * (x + dx, y + dy) is now at (x, y). The strips that came into view hold nonsense. */
-void viewShift(uint8_t *px, int w, int h, int dx, int dy)
+void viewShift(Kept *k, int w, int h, int dx, int dy)
 {
-	long k = (long)dy * w + dx, n = (long)w * h;
-	if (k > 0) memmove(px, px + k, (size_t)(n - k));
-	else if (k < 0) memmove(px - k, px, (size_t)(n + k));
+	long by = (long)dy * w + dx, n = (long)w * h;
+	long at = (long)(k->px - k->mem) + by;
+	if ((size_t)n != k->n || !by) return;
+	if (at < 0 || at > n) {                            /* no room left on that side: back to the middle */
+		uint8_t *to = k->mem + n / 2;
+		if (by > 0) memmove(to, k->px + by, (size_t)(n - by));
+		else memmove(to - by, k->px, (size_t)(n + by));
+		at = n / 2;
+	}
+	k->px = k->mem + at;
+}
+
+int keptSize(Kept *k, int w, int h)
+{
+	size_t n = (size_t)w * (size_t)h;
+	uint8_t *mem = realloc(k->mem, n * 2);
+	if (!mem) return 0;
+	k->mem = mem; k->n = n; k->px = mem + n / 2;
+	return 1;
 }
 
 /* The (at most two) strips that came into a w x h view that moved by (dx, dy). */
@@ -76,19 +92,20 @@ const uint8_t *viewGround(const View *v, const World *w, unsigned *change)
 {
 	int vw = v->screen.x1 - v->screen.x0, vh = v->screen.y1 - v->screen.y0;
 	if (vw <= 0 || vh <= 0) return NULL;
-	if (!ground.px || ground.w != vw || ground.h != vh) {
-		uint8_t *px = realloc(ground.px, (size_t)vw * (size_t)vh);
-		if (!px) return NULL;
-		ground.px = px; ground.w = vw; ground.h = vh; ground.cell = NULL;
+	if (!ground.k.px || ground.w != vw || ground.h != vh) {
+		ground.cell = NULL;
+		if (!keptSize(&ground.k, vw, vh)) return NULL;
+		ground.w = vw; ground.h = vh;
 	}
 	if (ground.cell != w->cell || ground.made != w->made || ground.x != v->x || ground.y != v->y) {
-		Surface g = { vw, vh, vw, ground.px };
+		Surface g = { vw, vh, vw, ground.k.px };
 		View at = { v->x, v->y, { 0, 0, vw, vh }, NULL, 0, 0, NULL, NULL, 0 };
 		int dx = v->x - ground.x, dy = v->y - ground.y;
 		if (ground.cell == w->cell && ground.made == w->made && dx > -vw && dx < vw && dy > -vh && dy < vh) {
 			Rect strip[2];
 			int i, n = viewStrips(vw, vh, dx, dy, strip);
-			viewShift(ground.px, vw, vh, dx, dy);
+			viewShift(&ground.k, vw, vh, dx, dy);
+			g.px = ground.k.px;
 			for (i = 0; i < n; i++) drawGround(&at, w, &g, strip[i]);
 			ground.moved = 1; ground.dx = dx; ground.dy = dy;
 		} else {
@@ -98,7 +115,7 @@ const uint8_t *viewGround(const View *v, const World *w, unsigned *change)
 		ground.cell = w->cell; ground.made = w->made; ground.x = v->x; ground.y = v->y; ground.change++;
 	}
 	if (change) *change = ground.change;
-	return ground.px;
+	return ground.k.px;
 }
 
 /* Which square a column or a row of the view lies on, without a division for every sprite row:

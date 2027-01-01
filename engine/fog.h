@@ -24,7 +24,7 @@ typedef struct {
 	uint8_t shade[FOG_SHADES][256];    /* palette colour -> darker palette colour */
 	uint8_t black;
 	uint8_t *darkSq;                   /* gw x gh, the view's squares only: VIEW_SQ_DARK = wholly out of sight (all four corners' light 0) */
-	uint8_t *dark; int darkW, darkH, darkStyle, darkX, darkY; unsigned darkChange;   /* the view's ground as it looks out of sight */
+	Kept dark; int darkW, darkH, darkStyle, darkX, darkY; unsigned darkChange;   /* the view's ground as it looks out of sight */
 } Fog;
 
 int  fogInit(Fog *f, const World *w, int player, int style);

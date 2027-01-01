@@ -2300,19 +2300,26 @@ static void drawSpark(Game *g, Surface *s, unsigned entry, int frame, int x, int
 #define TOP2_PLAIN_W 64
 #define SIDE2_PLAIN 100                /* the panel's middle box, inside its edges: 210 rows */
 #define SIDE2_PLAIN_H 210
+/* A stretch of a bar filled with its plain part over and over: copies, not a remainder a pixel
+ * (a division is 20 cycles on the 68080, and a wide screen's bars took 15 ms a frame that way). */
+static void tileRow(uint8_t *dst, const uint8_t *plain, int period, int n)
+{
+	while (n > 0) { int k = n < period ? n : period; memcpy(dst, plain, (size_t)k); dst += k; n -= k; }
+}
+
 static void chrome2ToScreen(const Game *g, Surface *s)
 {
 	const Surface *p = &g->panel, *c = &g->chrome;
-	int vx = SCREEN_W - SIDE2_W, vy = SCREEN_H - BAR2_H, W = g->W, H = g->H, x, y;
+	int vx = SCREEN_W - SIDE2_W, vy = SCREEN_H - BAR2_H, W = g->W, H = g->H, y;
 	for (y = 0; y < H; y++) {
 		uint8_t *dst = s->px + y * s->pitch;
 		if (y < TOP2_H) {                               /* the top bar */
 			memcpy(dst, p->px + y * p->pitch, (size_t)vx);
-			for (x = vx; x < W - SIDE2_W; x++) dst[x] = c->px[y * c->pitch + TOP2_PLAIN + (x - vx) % TOP2_PLAIN_W];
+			tileRow(dst + vx, c->px + y * c->pitch + TOP2_PLAIN, TOP2_PLAIN_W, W - SIDE2_W - vx);
 		} else if (y >= H - BAR2_H) {                   /* the bottom bar */
 			const uint8_t *row = p->px + (vy + y - (H - BAR2_H)) * p->pitch, *plain = c->px + (vy + y - (H - BAR2_H)) * c->pitch;
 			memcpy(dst, row, (size_t)vx);
-			for (x = vx; x < W - SIDE2_W; x++) dst[x] = plain[LEFT2_W + (x - vx) % (vx - LEFT2_W)];
+			tileRow(dst + vx, plain + LEFT2_W, vx - LEFT2_W, W - SIDE2_W - vx);
 			memcpy(dst + W - SIDE2_W, row + vx, SIDE2_W);
 			continue;
 		} else {                                        /* the left strip */
@@ -2326,7 +2333,7 @@ static void chrome2ToScreen(const Game *g, Surface *s)
 
 static void chromeToScreen(const Game *g, Surface *s)
 {
-	int vw = g->W - SIDE_W, vh = g->H - BAR_H, x, y;
+	int vw = g->W - SIDE_W, vh = g->H - BAR_H, y;
 	const Surface *p = &g->panel, *c = &g->chrome;
 	if (g->two) { chrome2ToScreen(g, s); return; }
 	for (y = 0; y < vh; y++) {
@@ -2338,7 +2345,7 @@ static void chromeToScreen(const Game *g, Surface *s)
 		uint8_t *dst = s->px + (vh + y) * s->pitch;
 		const uint8_t *row = p->px + (UI_VIEW_H + y) * p->pitch, *plain = c->px + (UI_VIEW_H + y) * c->pitch;
 		memcpy(dst, row, BAR_L);
-		for (x = BAR_L; x < g->W - BAR_R; x++) dst[x] = plain[BAR_L + (x - BAR_L) % (SCREEN_W - BAR_R - BAR_L)];
+		tileRow(dst + BAR_L, plain + BAR_L, SCREEN_W - BAR_R - BAR_L, g->W - BAR_R - BAR_L);
 		memcpy(dst + g->W - BAR_R, row + SCREEN_W - BAR_R, BAR_R);
 	}
 }

@@ -7,6 +7,7 @@ say what was not tried.
 ## Not yet released
 
 - Faster on the Vampire: the order things are drawn in is worked out without a division per thing every frame. A frame of play on Confluence took 28 ms on a V4 and takes 22 now.
+- Faster on large screens, most of all while scrolling: the pictures kept from frame to frame are no longer copied when the view moves, and the bars round the map are no longer worked out a pixel at a time. On a V4 at 1920 x 1080 a frame took 57 ms standing still and 136 scrolling, and takes 43 and 76 now; at 1280 x 720, 41 and 81 before, 32 and 54 now.
 
 ## 0.2.14 (2026-12-31)
 

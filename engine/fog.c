@@ -32,7 +32,7 @@ int fogInit(Fog *f, const World *w, int player, int style)
 	return 0;
 }
 
-void fogFree(Fog *f) { free(f->visible); free(f->explored); free(f->light); free(f->darkSq); free(f->dark); memset(f, 0, sizeof *f); }
+void fogFree(Fog *f) { free(f->visible); free(f->explored); free(f->light); free(f->darkSq); free(f->dark.mem); memset(f, 0, sizeof *f); }
 
 int fogSees(const Fog *f, int sx, int sy)
 {

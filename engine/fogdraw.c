@@ -36,10 +36,10 @@ static const uint8_t *darkGround(Fog *f, const View *v, const World *w, const Su
 	const uint8_t *g;
 	if (v->screen.x0 < 0 || v->screen.y0 < 0 || v->screen.x1 > s->w || v->screen.y1 > s->h) return NULL;
 	if (!(g = viewGround(v, w, &change))) return NULL;
-	if (!f->dark || f->darkW != vw || f->darkH != vh) {
-		uint8_t *px = realloc(f->dark, (size_t)vw * (size_t)vh);
-		if (!px) return NULL;
-		f->dark = px; f->darkW = vw; f->darkH = vh; f->darkStyle = -1;
+	if (!f->dark.px || f->darkW != vw || f->darkH != vh) {
+		f->darkStyle = -1;
+		if (!keptSize(&f->dark, vw, vh)) return NULL;
+		f->darkW = vw; f->darkH = vh;
 	}
 	if (f->darkChange != change || f->darkStyle != f->style || f->darkX != v->screen.x0 || f->darkY != v->screen.y0) {
 		const uint8_t *sh = f->shade[FOG_SHADES - 1];
@@ -50,19 +50,19 @@ static const uint8_t *darkGround(Fog *f, const View *v, const World *w, const Su
 		 * strips made (the classic fog's black pixels keep their places only over an even move) */
 		if (f->darkStyle == f->style && f->darkX == v->screen.x0 && f->darkY == v->screen.y0 && change == f->darkChange + 1 &&
 		    viewGroundMoved(&dx, &dy) && (f->style != FOG_CLASSIC || !((dx + dy) & 1))) {
-			viewShift(f->dark, vw, vh, dx, dy);
+			viewShift(&f->dark, vw, vh, dx, dy);
 			n = viewStrips(vw, vh, dx, dy, part);
 		}
 		for (k = 0; k < n; k++)
 			for (y = part[k].y0; y < part[k].y1; y++) {
 				const uint8_t *in = g + (size_t)y * vw;
-				uint8_t *out = f->dark + (size_t)y * vw;
+				uint8_t *out = f->dark.px + (size_t)y * vw;
 				if (f->style == FOG_CLASSIC) for (x = part[k].x0; x < part[k].x1; x++) out[x] = ((v->screen.x0 + x + v->screen.y0 + y) & 1) ? f->black : in[x];
 				else for (x = part[k].x0; x < part[k].x1; x++) out[x] = sh[in[x]];
 			}
 		f->darkChange = change; f->darkStyle = f->style; f->darkX = v->screen.x0; f->darkY = v->screen.y0;
 	}
-	return f->dark;
+	return f->dark.px;
 }
 
 void fogPrepare(Fog *f, View *v, const World *w, const Surface *s)

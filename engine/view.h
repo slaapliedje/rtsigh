@@ -1,10 +1,16 @@
 /* The map view: a camera over the world, drawn into a rectangle of the screen. */
 #ifndef VIEW_H
 #define VIEW_H
+#include <stddef.h>
 #include "gfx.h"
 #include "world.h"
 
 enum { VIEW_SQ_DARK = 1, VIEW_SQ_KEEP = 2 };
+
+/* A picture kept from frame to frame that moves with the view. It lies in twice its own room, so
+ * that a move is a new start (px) and no pixel is copied until the room on that side runs out:
+ * copying three such pictures was a third of a scrolling frame on a V4 at 1920 x 1080. */
+typedef struct { uint8_t *mem, *px; size_t n; } Kept;
 
 typedef struct {
 	int x, y;                          /* map pixel at the view's top-left */
@@ -38,7 +44,9 @@ const uint8_t *viewGround(const View *v, const World *w, unsigned *change);
 /* Was the ground's last change a move of the view (by dx, dy) that kept the rest? Then what was
  * made from the ground can move the same way (viewShift) and make only the strips (viewStrips). */
 int  viewGroundMoved(int *dx, int *dy);
-void viewShift(uint8_t *px, int w, int h, int dx, int dy);
+void viewShift(Kept *k, int w, int h, int dx, int dy);
+/* Room for a kept picture of w x h pixels (what it held is lost): its pixels are at k->px, or 0 for no memory. */
+int keptSize(Kept *k, int w, int h);
 int  viewStrips(int w, int h, int dx, int dy, Rect out[2]);
 void viewBlit(const View *v, Surface *s, const D3grFrame *f, int x, int y, int mirror, int faint);
 /* Screen rectangle of thing i's current frame (x1, y1 exclusive). */
